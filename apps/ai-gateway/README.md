@@ -567,6 +567,9 @@ eine Nutzung wiegt** — eine Umrechnungseinheit, die der Betreiber festlegt,
   Schlüsselseite zeigen sie mit.
 - **Nie eine Person:** Das Gateway kennt die Person weiterhin nicht (RFC-0104).
   „Mein Verbrauch“ kommt in Stufe 2 in den Chat und ist nur für die Person.
+- **0.20.1:** 0.20.0 startete nicht — `points.py` fehlte in der
+  `COPY`-Zeile des Dockerfiles (`ModuleNotFoundError`, auf oaap-test beim
+  Einspielen bemerkt). Sonst unverändert.
 
 ## Prüfen
 
