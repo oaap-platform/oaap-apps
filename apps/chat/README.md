@@ -603,3 +603,6 @@ Satz im Kopf `X-OAAP-Points-Rate`. Der Chat rechnet nichts nach und schätzt nic
   des Gesprächs liegt, nimmt die Tür nicht an.
 
 Ein Lasthinweis folgt mit Stufe 4 (Auslastung) des RFC.
+
+**0.36.1:** In „Mein Verbrauch“ ist ein Tagesbalken höchstens 1,6 rem breit; mit nur einem Tag füllte er
+sonst die ganze Fläche (auf oaap-test gesehen).

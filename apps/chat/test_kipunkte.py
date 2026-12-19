@@ -305,8 +305,9 @@ page = open(os.path.join(HERE, "page.html"), encoding="utf-8").read()
 check("Seite: Punkte unter der Antwort, Hinweis, Mein Verbrauch, Modell-Chip",
       all(x in page for x in ("function ptsNode", "function savingCard", "#verbrauch", 'id="modelchip"',
                               "Mein Verbrauch", "ohne KI-Punkte", "KI-Punkte je Antwort")))
-check("Version 0.36.0 in App und Manifest", app.VERSION == "0.36.0"
-      and "version: 0.36.0" in open(os.path.join(HERE, "oaap-app.yaml"), encoding="utf-8").read())
+check("Version ab 0.36.0, gleich in App und Manifest",
+      tuple(map(int, app.VERSION.split("."))) >= (0, 36, 0)
+      and f"version: {app.VERSION}" in open(os.path.join(HERE, "oaap-app.yaml"), encoding="utf-8").read())
 check("Dockerfile kopiert kipunkte.py", "kipunkte.py" in open(os.path.join(HERE, "Dockerfile"), encoding="utf-8").read())
 
 srv.shutdown()
