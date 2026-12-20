@@ -1,9 +1,9 @@
-oaap_manifest: "0.20"
+oaap_manifest: "0.34"
 
 app:
   id: fleetview
   name: Flotte
-  version: 1.2.2
+  version: 1.2.3
   type: native
   class: frontend
   description: "Die Flotte auf einen Blick — lesende Übersicht über Knoten, Versionen, Instanzen und Auffälligkeiten, aus dem Zwilling der Zentrale"
@@ -43,6 +43,13 @@ routes:
 # Instanzen) unter der Route / -- also für dieselben Rollen wie die Seite.
 mcp:
   path: /mcp
+# RFC-0073 §16 D15a (Manifest 0.34, CS 1236): das MCP-Gateway des Mandanten
+# liest den Katalog mit seiner Maschinenkennung (Rolle user) -- ohne diese
+# Zeile antwortete die Route (admin, support) ihm 403 (gemessen 20.12. an
+# oaap-demo). Geöffnet ist nur der Katalog; jeder Aufruf läuft weiter als
+# die Person mit admin oder support.
+mcp_catalog:
+  roles: [user]
 # RFC-0119 (Manifest 0.20): Vorlagen für Assistenten, die die App mitbringt. Der Knoten
 # kopiert sie je Mandant wie die Doku; im Portal unter „Assistenten“ als Karte „von der App“.
 assistant_templates:

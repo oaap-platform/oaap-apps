@@ -9,7 +9,7 @@
       "id": "fleetview",
       "name": "Flotte",
       "type": "native",
-      "version": "1.2.2",
+      "version": "1.2.3",
       "released": "2026-11-22",
       "package": {
         "git": "https://github.com/oaap-platform/oaap-apps",
