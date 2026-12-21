@@ -11,6 +11,7 @@ MOVE und UIDPLUS sind da, und der Server legt beim Senden KEINE Kopie unter
 import imaplib
 import json
 import re
+import select
 import smtplib
 import socket
 import ssl
@@ -93,6 +94,14 @@ class Conn:
                 out.append((u, raw))
         return validity, out
 
+    def has_new(self, last_uid):
+        """Liegt schon eine Mail mit UID > last_uid da? IDLE meldet nur, was nach
+        seinem Beginn ankommt; was während des Sortierens kam, fände es nie
+        (RFC-0153 §16 Befund 1)."""
+        self.m.select("INBOX")
+        typ, data = self.m.uid("SEARCH", None, "UID", f"{int(last_uid) + 1}:*")
+        return any(int(u) > int(last_uid) for u in (data[0].split() if data and data[0] else []))
+
     def archive(self, uid):
         target = self.folders.get("\\Archive") or "Archive"
         if "MOVE" in self.caps:
@@ -128,21 +137,25 @@ class Conn:
         tag = self.m._new_tag().decode()
         self.m.send(f"{tag} IDLE\r\n".encode())
         self.m.readline()  # "+ idling"
-        self.m.sock.settimeout(seconds)
+        # Warten mit select statt mit einer Zeitgrenze am Socket: nach einer
+        # abgelaufenen Zeitgrenze ist die Datei von imaplib unbrauchbar
+        # („cannot read from timed out object“, RFC-0153 §16 Befund 2).
         got = False
         t0 = time.time()
-        try:
-            while time.time() - t0 < seconds:
-                line = self.m.readline().decode(errors="replace")
-                if not line:
-                    break
-                if "EXISTS" in line or "RECENT" in line:
-                    got = True
-                    break
-        except (socket.timeout, TimeoutError):
-            pass
+        while True:
+            left = seconds - (time.time() - t0)
+            if left <= 0:
+                break
+            pending = getattr(self.m.sock, "pending", lambda: 0)()
+            if not pending and not select.select([self.m.sock], [], [], left)[0]:
+                break
+            line = self.m.readline().decode(errors="replace")
+            if not line:
+                break
+            if "EXISTS" in line or "RECENT" in line:
+                got = True
+                break
         self.m.send(b"DONE\r\n")
-        self.m.sock.settimeout(self.timeout)
         # bis zur Antwort auf das IDLE lesen
         for _ in range(50):
             line = self.m.readline().decode(errors="replace")

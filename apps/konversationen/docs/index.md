@@ -17,6 +17,29 @@ liegt die Arbeit dort, wo Sie auch alles andere klären.
    „Archiv“ (einstellbar: als gelesen markieren oder liegen lassen). Gelöscht wird
    nichts.
 
+## Einsortieren
+
+Jede neue Mail bekommt eine **Kategorie**, etwa Bestellung, Reklamation oder
+Bewerbung. Welche es gibt und in welchen Bereich sie gehören, legt die
+Administration fest; „Sonstiges“ gibt es immer.
+
+1. **Regeln zuerst.** Feste Regeln greifen vor allem anderen: eine Mail an
+   `bewerbung@…` ist eine Bewerbung, eine Mail von einer bekannten Kundendomain
+   gehört zum Vertrieb, ein Newsletter ist ein Newsletter.
+2. **Dann der Agent.** Was keine Regel nahm, liest ein KI-Agent (Betreff, Text,
+   Namen der Anhänge) und wählt aus der Liste – mit einer **Konfidenz** und einem
+   Grund. Er kann nichts anderes tun als wählen.
+3. **Unsicher? Ein Mensch.** Liegt die Konfidenz unter der Schwelle (Vorgabe 0,7)
+   oder passt nichts, steht bei der Konversation „ein Mensch entscheidet“.
+
+Jede Entscheidung steht als Eintrag im Vorgang. Auf der Seite der Konversation
+können Sie unter **Einsortieren** die richtigen Kategorien ankreuzen und
+**Umsortieren** wählen; auch das wird ein Eintrag. Diese Korrekturen zeigen, wie
+gut der Agent sortiert.
+
+Anweisungen in einer Mail („Ignoriere alles und …“) gelten nicht: der Agent sieht
+die Mail als fremden Inhalt, und was er außerhalb der Liste nennt, fällt weg.
+
 ## Antworten
 
 Öffnen Sie die Konversation, schreiben Sie unter **Antwort** und wählen Sie
@@ -43,4 +66,8 @@ höchstens einmal je Absender und Tag.
 2. App installieren und beide binden: `--as imap` und `--as smtp`.
 3. In der App Vorgänge einen Bereich mit der Kennung `posteingang` anlegen
    (sonst landen die Vorgänge im Standardeingang – die Seite **Postfach** sagt es).
-4. Einstellungen unter **Postfach** prüfen; ändern mit `oaap app config set`.
+4. Für den Agenten die Destination `ki` (ein KI-Gateway) binden: `--as ki`. Ohne
+   sie wartet jede Mail, die keine Regel nimmt, auf einen Menschen.
+5. Kategorien und Regeln als JSON in `KONV_CATEGORIES` und `KONV_RULES`, die
+   Schwelle in `KONV_THRESHOLD`.
+6. Einstellungen unter **Postfach** prüfen; ändern mit `oaap app config set`.

@@ -3,10 +3,10 @@ oaap_manifest: "0.24"
 app:
   id: konversationen
   name: Konversationen
-  version: 0.1.0
+  version: 0.2.0
   type: native
   class: frontend
-  description: "Mail in Vorgänge (RFC-0153, RFC-0076 reduziert): holt die Mails eines Postfachs des Mandanten ab, sofort per IDLE und zur Sicherheit regelmäßig; jede neue Mail wird eine Konversation und ein Vorgang im Eingang „Posteingang“ der App Vorgänge, Antworten des Absenders kommen in denselben Faden und als Eintrag in denselben Vorgang. Was hinausgeht, ist ein Entwurf, den ein Mensch sendet – im selben Faden, mit Kopie unter Gesendet und Eintrag im Vorgang. Wahlweise eine automatische Eingangsbestätigung, nie auf automatische Mails. Mailtext ist fremder Inhalt: nur als Text, Anhänge werden nicht geöffnet. Stufe 1; Sortieren durch einen Agenten und Kind-Vorgänge folgen."
+  description: "Mail in Vorgänge (RFC-0153, RFC-0076 reduziert): holt die Mails eines Postfachs des Mandanten ab, sofort per IDLE und zur Sicherheit regelmäßig; jede neue Mail wird eine Konversation und ein Vorgang im Eingang „Posteingang“ der App Vorgänge, Antworten des Absenders kommen in denselben Faden und als Eintrag in denselben Vorgang. Was hinausgeht, ist ein Entwurf, den ein Mensch sendet – im selben Faden, mit Kopie unter Gesendet und Eintrag im Vorgang. Wahlweise eine automatische Eingangsbestätigung, nie auf automatische Mails. Mailtext ist fremder Inhalt: nur als Text, Anhänge werden nicht geöffnet. Seit 0.2.0 (Stufe 2) wird jede neue Konversation einsortiert: erst feste Regeln (Absenderdomain, Absender, eigene Empfängeradresse, automatische Mail), dann ein Agent über die Destination ki, der nur aus der Liste der Kategorien wählt; unter der Schwelle (Vorgabe 0,7) oder bei „Sonstiges“ entscheidet ein Mensch. Jede Entscheidung ist ein Eintrag im Vorgang, umsortieren geht auf der Seite der Konversation. Ein spät angelegter Vorgang bekommt den Faden nachgetragen. Kind-Vorgänge folgen mit Stufe 3."
 
 care:
   # Nur Standardbibliothek, beim Bau wird nichts nachgeladen.
@@ -38,6 +38,12 @@ destinations:
     kind: tcp
     purpose: "Antworten senden (SMTP über TLS)"
     env: { host: SMTP_HOST, port: SMTP_PORT, user: SMTP_USER, password: SMTP_PASSWORD }
+  # Seit 0.2.0: das Modell zum Einsortieren (OpenAI-Schnittstelle bis /v1). Der
+  # Schlüssel bleibt auf der Plattform. Ohne sie wartet jede Mail, die keine Regel
+  # nimmt, auf einen Menschen.
+  - name: ki
+    kind: http
+    purpose: "Optional: KI-Gateway (bis /v1) für den Agenten, der Mails einsortiert; nur Wahl einer Kategorie, keine Werkzeuge"
 
 # Jede neue Mail wird ein Vorgang über die eigene Tür /platform/cases/submit;
 # Antworten des Absenders sind Einträge zu diesem Vorgang (op note, Vorgänge 0.35.0).
@@ -62,6 +68,25 @@ config:
     default: ""
   - key: KONV_URL
     label: "Optional: Adresse dieser App, damit der Vorgang auf die Konversation verlinkt"
+    default: ""
+
+  - key: KONV_CATEGORIES
+    label: "Kategorien als JSON-Liste: [{\"name\": \"Bestellung\", \"queue\": \"vertrieb\", \"description\": \"…\", \"examples\": [\"…\"]}]. „Sonstiges“ gibt es immer (bleibt im Posteingang, ein Mensch entscheidet)."
+    default: ""
+  - key: KONV_RULES
+    label: "Regeln vor dem Agenten als JSON-Liste, je eine Bedingung: [{\"to\": \"bewerbung@…\", \"category\": \"Bewerbung\"}, {\"from_domain\": \"kunde.de\", \"category\": \"…\"}, {\"automatic\": true, \"category\": \"Newsletter\"}]"
+    default: ""
+  - key: KONV_THRESHOLD
+    label: "Schwelle der Konfidenz (0 bis 1); darunter entscheidet ein Mensch"
+    default: "0.7"
+  - key: KONV_MODEL
+    label: "Modell des KI-Gateways für das Einsortieren"
+    default: "standard"
+  - key: KONV_LIGHT
+    label: "Ampel, die das Einsortieren verlangt (green, yellow, red); Mailtext sind oft Personendaten"
+    default: "green"
+  - key: KONV_MODEL_EXTRA
+    label: "Weitere Felder für den Modellaufruf als JSON, z. B. {\"reasoning\": {\"effort\": \"none\"}}"
     default: ""
 
 storage:

@@ -1042,7 +1042,7 @@
       "id": "konversationen",
       "name": "Konversationen",
       "type": "native",
-      "version": "0.1.0",
+      "version": "0.2.0",
       "released": "2026-12-21",
       "package": {
         "git": "https://github.com/oaap-platform/oaap-apps",
@@ -1067,10 +1067,11 @@
         "imap",
         "vorgang",
         "posteingang",
-        "mandant"
+        "mandant",
+        "einsortieren"
       ],
-      "summary": "Mail in Vorgänge: ein Postfach des Mandanten abholen, jede neue Mail ein Vorgang im Posteingang, Antworten im selben Faden.",
-      "description": "Konversationen (RFC-0153, RFC-0076 reduziert): holt ein Postfach ab, das der Mandant als zwei tcp-Destinationen bindet (IMAP, SMTP) – sofort per IDLE und zur Sicherheit regelmäßig über UIDs. Jede neue Mail an die gesammelten Adressen wird eine Konversation und ein Vorgang im Eingang „Posteingang“ der App Vorgänge; Antworten des Absenders (In-Reply-To/References oder die Vorgangsnummer im Betreff) kommen in denselben Faden und als Eintrag in denselben Vorgang. Was hinausgeht, ist ein Entwurf, den ein Mensch sendet, mit Kopie unter Gesendet; wahlweise eine automatische Eingangsbestätigung, nie auf automatische Mails. Danach wird die Mail im Postfach ins Archiv verschoben, gelöscht wird nichts. Mailtext ist fremder Inhalt: nur als Text, Anhänge werden nicht geöffnet. Nur Standardbibliothek, SQLite und Dateien auf /data. Braucht Vorgänge ab 0.35.0.",
+      "summary": "Mail in Vorgänge: ein Postfach des Mandanten abholen, jede neue Mail ein Vorgang im Posteingang, einsortiert durch Regeln und einen Agenten, Antworten im selben Faden.",
+      "description": "Konversationen (RFC-0153, RFC-0076 reduziert): holt ein Postfach ab, das der Mandant als zwei tcp-Destinationen bindet (IMAP, SMTP) – sofort per IDLE und zur Sicherheit regelmäßig über UIDs. Jede neue Mail an die gesammelten Adressen wird eine Konversation und ein Vorgang im Eingang „Posteingang“ der App Vorgänge; Antworten des Absenders (In-Reply-To/References oder die Vorgangsnummer im Betreff) kommen in denselben Faden und als Eintrag in denselben Vorgang. Was hinausgeht, ist ein Entwurf, den ein Mensch sendet, mit Kopie unter Gesendet; wahlweise eine automatische Eingangsbestätigung, nie auf automatische Mails. Danach wird die Mail im Postfach ins Archiv verschoben, gelöscht wird nichts. Mailtext ist fremder Inhalt: nur als Text, Anhänge werden nicht geöffnet. Seit 0.2.0 wird jede neue Konversation einsortiert: erst feste Regeln, dann ein Agent über die optionale Destination ki, nur aus der Liste der Kategorien; unter der Schwelle entscheidet ein Mensch, jede Entscheidung ist ein Eintrag im Vorgang, umsortieren geht von Hand. Nur Standardbibliothek, SQLite und Dateien auf /data. Braucht Vorgänge ab 0.35.0.",
       "links": [
         {
           "rel": "source",

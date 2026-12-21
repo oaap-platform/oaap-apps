@@ -1,4 +1,4 @@
-"""OAAP Konversationen 0.1 -- Mail in Vorgänge (RFC-0153 Stufe 1, RFC-0076 reduziert).
+"""OAAP Konversationen 0.2 -- Mail in Vorgänge (RFC-0153 Stufen 1–2, RFC-0076 reduziert).
 
 Eine Instanz je Mandant und Postfach. Sie holt Mails aus dem Postfach, das der
 Mandant als zwei Destinationen bindet (`imap`, `smtp`), und macht aus jeder
@@ -7,6 +7,11 @@ App Vorgänge (Tür /platform/cases/submit). Antworten des Absenders kommen in
 dieselbe Konversation und als Eintrag in denselben Vorgang. Was hinausgeht,
 ist in Stufe 1 immer ein Entwurf, den ein Mensch hier sendet (RFC-0153 D5);
 nur die Eingangsbestätigung kann automatisch gehen, wenn sie eingeschaltet ist.
+
+Seit 0.2.0 (Stufe 2) wird jede neue Konversation einsortiert: erst feste Regeln,
+dann ein Agent (Modell hinter der Destination ki), nur aus der Liste der
+Kategorien; unter der Schwelle entscheidet ein Mensch. Jede Entscheidung ist ein
+Eintrag im Vorgang, ein Mensch kann umsortieren.
 
 Gebaut wie jede Referenz-App: kein eigener Login, ein HTTP-Port, Daten nur
 unter /data, Logs nach stdout, nur Standardbibliothek.
@@ -22,12 +27,15 @@ from urllib.parse import parse_qs, unquote, urlparse
 HERE = os.path.dirname(os.path.abspath(__file__))
 sys.path.insert(0, HERE)
 
+import json  # noqa: E402
+
 import appframe as af  # noqa: E402
 import mailbox  # noqa: E402
+import sorting  # noqa: E402
 import store as store_mod  # noqa: E402
 import worker as worker_mod  # noqa: E402
 
-VERSION = "0.1.0"
+VERSION = "0.2.0"
 APP = "Konversationen"
 esc = html.escape
 BODY_LIMIT = 64 * 1024
@@ -39,6 +47,8 @@ STYLE = """
 .k-msg pre{white-space:pre-wrap;word-break:break-word;font:inherit;margin:.4rem 0 0}
 .k-draft textarea{width:100%;min-height:12rem;font:inherit}
 .k-actions{display:flex;gap:.6rem;margin-top:.5rem}
+.k-cats{display:flex;flex-wrap:wrap;gap:.4rem 1rem;margin:.4rem 0}
+.k-log{font-size:.9rem;margin:.3rem 0 0;padding-left:1.1rem}
 """
 
 
@@ -55,7 +65,30 @@ def config_from_env():
         ack=env("KONV_ACK", "off").lower() in ("on", "ja", "yes", "1", "true"),
         after=env("KONV_AFTER", "move"), app_url=env("KONV_URL"),
         idle_seconds=int(env("KONV_IDLE_SECONDS", "300") or 300),
-        interval=int(env("KONV_INTERVAL", "60") or 60))
+        interval=int(env("KONV_INTERVAL", "60") or 60),
+        categories=env("KONV_CATEGORIES"), rules=env("KONV_RULES"), threshold=threshold_from_env())
+
+
+def threshold_from_env():
+    try:
+        return max(0.0, min(1.0, float(env("KONV_THRESHOLD", "0.7").replace(",", "."))))
+    except ValueError:
+        return 0.7
+
+
+def agent_from_env():
+    try:
+        extra = json.loads(env("KONV_MODEL_EXTRA") or "{}")
+        extra = extra if isinstance(extra, dict) else {}
+    except ValueError:
+        extra = {}
+    return sorting.Agent(env("OAAP_DESTINATION_KI_URL"), model=env("KONV_MODEL", "standard"),
+                         light=env("KONV_LIGHT", "green"), extra=extra)
+
+
+SORT_LABEL = {"regel": ("einsortiert (Regel)", "ok"), "agent": ("einsortiert (Agent)", "ok"),
+              "wartet": ("ein Mensch entscheidet", "warn"), "mensch": ("von Hand sortiert", "ok"),
+              "": ("noch nicht sortiert", "")}
 
 
 def fmt_time(ts):
@@ -157,11 +190,17 @@ class Handler(BaseHTTPRequestHandler):
                      "wartet auf Antwort" if c["last_dir"] == "in" else "beantwortet")
             badge = af.badge(state, "warn" if c["last_dir"] == "in" else "")
             err = af.badge("Vorgang fehlt", "error") if not c["number"] else ""
+            lab, tone = SORT_LABEL.get(c.get("sort_state") or "", SORT_LABEL[""])
+            cat = f"{esc(c.get('category') or '—')}<br>{af.badge(lab, tone)}"
             trs.append(f"<tr><td><a href='k/{esc(c['id'])}'>{esc(c['subject'] or '(ohne Betreff)')}</a></td>"
-                       f"<td>{esc(c['partner_name'] or c['partner'])}</td><td>{esc(c['number'] or '—')} {err}</td>"
+                       f"<td>{esc(c['partner_name'] or c['partner'])}</td><td>{esc(c['number'] or '—')} {err}</td><td>{cat}</td>"
                        f"<td>{c['n']}</td><td>{badge}</td><td>{fmt_time(c['updated'])}</td></tr>")
-        head = "<tr><th>Betreff</th><th>Absender</th><th>Vorgang</th><th>Mails</th><th>Stand</th><th>Zuletzt</th></tr>"
-        body = af.pagehead("Konversationen") + af.table(head, "".join(trs))
+        head = "<tr><th>Betreff</th><th>Absender</th><th>Vorgang</th><th>Kategorie</th><th>Mails</th><th>Stand</th><th>Zuletzt</th></tr>"
+        st = self.store.sort_stats()
+        summary = (f"<p class=muted>Einsortiert: {st['regel']} durch Regel, {st['agent']} durch den Agenten, "
+                   f"{st['mensch']} von Hand; {st['wartet']} warten auf einen Menschen, {st['']} noch nicht "
+                   f"sortiert; {st['umsortiert']}-mal von Hand (um)sortiert.</p>")
+        body = af.pagehead("Konversationen") + summary + af.table(head, "".join(trs))
         return self.page("Konversationen", body)
 
     def mailbox_page(self):
@@ -181,10 +220,28 @@ class Handler(BaseHTTPRequestHandler):
             ("Neue Mails meldet der Server", "sofort (IDLE)" if s.get_state("idle") == "1" else
              f"— Abruf alle {cfg.interval} s"),
             ("Tür zu den Vorgängen", "verbunden" if self.worker.cases.configured() else "fehlt (cases.submit)"),
+            ("Agent zum Einsortieren", (f"Modell {esc(self.worker.agent.model)}, Ampel {esc(self.worker.agent.light or '—')}"
+                                        if self.worker.agent and self.worker.agent.configured()
+                                        else "keiner (Destination ki nicht gebunden): alles wartet auf einen Menschen")),
+            ("Schwelle", f"{cfg.threshold:.2f} — darunter entscheidet ein Mensch"),
         ])
+        cats = "".join(
+            f"<tr><td>{esc(c['name'])}</td><td>{esc(c['queue'] or '— bleibt im Posteingang')}</td>"
+            f"<td>{esc(c['description'])}</td><td>{esc('; '.join(c['examples']))}</td></tr>" for c in cfg.categories)
+        rule_names = {"from_domain": "Absenderdomain", "from": "Absender", "to": "Empfänger",
+                      "automatic": "automatische Mail"}
+        rules = "".join(f"<tr><td>{rule_names[r['key']]}</td><td>{esc(r['value'] or 'ja')}</td>"
+                        f"<td>{esc(r['category'])}</td></tr>" for r in cfg.rules)
+        sort_card = af.card("Einsortieren", (af.msg(cfg.hint, error=True) if cfg.hint else "")
+                            + af.table("<tr><th>Kategorie</th><th>Bereich</th><th>Beschreibung</th><th>Beispiele</th></tr>", cats)
+                            + "<h3>Regeln vor dem Agenten</h3>"
+                            + (af.table("<tr><th>Wenn</th><th>gleich</th><th>dann</th></tr>", rules) if rules
+                               else "<p class=muted>Keine Regeln.</p>")
+                            + "<p class=muted>Ändern mit <code>oaap app config set</code> (KONV_CATEGORIES, "
+                              "KONV_RULES, KONV_THRESHOLD, KONV_MODEL, KONV_LIGHT).</p>")
         body = af.pagehead("Postfach") + (af.msg(f"Letzter Fehler: {err}", error=True) if err else "") + af.card(
             "Einstellungen", facts + "<p class=muted>Ändern mit <code>oaap app config set</code> "
-            "(KONV_ADDRESSES, KONV_QUEUE, KONV_ACK, KONV_AFTER, KONV_FROM_NAME, KONV_URL).</p>")
+            "(KONV_ADDRESSES, KONV_QUEUE, KONV_ACK, KONV_AFTER, KONV_FROM_NAME, KONV_URL).</p>") + sort_card
         return self.page("Postfach", body, active="postfach")
 
     def conv_page(self, cid, q, notice="", error=""):
@@ -225,9 +282,27 @@ class Handler(BaseHTTPRequestHandler):
                          ("Eingang", esc(c["queue"] or "—")),
                          ("Absender", esc(c["partner"]))])
         warn = af.msg(c["case_error"], error=True) if c["case_error"] else ""
+        lab, tone = SORT_LABEL.get(c.get("sort_state") or "", SORT_LABEL[""])
+        current = set(x.strip() for x in (c.get("category") or "").split(",") if x.strip())
+        boxes = "".join(f"<label><input type=checkbox name=cat value='{esc(k['name'])}'"
+                        f"{' checked' if k['name'] in current else ''}> {esc(k['name'])}</label>"
+                        for k in self.worker.cfg.categories)
+        log = []
+        for srt in self.store.sortings(cid):
+            by = {"regel": f"Regel ({srt['rule']})", "agent": f"Agent ({srt['model'] or '—'}, "
+                  f"Konfidenz {srt['confidence']:.2f})", "person": f"von Hand: {srt['by_name']}"}.get(srt["by"], srt["by"])
+            extra = f" — {srt['reason']}" if srt["reason"] and srt["by"] == "agent" else ""
+            hint = f" ({srt['hint']})" if srt["hint"] else ""
+            log.append(f"<li>{fmt_time(srt['at'])} · {esc(by)}: <strong>{esc(', '.join(srt['categories']))}</strong>"
+                       f"{esc(extra)}{esc(hint)}</li>")
+        sort_card = af.card("Einsortieren", (
+            f"<div>Kategorie: <strong>{esc(c.get('category') or '—')}</strong> {af.badge(lab, tone)}</div>"
+            + (f"<ol class=k-log>{''.join(log)}</ol>" if log else "")
+            + f"<form method=post action='{esc(cid)}/sortieren'><div class=k-cats>{boxes}</div>"
+              "<button>Umsortieren</button> <span class=muted>wird ein Eintrag im Vorgang</span></form>"))
         body = (af.back("../", "Zu den Konversationen") + af.pagehead(c["subject"] or "(ohne Betreff)")
                 + (af.msg(notice) if notice else "") + (af.msg(error, error=True) if error else "") + warn
-                + af.card("Vorgang", info) + "".join(parts) + af.card("Antwort", draft))
+                + af.card("Vorgang", info) + sort_card + "".join(parts) + af.card("Antwort", draft))
         return self.page(c["subject"] or "Konversation", body)
 
     # -------------------------------------------------------------- POST
@@ -245,6 +320,15 @@ class Handler(BaseHTTPRequestHandler):
         if not self.same_origin():
             return self.page("Abgelehnt", "<p>Dieses Formular kam nicht von dieser Seite.</p>", 403)
         form = parse_qs(raw.decode("utf-8", "replace"))
+        if p.startswith("/k/") and p.endswith("/sortieren"):
+            cid = p[3:-len("/sortieren")].strip("/")
+            if not self.store.conversation(cid):
+                return self.page("Nicht gefunden", af.empty("Diese Konversation gibt es nicht."), 404)
+            try:
+                cats = self.worker.resort(cid, form.get("cat") or [], who["name"])
+            except ValueError as e:
+                return self.conv_page(cid, {}, error=str(e))
+            return self.conv_page(cid, {}, notice="Einsortiert: " + ", ".join(cats) + ".")
         if p.startswith("/k/") and p.endswith("/entwurf"):
             cid = p[3:-len("/entwurf")].strip("/")
             if not self.store.conversation(cid):
@@ -270,11 +354,12 @@ def main():
     imap = mailbox.Imap(env("IMAP_HOST"), env("IMAP_PORT", "993"), env("IMAP_USER"), env("IMAP_PASSWORD"))
     smtp = mailbox.Smtp(env("SMTP_HOST"), env("SMTP_PORT", "465"), env("SMTP_USER"), env("SMTP_PASSWORD"))
     cases = mailbox.Cases(env("OAAP_CASES_URL"), env("OAAP_CASES_KEY"))
-    w = worker_mod.Worker(st, imap, smtp, cases, config_from_env())
+    w = worker_mod.Worker(st, imap, smtp, cases, config_from_env(), agent_from_env())
     srv = ThreadingHTTPServer(("0.0.0.0", int(env("PORT", "8000"))), Handler)
     srv.store, srv.worker = st, w
     print(f"Konversationen {VERSION}: Postfach {'ja' if imap.configured() else 'nein'}, "
-          f"Senden {'ja' if smtp.configured() else 'nein'}, Vorgänge {'ja' if cases.configured() else 'nein'}",
+          f"Senden {'ja' if smtp.configured() else 'nein'}, Vorgänge {'ja' if cases.configured() else 'nein'}, "
+          f"Modell {'ja' if w.agent.configured() else 'nein'}",
           flush=True)
     if imap.configured():
         threading.Thread(target=w.run, daemon=True, name="abholer").start()

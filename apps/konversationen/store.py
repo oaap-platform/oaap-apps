@@ -20,7 +20,16 @@ CREATE INDEX IF NOT EXISTS messages_mid ON messages(message_id);
 CREATE TABLE IF NOT EXISTS drafts (conv_id TEXT PRIMARY KEY, text TEXT, by_name TEXT, at REAL);
 CREATE TABLE IF NOT EXISTS state (key TEXT PRIMARY KEY, value TEXT);
 CREATE TABLE IF NOT EXISTS seen (uid_key TEXT PRIMARY KEY, at REAL, outcome TEXT);
+CREATE TABLE IF NOT EXISTS sortings (
+  id INTEGER PRIMARY KEY AUTOINCREMENT, conv_id TEXT, categories TEXT, confidence REAL,
+  reason TEXT, by TEXT, by_name TEXT, rule TEXT, model TEXT, hint TEXT, at REAL,
+  noted INTEGER DEFAULT 0);
 """
+# Spalten, die nach Stufe 1 dazukamen (eine bestehende Ablage bekommt sie nachgetragen)
+COLUMNS = [("conversations", "category", "TEXT DEFAULT ''"),
+           ("conversations", "sort_state", "TEXT DEFAULT ''"),
+           ("conversations", "sort_tries", "INTEGER DEFAULT 0"),
+           ("messages", "noted", "INTEGER DEFAULT 0")]
 
 
 class Store:
@@ -33,6 +42,13 @@ class Store:
         self.lock = threading.RLock()
         with self.lock, self.db:
             self.db.executescript(SCHEMA)
+            for table, col, decl in COLUMNS:
+                have = {r[1] for r in self.db.execute(f"PRAGMA table_info({table})")}
+                if col not in have:
+                    self.db.execute(f"ALTER TABLE {table} ADD COLUMN {col} {decl}")
+                    if (table, col) == ("messages", "noted"):
+                        # Stufe 1 schrieb jede Mail sofort in den Vorgang: nichts nachtragen
+                        self.db.execute("UPDATE messages SET noted=1")
 
     # ------------------------------------------------------------ Zustand
     def get_state(self, key, default=""):
@@ -124,7 +140,7 @@ class Store:
     def add_message(self, cid, direction, m, *, kind="mail", by_name="", imap_uid=""):
         now = time.time()
         with self.lock, self.db:
-            self.db.execute(
+            cur = self.db.execute(
                 "INSERT INTO messages (conv_id, direction, message_id, in_reply_to, refs, subject, "
                 "from_addr, from_name, to_addrs, date, text, attachments, sha256, automatic, kind, "
                 "by_name, at, imap_uid) VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)",
@@ -134,6 +150,7 @@ class Store:
                  m.get("text", ""), json.dumps(m.get("attachments") or [], ensure_ascii=False),
                  m.get("sha256", ""), m.get("automatic", ""), kind, by_name, now, imap_uid))
             self.db.execute("UPDATE conversations SET updated=? WHERE id=?", (now, cid))
+            return cur.lastrowid
 
     def messages(self, cid):
         with self.lock:
@@ -170,3 +187,61 @@ class Store:
     def drop_draft(self, cid):
         with self.lock, self.db:
             self.db.execute("DELETE FROM drafts WHERE conv_id=?", (cid,))
+
+    # ------------------------------------------------------------ Sortieren (Stufe 2)
+    def add_sorting(self, cid, categories, confidence, reason, by, *, by_name="", rule="",
+                    model="", hint="", state=""):
+        """Jede Entscheidung ist ein Eintrag (§5); die Konversation trägt die letzte.
+        `by`: regel, agent oder person (wer entschied); `state`: regel/agent = einsortiert,
+        wartet = ein Mensch des Posteingangs entscheidet, mensch = von einem Menschen sortiert."""
+        with self.lock, self.db:
+            cur = self.db.execute(
+                "INSERT INTO sortings (conv_id, categories, confidence, reason, by, by_name, rule, "
+                "model, hint, at) VALUES (?,?,?,?,?,?,?,?,?,?)",
+                (cid, json.dumps(categories, ensure_ascii=False), confidence, reason, by, by_name,
+                 rule, model, hint, time.time()))
+            self.db.execute("UPDATE conversations SET category=?, sort_state=? WHERE id=?",
+                            (", ".join(categories), state or by, cid))
+            return cur.lastrowid
+
+    def sortings(self, cid=None):
+        with self.lock:
+            q = "SELECT * FROM sortings" + (" WHERE conv_id=?" if cid else "") + " ORDER BY id"
+            rows = [dict(r) for r in self.db.execute(q, (cid,) if cid else ())]
+        for r in rows:
+            r["categories"] = json.loads(r["categories"] or "[]")
+        return rows
+
+    def unnoted_sortings(self, cid):
+        return [s for s in self.sortings(cid) if not s["noted"]]
+
+    def mark_sorting_noted(self, sid):
+        with self.lock, self.db:
+            self.db.execute("UPDATE sortings SET noted=1 WHERE id=?", (sid,))
+
+    def unsorted(self, max_tries=3):
+        with self.lock:
+            return [dict(r) for r in self.db.execute(
+                "SELECT * FROM conversations WHERE sort_state='' AND sort_tries<? ORDER BY created",
+                (max_tries,))]
+
+    def sort_failed(self, cid, error):
+        with self.lock, self.db:
+            self.db.execute("UPDATE conversations SET sort_tries=sort_tries+1, case_error=? WHERE id=?",
+                            (error[:300], cid))
+
+    def mark_message_noted(self, mid):
+        with self.lock, self.db:
+            self.db.execute("UPDATE messages SET noted=1 WHERE id=?", (mid,))
+
+    def sort_stats(self):
+        """Für die Übersicht (§10): Stand der Konversationen und wie oft ein Mensch umsortierte.
+        Stände: regel, agent (einsortiert), wartet (ein Mensch entscheidet), mensch (von
+        einem Menschen sortiert), leer (noch nicht sortiert)."""
+        out = {"regel": 0, "agent": 0, "wartet": 0, "mensch": 0, "": 0, "umsortiert": 0}
+        with self.lock:
+            for r in self.db.execute("SELECT sort_state, COUNT(*) AS n FROM conversations GROUP BY sort_state"):
+                out[r["sort_state"] if r["sort_state"] in out else ""] += r["n"]
+            out["umsortiert"] = self.db.execute(
+                "SELECT COUNT(*) FROM sortings WHERE by='person'").fetchone()[0]
+        return out
