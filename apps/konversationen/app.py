@@ -1,0 +1,285 @@
+"""OAAP Konversationen 0.1 -- Mail in Vorgänge (RFC-0153 Stufe 1, RFC-0076 reduziert).
+
+Eine Instanz je Mandant und Postfach. Sie holt Mails aus dem Postfach, das der
+Mandant als zwei Destinationen bindet (`imap`, `smtp`), und macht aus jeder
+neuen Mail eine Konversation und einen Vorgang im Eingang „Posteingang“ der
+App Vorgänge (Tür /platform/cases/submit). Antworten des Absenders kommen in
+dieselbe Konversation und als Eintrag in denselben Vorgang. Was hinausgeht,
+ist in Stufe 1 immer ein Entwurf, den ein Mensch hier sendet (RFC-0153 D5);
+nur die Eingangsbestätigung kann automatisch gehen, wenn sie eingeschaltet ist.
+
+Gebaut wie jede Referenz-App: kein eigener Login, ein HTTP-Port, Daten nur
+unter /data, Logs nach stdout, nur Standardbibliothek.
+"""
+import html
+import os
+import sys
+import threading
+import time
+from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
+from urllib.parse import parse_qs, unquote, urlparse
+
+HERE = os.path.dirname(os.path.abspath(__file__))
+sys.path.insert(0, HERE)
+
+import appframe as af  # noqa: E402
+import mailbox  # noqa: E402
+import store as store_mod  # noqa: E402
+import worker as worker_mod  # noqa: E402
+
+VERSION = "0.1.0"
+APP = "Konversationen"
+esc = html.escape
+BODY_LIMIT = 64 * 1024
+
+STYLE = """
+.k-msg{border:1px solid var(--oaap-border,#ddd);border-radius:8px;padding:.6rem .8rem;margin:.6rem 0}
+.k-msg.out{background:var(--oaap-surface-2,#f5f7fb)}
+.k-msg header{display:flex;gap:.6rem;flex-wrap:wrap;font-size:.9rem;color:var(--oaap-muted,#666)}
+.k-msg pre{white-space:pre-wrap;word-break:break-word;font:inherit;margin:.4rem 0 0}
+.k-draft textarea{width:100%;min-height:12rem;font:inherit}
+.k-actions{display:flex;gap:.6rem;margin-top:.5rem}
+"""
+
+
+def env(name, default=""):
+    return (os.environ.get(name) or default).strip()
+
+
+def config_from_env():
+    user = env("IMAP_USER")
+    addrs = [a for a in env("KONV_ADDRESSES", user).replace(";", ",").split(",") if a.strip()]
+    return worker_mod.Config(
+        addresses=addrs, from_addr=env("KONV_FROM", env("SMTP_USER", user)),
+        from_name=env("KONV_FROM_NAME"), queue=env("KONV_QUEUE", "posteingang"),
+        ack=env("KONV_ACK", "off").lower() in ("on", "ja", "yes", "1", "true"),
+        after=env("KONV_AFTER", "move"), app_url=env("KONV_URL"),
+        idle_seconds=int(env("KONV_IDLE_SECONDS", "300") or 300),
+        interval=int(env("KONV_INTERVAL", "60") or 60))
+
+
+def fmt_time(ts):
+    try:
+        return time.strftime("%d.%m.%Y %H:%M", time.localtime(float(ts)))
+    except (TypeError, ValueError):
+        return "—"
+
+
+class Handler(BaseHTTPRequestHandler):
+    server_version = "konversationen"
+
+    def log_message(self, fmt, *a):
+        sys.stdout.write(f"{self.command} {urlparse(self.path).path}\n")
+
+    # -------------------------------------------------------------- Helfer
+    @property
+    def store(self):
+        return self.server.store
+
+    @property
+    def worker(self):
+        return self.server.worker
+
+    def send(self, status, body, ctype="text/html; charset=utf-8", extra=None):
+        data = body.encode("utf-8") if isinstance(body, str) else body
+        self.send_response(status)
+        self.send_header("Content-Type", ctype)
+        self.send_header("Content-Length", str(len(data)))
+        self.send_header("Cache-Control", "no-store")
+        self.send_header("X-Content-Type-Options", "nosniff")
+        self.send_header("Content-Security-Policy",
+                         "default-src 'self'; img-src 'self' data:; style-src 'self' 'unsafe-inline'; "
+                         "frame-ancestors 'self'")
+        for k, v in (extra or {}).items():
+            self.send_header(k, v)
+        self.end_headers()
+        self.wfile.write(data)
+
+    def page(self, title, body, status=200, active="./"):
+        return self.send(status, af.page(title, body, app=APP, version=VERSION, product="konversationen",
+                                         style=STYLE, tabs=[("./", "Konversationen"), ("postfach", "Postfach")],
+                                         active=active))
+
+    def redirect(self, where):
+        self.send_response(303)
+        self.send_header("Location", where)
+        self.send_header("Content-Length", "0")
+        self.end_headers()
+
+    def who(self):
+        uid = self.headers.get("X-OAAP-User-Id", "").strip()
+        if not uid:
+            return None
+        roles = {r.strip() for r in self.headers.get("X-OAAP-Roles", "").split(",") if r.strip()}
+        name = (unquote(self.headers.get("X-OAAP-Display-Name", "")).strip()
+                or self.headers.get("X-OAAP-User", "").strip() or uid)
+        return {"uid": uid, "name": name, "roles": roles}
+
+    def same_origin(self):
+        origin = self.headers.get("Origin", "")
+        host = self.headers.get("X-Forwarded-Host") or self.headers.get("Host", "")
+        return bool(origin) and urlparse(origin).netloc == host
+
+    def allowed(self, who):
+        # Stufe 1: die Administration des Mandanten (Route admin). Die Leute des
+        # Bereichs „Posteingang“ kommen mit Stufe 2 über /authz/effective.
+        return bool(who) and bool({"admin", "tenant_admin"} & who["roles"])
+
+    # -------------------------------------------------------------- GET
+    def do_GET(self):
+        u = urlparse(self.path)
+        p = u.path
+        if p == "/healthz":
+            return self.send(200, "ok", "text/plain")
+        who = self.who()
+        if not who:
+            return self.page("Nicht angemeldet", "<p>Bitte über die Plattform anmelden.</p>", 401)
+        if not self.allowed(who):
+            return self.page("Kein Zugang", af.empty("Diese Seite ist für die Administration des Mandanten."), 403)
+        q = parse_qs(u.query)
+        if p == "/":
+            return self.home(q)
+        if p == "/postfach":
+            return self.mailbox_page()
+        if p.startswith("/k/"):
+            return self.conv_page(p[3:].strip("/"), q)
+        return self.page("Nicht gefunden", af.empty("Diese Seite gibt es nicht. <a href='./'>Zur Übersicht</a>"), 404)
+
+    def home(self, q):
+        rows = self.store.conversations()
+        if not rows:
+            body = af.pagehead("Konversationen") + af.empty(
+                "Noch keine Mail. Neue Mails an das Postfach erscheinen hier und als Vorgang im Posteingang.")
+            return self.page("Konversationen", body)
+        trs = []
+        for c in rows:
+            state = ("Entwurf liegt" if c["has_draft"] else
+                     "wartet auf Antwort" if c["last_dir"] == "in" else "beantwortet")
+            badge = af.badge(state, "warn" if c["last_dir"] == "in" else "")
+            err = af.badge("Vorgang fehlt", "error") if not c["number"] else ""
+            trs.append(f"<tr><td><a href='k/{esc(c['id'])}'>{esc(c['subject'] or '(ohne Betreff)')}</a></td>"
+                       f"<td>{esc(c['partner_name'] or c['partner'])}</td><td>{esc(c['number'] or '—')} {err}</td>"
+                       f"<td>{c['n']}</td><td>{badge}</td><td>{fmt_time(c['updated'])}</td></tr>")
+        head = "<tr><th>Betreff</th><th>Absender</th><th>Vorgang</th><th>Mails</th><th>Stand</th><th>Zuletzt</th></tr>"
+        body = af.pagehead("Konversationen") + af.table(head, "".join(trs))
+        return self.page("Konversationen", body)
+
+    def mailbox_page(self):
+        cfg = self.worker.cfg
+        s = self.store
+        err = s.get_state("last_error")
+        facts = af.facts([
+            ("Postfach", esc(self.worker.imap.user or "— (Destination imap nicht gebunden)")),
+            ("Gesammelte Adressen", esc(", ".join(cfg.addresses) or "—")),
+            ("Absender der Antworten", esc(cfg.from_addr or "—")),
+            ("Eingang der Vorgänge", esc(cfg.queue)),
+            ("Nach dem Abholen", {"move": "ins Archiv verschieben", "seen": "als gelesen markieren",
+                                   "keep": "liegen lassen"}[cfg.after]),
+            ("Eingangsbestätigung", "automatisch" if cfg.ack else "aus"),
+            ("Was hinausgeht", "jede Antwort ist ein Entwurf, den ein Mensch sendet"),
+            ("Zuletzt abgeholt", fmt_time(s.get_state("last_fetch")) if s.get_state("last_fetch") else "noch nie"),
+            ("Neue Mails meldet der Server", "sofort (IDLE)" if s.get_state("idle") == "1" else
+             f"— Abruf alle {cfg.interval} s"),
+            ("Tür zu den Vorgängen", "verbunden" if self.worker.cases.configured() else "fehlt (cases.submit)"),
+        ])
+        body = af.pagehead("Postfach") + (af.msg(f"Letzter Fehler: {err}", error=True) if err else "") + af.card(
+            "Einstellungen", facts + "<p class=muted>Ändern mit <code>oaap app config set</code> "
+            "(KONV_ADDRESSES, KONV_QUEUE, KONV_ACK, KONV_AFTER, KONV_FROM_NAME, KONV_URL).</p>")
+        return self.page("Postfach", body, active="postfach")
+
+    def conv_page(self, cid, q, notice="", error=""):
+        c = self.store.conversation(cid)
+        if not c:
+            return self.page("Nicht gefunden", af.empty("Diese Konversation gibt es nicht."), 404)
+        msgs = self.store.messages(cid)
+        parts = []
+        for m in msgs:
+            kind = {"ack": "Eingangsbestätigung (automatisch)", "answer": f"Antwort von {m['by_name']}"}.get(
+                m["kind"], "") if m["direction"] == "out" else ""
+            frm = (f"{esc(m['from_name'])} &lt;{esc(m['from_addr'])}&gt;" if m["from_name"] else esc(m["from_addr"]))
+            atts = ""
+            if m["attachments"]:
+                atts = "<div class=muted>Anhänge (nicht geöffnet): " + esc(", ".join(
+                    f"{a['name']} ({a['type']}, {a['size']} B)" for a in m["attachments"])) + "</div>"
+            auto = f" · {af.badge('automatisch: ' + m['automatic'])}" if m["automatic"] else ""
+            parts.append(
+                f"<article class='k-msg {'out' if m['direction'] == 'out' else 'in'}'><header>"
+                f"<strong>{'→ ' + esc(kind) if kind else frm}</strong>"
+                f"<span>{esc(m['date'] or fmt_time(m['at']))}</span>{auto}</header>"
+                f"<div class=muted>{esc(m['subject'])}</div><pre>{esc(m['text'] or '(kein Text)')}</pre>{atts}</article>")
+        d = self.store.draft(cid)
+        greet = c["partner_name"] or ""
+        text = d["text"] if d else f"Guten Tag{' ' + greet if greet else ''},\n\n\n\nFreundliche Grüße\n"
+        subj = esc(worker_mod.mail.reply_subject(c["subject"], c["number"]))
+        saved = (f"<div class=muted>Entwurf gespeichert von {esc(d['by_name'])}, {fmt_time(d['at'])}</div>"
+                 if d else "")
+        draft = (
+            "<form class=k-draft method=post action='" + esc(cid) + "/entwurf'>"
+            f"<div class=muted>An: <strong>{esc(c['partner'])}</strong> · Betreff: {subj}</div>"
+            f"<textarea name=text aria-label='Antwort'>{esc(text)}</textarea>{saved}"
+            "<div class=k-actions><button name=do value=save>Entwurf speichern</button>"
+            "<button name=do value=send class=primary>Senden</button></div>"
+            "<p class=muted>Gesendet wird genau dieser Text, an diese Adresse, im selben Faden; "
+            "eine Kopie kommt in den Ordner Gesendet und ein Eintrag in den Vorgang.</p></form>")
+        info = af.facts([("Vorgang", esc(c["number"] or "— noch nicht angelegt")),
+                         ("Eingang", esc(c["queue"] or "—")),
+                         ("Absender", esc(c["partner"]))])
+        warn = af.msg(c["case_error"], error=True) if c["case_error"] else ""
+        body = (af.back("../", "Zu den Konversationen") + af.pagehead(c["subject"] or "(ohne Betreff)")
+                + (af.msg(notice) if notice else "") + (af.msg(error, error=True) if error else "") + warn
+                + af.card("Vorgang", info) + "".join(parts) + af.card("Antwort", draft))
+        return self.page(c["subject"] or "Konversation", body)
+
+    # -------------------------------------------------------------- POST
+    def do_POST(self):
+        p = urlparse(self.path).path
+        n = int(self.headers.get("Content-Length") or 0)
+        if n > BODY_LIMIT:
+            return self.send(413, "")
+        raw = self.rfile.read(n) if n else b""
+        who = self.who()
+        if not who:
+            return self.send(401, "")
+        if not self.allowed(who):
+            return self.send(403, "")
+        if not self.same_origin():
+            return self.page("Abgelehnt", "<p>Dieses Formular kam nicht von dieser Seite.</p>", 403)
+        form = parse_qs(raw.decode("utf-8", "replace"))
+        if p.startswith("/k/") and p.endswith("/entwurf"):
+            cid = p[3:-len("/entwurf")].strip("/")
+            if not self.store.conversation(cid):
+                return self.page("Nicht gefunden", af.empty("Diese Konversation gibt es nicht."), 404)
+            text = (form.get("text") or [""])[0].replace("\r\n", "\n")[:20000]
+            self.store.save_draft(cid, text, who["name"])
+            if (form.get("do") or [""])[0] != "send":
+                return self.conv_page(cid, {}, notice="Entwurf gespeichert.")
+            try:
+                mid, copy = self.worker.send_draft(cid, who["name"])
+            except Exception as e:  # noqa: BLE001
+                print(f"Senden fehlgeschlagen: {type(e).__name__}", flush=True)
+                return self.conv_page(cid, {}, error=f"Nicht gesendet: {type(e).__name__}. "
+                                                     "Der Entwurf bleibt liegen.")
+            return self.conv_page(cid, {}, notice="Gesendet." + ("" if copy else
+                                                                  " Keine Kopie unter Gesendet (Ordner nicht gefunden)."))
+        return self.send(404, "")
+
+
+def main():
+    data = env("KONV_DATA_DIR", "/data")
+    st = store_mod.Store(data)
+    imap = mailbox.Imap(env("IMAP_HOST"), env("IMAP_PORT", "993"), env("IMAP_USER"), env("IMAP_PASSWORD"))
+    smtp = mailbox.Smtp(env("SMTP_HOST"), env("SMTP_PORT", "465"), env("SMTP_USER"), env("SMTP_PASSWORD"))
+    cases = mailbox.Cases(env("OAAP_CASES_URL"), env("OAAP_CASES_KEY"))
+    w = worker_mod.Worker(st, imap, smtp, cases, config_from_env())
+    srv = ThreadingHTTPServer(("0.0.0.0", int(env("PORT", "8000"))), Handler)
+    srv.store, srv.worker = st, w
+    print(f"Konversationen {VERSION}: Postfach {'ja' if imap.configured() else 'nein'}, "
+          f"Senden {'ja' if smtp.configured() else 'nein'}, Vorgänge {'ja' if cases.configured() else 'nein'}",
+          flush=True)
+    if imap.configured():
+        threading.Thread(target=w.run, daemon=True, name="abholer").start()
+    srv.serve_forever()
+
+
+if __name__ == "__main__":
+    main()

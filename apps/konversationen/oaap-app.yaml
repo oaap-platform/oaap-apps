@@ -1,0 +1,74 @@
+oaap_manifest: "0.24"
+
+app:
+  id: konversationen
+  name: Konversationen
+  version: 0.1.0
+  type: native
+  class: frontend
+  description: "Mail in Vorgänge (RFC-0153, RFC-0076 reduziert): holt die Mails eines Postfachs des Mandanten ab, sofort per IDLE und zur Sicherheit regelmäßig; jede neue Mail wird eine Konversation und ein Vorgang im Eingang „Posteingang“ der App Vorgänge, Antworten des Absenders kommen in denselben Faden und als Eintrag in denselben Vorgang. Was hinausgeht, ist ein Entwurf, den ein Mensch sendet – im selben Faden, mit Kopie unter Gesendet und Eintrag im Vorgang. Wahlweise eine automatische Eingangsbestätigung, nie auf automatische Mails. Mailtext ist fremder Inhalt: nur als Text, Anhänge werden nicht geöffnet. Stufe 1; Sortieren durch einen Agenten und Kind-Vorgänge folgen."
+
+care:
+  # Nur Standardbibliothek, beim Bau wird nichts nachgeladen.
+  rebuild: self
+
+services:
+  web:
+    build: .
+    port: 8000
+
+# Stufe 1: nur die Administration des Mandanten. Die Leute des Bereichs
+# „Posteingang“ kommen mit Stufe 2 (über /authz/effective).
+routes:
+  - path: /
+    roles: [admin]
+
+health:
+  path: /healthz
+
+# Das Postfach als zwei Destinationen (oaap.net.destinations 2.2, tcp): die
+# Plattform reicht Adresse und Zugang in genau diese Variablen. Das Passwort
+# bleibt ein Geheimnis der Destination (RFC-0153 §9).
+destinations:
+  - name: imap
+    kind: tcp
+    purpose: "Postfach abholen (IMAP über TLS)"
+    env: { host: IMAP_HOST, port: IMAP_PORT, user: IMAP_USER, password: IMAP_PASSWORD }
+  - name: smtp
+    kind: tcp
+    purpose: "Antworten senden (SMTP über TLS)"
+    env: { host: SMTP_HOST, port: SMTP_PORT, user: SMTP_USER, password: SMTP_PASSWORD }
+
+# Jede neue Mail wird ein Vorgang über die eigene Tür /platform/cases/submit;
+# Antworten des Absenders sind Einträge zu diesem Vorgang (op note, Vorgänge 0.35.0).
+cases:
+  submit: true
+
+config:
+  - key: KONV_ADDRESSES
+    label: "Gesammelte Adressen, durch Komma getrennt (leer: die Anmeldung des Postfachs). Mails an andere Adressen bleiben unberührt."
+    default: ""
+  - key: KONV_QUEUE
+    label: "Eingang der Vorgänge in der App Vorgänge (Kennung)"
+    default: "posteingang"
+  - key: KONV_ACK
+    label: "Automatische Eingangsbestätigung: on oder off (nie auf automatische Mails, nie an eigene Adressen, höchstens eine je Absender und Tag)"
+    default: "off"
+  - key: KONV_AFTER
+    label: "Nach dem Abholen: move (ins Archiv), seen (als gelesen markieren) oder keep (liegen lassen). Löschen erst mit Stufe 4, nach einer Sicherung."
+    default: "move"
+  - key: KONV_FROM_NAME
+    label: "Name über den Antworten (etwa der Name des Betriebs)"
+    default: ""
+  - key: KONV_URL
+    label: "Optional: Adresse dieser App, damit der Vorgang auf die Konversation verlinkt"
+    default: ""
+
+storage:
+  - name: data
+    mount: /data
+
+docs:
+  - product: konversationen
+    title: "Konversationen"
+    path: docs/

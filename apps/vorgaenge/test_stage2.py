@@ -322,6 +322,30 @@ st, b, _ = call(URL_A, "POST", "/platform/cases/submit", APPKEY,
                 {"title": "Standardeingang"}, "application/json")
 ok("0.25.0: ohne Eingang kein Rückfall-Hinweis",
    st == 201 and "queue_fallback" not in json.loads(b), (st, b))
+# 0.35.0 (RFC-0153 Stufe 1): Eintrag zu einem eigenen Vorgang, Stand lesen
+num2 = sub2["number"]
+st, b, _ = call(URL_A, "POST", "/platform/cases/submit", APPKEY,
+                {"op": "note", "number": num2, "body": "Antwort des Absenders: passt.",
+                 "name": "Max Kunde (Mail)"}, "application/json")
+got = A.get(num2)
+ok("0.35.0: Eintrag zum eigenen Vorgang (200)",
+   st == 200 and any(e["type"] == "comment" and "passt" in e["text"]
+                     for e in got["entries"]), (st, b, got["entries"][-1:]))
+st, b, _ = call(URL_A, "POST", "/platform/cases/submit", APPKEY,
+                {"op": "read", "number": num2}, "application/json")
+ok("0.35.0: Stand lesen", st == 200 and json.loads(b)["number"] == num2
+   and json.loads(b)["status"] == got["status"], (st, b))
+st, b, _ = call(URL_A, "POST", "/platform/cases/submit", APPKEY,
+                {"op": "note", "number": "V-1999-0001", "body": "x"}, "application/json")
+ok("0.35.0: unbekannte Nummer 404", st == 404, (st, b))
+fremd = A.create(kind="internal", title="fremd", body="", reporter=anna, reporter_name="Anna")
+st, b, _ = call(URL_A, "POST", "/platform/cases/submit", APPKEY,
+                {"op": "note", "number": fremd["number"], "body": "x"}, "application/json")
+ok("0.35.0: fremder Vorgang wie unbekannt (404)", st == 404, (st, b))
+st, b, _ = call(URL_A, "POST", "/platform/cases/submit", APPKEY,
+                {"op": "note", "number": num2, "body": "  "}, "application/json")
+ok("0.35.0: leerer Eintrag 400", st == 400, (st, b))
+
 app.SUBMISSIONS_PER_HOUR = 2
 st, b, _ = call(URL_A, "POST", "/platform/cases/submit", APPKEY, {"title": "zu viel"},
                 "application/json")

@@ -39,7 +39,7 @@ SHARED = {
                  "mitarbeiterverwaltung", "projekt", "raci", "ai-gateway", "mcp-gateway",
                  "help", "fleetview", "store-editor", "package-catalog", "marketplace",
                  "ollama-models", "rollen-rechte", "vpn-client", "recherche",
-                 "sortiment", "bestand", "odata-mcp", "webbau"],
+                 "sortiment", "bestand", "odata-mcp", "webbau", "konversationen"],
     # RFC-0118 P7: die MCP-Tür der Apps, die keine eigene haben.
     "mcpdoor": ["spezialisten", "studio", "wegweiser", "partnerverwaltung",
                 "mitarbeiterverwaltung", "projekt", "raci", "ai-gateway", "fleetview",

@@ -995,8 +995,8 @@
       "id": "vorgaenge",
       "name": "Vorgänge",
       "type": "native",
-      "version": "0.34.0",
-      "released": "2026-12-16",
+      "version": "0.35.0",
+      "released": "2026-12-21",
       "package": {
         "git": "https://github.com/oaap-platform/oaap-apps",
         "path": "apps/vorgaenge"
@@ -1035,6 +1035,51 @@
           "rel": "docs",
           "url": "https://github.com/oaap-platform/oaap-spec/blob/main/rfcs/RFC-0061-cases-feedback-and-handover.md",
           "label": "RFC-0061 — Vorgänge"
+        }
+      ]
+    },
+    {
+      "id": "konversationen",
+      "name": "Konversationen",
+      "type": "native",
+      "version": "0.1.0",
+      "released": "2026-12-21",
+      "package": {
+        "git": "https://github.com/oaap-platform/oaap-apps",
+        "path": "apps/konversationen"
+      },
+      "roles": [
+        "admin"
+      ],
+      "categories": [
+        "business",
+        "communication"
+      ],
+      "app_class": "frontend",
+      "audience": [
+        "operator"
+      ],
+      "maturity": "alpha",
+      "status": "active",
+      "tags": [
+        "mail",
+        "postfach",
+        "imap",
+        "vorgang",
+        "posteingang",
+        "mandant"
+      ],
+      "summary": "Mail in Vorgänge: ein Postfach des Mandanten abholen, jede neue Mail ein Vorgang im Posteingang, Antworten im selben Faden.",
+      "description": "Konversationen (RFC-0153, RFC-0076 reduziert): holt ein Postfach ab, das der Mandant als zwei tcp-Destinationen bindet (IMAP, SMTP) – sofort per IDLE und zur Sicherheit regelmäßig über UIDs. Jede neue Mail an die gesammelten Adressen wird eine Konversation und ein Vorgang im Eingang „Posteingang“ der App Vorgänge; Antworten des Absenders (In-Reply-To/References oder die Vorgangsnummer im Betreff) kommen in denselben Faden und als Eintrag in denselben Vorgang. Was hinausgeht, ist ein Entwurf, den ein Mensch sendet, mit Kopie unter Gesendet; wahlweise eine automatische Eingangsbestätigung, nie auf automatische Mails. Danach wird die Mail im Postfach ins Archiv verschoben, gelöscht wird nichts. Mailtext ist fremder Inhalt: nur als Text, Anhänge werden nicht geöffnet. Nur Standardbibliothek, SQLite und Dateien auf /data. Braucht Vorgänge ab 0.35.0.",
+      "links": [
+        {
+          "rel": "source",
+          "url": "https://github.com/oaap-platform/oaap-apps/tree/main/apps/konversationen"
+        },
+        {
+          "rel": "docs",
+          "url": "https://github.com/oaap-platform/oaap-spec/blob/main/rfcs/RFC-0153-mail-into-cases.md",
+          "label": "RFC-0153 — Mail in Vorgänge"
         }
       ]
     },

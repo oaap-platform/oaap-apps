@@ -73,7 +73,7 @@ from store import (ACCEPT_DAYS, BUTTON_KINDS, DEFAULT_QUEUE, ENDED, KIND_LABEL, 
                    MARK_LABEL, NEXT, OPEN, QUEUE_ID, RETENTION_MONTHS, REVIEW_REASON, REVIEW_RESULT,
                    STATUS_LABEL, SUBSTATUS, TASKS_MAX, Refused, Store, canonical)
 
-VERSION = "0.34.0"
+VERSION = "0.35.0"
 APP_ID = "vorgaenge"
 PORT = 8000
 DATA_DIR = os.environ.get("VORGAENGE_DATA_DIR", "/data")
@@ -1329,6 +1329,8 @@ class Handler(BaseHTTPRequestHandler):
             doc = json.loads(self.body().decode("utf-8") or "{}")
             if not isinstance(doc, dict):
                 raise Refused("JSON-Objekt erwartet.")
+            if doc.get("op") in ("note", "read"):
+                return self.backend_own_case(doc, src)
             on = doc.get("on_behalf_of") or {}
             if isinstance(on, str):
                 on = {"user_id": on}
@@ -1363,6 +1365,26 @@ class Handler(BaseHTTPRequestHandler):
             out["queue_fallback"] = True
             out["queue_asked"] = asked
         return self.json(201, out)
+
+    def backend_own_case(self, doc, src):
+        """0.35.0 (RFC-0153 Stufe 1): eine App schreibt zu einem Vorgang, den SIE
+        angelegt hat, einen Eintrag (`op: note`, etwa die Antwort eines Absenders auf
+        eine Mail) oder liest seinen Stand (`op: read`). Ein fremder Vorgang ist für
+        sie nicht da -- dieselbe Antwort wie ein unbekannter, damit sie nicht raten kann.
+        Der Eintrag steht unter der App als meldender Stelle: wartet der Vorgang auf die
+        Meldende, geht er damit zurück nach „in Arbeit“."""
+        me = f"app:{src['instance']}"
+        c = self.store.get(str(doc.get("number") or "").strip()[:40])
+        if not c or c["reporter"] != me:
+            return self.json(404, {"error": "Kein Vorgang dieser App mit dieser Nummer."})
+        if doc["op"] == "note":
+            name = str(doc.get("name") or "").strip()[:120] or c["reporter_name"]
+            self.store.comment(c, me, name, str(doc.get("body") or ""))
+            print(f"case {c['number']} note from backend of {src['instance']}", flush=True)
+            c = self.store.get(c["number"])
+        return self.json(200, {"ok": True, "number": c["number"], "status": c["status"],
+                               "status_label": STATUS_LABEL.get(c["status"], c["status"]),
+                               "queue": c.get("queue")})
 
     # --- Vorgaenge vom Knoten selbst (RFC-0069 Stufe 2)
     def node_post(self):
