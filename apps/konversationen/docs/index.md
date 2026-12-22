@@ -15,7 +15,7 @@ liegt die Arbeit dort, wo Sie auch alles andere klären.
    Eintrag in denselben Vorgang.
 3. **Ablegen.** Danach verschiebt die App die Mail im Postfach in den Ordner
    „Archiv“ (einstellbar: als gelesen markieren oder liegen lassen). Gelöscht wird
-   nichts.
+   dort nur, wenn das eingeschaltet ist, und erst nach einer Sicherung (siehe unten).
 
 ## Einsortieren
 
@@ -74,10 +74,50 @@ geantwortet, steht vor jedem Text die Kategorie. Steht eine interne Vorgangsnumm
 warnt ein Hinweis. Ihren eigenen Entwurf überschreibt die App nie; mit **Entwurf neu
 erstellen** verwerfen Sie ihn und bekommen wieder den aus den Bereichen.
 
-Ohne einen Menschen geht nichts hinaus – außer, wenn eingeschaltet, eine kurze
+Ohne einen Menschen geht nichts hinaus, solange die Administration nichts anderes
+einstellt. Einschalten lässt sich eine kurze
 Eingangsbestätigung mit der Vorgangsnummer. Sie geht nie auf automatische Mails
 (Abwesenheitsnotizen, Newsletter, Zustellberichte), nie an die eigenen Adressen und
 höchstens einmal je Absender und Tag.
+
+## Zwischenstand
+
+Ein Absender soll nicht länger als zugesagt warten, ohne etwas zu hören (Vorgabe: drei
+Werktage, Montag bis Freitag, ohne Feiertage). Ist die Zeit um und arbeiten die Bereiche
+noch, liegt hier ein Entwurf **Zwischenstand**: ein fester Text ohne Termin. Senden Sie ihn,
+beginnt die Zeit neu; der Vorgang bleibt offen. Kommt vorher das Ergebnis, ersetzt es den
+Zwischenstand. Wartet die App auf eine Antwort des Absenders, läuft keine Zeit.
+
+## Automatisch senden
+
+Die Administration kann einstellen, dass die Entwürfe der App ohne einen Menschen
+hinausgehen: Rückfragen, Zwischenstände und Antworten. Nach der Antwort ist der Vorgang
+geschlossen. Der Text eines Bereichs geht dann **ohne zweiten Leser** an den Absender.
+
+Ein Entwurf bleibt trotzdem für einen Menschen liegen, wenn er einen Hinweis hat (etwa eine
+interne Vorgangsnummer), wenn heute in diesem Vorgang schon eine Mail automatisch hinausging,
+wenn der Absender eine eigene Adresse ist oder wenn das Senden fehlschlug. Der Grund steht
+beim Entwurf.
+
+**Nachprüfung.** Die ersten zehn automatischen Mails prüft immer ein Mensch nach, danach eine
+Stichprobe (Vorgabe: 20 von 100). Sie stehen unter **Nachprüfung**. Mit **Beanstanden**
+schreiben Sie, was falsch war; das wird ein Eintrag im Vorgang und **hält das automatische
+Senden an**. Unter **Postfach** schalten Sie es wieder ein.
+
+## Übersicht
+
+Über der Liste filtern Sie nach dem Stand: wer ist dran, und wo ist die Zusage
+überschritten? „Automatische Mail auf unsere Antwort“ heißt: Ihre Antwort kam vielleicht
+nicht an (unzustellbar) oder der Absender ist abwesend. **Auswertung** zeigt die Mails je Tag, wie viel Regeln, Agent und Menschen
+einsortiert haben, wie oft der Agent berichtigt wurde und wie lange die erste Antwort dauert.
+
+## Auf dem Mailserver löschen
+
+Steht `KONV_AFTER` auf `delete`, löscht die App eine Mail im Archiv des Postfachs, sobald
+eine Sicherung der Plattform sie enthält. Bis dahin bleibt sie liegen; in der App bleibt sie
+immer. Gelöscht wird nur, was Byte für Byte die gesicherte Mail ist, und nur, was seit dem
+Einschalten abgeholt wurde. Unter **Postfach** stehen der Füllstand, bis wann die App
+gesichert ist und warum etwas liegen blieb. Fehlt eine Sicherung, sagt die Seite das.
 
 ## Sicherheit
 
@@ -100,4 +140,9 @@ höchstens einmal je Absender und Tag.
 6. Zu jeder Kategorie den Bereich (`queue`) nennen und ihn in der App Vorgänge anlegen;
    mit `fields` die Angaben, die der Agent für ihn aus der Mail lesen soll, etwa
    `["Artikel", "Menge"]`. Die App Vorgänge braucht 0.36.0.
-7. Einstellungen unter **Postfach** prüfen; ändern mit `oaap app config set`.
+7. Zugesagte Antwort in `KONV_PROMISE_DAYS` (0: keine). Automatisch senden:
+   `KONV_ANSWER=automatisch`, Stichprobe in `KONV_REVIEW`. Das ist erst sinnvoll, wenn
+   die Bereiche ganze Sätze schreiben, die so an den Absender gehen können.
+8. Löschen nach einer Sicherung: `KONV_AFTER=delete`, ab Plattform 0.1.537. Test-Instanzen
+   lässt die Sicherung des Knotens meist aus, dort würde nie gelöscht.
+9. Einstellungen unter **Postfach** prüfen; ändern mit `oaap app config set`.

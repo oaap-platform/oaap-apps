@@ -1,4 +1,5 @@
 """Nachbildungen von Postfach, SMTP und Vorgängen für die Tests der Konversationen."""
+import hashlib
 from email.message import EmailMessage
 
 ME = "service@betrieb.test"
@@ -27,6 +28,18 @@ class Box:
         self.w.archive[uid] = self.w.inbox.pop(uid)
         return True
 
+    def delete_archived(self, message_id, sha256):
+        for uid, raw in self.w.archive.items():
+            if message_id.encode() in raw:
+                if hashlib.sha256(raw).hexdigest() != sha256:
+                    return "im Archiv liegt eine andere Fassung"
+                del self.w.archive[uid]
+                return "geloescht"
+        return "fehlt"
+
+    def quota(self):
+        return self.w.quota
+
     def mark_seen(self, uid):
         self.w.seen.add(uid)
         return True
@@ -43,6 +56,7 @@ class World:
     def __init__(self):
         self.inbox, self.archive, self.seen, self.sent_folder = {}, {}, set(), []
         self.validity, self.next_uid, self.opened = "1", 1, 0
+        self.quota = (1000, 131072)
 
     def deliver(self, msg):
         self.inbox[self.next_uid] = bytes(msg)

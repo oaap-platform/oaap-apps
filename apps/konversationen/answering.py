@@ -102,6 +102,13 @@ def question_mail(questions, name, from_name):
                     "Bitte antworten Sie einfach auf diese Mail.", from_name)
 
 
+def interim_mail(day, name, from_name):
+    """Zwischenstand (§4): kein Ergebnis, keine Zusage eines Tages."""
+    return _closing(f"{_greeting(name)}\n\nIhre Nachricht vom {day} ist bei uns in Bearbeitung. Es dauert länger als "
+                    "gedacht, dafür bitten wir um Entschuldigung. Wir melden uns, sobald wir ein Ergebnis haben.\n\n"
+                    "Sie müssen nichts tun.", from_name)
+
+
 def _sentence(text):
     text = text.strip()
     return text if not text or text[-1] in ".!?…:" else text + "."

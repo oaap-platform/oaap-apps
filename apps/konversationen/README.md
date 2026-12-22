@@ -1,4 +1,4 @@
-# Konversationen (RFC-0153 Stufen 1–3)
+# Konversationen (RFC-0153 Stufen 1–4)
 
 Mail in Vorgänge: Postfach abholen (IDLE + Rückfall über UIDs), Konversation je
 Faden, Vorgang je neuer Mail über `/platform/cases/submit`, Antworten des Absenders
@@ -21,6 +21,13 @@ Seit 0.4.0 stehen die Texte der Bereiche wörtlich im Entwurf, das Modell schrei
 die Kurzfassung für den Bereich (RFC-0153 §18: 7 von 20 frei formulierten Entwürfen waren
 falsch oder irreführend).
 
+Seit 0.5.0 (Stufe 4): Zwischenstand nach `KONV_PROMISE_DAYS` Werktagen (`Worker.remind`);
+`KONV_ANSWER=automatisch` sendet die Entwürfe der App selbst (`auto_send`, Sperren in
+`auto_block`, nie ein zweiter Versuch), mit Stichprobe und Stopp nach einer Beanstandung
+(`judge`); Vorgabe bleibt `entwurf`. `KONV_AFTER=delete` löscht im Archiv des Mailservers,
+was vor `covered_until` gespeichert war (`purge`); die Zeit schreibt die Plattform nach
+`/data/.oaap-backup.json` (Manifest 0.35 `backup.covered`, oaap.data.backup 2.10).
+
 | Datei | Inhalt |
 |---|---|
 | `mail.py` | zerlegen, Faden, automatische Mails, Antwort bauen – ohne Netz |
@@ -29,9 +36,10 @@ falsch oder irreführend).
 | `store.py` | SQLite unter /data, Rohmails `raw/<sha256>.eml` |
 | `sorting.py` | Kategorien, Regeln, Agent, Schwelle – ohne Postfach |
 | `answering.py` | Kurzfassung je Bereich, Entwürfe für Rückfrage und Antwort, Zahlenprüfung – ohne Netz |
-| `app.py` | Oberfläche: Konversationen, Postfach, Umsortieren, Bereiche |
+| `watch.py` | Zusage, Werktage, Zahlen der Auswertung, Zeit der letzten Sicherung – ohne Netz |
+| `app.py` | Oberfläche: Konversationen, Auswertung, Nachprüfung, Postfach, Umsortieren, Bereiche |
 
-Tests: `py -3 -W ignore test_konversationen.py`, ebenso `test_stufe2.py` und `test_stufe3.py`
+Tests: `py -3 -W ignore test_konversationen.py`, ebenso `test_stufe2.py`, `test_stufe3.py` und `test_stufe4.py`
 (Nachbildungen für IMAP, SMTP, Vorgänge und Modell in `testfakes.py`).
 
 Einrichten auf einem Knoten:

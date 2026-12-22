@@ -1,12 +1,12 @@
-oaap_manifest: "0.24"
+oaap_manifest: "0.35"
 
 app:
   id: konversationen
   name: Konversationen
-  version: 0.4.0
+  version: 0.5.0
   type: native
   class: frontend
-  description: "Mail in Vorgänge (RFC-0153, RFC-0076 reduziert): holt die Mails eines Postfachs des Mandanten ab, sofort per IDLE und zur Sicherheit regelmäßig; jede neue Mail wird eine Konversation und ein Vorgang im Eingang „Posteingang“ der App Vorgänge, Antworten des Absenders kommen in denselben Faden und als Eintrag in denselben Vorgang. Was hinausgeht, ist ein Entwurf, den ein Mensch sendet – im selben Faden, mit Kopie unter Gesendet und Eintrag im Vorgang. Wahlweise eine automatische Eingangsbestätigung, nie auf automatische Mails. Mailtext ist fremder Inhalt: nur als Text, Anhänge werden nicht geöffnet. Seit 0.2.0 (Stufe 2) wird jede neue Konversation einsortiert: erst feste Regeln (Absenderdomain, Absender, eigene Empfängeradresse, automatische Mail), dann ein Agent über die Destination ki, der nur aus der Liste der Kategorien wählt; unter der Schwelle (Vorgabe 0,7) oder bei „Sonstiges“ entscheidet ein Mensch. Jede Entscheidung ist ein Eintrag im Vorgang, umsortieren geht auf der Seite der Konversation. Ein spät angelegter Vorgang bekommt den Faden nachgetragen. Seit 0.3.0 (Stufe 3) bekommt jede Kategorie mit einem Bereich dort einen Kind-Vorgang mit Kurzfassung und Originaltext; Rückfragen des Bereichs und seine Ergebnisse werden Entwürfe an den Absender, die ein Mensch sendet, und die Antwort des Absenders geht an den Bereich zurück, der fragte. Seit 0.4.0 stehen die Texte der Bereiche wörtlich im Entwurf, kein Modell formuliert daran mit. Braucht die App Vorgänge ab 0.36.0."
+  description: "Mail in Vorgänge (RFC-0153, RFC-0076 reduziert): holt die Mails eines Postfachs des Mandanten ab, sofort per IDLE und zur Sicherheit regelmäßig; jede neue Mail wird eine Konversation und ein Vorgang im Eingang „Posteingang“ der App Vorgänge, Antworten des Absenders kommen in denselben Faden und als Eintrag in denselben Vorgang. Was hinausgeht, ist ein Entwurf, den ein Mensch sendet – im selben Faden, mit Kopie unter Gesendet und Eintrag im Vorgang. Wahlweise eine automatische Eingangsbestätigung, nie auf automatische Mails. Mailtext ist fremder Inhalt: nur als Text, Anhänge werden nicht geöffnet. Seit 0.2.0 (Stufe 2) wird jede neue Konversation einsortiert: erst feste Regeln (Absenderdomain, Absender, eigene Empfängeradresse, automatische Mail), dann ein Agent über die Destination ki, der nur aus der Liste der Kategorien wählt; unter der Schwelle (Vorgabe 0,7) oder bei „Sonstiges“ entscheidet ein Mensch. Jede Entscheidung ist ein Eintrag im Vorgang, umsortieren geht auf der Seite der Konversation. Ein spät angelegter Vorgang bekommt den Faden nachgetragen. Seit 0.3.0 (Stufe 3) bekommt jede Kategorie mit einem Bereich dort einen Kind-Vorgang mit Kurzfassung und Originaltext; Rückfragen des Bereichs und seine Ergebnisse werden Entwürfe an den Absender, die ein Mensch sendet, und die Antwort des Absenders geht an den Bereich zurück, der fragte. Seit 0.4.0 stehen die Texte der Bereiche wörtlich im Entwurf, kein Modell formuliert daran mit. Seit 0.5.0 (Stufe 4) ein Zwischenstand, wenn die zugesagte Zeit um ist; auf Wunsch automatisches Senden mit Stichprobe und Stopp nach einer Beanstandung (Vorgabe: ein Mensch sendet); Auswertung und Filter nach Stand; Löschen auf dem Mailserver erst, wenn eine Sicherung die Mail enthält (ab Plattform 0.1.537). Braucht die App Vorgänge ab 0.36.0."
 
 care:
   # Nur Standardbibliothek, beim Bau wird nichts nachgeladen.
@@ -43,7 +43,7 @@ destinations:
   # nimmt, auf einen Menschen.
   - name: ki
     kind: http
-    purpose: "Optional: KI-Gateway (bis /v1) für den Agenten, der Mails einsortiert, für die Bereiche zusammenfasst und Entwürfe schreibt; keine Werkzeuge, nichts geht ohne einen Menschen hinaus"
+    purpose: "Optional: KI-Gateway (bis /v1) für den Agenten, der Mails einsortiert, und für die Bereiche zusammenfasst; keine Werkzeuge, kein Text an den Absender"
 
 # Jede neue Mail wird ein Vorgang über die eigene Tür /platform/cases/submit;
 # Antworten des Absenders sind Einträge zu diesem Vorgang (op note, Vorgänge 0.35.0).
@@ -61,7 +61,7 @@ config:
     label: "Automatische Eingangsbestätigung: on oder off (nie auf automatische Mails, nie an eigene Adressen, höchstens eine je Absender und Tag)"
     default: "off"
   - key: KONV_AFTER
-    label: "Nach dem Abholen: move (ins Archiv), seen (als gelesen markieren) oder keep (liegen lassen). Löschen erst mit Stufe 4, nach einer Sicherung."
+    label: "Nach dem Abholen: move (ins Archiv), seen (als gelesen markieren) keep (liegen lassen) oder delete (ins Archiv, dort löschen, sobald eine Sicherung der Plattform die Mail enthält; gilt für Mails ab dem Einschalten)."
     default: "move"
   - key: KONV_FROM_NAME
     label: "Name über den Antworten (etwa der Name des Betriebs)"
@@ -80,7 +80,7 @@ config:
     label: "Schwelle der Konfidenz (0 bis 1); darunter entscheidet ein Mensch"
     default: "0.7"
   - key: KONV_MODEL
-    label: "Modell des KI-Gateways für das Einsortieren, die Kurzfassung und die Entwürfe"
+    label: "Modell des KI-Gateways für das Einsortieren und die Kurzfassung"
     default: "standard"
   - key: KONV_LIGHT
     label: "Ampel, die diese Aufrufe verlangen (green, yellow, red); Mailtext sind oft Personendaten"
@@ -88,6 +88,21 @@ config:
   - key: KONV_MODEL_EXTRA
     label: "Weitere Felder für den Modellaufruf als JSON, z. B. {\"reasoning\": {\"effort\": \"none\"}}"
     default: ""
+
+  - key: KONV_ANSWER
+    label: "Was hinausgeht: entwurf (jede Antwort sendet ein Mensch) oder automatisch (Entwürfe der App gehen ohne einen Menschen hinaus, höchstens eine Mail je Vorgang und Tag, mit Nachprüfung)"
+    default: "entwurf"
+  - key: KONV_REVIEW
+    label: "Nachprüfung bei automatisch: wie viele von 100 Mails ein Mensch nachprüft (die ersten 10 immer)"
+    default: "20"
+  - key: KONV_PROMISE_DAYS
+    label: "Zugesagte Antwort in Werktagen (Montag bis Freitag); danach ein Zwischenstand an den Absender. 0: keine Zusage"
+    default: "3"
+
+# Die Plattform schreibt nach jeder Sicherung hierher, bis wann die Daten dieser App in
+# einem Archiv liegen (Manifest 0.35, oaap.data.backup 2.10). Ohne das wird nie gelöscht.
+backup:
+  covered: data
 
 storage:
   - name: data

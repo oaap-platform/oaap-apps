@@ -11,7 +11,7 @@ RUN useradd --uid 10001 --create-home --shell /usr/sbin/nologin konversationen
 
 WORKDIR /srv
 # ACHTUNG: Jedes neue Modul muss hier stehen.
-COPY answering.py app.py mail.py mailbox.py sorting.py store.py worker.py /srv/
+COPY answering.py app.py mail.py mailbox.py sorting.py store.py watch.py worker.py /srv/
 COPY appframe/ /srv/appframe/
 
 USER 10001

@@ -17,6 +17,10 @@ Seit 0.3.0 (Stufe 3) bekommt jede Kategorie mit einem Bereich dort einen Kind-Vo
 Fragt der Bereich zurück oder ist er fertig, entsteht ein Entwurf an den Absender, seit
 0.4.0 mit dem Text des Bereichs im Wortlaut; ein Mensch sendet ihn. Nur diese App spricht mit dem Absender.
 
+Seit 0.5.0 (Stufe 4): Zwischenstand, wenn die Zusage abläuft; auf Wunsch geht der Entwurf
+der App ohne einen Menschen hinaus, mit Stichprobe und Stopp nach einer Beanstandung;
+Übersicht, wer dran ist; Löschen auf dem Mailserver erst nach einer Sicherung.
+
 Gebaut wie jede Referenz-App: kein eigener Login, ein HTTP-Port, Daten nur
 unter /data, Logs nach stdout, nur Standardbibliothek.
 """
@@ -37,9 +41,10 @@ import appframe as af  # noqa: E402
 import mailbox  # noqa: E402
 import sorting  # noqa: E402
 import store as store_mod  # noqa: E402
+import watch  # noqa: E402
 import worker as worker_mod  # noqa: E402
 
-VERSION = "0.4.0"
+VERSION = "0.5.0"
 APP = "Konversationen"
 esc = html.escape
 BODY_LIMIT = 64 * 1024
@@ -51,6 +56,11 @@ STYLE = """
 .k-msg pre{white-space:pre-wrap;word-break:break-word;font:inherit;margin:.4rem 0 0}
 .k-draft textarea{width:100%;min-height:12rem;font:inherit}
 .k-actions{display:flex;gap:.6rem;margin-top:.5rem}
+.k-filter{display:flex;flex-wrap:wrap;gap:.3rem .5rem;margin:.6rem 0}
+.k-filter a{border:1px solid var(--oaap-border,#ddd);border-radius:999px;padding:.15rem .7rem;text-decoration:none}
+.k-filter a[aria-current]{font-weight:600;background:var(--oaap-surface-2,#f5f7fb)}
+.k-review{border-top:1px solid var(--oaap-border,#ddd);margin-top:.6rem;padding-top:.5rem}
+.k-review textarea{width:100%;min-height:3rem;font:inherit;margin-top:.4rem}
 .k-cats{display:flex;flex-wrap:wrap;gap:.4rem 1rem;margin:.4rem 0}
 .k-res,.k-q{white-space:pre-wrap;word-break:break-word}
 .k-q{font:inherit;margin:.2rem 0}
@@ -73,8 +83,16 @@ def config_from_env():
         after=env("KONV_AFTER", "move"), app_url=env("KONV_URL"),
         idle_seconds=int(env("KONV_IDLE_SECONDS", "300") or 300),
         interval=int(env("KONV_INTERVAL", "60") or 60),
+        answer=env("KONV_ANSWER", "entwurf").lower(), review=whole("KONV_REVIEW", 20),
+        promise_days=whole("KONV_PROMISE_DAYS", 3),
         categories=env("KONV_CATEGORIES"), rules=env("KONV_RULES"), threshold=threshold_from_env(),
         follow_seconds=max(10, int(env("KONV_FOLLOW_SECONDS", "30") or 30)))
+
+
+def whole(name, default):
+    """Eine ganze Zahl aus der Konfiguration; Unlesbares wird die Vorgabe."""
+    v = env(name)
+    return int(v) if v.isdigit() else default
 
 
 def threshold_from_env():
@@ -94,6 +112,13 @@ def agent_from_env():
                          light=env("KONV_LIGHT", "green"), extra=extra)
 
 
+# Wer ist dran? (§10): Schlüssel für den Filter, Wort, Ton
+STANDS = {"neu": ("neu", ""), "sortieren": ("ein Mensch sortiert ein", "warn"),
+          "bereiche": ("in den Bereichen", ""), "rueckfrage": ("Rückfrage aus einem Bereich", "warn"),
+          "absender": ("wartet auf den Absender", ""), "entwurf": ("Entwurf liegt", "warn"),
+          "offen": ("wartet auf Antwort", "warn"), "beantwortet": ("beantwortet", ""), "ohne": ("keine Antwort nötig", ""),
+          "meldung": ("automatische Mail auf unsere Antwort", "warn"),
+          "fertig": ("abgeschlossen", "ok")}
 SORT_LABEL = {"regel": ("einsortiert (Regel)", "ok"), "agent": ("einsortiert (Agent)", "ok"),
               "wartet": ("ein Mensch entscheidet", "warn"), "mensch": ("von Hand sortiert", "ok"),
               "": ("noch nicht sortiert", "")}
@@ -138,7 +163,8 @@ class Handler(BaseHTTPRequestHandler):
 
     def page(self, title, body, status=200, active="./"):
         return self.send(status, af.page(title, body, app=APP, version=VERSION, product="konversationen",
-                                         style=STYLE, tabs=[("./", "Konversationen"), ("postfach", "Postfach")],
+                                         style=STYLE, tabs=[("./", "Konversationen"), ("auswertung", "Auswertung"),
+                                               ("nachpruefung", "Nachprüfung"), ("postfach", "Postfach")],
                                          active=active))
 
     def redirect(self, where):
@@ -182,6 +208,10 @@ class Handler(BaseHTTPRequestHandler):
             return self.home(q)
         if p == "/postfach":
             return self.mailbox_page()
+        if p == "/auswertung":
+            return self.figures_page()
+        if p == "/nachpruefung":
+            return self.review_page()
         if p.startswith("/k/"):
             return self.conv_page(p[3:].strip("/"), q)
         return self.page("Nicht gefunden", af.empty("Diese Seite gibt es nicht. <a href='./'>Zur Übersicht</a>"), 404)
@@ -192,10 +222,17 @@ class Handler(BaseHTTPRequestHandler):
             body = af.pagehead("Konversationen") + af.empty(
                 "Noch keine Mail. Neue Mails an das Postfach erscheinen hier und als Vorgang im Posteingang.")
             return self.page("Konversationen", body)
-        trs = []
+        want = (q.get("stand") or [""])[0]
+        trs, count, now = [], {}, time.time()
         for c in rows:
-            state, tone = self.stand(c)
-            badge = af.badge(state, tone)
+            key, state, tone = self.stand(c)
+            due = self.worker.overdue_at(c)
+            late = bool(due and due < now)
+            count[key] = count.get(key, 0) + 1
+            count["ueberfaellig"] = count.get("ueberfaellig", 0) + late
+            if want and want != key and not (want == "ueberfaellig" and late):
+                continue
+            badge = af.badge(state, tone) + (" " + af.badge("Zusage überschritten", "error") if late else "")
             err = af.badge("Vorgang fehlt", "error") if not c["number"] else ""
             lab, tone = SORT_LABEL.get(c.get("sort_state") or "", SORT_LABEL[""])
             cat = f"{esc(c.get('category') or '—')}<br>{af.badge(lab, tone)}"
@@ -207,26 +244,118 @@ class Handler(BaseHTTPRequestHandler):
         summary = (f"<p class=muted>Einsortiert: {st['regel']} durch Regel, {st['agent']} durch den Agenten, "
                    f"{st['mensch']} von Hand; {st['wartet']} warten auf einen Menschen, {st['']} noch nicht "
                    f"sortiert; {st['umsortiert']}-mal von Hand (um)sortiert.</p>")
-        body = af.pagehead("Konversationen") + summary + af.table(head, "".join(trs))
+        links = [("", f"Alle ({len(rows)})")] + [(k, f"{w} ({count[k]})") for k, (w, _) in STANDS.items() if count.get(k)]
+        if count["ueberfaellig"]:
+            links.append(("ueberfaellig", f"Zusage überschritten ({count['ueberfaellig']})"))
+        nav = "<nav class=k-filter aria-label='Nach Stand filtern'>" + "".join(
+            f"<a href='./{'?stand=' + k if k else ''}'{' aria-current=true' if k == want else ''}>{esc(w)}</a>"
+            for k, w in links) + "</nav>"
+        body = (af.pagehead("Konversationen") + self.paused_note() + nav + summary
+                + (af.table(head, "".join(trs)) if trs else af.empty("Nichts mit diesem Stand.")))
         return self.page("Konversationen", body)
 
+    def paused_note(self):
+        p = self.store.get_state("auto_paused")
+        return af.msg(f"Das automatische Senden ist angehalten: {p}. Wieder einschalten unter „Postfach“.",
+                      error=True) if p and self.worker.cfg.auto else ""
+
+    def figures_page(self):
+        """§10 je Postfach."""
+        f = watch.figures(self.store.conversations(), self.store.select_messages(), self.store.sortings(), time.time())
+        by, total = f["by"], max(1, sum(f["by"].values()))
+        share = lambda n, of=total: f"{n} ({round(100 * n / of)} %)" if of else "—"  # noqa: E731
+        facts = af.facts([
+            ("Konversationen", str(f["conversations"])),
+            ("Einsortiert durch Regel", share(by["regel"])), ("durch den Agenten", share(by["agent"])),
+            ("von Hand", share(by["mensch"])), ("wartet auf einen Menschen", share(by["wartet"])),
+            ("Agent, danach von Hand geändert", share(f["moved_agent"], f["sorted_by_agent"]) + " seiner Entscheidungen"),
+            ("Zeit bis zur ersten Antwort", f"in der Mitte {watch.span(f['median'])}, längstens {watch.span(f['longest'])} "
+                                            f"({f['answered']} beantwortet)"),
+            ("Zugesagte Antwort", f"{self.worker.cfg.promise_days} Werktage (Montag bis Freitag, ohne Feiertage)"
+             if self.worker.cfg.promise_days else "keine"),
+        ])
+        rows = "".join(f"<tr><td>{d.strftime('%d.%m.%Y')}</td><td>{i}</td><td>{o}</td></tr>" for d, (i, o) in f["per_day"])
+        return self.page("Auswertung", af.pagehead("Auswertung") + af.card("Dieses Postfach", facts) + af.card(
+            "Mails je Tag, letzte 14 Tage", af.table("<tr><th>Tag</th><th>eingegangen</th><th>gesendet</th></tr>", rows)),
+            active="auswertung")
+
+    def review_page(self):
+        """§6: was ohne einen Menschen hinausging, und die Stichprobe daraus."""
+        ms = self.store.select_messages("auto=1")[::-1][:200]
+        word = {"offen": ("bitte prüfen", "warn"), "ok": ("in Ordnung", "ok"), "beanstandet": ("beanstandet", "error"),
+                "": ("nicht in der Stichprobe", "")}
+        rows = ""
+        for m in sorted(ms, key=lambda m: m["review"] != "offen"):
+            c = self.store.conversation(m["conv_id"])
+            rows += (f"<tr><td><a href='k/{esc(c['id'])}'>{esc(c['subject'])}</a></td><td>{esc(worker_mod.KINDS.get(m['kind'], ''))}</td>"
+                     f"<td>{esc(c['partner'])}</td><td>{fmt_time(m['at'])}</td><td>{af.badge(*word[m['review']])}</td>"
+                     f"<td>{esc(m['review_text'] or '—')}</td></tr>")
+        cfg = self.worker.cfg
+        body = (af.pagehead("Nachprüfung") + self.paused_note()
+                + (f"<p class=muted>Die ersten {self.worker.REVIEW_ALWAYS} automatischen Mails prüft immer ein Mensch nach, "
+                   f"danach {cfg.review} von 100. Eine Beanstandung hält das automatische Senden an.</p>" if cfg.auto else
+                   "<p class=muted>Automatisches Senden ist aus: jede Antwort sendet ein Mensch.</p>")
+                + (af.table("<tr><th>Betreff</th><th>Art</th><th>An</th><th>Gesendet</th><th>Stand</th><th>Anmerkung</th></tr>", rows)
+                   if rows else af.empty("Noch nichts automatisch gesendet.")))
+        return self.page("Nachprüfung", body, active="nachpruefung")
+
     def stand(self, c):
-        """Wer ist dran? (§10)"""
+        """Wer ist dran? (§10): (Schlüssel, Wort, Ton)."""
+        key, more = self.stand_key(c)
+        return key, STANDS[key][0] + more, STANDS[key][1]
+
+    def stand_key(self, c):
         kids = [k for k in self.store.children(c["id"]) if not k["dropped"]]
         done = sum(1 for k in kids if k["ended"])
         if c["done"]:
-            return "abgeschlossen", "ok"
+            return "fertig", ""
         if c["has_draft"]:
-            return "Entwurf liegt", "warn"
+            return "entwurf", " (Zwischenstand)" if self.store.draft(c["id"])["kind"] == "zwischenstand" else ""
         if self.store.questions(c["id"], "offen"):
-            return "Rückfrage aus einem Bereich", "warn"
+            return "rueckfrage", ""
         if self.store.questions(c["id"], "gesendet"):
-            return "wartet auf den Absender", ""
+            return "absender", ""
         if kids and done < len(kids):
-            return f"in den Bereichen ({done} von {len(kids)} fertig)", ""
-        return ("wartet auf Antwort", "warn") if c["last_dir"] == "in" else ("beantwortet", "")
+            return "bereiche", f" ({done} von {len(kids)} fertig)"
+        msgs = self.store.messages(c["id"])
+        chosen = self.worker.cfg.chosen(c)
+        if watch.owed_since(msgs) and (not chosen or any(k["answer"] for k in chosen)):
+            return {"": "neu", "wartet": "sortieren"}.get(c["sort_state"], "offen"), ""
+        # Unzustellbar oder abwesend: die Antwort kam vielleicht nicht an, das soll jemand sehen
+        ours = any(m["kind"] in worker_mod.KINDS for m in msgs if m["direction"] == "out")
+        if ours and msgs[-1]["direction"] == "in" and msgs[-1]["automatic"]:
+            return "meldung", ""
+        return ("beantwortet" if ours else "ohne"), ""
 
-    def mailbox_page(self):
+    def server_card(self):
+        """Was auf dem Mailserver liegt: Füllstand und Löschen nach einer Sicherung."""
+        s, cfg = self.store, self.worker.cfg
+        used, warn = "der Server nennt keinen", ""
+        if s.get_state("quota"):
+            a, b = (int(x) for x in s.get_state("quota").split())
+            pct = round(100 * a / b) if b else 0
+            used = f"{a / 1024:.0f} von {b / 1024:.0f} MB ({pct} %)"
+            if pct >= 80:
+                warn += af.msg(f"Das Postfach ist zu {pct} % voll.", error=True)
+        facts = [("Füllstand", used)]
+        if cfg.after == "delete":
+            until = watch.covered_until(s.dir)
+            ms = s.select_messages("server<>''")
+            n = {k: sum(m["server"] == k for m in ms) for k in ("warten", "geloescht", "fehlt", "bleibt")}
+            why = sorted({m["server_hint"] for m in ms if m["server"] == "bleibt"})
+            facts += [("Diese App ist gesichert bis", fmt_time(until) if until else "noch nie"),
+                      ("Warten auf eine Sicherung", str(n["warten"])),
+                      ("Auf dem Server gelöscht", str(n["geloescht"])
+                       + (f", {n['fehlt']} waren dort schon weg" if n["fehlt"] else ""))]
+            if why:
+                facts.append(("Bleiben liegen", esc(f"{n['bleibt']}: " + "; ".join(why))))
+            if not until:
+                warn += af.msg("Die Plattform hat noch keine Sicherung mit dieser App gemeldet. Bis dahin wird nichts "
+                               "gelöscht, und das Postfach füllt sich. Der Betreiber sieht den Stand mit oaap backup "
+                               "status; Test-Instanzen lässt die Knotensicherung meist aus.", error=True)
+        return af.card("Auf dem Mailserver", warn + af.facts(facts))
+
+    def mailbox_page(self, notice=""):
         cfg = self.worker.cfg
         s = self.store
         err = s.get_state("last_error") or s.get_state("follow_error")
@@ -236,9 +365,12 @@ class Handler(BaseHTTPRequestHandler):
             ("Absender der Antworten", esc(cfg.from_addr or "—")),
             ("Eingang der Vorgänge", esc(cfg.queue)),
             ("Nach dem Abholen", {"move": "ins Archiv verschieben", "seen": "als gelesen markieren",
+                                   "delete": "ins Archiv verschieben, nach einer Sicherung löschen",
                                    "keep": "liegen lassen"}[cfg.after]),
             ("Eingangsbestätigung", "automatisch" if cfg.ack else "aus"),
-            ("Was hinausgeht", "jede Antwort ist ein Entwurf, den ein Mensch sendet"),
+            ("Was hinausgeht", f"Entwürfe der App automatisch, höchstens eine Mail je Vorgang und Tag; {cfg.review} % "
+             "prüft ein Mensch nach" if cfg.auto else "jede Antwort ist ein Entwurf, den ein Mensch sendet"),
+            ("Zugesagte Antwort", f"{cfg.promise_days} Werktage, danach ein Zwischenstand" if cfg.promise_days else "keine"),
             ("Zuletzt abgeholt", fmt_time(s.get_state("last_fetch")) if s.get_state("last_fetch") else "noch nie"),
             ("Neue Mails meldet der Server", "sofort (IDLE)" if s.get_state("idle") == "1" else
              f"— Abruf alle {cfg.interval} s"),
@@ -263,9 +395,13 @@ class Handler(BaseHTTPRequestHandler):
                                else "<p class=muted>Keine Regeln.</p>")
                             + "<p class=muted>Ändern mit <code>oaap app config set</code> (KONV_CATEGORIES, "
                               "KONV_RULES, KONV_THRESHOLD, KONV_MODEL, KONV_LIGHT).</p>")
-        body = af.pagehead("Postfach") + (af.msg(f"Letzter Fehler: {err}", error=True) if err else "") + af.card(
+        resume = ("<form method=post action='postfach'><button name=do value=resume>Automatisches Senden wieder "
+                  "einschalten</button></form>" if s.get_state("auto_paused") and cfg.auto else "")
+        body = af.pagehead("Postfach") + (af.msg(notice) if notice else "") + (
+            af.msg(f"Letzter Fehler: {err}", error=True) if err else "") + self.paused_note() + resume + af.card(
             "Einstellungen", facts + "<p class=muted>Ändern mit <code>oaap app config set</code> "
-            "(KONV_ADDRESSES, KONV_QUEUE, KONV_ACK, KONV_AFTER, KONV_FROM_NAME, KONV_URL).</p>") + sort_card
+            "(KONV_ADDRESSES, KONV_QUEUE, KONV_ACK, KONV_AFTER, KONV_FROM_NAME, KONV_URL, KONV_ANSWER, KONV_REVIEW, KONV_PROMISE_DAYS).</p>"
+            ) + self.server_card() + sort_card
         return self.page("Postfach", body, active="postfach")
 
     def conv_page(self, cid, q, notice="", error=""):
@@ -275,9 +411,10 @@ class Handler(BaseHTTPRequestHandler):
         msgs = self.store.messages(cid)
         parts = []
         for m in msgs:
-            kind = {"ack": "Eingangsbestätigung (automatisch)", "answer": f"Antwort von {m['by_name']}",
-                    "question": f"Rückfrage von {m['by_name']}"}.get(
-                m["kind"], "") if m["direction"] == "out" else ""
+            kind = ""
+            if m["direction"] == "out":
+                kind = ("Eingangsbestätigung (automatisch)" if m["kind"] == "ack" else
+                        worker_mod.KINDS.get(m["kind"], "Antwort") + (" (automatisch)" if m["auto"] else f" von {m['by_name']}"))
             frm = (f"{esc(m['from_name'])} &lt;{esc(m['from_addr'])}&gt;" if m["from_name"] else esc(m["from_addr"]))
             atts = ""
             if m["attachments"]:
@@ -288,7 +425,8 @@ class Handler(BaseHTTPRequestHandler):
                 f"<article class='k-msg {'out' if m['direction'] == 'out' else 'in'}'><header>"
                 f"<strong>{'→ ' + esc(kind) if kind else frm}</strong>"
                 f"<span>{esc(m['date'] or fmt_time(m['at']))}</span>{auto}</header>"
-                f"<div class=muted>{esc(m['subject'])}</div><pre>{esc(m['text'] or '(kein Text)')}</pre>{atts}</article>")
+                f"<div class=muted>{esc(m['subject'])}</div><pre>{esc(m['text'] or '(kein Text)')}</pre>{atts}"
+                f"{self.review_form(c, m)}</article>")
         d = self.store.draft(cid)
         greet = c["partner_name"] or ""
         text = d["text"] if d else f"Guten Tag{' ' + greet if greet else ''},\n\n\n\nFreundliche Grüße\n"
@@ -297,7 +435,10 @@ class Handler(BaseHTTPRequestHandler):
                  f", {fmt_time(d['at'])}</div>" if d else "")
         kids, open_qs = self.store.children(cid), self.store.questions(cid, "offen")
         asks = bool(d) and d["kind"] == "frage"
-        if d and d["source"] == "app":
+        interim = bool(d) and d["kind"] == "zwischenstand"
+        if interim:
+            saved += "<p class=muted>Die zugesagte Zeit ist um, und die Bereiche sind noch nicht fertig.</p>"
+        elif d and d["source"] == "app":
             saved += "<p class=muted>Die Texte der Bereiche stehen hier im Wortlaut. Vor dem Senden lesen und glätten.</p>"
         if d and d["source"] == "agent":
             saved += ("<p class=muted>Ein Modell hat diesen Entwurf formuliert, er kann falsche Sätze enthalten. "
@@ -306,7 +447,7 @@ class Handler(BaseHTTPRequestHandler):
             saved += af.msg(c["draft_hint"], error=True)
         if c["draft_due"]:
             saved += "<p class=muted>Der Entwurf wird gerade erstellt; Seite gleich neu laden.</p>"
-        hidden = f"<input type=hidden name=kind value='{'frage' if asks else 'antwort'}'>" + "".join(
+        hidden = f"<input type=hidden name=kind value='{d['kind'] if d else 'antwort'}'>" + "".join(
             f"<input type=hidden name=q value={q['id']}>" for q in open_qs if asks)
         may_close = c["number"] and not c["done"] and not asks and not self.worker.open_children(cid)
         redraft = ("<button name=do value=redraft>Entwurf neu erstellen</button>"
@@ -318,14 +459,17 @@ class Handler(BaseHTTPRequestHandler):
             "<div class=k-actions><button name=do value=save>Entwurf speichern</button>"
             + redraft
             + (f"<button name=do value=send{'' if may_close else ' class=primary'}>"
-               f"{'Rückfrage senden' if asks else 'Senden'}</button>")
+               f"{'Rückfrage senden' if asks else 'Zwischenstand senden' if interim else 'Senden'}</button>")
             + ("<button name=do value=sendclose class=primary>Senden und Vorgang schließen</button>" if may_close else "")
             + "</div>"
             "<p class=muted>Gesendet wird genau dieser Text, an diese Adresse, im selben Faden; "
             "eine Kopie kommt in den Ordner Gesendet und ein Eintrag in den Vorgang.</p></form>")
+        due = self.worker.overdue_at(c, msgs)
         info = af.facts([("Vorgang", esc(c["number"] or "— noch nicht angelegt")),
                          ("Eingang", esc(c["queue"] or "—")),
-                         ("Absender", esc(c["partner"]))])
+                         ("Absender", esc(c["partner"]))]
+                        + ([("Antwort zugesagt bis", fmt_time(due) + (
+                            " " + af.badge("überschritten", "error") if due < time.time() else ""))] if due else []))
         warn = af.msg(c["case_error"], error=True) if c["case_error"] else ""
         lab, tone = SORT_LABEL.get(c.get("sort_state") or "", SORT_LABEL[""])
         current = set(x.strip() for x in (c.get("category") or "").split(",") if x.strip())
@@ -349,8 +493,21 @@ class Handler(BaseHTTPRequestHandler):
         body = (af.back("../", "Zu den Konversationen") + af.pagehead(c["subject"] or "(ohne Betreff)")
                 + (af.msg(notice) if notice else "") + (af.msg(error, error=True) if error else "") + warn
                 + af.card("Vorgang", info) + sort_card + kid_card + "".join(parts)
-                + af.card("Rückfrage an den Absender" if asks else "Antwort", draft))
+                + af.card("Rückfrage an den Absender" if asks else "Zwischenstand" if interim else "Antwort", draft))
         return self.page(c["subject"] or "Konversation", body)
+
+    def review_form(self, c, m):
+        if m["review"] == "offen":
+            return (f"<form class=k-review method=post action='{esc(c['id'])}/pruefen'><input type=hidden name=m value={m['id']}>"
+                    "<strong>Automatisch gesendet, bitte nachprüfen.</strong>"
+                    "<textarea name=text aria-label='Anmerkung' placeholder='Was war falsch? (nur bei einer Beanstandung nötig)'></textarea>"
+                    "<div class=k-actions><button name=do value=ok class=primary>In Ordnung</button>"
+                    "<button name=do value=bad>Beanstanden</button></div></form>")
+        if m["review"]:
+            word = "in Ordnung" if m["review"] == "ok" else "beanstandet"
+            return (f"<div class=muted>Nachgeprüft von {esc(m['review_by'])}: {word}"
+                    + (f" — {esc(m['review_text'])}" if m["review_text"] else "") + "</div>")
+        return ""
 
     def children_card(self, c, kids):
         """Was die Bereiche tun: Kind-Vorgänge, ihre Rückfragen, ihre Ergebnisse."""
@@ -394,6 +551,25 @@ class Handler(BaseHTTPRequestHandler):
         if not self.same_origin():
             return self.page("Abgelehnt", "<p>Dieses Formular kam nicht von dieser Seite.</p>", 403)
         form = parse_qs(raw.decode("utf-8", "replace"))
+        if p == "/postfach":
+            if (form.get("do") or [""])[0] != "resume":
+                return self.send(400, "")
+            self.store.set_state("auto_paused", "")
+            print(f"Automatisches Senden wieder eingeschaltet von {who['name']}", flush=True)
+            return self.mailbox_page(notice="Das automatische Senden ist wieder eingeschaltet.")
+        if p.startswith("/k/") and p.endswith("/pruefen"):
+            cid = p[3:-len("/pruefen")].strip("/")
+            mid = (form.get("m") or [""])[0]
+            good = (form.get("do") or [""])[0] == "ok"
+            if not self.store.conversation(cid) or not mid.isdigit() or not any(
+                    m["id"] == int(mid) for m in self.store.messages(cid)):
+                return self.page("Nicht gefunden", af.empty("Diese Mail gibt es nicht."), 404)
+            try:
+                self.worker.judge(int(mid), good, (form.get("text") or [""])[0].replace("\r\n", "\n")[:2000], who["name"])
+            except ValueError as e:
+                return self.conv_page(cid, {}, error=str(e))
+            return self.conv_page(cid, {}, notice="Nachgeprüft: in Ordnung." if good else
+                                  "Beanstandet. Das automatische Senden ist angehalten.")
         if p.startswith("/k/") and p.endswith("/sortieren"):
             cid = p[3:-len("/sortieren")].strip("/")
             if not self.store.conversation(cid):
@@ -426,7 +602,8 @@ class Handler(BaseHTTPRequestHandler):
                 except ValueError as e:
                     return self.conv_page(cid, {}, error=str(e))
                 return self.conv_page(cid, {}, notice="Der Entwurf wird neu aus den Texten der Bereiche erstellt.")
-            kind = "frage" if (form.get("kind") or [""])[0] == "frage" else "antwort"
+            kind = (form.get("kind") or [""])[0]
+            kind = kind if kind in worker_mod.DRAFT_KINDS else "antwort"
             self.store.save_draft(cid, text, who["name"], kind=kind)
             if do not in ("send", "sendclose"):
                 return self.conv_page(cid, {}, notice="Entwurf gespeichert.")

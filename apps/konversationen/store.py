@@ -1,4 +1,5 @@
 """Ablage der Konversationen (SQLite unter /data, Rohmails als Dateien mit Hash)."""
+import hashlib
 import json
 import os
 import sqlite3
@@ -45,6 +46,15 @@ COLUMNS = [("conversations", "category", "TEXT DEFAULT ''"),
            ("conversations", "draft_hint", "TEXT DEFAULT ''"),
            ("conversations", "result_sig", "TEXT DEFAULT ''"),
            ("conversations", "done", "INTEGER DEFAULT 0"),
+           # Stufe 4: ohne einen Menschen gesendet; Nachprüfung ('' = nicht gezogen, offen, ok,
+           # beanstandet); die Mail auf dem Server ('' = nicht zu löschen, warten, geloescht,
+           # fehlt, bleibt)
+           ("messages", "auto", "INTEGER DEFAULT 0"),
+           ("messages", "review", "TEXT DEFAULT ''"),
+           ("messages", "review_by", "TEXT DEFAULT ''"),
+           ("messages", "review_text", "TEXT DEFAULT ''"),
+           ("messages", "server", "TEXT DEFAULT ''"),
+           ("messages", "server_hint", "TEXT DEFAULT ''"),
            ("drafts", "kind", "TEXT DEFAULT 'antwort'"),
            ("drafts", "source", "TEXT DEFAULT 'person'")]
 
@@ -301,6 +311,27 @@ class Store:
     def mark_message_noted(self, mid):
         with self.lock, self.db:
             self.db.execute("UPDATE messages SET noted=1 WHERE id=?", (mid,))
+
+    # ------------------------------------------------------------ Stufe 4
+    def update_message(self, mid, **values):
+        with self.lock, self.db:
+            self.db.execute(f"UPDATE messages SET {', '.join(k + '=?' for k in values)} WHERE id=?",
+                            (*values.values(), mid))
+
+    def select_messages(self, where="1=1", args=()):
+        """Ohne die Texte: für Zählungen und Listen."""
+        with self.lock:
+            return [dict(r) for r in self.db.execute(
+                "SELECT id, conv_id, direction, message_id, automatic, kind, by_name, at, sha256, auto, review, "
+                f"review_by, review_text, server, server_hint FROM messages WHERE {where} ORDER BY id", args)]
+
+    def raw_ok(self, sha):
+        """Liegt die Rohmail hier, unverändert?"""
+        try:
+            with open(os.path.join(self.dir, "raw", sha + ".eml"), "rb") as fh:
+                return bool(sha) and hashlib.sha256(fh.read()).hexdigest() == sha
+        except OSError:
+            return False
 
     def sort_stats(self):
         """Für die Übersicht (§10): Stand der Konversationen und wie oft ein Mensch umsortierte.

@@ -8,6 +8,7 @@ Stufe 0 (RFC-0153 §14) hat gemessen: IDLE meldet eine neue Mail nach 0,5 s,
 MOVE und UIDPLUS sind da, und der Server legt beim Senden KEINE Kopie unter
 „Gesendet“ ab -- deshalb `append_sent`.
 """
+import hashlib
 import imaplib
 import json
 import re
@@ -114,6 +115,42 @@ class Conn:
         if "UIDPLUS" in self.caps:
             self.m.uid("EXPUNGE", str(uid))
         return True
+
+    def delete_archived(self, message_id, sha256):
+        """Genau diese Mail aus dem Archiv löschen (Stufe 4, nach einer Sicherung).
+
+        Gesucht wird nach der Message-ID, gelöscht nur, was Byte für Byte die gesicherte Mail
+        ist. Rückgabe: geloescht, fehlt, oder ein Grund, warum sie bleibt."""
+        if "UIDPLUS" not in self.caps:
+            return "der Server kann nicht einzeln löschen (UIDPLUS)"
+        if not re.fullmatch(r"<[!-~]+>", message_id or "") or re.search(r'["\\]', message_id):
+            return "keine brauchbare Message-ID"
+        typ, _ = self.m.select(_quote(self.folders.get("\\Archive") or "Archive"))
+        if typ != "OK":
+            return "Archiv nicht zu öffnen"
+        typ, data = self.m.uid("SEARCH", None, "HEADER", "Message-ID", f'"{message_id}"')
+        if typ != "OK":
+            return "Suche im Archiv fehlgeschlagen"
+        uids = [u.decode() for u in (data[0].split() if data and data[0] else [])]
+        if not uids:
+            return "fehlt"
+        for u in uids:
+            typ, d = self.m.uid("FETCH", u, "(BODY.PEEK[])")
+            raw = next((x[1] for x in d or [] if isinstance(x, tuple)), None)
+            if raw is None or hashlib.sha256(raw).hexdigest() != sha256:
+                continue
+            if self.m.uid("STORE", u, "+FLAGS", "(\\Deleted)")[0] != "OK":
+                return "Löschen abgelehnt"
+            return "geloescht" if self.m.uid("EXPUNGE", u)[0] == "OK" else "Löschen abgelehnt"
+        return "im Archiv liegt eine andere Fassung"
+
+    def quota(self):
+        """(belegt, Grenze) in KiB oder None (IMAP QUOTA, RFC 9208)."""
+        if not any(c.startswith("QUOTA") for c in self.caps):
+            return None
+        typ, data = self.m.getquotaroot("INBOX")
+        hit = re.search(r"STORAGE (\d+) (\d+)", str(data))
+        return (int(hit.group(1)), int(hit.group(2))) if typ == "OK" and hit else None
 
     def mark_seen(self, uid):
         typ, _ = self.m.uid("STORE", str(uid), "+FLAGS", "(\\Seen)")

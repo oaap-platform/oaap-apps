@@ -4,6 +4,8 @@ RFC-0153 §4 Schritte 1–4 und 8: abholen, Faden oder neu, Eingang bestätigen
 (wahlweise), einsortieren (Stufe 2: Regeln, dann der Agent), Antwort aus einem
 Entwurf, den ein Mensch sendet. Stufe 3 (`follow`): Kind-Vorgänge in den Bereichen,
 ihre Rückfragen an den Absender und zurück, ihre Ergebnisse als Antwortentwurf.
+Stufe 4: Zwischenstand nach der Zusage (`remind`), auf Wunsch automatisches Senden mit
+Nachprüfung (`auto_send`, `judge`), Löschen auf dem Server nach einer Sicherung (`purge`).
 
 Zwei Sperren: `lock` schützt Postfach, Senden und Ablage und wird nie über einen
 Modellaufruf gehalten (sonst wartete eine Person beim Senden auf das Modell);
@@ -13,6 +15,7 @@ Netz und Postfach kommen von außen (mailbox.Imap, .Smtp, .Cases), damit die
 Tests mit Nachbildungen laufen.
 """
 import hashlib
+import random
 import threading
 import time
 import traceback
@@ -20,6 +23,7 @@ import traceback
 import answering
 import mail
 import sorting
+import watch
 
 ACK_TEXT = ("Guten Tag,\n\nvielen Dank für Ihre Nachricht. Sie ist bei uns als {number} "
             "eingegangen; wir melden uns.\n\nBitte lassen Sie bei Rückfragen die Nummer "
@@ -29,14 +33,18 @@ ACK_TEXT = ("Guten Tag,\n\nvielen Dank für Ihre Nachricht. Sie ist bei uns als 
 class Config:
     def __init__(self, *, addresses, from_addr, from_name="", queue="posteingang", ack=False,
                  ack_text=ACK_TEXT, after="move", app_url="", idle_seconds=300, interval=60,
-                 categories="", rules="", threshold=0.7, follow_seconds=30):
+                 categories="", rules="", threshold=0.7, follow_seconds=30, answer="entwurf",
+                 review=20, promise_days=3):
         self.addresses = [a.strip().lower() for a in addresses if a and a.strip()]
         self.from_addr = from_addr
         self.from_name = from_name
         self.queue = queue
         self.ack = ack
         self.ack_text = ack_text
-        self.after = after if after in ("move", "seen", "keep") else "move"
+        self.after = after if after in ("move", "seen", "keep", "delete") else "move"
+        self.auto = answer == "automatisch"   # alles andere: jede Antwort sendet ein Mensch (D5)
+        self.review = min(100, max(0, review))
+        self.promise_days = min(60, max(0, promise_days))
         self.app_url = app_url.rstrip("/")
         self.idle_seconds = idle_seconds
         self.interval = interval
@@ -54,8 +62,14 @@ class Config:
         return [c for c in self.categories if c["name"] in names]
 
 
+KINDS = {"answer": "Antwort", "question": "Rückfrage", "interim": "Zwischenstand"}
+DRAFT_KINDS = {"antwort": "answer", "frage": "question", "zwischenstand": "interim"}
+
+
 class Worker:
     MAX_SORT_TRIES = 3
+    REVIEW_ALWAYS = 10      # die ersten automatischen Mails prüft immer ein Mensch nach
+    PURGE_LIMIT = 50        # je Durchgang
 
     def __init__(self, store, imap, smtp, cases, cfg, agent=None):
         self.store, self.imap, self.smtp, self.cases, self.cfg = store, imap, smtp, cases, cfg
@@ -83,6 +97,9 @@ class Worker:
                     outcome = self.take(box, validity, uid, raw)
                     self.store.set_state("last_uid", str(uid))
                     print(f"mail uid {uid}: {outcome}", flush=True)
+                self.purge(box)
+                q = box.quota()
+                self.store.set_state("quota", f"{q[0]} {q[1]}" if q else "")
                 self.store.set_state("last_fetch", str(time.time()))
                 self.store.set_state("last_error", "")
             # Das Modell braucht Zeit: erst nach dem Postfach, ohne offene Verbindung
@@ -120,15 +137,32 @@ class Worker:
             outcome = f"neue Konversation {cid}, Vorgang {number or 'noch nicht'}"
             if number:
                 outcome += self.acknowledge(self.store.conversation(cid), m, box)
-        self.after(box, uid)
+        if self.after(box, uid) and self.cfg.after == "delete":
+            self.store.update_message(mid, server="warten")
         self.store.mark_seen(key, outcome)
         return outcome
 
     def after(self, box, uid):
-        if self.cfg.after == "move":
-            box.archive(uid)
+        if self.cfg.after in ("move", "delete"):
+            return box.archive(uid)
         elif self.cfg.after == "seen":
             box.mark_seen(uid)
+
+    def purge(self, box):
+        """Auf dem Server löschen, was in einer Sicherung liegt (RFC-0076 D2). Nur Mails, die
+        seit dem Einschalten abgeholt wurden, hier unverändert liegen und vor dem Beginn der
+        letzten Sicherung gespeichert waren. Meldet die Plattform keine, geschieht nichts."""
+        if self.cfg.after != "delete":
+            return 0
+        until, n = watch.covered_until(self.store.dir), 0
+        for m in self.store.select_messages("server='warten' AND at<?", (until,))[:self.PURGE_LIMIT]:
+            res = (box.delete_archived(m["message_id"], m["sha256"]) if self.store.raw_ok(m["sha256"])
+                   else "die Rohmail fehlt hier oder ist verändert")
+            state = res if res in ("geloescht", "fehlt") else "bleibt"
+            self.store.update_message(m["id"], server=state, server_hint="" if state == res else res)
+            n += state == "geloescht"
+            print(f"auf dem Server: Mail {m['id']} {res}", flush=True)
+        return n
 
     # ------------------------------------------------------------- Vorgang
     def case_body(self, conv, m):
@@ -181,8 +215,8 @@ class Worker:
 
     def answer_entry(self, m):
         head = ("**Eingangsbestätigung** automatisch gesendet" if m.get("kind") == "ack"
-                else f"**{'Rückfrage' if m.get('kind') == 'question' else 'Antwort'} an den Absender** "
-                     f"gesendet von {m.get('by_name') or '—'}")
+                else f"**{KINDS.get(m.get('kind'), 'Antwort')} an den Absender** "
+                     + ("automatisch gesendet" if m.get("auto") else f"gesendet von {m.get('by_name') or '—'}"))
         return head + "\n\n" + mail.quote_for_case({"text": m.get("text") or ""})
 
     def note_reply(self, conv, m, mid=None):
@@ -301,8 +335,28 @@ class Worker:
                 self.forward(conv)
             for conv in self.store.select("done=0 AND id IN (SELECT conv_id FROM children WHERE number<>'')"):
                 self.poll(conv)
+            self.remind()
             for conv in self.store.select("draft_due<>''"):
                 self.make_draft(conv)
+
+    def overdue_at(self, conv, msgs=None):
+        """Wann die Zusage an den Absender ablief oder abläuft; None, wenn niemand auf uns wartet."""
+        chosen = self.cfg.chosen(conv)
+        if not self.cfg.promise_days or conv["done"] or chosen and not any(c["answer"] for c in chosen):
+            return None
+        base = watch.owed_since(self.store.messages(conv["id"]) if msgs is None else msgs)
+        return watch.deadline(base, self.cfg.promise_days) if base else None
+
+    def remind(self, now=None):
+        """§4: arbeiten die Bereiche länger als zugesagt, ein Zwischenstand, höchstens einer je
+        Frist (jeder gesendete verlängert die Zusage)."""
+        for conv in self.store.select("done=0 AND draft_due='' AND number<>''"):
+            cid = conv["id"]
+            if self.store.draft(cid) or not self.open_children(cid) or self.store.questions(cid, "offen", "gesendet"):
+                continue
+            due = self.overdue_at(conv)
+            if due and due < (now or time.time()):
+                self.store.update(cid, draft_due="zwischenstand")
 
     def start_children(self, conv):
         """§4 Schritt 5: je Kategorie mit Bereich ein Kind-Vorgang; je Kategorie höchstens
@@ -442,7 +496,7 @@ class Worker:
         """§4 Schritte 6 und 8: der Entwurf. Den Entwurf eines Menschen überschreibt er nie."""
         cid, due = conv["id"], conv["draft_due"]
         d = self.store.draft(cid)
-        what = "eine Rückfrage" if due == "frage" else "alle Ergebnisse"
+        what = {"frage": "eine Rückfrage", "antwort": "alle Ergebnisse"}.get(due, "eine überschrittene Zusage")
         if d and d["source"] == "person" and (d["text"] or "").strip():
             self.store.update(cid, draft_due="", draft_hint=f"Es gibt {what} aus den Bereichen; Ihr Entwurf blieb unverändert.")
             return
@@ -454,11 +508,15 @@ class Worker:
             return
         qs = [q["text"] for q in self.store.questions(cid, "offen")]
         res = [{"category": k["category"], "outcome": k["outcome"], "text": k["result"]} for k in self.results(cid)]
-        if not (qs if due == "frage" else res):
+        if not {"frage": qs, "antwort": res}.get(due, self.open_children(cid)):
             self.store.update(cid, draft_due="")
             return
         name, sign = conv["partner_name"] or "", self.cfg.from_name
-        text = answering.question_mail(qs, name, sign) if due == "frage" else answering.answer_mail(res, name, sign)
+        if due == "zwischenstand":
+            last = next(m for m in reversed(msgs) if m["direction"] == "in")
+            text = answering.interim_mail(time.strftime("%d.%m.", time.localtime(last["at"])), name, sign)
+        else:
+            text = answering.question_mail(qs, name, sign) if due == "frage" else answering.answer_mail(res, name, sign)
         hint = answering.check(text, conv["number"])
         with self.lock:
             now, d2 = self.store.conversation(cid), self.store.draft(cid)
@@ -466,12 +524,70 @@ class Worker:
                 return   # inzwischen gesendet, beantwortet oder von Hand geschrieben
             self.store.save_draft(cid, text, "Konversationen", kind=due, source="app")
             self.store.update(cid, draft_due="", draft_hint=hint)
-        print(f"Entwurf ({due}) zu {conv['number']}", flush=True)
+            print(f"Entwurf ({due}) zu {conv['number']}", flush=True)
+            if self.cfg.auto:
+                self.auto_send(cid, due)
+
+    # ------------------------------------------------------------- Automatisch senden (Stufe 4)
+    def auto_block(self, conv):
+        """Warum diese Mail doch auf einen Menschen wartet ('' = sie darf hinaus)."""
+        paused = self.store.get_state("auto_paused")
+        if paused:
+            return "das automatische Senden ist nach einer Beanstandung angehalten"
+        if conv["draft_hint"]:
+            return "der Entwurf hat einen Hinweis"
+        if conv["partner"] in self.cfg.addresses or conv["partner"] == self.cfg.from_addr.lower():
+            return "der Absender ist die eigene Adresse"
+        today = time.strftime("%Y-%m-%d")
+        if any(m["auto"] and time.strftime("%Y-%m-%d", time.localtime(m["at"])) == today
+               for m in self.store.messages(conv["id"])):
+            return "heute ging in diesem Vorgang schon eine Mail automatisch hinaus"   # §9
+        return ""
+
+    def auto_send(self, cid, due):
+        """Der Entwurf der App geht ohne einen Menschen hinaus; eine Stichprobe prüft einer nach."""
+        why = self.auto_block(self.store.conversation(cid))
+        if not why:
+            try:
+                qs = {q["id"] for q in self.store.questions(cid, "offen")}
+                _, _, hint = self.send_draft(cid, "automatisch", qs, close=due == "antwort", auto=True)
+                if hint:
+                    self.store.update(cid, draft_hint=hint)
+                return
+            except Exception as e:  # noqa: BLE001 -- nicht wiederholen: vielleicht ging sie hinaus
+                why = f"das Senden schlug fehl ({type(e).__name__}); bitte prüfen, ob die Mail hinausging"
+        old = self.store.conversation(cid)["draft_hint"]
+        self.store.update(cid, draft_hint=f"{old} Nicht automatisch gesendet: {why}.".strip())
+
+    def draw(self):
+        """Kommt diese automatische Mail in die Stichprobe (§6, RFC-0134)?"""
+        n = len(self.store.select_messages("auto=1"))
+        return n < self.REVIEW_ALWAYS or random.random() * 100 < self.cfg.review
+
+    def judge(self, mid, good, text, by_name):
+        """Nachprüfung einer automatischen Mail. Eine Beanstandung hält die Automatik an, bis ein
+        Mensch sie wieder einschaltet."""
+        text = (text or "").strip()
+        with self.lock:
+            m = next(iter(self.store.select_messages("id=? AND review='offen'", (mid,))), None)
+            if not m:
+                raise ValueError("Diese Mail wartet nicht auf eine Nachprüfung.")
+            if not good and not text:
+                raise ValueError("Bitte schreiben, was falsch war.")
+            self.store.update_message(mid, review="ok" if good else "beanstandet", review_by=by_name, review_text=text)
+            if not good:
+                self.store.set_state("auto_paused", f"{time.strftime('%d.%m.%Y %H:%M')} durch {by_name}: {text[:300]}")
+            conv = self.store.conversation(m["conv_id"])
+            if conv["number"]:
+                self.note(conv, f"**Automatische Mail nachgeprüft** von {by_name}: "
+                          + ("in Ordnung." if good else "beanstandet.") + (f"\n\n{text}" if text else ""), by_name)
 
     def redraft(self, cid):
         """Eine Person verwirft den Entwurf und lässt ihn neu aus den Texten der Bereiche bauen."""
         with self.lock:
-            due = "frage" if self.store.questions(cid, "offen") else "antwort" if self.results(cid) else ""
+            old = self.store.draft(cid)
+            due = ("frage" if self.store.questions(cid, "offen") else "antwort" if self.results(cid)
+                   else "zwischenstand" if old and old["kind"] == "zwischenstand" else "")
             if not due:
                 raise ValueError("Es gibt noch keine Rückfrage und kein Ergebnis aus den Bereichen.")
             self.store.drop_draft(cid)
@@ -548,12 +664,15 @@ class Worker:
             "references": (msg.get("References") or "").split(), "subject": msg["Subject"],
             "from_addr": self.cfg.from_addr, "from_name": self.cfg.from_name,
             "to": [conv["partner"]], "date": msg["Date"], "text": text}, kind=kind, by_name=by_name)
-        if conv["number"] and self.note(conv, self.answer_entry({"kind": kind, "by_name": by_name, "text": text}),
+        if auto and kind != "ack":
+            pick = self.draw()
+            self.store.update_message(mid, auto=1, review="offen" if pick else "")
+        if conv["number"] and self.note(conv, self.answer_entry({"kind": kind, "by_name": by_name, "text": text, "auto": auto}),
                                         "Konversationen"):
             self.store.mark_message_noted(mid)
         return msg["Message-ID"], sent_copy
 
-    def send_draft(self, cid, by_name, question_ids=(), close=False):
+    def send_draft(self, cid, by_name, question_ids=(), close=False, auto=False):
         """`question_ids`: die Rückfragen, die die Person auf der Seite sah und hier stellt.
         `close`: danach den Vorgang schließen; Rückgabe (Message-ID, Kopie, Hinweis)."""
         conv = self.store.conversation(cid)
@@ -565,7 +684,7 @@ class Worker:
             if close and self.open_children(cid):
                 raise ValueError("Es sind noch Kind-Vorgänge offen.")
             mid, copy = self.send(conv, d["text"].strip() + "\n", by_name=by_name,
-                                  kind="question" if asks else "answer")
+                                  kind=DRAFT_KINDS.get(d["kind"], "answer"), auto=auto)
             self.store.drop_draft(cid)
             self.store.update(cid, draft_hint="")
             if asks:
@@ -574,7 +693,7 @@ class Worker:
                         self.store.set_question(q["id"], state="gesendet")
                 if self.store.questions(cid, "offen"):   # kam dazu, während die Seite offen war
                     self.store.update(cid, draft_due="frage")
-            hint = self.close_case(conv, by_name) if close and not asks else ""
+            hint = self.close_case(conv, by_name) if close and d["kind"] == "antwort" else ""
         return mid, copy, hint
 
     def open_children(self, cid):
