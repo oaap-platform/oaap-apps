@@ -49,6 +49,7 @@ from datetime import datetime, timedelta, timezone
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from urllib.parse import parse_qsl, quote, unquote_plus
 
+from httpbody import BodyGuard
 import appframe as af
 import argcheck
 import assistants as arules
@@ -67,7 +68,7 @@ from gwcore import report as greport
 from gwcore.vault import Vault, VaultError
 from authz_client import Authz
 
-VERSION = "0.57.0"
+VERSION = "0.57.1"
 PORT = 8000
 
 DATA_DIR = os.environ.get("MCPGW_DATA_DIR", "/data")
@@ -3334,7 +3335,7 @@ class Refusal(Exception):
         self.kind, self.name, self.reason, self.code, self.text = kind, name, reason, code, text
 
 
-class Handler(BaseHTTPRequestHandler):
+class Handler(BodyGuard, BaseHTTPRequestHandler):
     protocol_version = "HTTP/1.1"
     server_version = "oaap-mcp-gateway/" + VERSION
     asked = ""          # die Ampel des Gesprächs dieser Anfrage (RFC-0101), sonst ''

@@ -28,7 +28,7 @@ app:
   # Muss bei JEDEM Deployment steigen (1.2.3). Unveränderte Version =
   # harte Ablehnung. Einzige Ausnahme: das erneute Anmelden desselben
   # Pakets, nachdem ein Mensch den erweiterten Rahmen bestätigt hat.
-  version: 0.5.0
+  version: 0.5.1
   # native = Quellcode, die Plattform baut das Image auf dem Zielknoten
   # (also auf amd64 UND arm64 — keine architekturgebundenen Basisimages).
   type: native

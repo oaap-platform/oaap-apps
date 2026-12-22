@@ -35,7 +35,7 @@ import appframe as af
 import fleet
 import mcpdoor
 
-VERSION = "1.2.3"
+VERSION = "1.2.4"
 APP_NAME = "Flotte"
 PORT = 8000
 
@@ -362,6 +362,9 @@ def node_page(name, params):
         facts.append(("Neustart geplant", esc(fmt_time(r["reboot_plan"]))))
     if r["advisories_open"] is not None:
         facts.append(("Offene Sicherheitsmeldungen", esc(str(r["advisories_open"]))))
+    ports = fleet.APP_PORTS_LABELS.get(r["app_ports"], fleet.APP_PORTS_LABELS["unknown"])
+    facts.append(("App-Ports 8100-8199",
+                  af.badge(ports, "warn") if r["app_ports"] == "internet" else esc(ports)))
     body.append(af.card("Überblick", af.facts(facts)))
 
     if r["instances"]:
@@ -445,6 +448,7 @@ def _mcp_node(args, who):
             "os": r["os"], "profiles": r["profiles"], "address": r["address"],
             "attention": fleet.fleet_attention([r]),
             "reboot_required": r["reboot_required"], "advisories_open": r["advisories_open"],
+            "app_ports": r["app_ports"] or "unknown",
             "instances": [_inst_brief(i) for i in r["instances"]]}
 
 

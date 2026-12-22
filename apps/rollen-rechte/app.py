@@ -44,9 +44,10 @@ from urllib.parse import parse_qs, quote, urlparse
 
 import appframe as af
 import door
+from httpbody import BodyGuard
 import mcpdoor
 
-VERSION = "0.5.0"
+VERSION = "0.5.1"
 PORT = 8000
 
 esc = html.escape
@@ -878,7 +879,7 @@ def safe_back(path):
     return (p.path or "/") + ("?" + p.query if p.query else "")
 
 
-class Handler(BaseHTTPRequestHandler):
+class Handler(BodyGuard, BaseHTTPRequestHandler):
     protocol_version = "HTTP/1.1"
     server_version = "oaap-rollen-rechte/" + VERSION
 

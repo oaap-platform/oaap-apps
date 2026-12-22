@@ -12,6 +12,7 @@ RUN useradd --uid 10001 --create-home --shell /usr/sbin/nologin bestand
 WORKDIR /srv
 # ACHTUNG: Jedes neue Modul muss hier stehen.
 COPY app.py stock.py twinv1.py /srv/
+COPY httpbody/ /srv/httpbody/
 COPY appframe/ /srv/appframe/
 COPY mcpdoor/ /srv/mcpdoor/
 

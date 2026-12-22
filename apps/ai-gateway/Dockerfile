@@ -28,6 +28,7 @@ COPY templates/ /srv/templates/
 # oaap-apps/lib/gwcore — geändert wird dort, check-shared.py gleicht ab.
 COPY gwcore/ /srv/gwcore/
 # Rahmen und MCP-Tür der Plattform-Apps (RFC-0118). Kopien aus oaap-apps/lib.
+COPY httpbody/ /srv/httpbody/
 COPY appframe/ /srv/appframe/
 COPY mcpdoor/ /srv/mcpdoor/
 

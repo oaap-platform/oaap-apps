@@ -608,32 +608,32 @@ with urllib.request.urlopen(req) as r:
     zip_bytes, zip_headers = r.read(), dict(r.headers)
 ok("das Starter-Paket kommt als ZIP zum Herunterladen",
    zip_headers.get("Content-Type") == "application/zip"
-   and 'filename="oaap-starter-0.5.0.zip"' in zip_headers.get("Content-Disposition", ""))
+   and 'filename="oaap-starter-0.5.1.zip"' in zip_headers.get("Content-Disposition", ""))
 zf = zipfile.ZipFile(io.BytesIO(zip_bytes))
 ok("mit Manifest, Dockerfile und App darin",
-   {"oaap-starter-0.5.0/oaap-app.yaml", "oaap-starter-0.5.0/Dockerfile",
-    "oaap-starter-0.5.0/app.py"}
+   {"oaap-starter-0.5.1/oaap-app.yaml", "oaap-starter-0.5.1/Dockerfile",
+    "oaap-starter-0.5.1/app.py"}
    <= set(zf.namelist()))
 ok("sein Manifest ist das echte, nicht eine Beschreibung davon",
-   b"id: starter" in zf.read("oaap-starter-0.5.0/oaap-app.yaml"))
+   b"id: starter" in zf.read("oaap-starter-0.5.1/oaap-app.yaml"))
 ok("0.5.1: alles liegt in genau einem Ordner mit der Starter-Version",
-   {n.split("/")[0] for n in zf.namelist()} == {"oaap-starter-0.5.0"})
+   {n.split("/")[0] for n in zf.namelist()} == {"oaap-starter-0.5.1"})
 ok("0.5.1: das Briefing nennt den Dateinamen mit Version",
-   "`oaap-starter-0.5.0.zip`" in b)
+   "`oaap-starter-0.5.1.zip`" in b)
 ok("0.9.1: das Starter-Manifest ist Format 0.25 mit care",
-   b'oaap_manifest: "0.25"' in zf.read("oaap-starter-0.5.0/oaap-app.yaml")
-   and b"rebuild: self" in zf.read("oaap-starter-0.5.0/oaap-app.yaml"))
+   b'oaap_manifest: "0.25"' in zf.read("oaap-starter-0.5.1/oaap-app.yaml")
+   and b"rebuild: self" in zf.read("oaap-starter-0.5.1/oaap-app.yaml"))
 ok("0.5.0: das Starter-Dockerfile spielt Debians Korrekturen ein",
-   b"apt-get -y upgrade" in zf.read("oaap-starter-0.5.0/Dockerfile"))
+   b"apt-get -y upgrade" in zf.read("oaap-starter-0.5.1/Dockerfile"))
 ok("0.5.0: die Starter-App hängt Daten an X-OAAP-User-Id",
-   b'"X-OAAP-User-Id"' in zf.read("oaap-starter-0.5.0/app.py"))
+   b'"X-OAAP-User-Id"' in zf.read("oaap-starter-0.5.1/app.py"))
 
 ok("0.9.1: die Starter-App setzt eine CSP mit 'self' für Kit und Rahmenskript",
-   b"style-src 'self'" in zf.read("oaap-starter-0.5.0/app.py")
-   and b"script-src 'self'" in zf.read("oaap-starter-0.5.0/app.py"))
+   b"style-src 'self'" in zf.read("oaap-starter-0.5.1/app.py")
+   and b"script-src 'self'" in zf.read("oaap-starter-0.5.1/app.py"))
 ok("0.9.1: das Starter-Manifest zeigt Kurzlinks und open auskommentiert",
-   b"# shortlinks:" in zf.read("oaap-starter-0.5.0/oaap-app.yaml")
-   and b"# open:" in zf.read("oaap-starter-0.5.0/oaap-app.yaml"))
+   b"# shortlinks:" in zf.read("oaap-starter-0.5.1/oaap-app.yaml")
+   and b"# open:" in zf.read("oaap-starter-0.5.1/oaap-app.yaml"))
 
 st, b, hdr = call("GET", f"/vorhaben/{PID}/briefing", USER)
 csp = hdr.get("Content-Security-Policy", "")

@@ -32,6 +32,7 @@ COPY gwcore/ /srv/gwcore/
 # aus lib/assistants, fachliche Berechtigungen über den Referenz-Client der Plattform.
 COPY assistants/ /srv/assistants/
 # 0.40.0 (RFC-0118): der Rahmen der Seiten -- eine Kopie von oaap-apps/lib/appframe.
+COPY httpbody/ /srv/httpbody/
 COPY appframe/ /srv/appframe/
 
 USER 10001

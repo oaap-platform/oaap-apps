@@ -410,3 +410,9 @@ python3 test_pages.py   # das Studio am Stück, gegen einen Papierknoten
 `test_pages.py` startet den echten Handler und eine Gegenstelle, die
 denselben Ablauf spricht wie die Plattform — Formular, Upload im Fluss,
 Prüfung, drei Phasen, Ergebnisseite.
+
+### Verbindungen je Anfrage (0.9.2)
+
+Studio nutzt `lib/httpbody` wie alle Apps mit HTTP/1.1. **Starter-Paket
+0.5.1:** ohne `protocol_version = "HTTP/1.1"`, die Verbindung schließt nach
+jeder Antwort. Wer Apps aus einem älteren Starter gebaut hat, übernimmt das.

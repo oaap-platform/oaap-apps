@@ -18,6 +18,7 @@ RUN apt-get update && apt-get install -y --no-install-recommends \
 WORKDIR /srv
 # ACHTUNG: Jedes neue Modul muss hier stehen (einzeln aufgezählt).
 COPY app.py vpnconf.py /srv/
+COPY httpbody/ /srv/httpbody/
 COPY appframe/ /srv/appframe/
 COPY mcpdoor/ /srv/mcpdoor/
 

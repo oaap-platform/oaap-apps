@@ -13,6 +13,7 @@ WORKDIR /srv
 # Jedes neue Modul muss hier stehen (einzeln aufgezählt, nicht COPY .).
 COPY app.py oaap_adapter.py /srv/
 COPY odata_mcp/ /srv/odata_mcp/
+COPY httpbody/ /srv/httpbody/
 COPY appframe/ /srv/appframe/
 
 USER 10001

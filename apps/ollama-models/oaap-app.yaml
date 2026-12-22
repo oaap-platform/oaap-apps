@@ -3,7 +3,7 @@ oaap_manifest: "0.18"
 app:
   id: ollama-models
   name: Ollama-Modelle
-  version: 0.2.0
+  version: 0.2.1
   type: native
   class: frontend
   description: "Die Betriebsoberfläche zu Ollama: welche Modelle liegen da, was ist gerade geladen, Modelle holen und löschen — und die Zeilen für den Anschluss ans KI-Gateway"

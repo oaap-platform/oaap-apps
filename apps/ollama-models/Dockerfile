@@ -19,6 +19,7 @@ WORKDIR /srv
 # ACHTUNG: Jedes neue Modul muss hier stehen, sonst startet der Container
 # nicht (die Dateien werden einzeln aufgezählt, nicht per COPY . kopiert).
 COPY app.py ollama.py /srv/
+COPY httpbody/ /srv/httpbody/
 COPY appframe/ /srv/appframe/
 COPY mcpdoor/ /srv/mcpdoor/
 

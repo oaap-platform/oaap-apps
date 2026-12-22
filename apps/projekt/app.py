@@ -28,12 +28,13 @@ from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from urllib.parse import parse_qs, unquote_plus, urlparse
 
 import appframe as af
+from httpbody import BodyGuard
 import mcpdoor
 import twin
 
 APP_NAME = "Projekte"
 APP_ID = "projekt"
-VERSION = "0.3.2"
+VERSION = "0.3.3"
 PORT = 8000
 
 DATA_DIR = os.environ.get("PROJEKT_DATA_DIR", "/data")
@@ -322,7 +323,7 @@ door.prompt("projekt_kunde", "Projekte eines Kunden",
 
 # --------------------------------------------------------------- HTTP
 
-class Handler(BaseHTTPRequestHandler):
+class Handler(BodyGuard, BaseHTTPRequestHandler):
     protocol_version = "HTTP/1.1"
     server_version = "oaap-projekt/" + VERSION
 

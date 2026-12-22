@@ -39,12 +39,13 @@ import urllib.parse
 from datetime import datetime, timedelta, timezone
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 
+from httpbody import BodyGuard
 import mcpdoor
 import qr
 import store
 import ui
 
-VERSION = "0.10.0"
+VERSION = "0.10.1"
 PORT = 8000
 
 DATA_DIR = os.environ.get("WEGWEISER_DATA_DIR", "/data")
@@ -519,7 +520,7 @@ class ApiError(Exception):
 
 # ----------------------------------------------------------------- Server
 
-class Handler(BaseHTTPRequestHandler):
+class Handler(BodyGuard, BaseHTTPRequestHandler):
     protocol_version = "HTTP/1.1"
     server_version = "oaap-wegweiser/" + VERSION
 

@@ -33,6 +33,7 @@ WORKDIR /srv
 COPY app.py pkg.py deployer.py multipart.py fleet.py helpdocs.py /srv/
 # RFC-0118: Rahmen und MCP-Tür (Kopien aus lib/), die Hilfe aus docs/
 # (dieselben Dateien wie `docs:` im Manifest, auch unter /hilfe).
+COPY httpbody/ /srv/httpbody/
 COPY appframe/ /srv/appframe/
 COPY mcpdoor/ /srv/mcpdoor/
 COPY docs/ /srv/docs/

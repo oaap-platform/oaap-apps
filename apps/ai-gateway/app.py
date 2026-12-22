@@ -62,13 +62,14 @@ import supply
 import vault
 
 import appframe as af
+from httpbody import BodyGuard
 import mcpdoor
 import ollamadoor
 import ollamaprobe
 import parallel
 import points
 
-VERSION = "0.20.1"
+VERSION = "0.20.2"
 PORT = 8000
 
 DATA_DIR = os.environ.get("AIGW_DATA_DIR", "/data")
@@ -2768,7 +2769,7 @@ door.prompt("ai_gateway_modell_empfehlen", "Modellnamen empfehlen",
             arguments=("aufgabe",))
 
 
-class Handler(BaseHTTPRequestHandler):
+class Handler(BodyGuard, BaseHTTPRequestHandler):
     protocol_version = "HTTP/1.1"
     server_version = "oaap-ai-gateway/" + VERSION
     asked = ""          # die Ampel des Gesprächs dieser Anfrage (RFC-0101), sonst ''

@@ -42,6 +42,7 @@ import threading
 import time
 
 import appframe as af
+from httpbody import BodyGuard
 import mcpdoor
 import vpnconf
 
@@ -52,7 +53,7 @@ IDENTITY_PREFIX = "x-oaap-"
 HOP = {"connection", "keep-alive", "proxy-authenticate", "proxy-authorization",
        "te", "trailer", "trailers", "transfer-encoding", "upgrade", "host",
        "x-forwarded-for", "x-forwarded-proto", "x-forwarded-host", "forwarded"}
-VERSION = "0.3.0"
+VERSION = "0.3.1"
 APP_NAME = "VPN-Client"
 
 try:
@@ -298,7 +299,7 @@ def link_answer():
 
 
 # ---------------------------------------------------------------- HTTP
-class Handler(http.server.BaseHTTPRequestHandler):
+class Handler(BodyGuard, http.server.BaseHTTPRequestHandler):
     protocol_version = "HTTP/1.1"
     server_version = "oaap-vpn-client/" + VERSION
 

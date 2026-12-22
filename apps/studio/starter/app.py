@@ -40,7 +40,7 @@ import sys
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from urllib.parse import urlparse
 
-VERSION = "0.5.0"
+VERSION = "0.5.1"
 APP_NAME = "Starter"   # derselbe Name wie app.name im Manifest
 CSP = ("default-src 'none'; style-src 'self' 'unsafe-inline'; script-src 'self'; "
        "img-src 'self' data:; connect-src 'self'; form-action 'self'; base-uri 'none'; "
@@ -168,7 +168,10 @@ def esc(value):
 
 class Handler(BaseHTTPRequestHandler):
     server_version = "oaap-starter/" + VERSION
-    protocol_version = "HTTP/1.1"
+    # Bewusst KEIN protocol_version = "HTTP/1.1": so schließt der Server die
+    # Verbindung nach jeder Antwort. Mit HTTP/1.1 bliebe sie offen, und dann
+    # muss jede Antwort vorher den ganzen Anfrage-Rumpf gelesen haben, auch
+    # eine Ablehnung -- sonst gilt der Rest als nächste Anfrage.
 
     def log_message(self, fmt, *args):        # Regel 5: stdout, sonst nichts
         sys.stdout.write("%s - %s\n" % (self.address_string(), fmt % args))

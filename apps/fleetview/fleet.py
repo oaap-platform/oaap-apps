@@ -54,6 +54,18 @@ ATTENTION_LABELS = {
     "connector_down": "Konnektor getrennt",
     "tunnel_down": "Tunnel getrennt",
     "gateway_mptcp": "Gateway ohne MPTCP",
+    # oaap.fleet.status 0.13
+    "app_ports_public": "App-Ports aus dem Internet erreichbar",
+}
+
+# Wie weit die App-Ports 8100-8199 reichen (oaap.fleet.status 0.13). Ein
+# Knoten mit älterer Plattform meldet nichts: das ist unbekannt, nie "zu".
+APP_PORTS_LABELS = {
+    "closed": "von außen geschlossen",
+    "lan": "im lokalen Netz erreichbar",
+    "internet": "aus dem Internet erreichbar",
+    "unknown": "nicht feststellbar",
+    "": "unbekannt (der Knoten meldet es noch nicht)",
 }
 
 LIVENESS_REASON = {
@@ -212,6 +224,7 @@ def node_rows(nodes, instances):
             "reboot_required": attr(o, "oaap.hostcare", "rebootRequired", None),
             "reboot_plan": attr(o, "oaap.hostcare", "rebootPlanAt"),
             "advisories_open": attr(o, "oaap.hostcare", "advisoriesOpen", None),
+            "app_ports": attr(o, "oaap.hostcare", "appPorts") or "",
             "instances": live,
             "removed_instances": [i for i in insts if i["state"] == "removed"],
             "inst_total": len(live),

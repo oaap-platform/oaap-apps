@@ -237,7 +237,7 @@ check("keine Knotenliste, keine Schlüssel mehr",
       "FLEETVIEW_NODES" not in man and "FLEETVIEW_KEYS" not in man)
 appsrc = open(os.path.join(here, "app.py"), encoding="utf-8").read()
 check("Version in app.py und Manifest gleich",
-      'VERSION = "1.2.3"' in appsrc and "version: 1.2.3" in man)
+      'VERSION = "1.2.4"' in appsrc and "version: 1.2.4" in man)
 check("Name im Manifest ohne OAAP: Flotte", "name: Flotte" in man and "OAAP FleetView" not in man)
 
 print("\n-- Seiten im Rahmen, Listen, MCP-Tür (1.1.0)")
@@ -271,6 +271,34 @@ check("Blättern ab 50: 1–50 von 120, Weitere 50", "1–50 von 120" in h and "
 h2 = app.instances_page({"offset": ["100"]})
 check("... dritte Seite zeigt i100 bis i119", ">i100<" in h2 and ">i119<" in h2 and ">i099<" not in h2)
 app._state = fleet.read_fleet("http://gw/twin", SECRET, None, fetch=good, now=NOW)
+print("\n-- App-Ports (oaap.fleet.status 0.13)")
+def _ports(value):
+    n = node("p1", version="0.1.538" if value is None else "0.1.539",
+             attention=[("app_ports_public", "8100-8199 bound on 8.8.8.8")] if value == "internet" else [])
+    if value is not None:
+        n["groups"]["oaap.hostcare"] = g({"appPorts": value})
+    with app._lock:
+        keep = dict(app._state)
+        app._state.update({"nodes": [n], "instances": []})
+    try:
+        return app.node_page("p1", {}), app.overview({}), app._mcp_node({"name": "p1"}, {"roles": ["admin"]})
+    finally:
+        with app._lock:
+            app._state.clear()
+            app._state.update(keep)
+
+
+for _v, _w in (("closed", "von außen geschlossen"), ("lan", "im lokalen Netz erreichbar"),
+               ("unknown", "nicht feststellbar"), (None, "unbekannt")):
+    _n, _o, _m = _ports(_v)
+    check(f"{_v}: „{_w}“ auf der Knotenseite, kein Hinweis", _w in _n and "App-Ports" not in _o)
+check("ein älterer Knoten gilt nicht als geschlossen",
+      "von außen geschlossen" not in _n and _m["app_ports"] == "unknown", _m["app_ports"])
+_n, _o, _m = _ports("internet")
+check("aus dem Internet erreichbar: schon auf der Übersicht der Zentrale zu sehen",
+      "Braucht einen Menschen" in _o and "App-Ports aus dem Internet erreichbar" in _o and "8.8.8.8" in _o)
+check("... und auf der Knotenseite als Warnung", 'oaap-badge warn">aus dem Internet' in _n)
+
 h = app.node_page("oaap-demo", {})
 check("Objektseite: zurück zur Liste, Objekt für Fragen", 'class="oaap-back"' in h
       and 'data-oaap-object="FleetNode:oaap-demo"' in h)

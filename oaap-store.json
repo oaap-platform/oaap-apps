@@ -9,7 +9,7 @@
       "id": "fleetview",
       "name": "Flotte",
       "type": "native",
-      "version": "1.2.3",
+      "version": "1.2.4",
       "released": "2026-11-22",
       "package": {
         "git": "https://github.com/oaap-platform/oaap-apps",
@@ -58,8 +58,8 @@
       "id": "studio",
       "name": "Studio",
       "type": "native",
-      "version": "0.9.1",
-      "released": "2026-12-04",
+      "version": "0.9.2",
+      "released": "2026-12-22",
       "package": {
         "git": "https://github.com/oaap-platform/oaap-apps",
         "path": "apps/studio"
@@ -211,8 +211,8 @@
       "id": "ai-gateway",
       "name": "KI-Gateway",
       "type": "native",
-      "version": "0.20.1",
-      "released": "2026-12-19",
+      "version": "0.20.2",
+      "released": "2026-12-22",
       "package": {
         "git": "https://github.com/oaap-platform/oaap-apps",
         "path": "apps/ai-gateway"
@@ -264,8 +264,8 @@
       "id": "mcp-gateway",
       "name": "MCP-Gateway",
       "type": "native",
-      "version": "0.57.0",
-      "released": "2026-12-17",
+      "version": "0.57.1",
+      "released": "2026-12-22",
       "package": {
         "git": "https://github.com/oaap-platform/oaap-apps",
         "path": "apps/mcp-gateway"
@@ -418,8 +418,8 @@
       "id": "ollama-models",
       "name": "Ollama-Modelle",
       "type": "native",
-      "version": "0.2.0",
-      "released": "2026-11-11",
+      "version": "0.2.1",
+      "released": "2026-12-22",
       "package": {
         "git": "https://github.com/oaap-platform/oaap-apps",
         "path": "apps/ollama-models"
@@ -608,8 +608,8 @@
       "id": "wegweiser",
       "name": "Wegweiser",
       "type": "native",
-      "version": "0.10.0",
-      "released": "2026-12-04",
+      "version": "0.10.1",
+      "released": "2026-12-22",
       "package": {
         "git": "https://github.com/oaap-platform/oaap-apps",
         "path": "apps/wegweiser"
@@ -746,8 +746,8 @@
       "id": "vpn-client",
       "name": "VPN-Client",
       "type": "native",
-      "version": "0.3.0",
-      "released": "2026-11-15",
+      "version": "0.3.1",
+      "released": "2026-12-22",
       "package": {
         "git": "https://github.com/oaap-platform/oaap-apps",
         "path": "apps/vpn-client"
@@ -784,8 +784,8 @@
       "id": "rollen-rechte",
       "name": "Rollen & Rechte",
       "type": "native",
-      "version": "0.5.0",
-      "released": "2026-12-05",
+      "version": "0.5.1",
+      "released": "2026-12-22",
       "package": {
         "git": "https://github.com/oaap-platform/oaap-apps",
         "path": "apps/rollen-rechte"
@@ -827,8 +827,8 @@
       "id": "partnerverwaltung",
       "name": "Partnerverwaltung",
       "type": "native",
-      "version": "0.3.2",
-      "released": "2026-11-22",
+      "version": "0.3.3",
+      "released": "2026-12-22",
       "package": {
         "git": "https://github.com/oaap-platform/oaap-apps",
         "path": "apps/partnerverwaltung"
@@ -870,8 +870,8 @@
       "id": "mitarbeiterverwaltung",
       "name": "Mitarbeiterverwaltung",
       "type": "native",
-      "version": "0.3.2",
-      "released": "2026-11-22",
+      "version": "0.3.3",
+      "released": "2026-12-22",
       "package": {
         "git": "https://github.com/oaap-platform/oaap-apps",
         "path": "apps/mitarbeiterverwaltung"
@@ -912,8 +912,8 @@
       "id": "projekt",
       "name": "Projekte",
       "type": "native",
-      "version": "0.3.2",
-      "released": "2026-11-22",
+      "version": "0.3.3",
+      "released": "2026-12-22",
       "package": {
         "git": "https://github.com/oaap-platform/oaap-apps",
         "path": "apps/projekt"
@@ -953,8 +953,8 @@
       "id": "raci",
       "name": "Zuständigkeiten (RACI)",
       "type": "native",
-      "version": "0.3.2",
-      "released": "2026-11-22",
+      "version": "0.3.3",
+      "released": "2026-12-22",
       "package": {
         "git": "https://github.com/oaap-platform/oaap-apps",
         "path": "apps/raci"
@@ -1310,8 +1310,8 @@
       "id": "sortiment",
       "name": "Sortiment",
       "type": "native",
-      "version": "0.2.1",
-      "released": "2026-12-07",
+      "version": "0.2.2",
+      "released": "2026-12-22",
       "package": {
         "git": "https://github.com/oaap-platform/oaap-apps",
         "path": "apps/sortiment"
@@ -1352,8 +1352,8 @@
       "id": "bestand",
       "name": "Bestand",
       "type": "native",
-      "version": "0.3.1",
-      "released": "2026-12-07",
+      "version": "0.3.2",
+      "released": "2026-12-22",
       "package": {
         "git": "https://github.com/oaap-platform/oaap-apps",
         "path": "apps/bestand"
@@ -1396,8 +1396,8 @@
       "id": "odata-mcp",
       "name": "OData als MCP-Werkzeuge",
       "type": "native",
-      "version": "0.1.1",
-      "released": "2026-12-12",
+      "version": "0.1.2",
+      "released": "2026-12-22",
       "package": {
         "git": "https://github.com/oaap-platform/oaap-apps",
         "path": "apps/odata-mcp"

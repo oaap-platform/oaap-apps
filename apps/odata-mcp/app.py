@@ -18,13 +18,14 @@ import time
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from urllib.parse import parse_qs, urlparse
 
+from httpbody import BodyGuard
 import appframe as af
 import oaap_adapter as oa
 from odata_mcp import curation, fetch, mcp, tools
 
 APP_NAME = "OData als MCP-Werkzeuge"
 APP_ID = "odata-mcp"
-VERSION = "0.1.1"
+VERSION = "0.1.2"
 PORT = int(os.environ.get("PORT", "8000"))
 DATA = os.environ.get("ODATA_DATA_DIR", "/data")
 BODY_LIMIT = 4 * 1024 * 1024
@@ -311,7 +312,7 @@ def save_curation(who, form):
 
 
 # ------------------------------------------------------------------ HTTP
-class Handler(BaseHTTPRequestHandler):
+class Handler(BodyGuard, BaseHTTPRequestHandler):
     server_version = "odata-mcp"
     protocol_version = "HTTP/1.1"
 

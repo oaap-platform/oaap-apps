@@ -90,6 +90,7 @@ import appframe as af
 import deployer
 import fleet
 import helpdocs
+from httpbody import BodyGuard
 import mcpdoor
 import multipart
 import pkg
@@ -442,7 +443,7 @@ def project_tabs(p, active):
                    base + active)
 
 
-VERSION = "0.9.1"
+VERSION = "0.9.2"
 
 # Seit 0.7 (RFC-0118) lädt jede Seite Kit und Rahmenskript der Plattform
 # (/platform/theme.css, /platform/app.js) -- beide vom eigenen Namen der
@@ -2490,7 +2491,7 @@ DOOR.prompt("studio_project_status", "Stand eines Vorhabens",
             ("id",))
 
 
-class Handler(BaseHTTPRequestHandler):
+class Handler(BodyGuard, BaseHTTPRequestHandler):
     server_version = "oaap-studio/" + VERSION
     protocol_version = "HTTP/1.1"
 
