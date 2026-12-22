@@ -2616,6 +2616,22 @@ class Store:
                             {"from": p["status"], "to": "in_progress"}, internal=True)
             return dict(made, queue=queue, existing=False)
 
+    def app_cases(self, me, number=""):
+        """0.37.0: die Vorgänge, die diese App angelegt hat (nicht die Kinder), so weit die
+        Rechte sie brauchen: Bereich, Zugewiesene, Beobachter, je Beteiligte."""
+        where, args = ("reporter=? AND number=?", (me, number)) if number else ("reporter=?", (me,))
+        with self.lock:
+            rows = {r["id"]: dict(r, observers=[], involved=[]) for r in self.db.execute(
+                f"SELECT id, number, queue, assignee, status, reporter FROM cases WHERE {where}", args)}
+            sub = f"case_id IN (SELECT id FROM cases WHERE {where})"
+            for o in self.db.execute(f"SELECT case_id, queue FROM observers WHERE {sub}", args):
+                rows[o["case_id"]]["observers"].append(o["queue"])
+            for i in self.db.execute(f"SELECT case_id, uid, role FROM involved WHERE {sub}", args):
+                c = rows[i["case_id"]]
+                if i["role"] not in ("consulted", "tasked") or c["status"] not in ENDED:   # wie in get()
+                    c["involved"].append(i["uid"])
+        return list(rows.values())
+
     def app_children(self, c, me):
         """Was die App von ihren Kind-Vorgängen erfährt: Stand, offene und frühere
         Rückfragen, Ergebnis. Nur der Text, mit dem jemand den Status setzte -- keine

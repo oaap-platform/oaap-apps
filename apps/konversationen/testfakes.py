@@ -102,6 +102,15 @@ class FakeCases:
             out.update(queue_fallback=True, queue_asked=doc.get("queue"))
         return 201, out
 
+    def access(self, uid, number=""):
+        """`self.rights`: {uid: {Nummer oder '*': [Tätigkeiten]}}"""
+        self.asked = getattr(self, "asked", 0) + 1
+        if self.down:
+            return 0, {}
+        r = getattr(self, "rights", {}).get(uid, {})
+        out = {n: r.get(n, r.get("*")) for n in self.cases if n in r or "*" in r}
+        return 200, {"ok": True, "access": {n: a for n, a in out.items() if not number or n == number}}
+
     def note(self, number, body, name, reopen=False):
         if number not in self.cases or self.down:
             return (0 if self.down else 404), {}

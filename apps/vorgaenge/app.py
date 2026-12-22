@@ -73,7 +73,7 @@ from store import (ACCEPT_DAYS, BUTTON_KINDS, DEFAULT_QUEUE, ENDED, KIND_LABEL, 
                    MARK_LABEL, NEXT, OPEN, QUEUE_ID, RETENTION_MONTHS, REVIEW_REASON, REVIEW_RESULT,
                    STATUS_LABEL, SUBSTATUS, TASKS_MAX, Refused, Store, canonical)
 
-VERSION = "0.36.0"
+VERSION = "0.37.0"
 APP_ID = "vorgaenge"
 PORT = 8000
 DATA_DIR = os.environ.get("VORGAENGE_DATA_DIR", "/data")
@@ -395,6 +395,16 @@ def can_set_roles(who, c):
     """Verantwortlich und zugewiesen setzen: Zuständige des Bereichs und der
     tenant_admin -- nicht die zugewiesene Person (keine Ketten, Köder 3)."""
     return who.may("triage", c["queue"])
+
+
+def access_of(who, c):
+    """0.37.0 (RFC-0153 §8): was diese Person an diesem Vorgang darf, für die App, die ihn
+    angelegt hat. Dieselben Regeln wie auf der Seite; `work` = bearbeiten (die Zuständigen
+    des Bereichs oder die zugewiesene Person). Leer: der Vorgang ist für sie nicht da."""
+    if not handles(who, c):
+        return []
+    return (["read"] + [a for a in ("comment", "triage", "move", "close") if who.may(a, c["queue"])]
+            + (["work"] if who.may("triage", c["queue"]) or is_assignee(who, c) else []))
 
 
 def can_do_step(who, c, step=None):
@@ -1329,6 +1339,8 @@ class Handler(BaseHTTPRequestHandler):
             doc = json.loads(self.body().decode("utf-8") or "{}")
             if not isinstance(doc, dict):
                 raise Refused("JSON-Objekt erwartet.")
+            if doc.get("op") == "access":
+                return self.backend_access(doc, src)
             if doc.get("op") in ("note", "read", "child", "close"):
                 return self.backend_own_case(doc, src)
             on = doc.get("on_behalf_of") or {}
@@ -1365,6 +1377,24 @@ class Handler(BaseHTTPRequestHandler):
             out["queue_fallback"] = True
             out["queue_asked"] = asked
         return self.json(201, out)
+
+    def backend_access(self, doc, src):
+        """0.37.0 (RFC-0153 §8): `op: access` -- was darf diese Person an den Vorgängen, die
+        SIE (die App) angelegt hat? So zeigt eine App, die den Vorgang in ihrer eigenen
+        Oberfläche führt, ihn denselben Leuten, ohne eine zweite Liste von Zuständigen. Nur
+        eigene Vorgänge, nur die, die die Person sieht; über andere Bereiche sagt die Antwort
+        nichts. Ob die Person den Mandanten verwaltet, weiß diese Tür nicht (die Rolle steht
+        an der Anfrage der Person): das prüft die App selbst."""
+        uid = str(doc.get("user") or "")
+        if not UUID.fullmatch(uid):
+            raise Refused("user ist keine Benutzer-ID (RFC-0040).")
+        person = Who(uid, uid, set(), self.authz.grants(uid), self.store.memberships(uid))
+        out = {}
+        for c in self.store.app_cases(f"app:{src['instance']}", str(doc.get("number") or "").strip()[:40]):
+            may = access_of(person, c)
+            if may:
+                out[c["number"]] = may
+        return self.json(200, {"ok": True, "user": uid, "access": out})
 
     def backend_own_case(self, doc, src):
         """0.35.0 (RFC-0153 Stufe 1): eine App schreibt zu einem Vorgang, den SIE

@@ -28,6 +28,11 @@ Seit 0.5.0 (Stufe 4): Zwischenstand nach `KONV_PROMISE_DAYS` Werktagen (`Worker.
 was vor `covered_until` gespeichert war (`purge`); die Zeit schreibt die Plattform nach
 `/data/.oaap-backup.json` (Manifest 0.35 `backup.covered`, oaap.data.backup 2.10).
 
+Seit 0.6.0 (braucht Vorgänge ≥ 0.37.0) arbeiten die Zuständigen selbst in der App. Die Route
+lässt jede angemeldete Person durch, `Handler.enter` fragt je Anfrage mit `op: access`, was sie an
+den Vorgängen darf (`read`, `work`, `triage`, `close`); ohne Antwort von Vorgänge kommt nur die
+Administration herein (503). Eine fremde Konversation sieht aus wie eine unbekannte (404).
+
 | Datei | Inhalt |
 |---|---|
 | `mail.py` | zerlegen, Faden, automatische Mails, Antwort bauen – ohne Netz |
@@ -39,7 +44,7 @@ was vor `covered_until` gespeichert war (`purge`); die Zeit schreibt die Plattfo
 | `watch.py` | Zusage, Werktage, Zahlen der Auswertung, Zeit der letzten Sicherung – ohne Netz |
 | `app.py` | Oberfläche: Konversationen, Auswertung, Nachprüfung, Postfach, Umsortieren, Bereiche |
 
-Tests: `py -3 -W ignore test_konversationen.py`, ebenso `test_stufe2.py`, `test_stufe3.py` und `test_stufe4.py`
+Tests: `py -3 -W ignore test_konversationen.py`, ebenso `test_stufe2.py`, `test_stufe3.py`, `test_stufe4.py` und `test_stufe5.py`
 (Nachbildungen für IMAP, SMTP, Vorgänge und Modell in `testfakes.py`).
 
 Einrichten auf einem Knoten:

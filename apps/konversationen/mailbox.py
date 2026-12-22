@@ -269,5 +269,9 @@ class Cases:
     def close(self, number, body, name):
         return self._post({"op": "close", "number": number, "body": body, "name": name})
 
+    # 0.6.0 (Vorgänge 0.37.0): was darf diese Person an unseren Vorgängen?
+    def access(self, uid, number=""):
+        return self._post({"op": "access", "user": uid, **({"number": number} if number else {})})
+
     def read(self, number):
         return self._post({"op": "read", "number": number})

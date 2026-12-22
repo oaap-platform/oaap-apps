@@ -4,6 +4,21 @@
 jeder neuen Mail einen **Vorgang** im Eingang „Posteingang“ der App Vorgänge. So
 liegt die Arbeit dort, wo Sie auch alles andere klären.
 
+## Wer hier arbeitet
+
+Die Konversation gehört zu einem Vorgang, und der entscheidet: Wer ihn in der App Vorgänge
+**sehen** darf, liest hier mit. Wer ihn **bearbeitet**, antwortet hier auch.
+
+| Wer | darf |
+|---|---|
+| Zuständige des Bereichs „Posteingang“ | alles an seinen Konversationen: lesen, umsortieren, Entwürfe senden, Rückfragen beantworten, nachprüfen, schließen; dazu die Auswertung |
+| wem ein Vorgang zugewiesen ist | diese Konversation lesen und beantworten, nicht umsortieren oder schließen |
+| wer den Vorgang nur sieht (befragt, Leserecht) | lesen |
+| Administration des Mandanten | alles, auch die Seite **Postfach** und Konversationen, deren Vorgang noch fehlt |
+
+Zuständige trägt die Administration in der App Vorgänge unter **Bereiche** ein; es gilt
+sofort. Die Person muss die App Vorgänge vorher einmal geöffnet haben.
+
 ## Was passiert mit einer Mail
 
 1. **Abholen.** Der Mailserver meldet neue Mails sofort; zur Sicherheit schaut die
@@ -132,7 +147,8 @@ gesichert ist und warum etwas liegen blieb. Fehlt eine Sicherung, sagt die Seite
    SMTP (Port 465 oder 587), mit Benutzer und Passwort des Postfachs.
 2. App installieren und beide binden: `--as imap` und `--as smtp`.
 3. In der App Vorgänge einen Bereich mit der Kennung `posteingang` anlegen
-   (sonst landen die Vorgänge im Standardeingang – die Seite **Postfach** sagt es).
+   (sonst landen die Vorgänge im Standardeingang – die Seite **Postfach** sagt es) und die
+   Zuständigen eintragen. Der Zugang für sie braucht Vorgänge ab 0.37.0.
 4. Für den Agenten die Destination `ki` (ein KI-Gateway) binden: `--as ki`. Ohne
    sie wartet jede Mail, die keine Regel nimmt, auf einen Menschen.
 5. Kategorien und Regeln als JSON in `KONV_CATEGORIES` und `KONV_RULES`, die

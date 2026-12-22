@@ -21,6 +21,9 @@ Seit 0.5.0 (Stufe 4): Zwischenstand, wenn die Zusage abläuft; auf Wunsch geht d
 der App ohne einen Menschen hinaus, mit Stichprobe und Stopp nach einer Beanstandung;
 Übersicht, wer dran ist; Löschen auf dem Mailserver erst nach einer Sicherung.
 
+Seit 0.6.0: nicht nur die Administration. Wer den Vorgang einer Konversation in der App
+Vorgänge sehen oder bearbeiten darf, darf es auch hier; gefragt wird je Anfrage dort.
+
 Gebaut wie jede Referenz-App: kein eigener Login, ein HTTP-Port, Daten nur
 unter /data, Logs nach stdout, nur Standardbibliothek.
 """
@@ -44,7 +47,7 @@ import store as store_mod  # noqa: E402
 import watch  # noqa: E402
 import worker as worker_mod  # noqa: E402
 
-VERSION = "0.5.0"
+VERSION = "0.6.0"
 APP = "Konversationen"
 esc = html.escape
 BODY_LIMIT = 64 * 1024
@@ -163,8 +166,10 @@ class Handler(BaseHTTPRequestHandler):
 
     def page(self, title, body, status=200, active="./"):
         return self.send(status, af.page(title, body, app=APP, version=VERSION, product="konversationen",
-                                         style=STYLE, tabs=[("./", "Konversationen"), ("auswertung", "Auswertung"),
-                                               ("nachpruefung", "Nachprüfung"), ("postfach", "Postfach")],
+                                         style=STYLE, tabs=[("./", "Konversationen")] + (
+                                             [("auswertung", "Auswertung")] if self.sees_figures() else []) + (
+                                             [("nachpruefung", "Nachprüfung")] if self.admin or self.acc else []) + (
+                                             [("postfach", "Postfach")] if self.admin else []),
                                          active=active))
 
     def redirect(self, where):
@@ -187,10 +192,34 @@ class Handler(BaseHTTPRequestHandler):
         host = self.headers.get("X-Forwarded-Host") or self.headers.get("Host", "")
         return bool(origin) and urlparse(origin).netloc == host
 
-    def allowed(self, who):
-        # Stufe 1: die Administration des Mandanten (Route admin). Die Leute des
-        # Bereichs „Posteingang“ kommen mit Stufe 2 über /authz/effective.
-        return bool(who) and bool({"admin", "tenant_admin"} & who["roles"])
+    # Je Anfrage gesetzt (enter): Administration, sonst {Vorgang: Tätigkeiten} aus Vorgänge
+    admin, acc = False, {}
+
+    def enter(self, who, number=None):
+        """Wer ist das hier? Fehlerseite, oder None: darf herein. `number`: es geht nur um
+        diesen Vorgang ('' = die Konversation hat keinen, dann nur die Administration)."""
+        self.admin, self.acc = bool({"admin", "tenant_admin"} & who["roles"]), {}
+        if self.admin:
+            return None
+        if number != "":
+            st, r = self.worker.cases.access(who["uid"], number or "")
+            if st != 200 or not isinstance(r.get("access"), dict):
+                print(f"Zugang nicht zu klären: Vorgänge antwortet {st}", flush=True)
+                return "Gerade nicht möglich", ("Die App Vorgänge antwortet nicht oder ist älter als 0.37.0. Ohne sie "
+                                                "ist nicht zu klären, was Sie hier sehen dürfen."), 503
+            self.acc = {n: set(a) for n, a in r["access"].items()}
+        if number is None and not self.acc:
+            return "Kein Zugang", ("Hier arbeiten die Zuständigen des Posteingangs. Wer zuständig ist, steht in der App "
+                                   "Vorgänge unter „Bereiche“."), 403
+        return None
+
+    def may(self, c, activity="read"):
+        """read, work (Entwurf, Senden, Rückfrage, Nachprüfung), triage (umsortieren), close."""
+        return self.admin or activity in self.acc.get(c.get("number") or "", ())
+
+    def sees_figures(self):
+        """Zahlen über das ganze Postfach: wer hier als Zuständige arbeitet."""
+        return self.admin or any("triage" in a for a in self.acc.values())
 
     # -------------------------------------------------------------- GET
     def do_GET(self):
@@ -201,8 +230,14 @@ class Handler(BaseHTTPRequestHandler):
         who = self.who()
         if not who:
             return self.page("Nicht angemeldet", "<p>Bitte über die Plattform anmelden.</p>", 401)
-        if not self.allowed(who):
-            return self.page("Kein Zugang", af.empty("Diese Seite ist für die Administration des Mandanten."), 403)
+        cid = p[3:].strip("/") if p.startswith("/k/") else ""
+        conv = self.store.conversation(cid) if cid else None
+        no = self.enter(who, ((conv or {}).get("number") or "") if cid else None)
+        if no:
+            return self.page(no[0], af.empty(no[1]), no[2])
+        if p == "/postfach" and not self.admin or p == "/auswertung" and not self.sees_figures():
+            return self.page("Kein Zugang", af.empty("Diese Seite ist für die Administration des Mandanten."
+                             if p == "/postfach" else "Diese Seite ist für die Zuständigen des Posteingangs."), 403)
         q = parse_qs(u.query)
         if p == "/":
             return self.home(q)
@@ -213,11 +248,11 @@ class Handler(BaseHTTPRequestHandler):
         if p == "/nachpruefung":
             return self.review_page()
         if p.startswith("/k/"):
-            return self.conv_page(p[3:].strip("/"), q)
+            return self.conv_page(cid, q)
         return self.page("Nicht gefunden", af.empty("Diese Seite gibt es nicht. <a href='./'>Zur Übersicht</a>"), 404)
 
     def home(self, q):
-        rows = self.store.conversations()
+        rows = [c for c in self.store.conversations() if self.may(c)]
         if not rows:
             body = af.pagehead("Konversationen") + af.empty(
                 "Noch keine Mail. Neue Mails an das Postfach erscheinen hier und als Vorgang im Posteingang.")
@@ -243,7 +278,7 @@ class Handler(BaseHTTPRequestHandler):
         st = self.store.sort_stats()
         summary = (f"<p class=muted>Einsortiert: {st['regel']} durch Regel, {st['agent']} durch den Agenten, "
                    f"{st['mensch']} von Hand; {st['wartet']} warten auf einen Menschen, {st['']} noch nicht "
-                   f"sortiert; {st['umsortiert']}-mal von Hand (um)sortiert.</p>")
+                   f"sortiert; {st['umsortiert']}-mal von Hand (um)sortiert.</p>") if self.sees_figures() else ""
         links = [("", f"Alle ({len(rows)})")] + [(k, f"{w} ({count[k]})") for k, (w, _) in STANDS.items() if count.get(k)]
         if count["ueberfaellig"]:
             links.append(("ueberfaellig", f"Zusage überschritten ({count['ueberfaellig']})"))
@@ -256,6 +291,8 @@ class Handler(BaseHTTPRequestHandler):
 
     def paused_note(self):
         p = self.store.get_state("auto_paused")
+        if p and self.worker.cfg.auto and not self.admin:   # der Grund kann aus einem fremden Vorgang sein
+            return af.msg("Das automatische Senden ist angehalten; die Administration schaltet es wieder ein.", error=True)
         return af.msg(f"Das automatische Senden ist angehalten: {p}. Wieder einschalten unter „Postfach“.",
                       error=True) if p and self.worker.cfg.auto else ""
 
@@ -287,6 +324,8 @@ class Handler(BaseHTTPRequestHandler):
         rows = ""
         for m in sorted(ms, key=lambda m: m["review"] != "offen"):
             c = self.store.conversation(m["conv_id"])
+            if not self.may(c):
+                continue
             rows += (f"<tr><td><a href='k/{esc(c['id'])}'>{esc(c['subject'])}</a></td><td>{esc(worker_mod.KINDS.get(m['kind'], ''))}</td>"
                      f"<td>{esc(c['partner'])}</td><td>{fmt_time(m['at'])}</td><td>{af.badge(*word[m['review']])}</td>"
                      f"<td>{esc(m['review_text'] or '—')}</td></tr>")
@@ -370,6 +409,8 @@ class Handler(BaseHTTPRequestHandler):
             ("Eingangsbestätigung", "automatisch" if cfg.ack else "aus"),
             ("Was hinausgeht", f"Entwürfe der App automatisch, höchstens eine Mail je Vorgang und Tag; {cfg.review} % "
              "prüft ein Mensch nach" if cfg.auto else "jede Antwort ist ein Entwurf, den ein Mensch sendet"),
+            ("Wer hier arbeitet", "die Administration, und wer den Vorgang in der App Vorgänge sehen oder bearbeiten "
+             "darf (dort unter „Bereiche“)"),
             ("Zugesagte Antwort", f"{cfg.promise_days} Werktage, danach ein Zwischenstand" if cfg.promise_days else "keine"),
             ("Zuletzt abgeholt", fmt_time(s.get_state("last_fetch")) if s.get_state("last_fetch") else "noch nie"),
             ("Neue Mails meldet der Server", "sofort (IDLE)" if s.get_state("idle") == "1" else
@@ -406,7 +447,7 @@ class Handler(BaseHTTPRequestHandler):
 
     def conv_page(self, cid, q, notice="", error=""):
         c = self.store.conversation(cid)
-        if not c:
+        if not c or not self.may(c):      # nicht zuständig: dieselbe Antwort wie unbekannt
             return self.page("Nicht gefunden", af.empty("Diese Konversation gibt es nicht."), 404)
         msgs = self.store.messages(cid)
         parts = []
@@ -449,7 +490,7 @@ class Handler(BaseHTTPRequestHandler):
             saved += "<p class=muted>Der Entwurf wird gerade erstellt; Seite gleich neu laden.</p>"
         hidden = f"<input type=hidden name=kind value='{d['kind'] if d else 'antwort'}'>" + "".join(
             f"<input type=hidden name=q value={q['id']}>" for q in open_qs if asks)
-        may_close = c["number"] and not c["done"] and not asks and not self.worker.open_children(cid)
+        may_close = self.may(c, "close") and c["number"] and not c["done"] and not asks and not self.worker.open_children(cid)
         redraft = ("<button name=do value=redraft>Entwurf neu erstellen</button>"
                    if open_qs or self.worker.results(cid) else "")
         draft = (
@@ -464,6 +505,9 @@ class Handler(BaseHTTPRequestHandler):
             + "</div>"
             "<p class=muted>Gesendet wird genau dieser Text, an diese Adresse, im selben Faden; "
             "eine Kopie kommt in den Ordner Gesendet und ein Eintrag in den Vorgang.</p></form>")
+        if not self.may(c, "work"):
+            draft = ("<p class=muted>Sie können diese Konversation lesen. Antworten kann, wer den Vorgang bearbeitet.</p>"
+                     + (f"<p class=muted>Es liegt ein Entwurf:</p><pre>{esc(text)}</pre>" if d else ""))
         due = self.worker.overdue_at(c, msgs)
         info = af.facts([("Vorgang", esc(c["number"] or "— noch nicht angelegt")),
                          ("Eingang", esc(c["queue"] or "—")),
@@ -487,8 +531,9 @@ class Handler(BaseHTTPRequestHandler):
         sort_card = af.card("Einsortieren", (
             f"<div>Kategorie: <strong>{esc(c.get('category') or '—')}</strong> {af.badge(lab, tone)}</div>"
             + (f"<ol class=k-log>{''.join(log)}</ol>" if log else "")
-            + f"<form method=post action='{esc(cid)}/sortieren'><div class=k-cats>{boxes}</div>"
-              "<button>Umsortieren</button> <span class=muted>wird ein Eintrag im Vorgang</span></form>"))
+            + (f"<form method=post action='{esc(cid)}/sortieren'><div class=k-cats>{boxes}</div>"
+               "<button>Umsortieren</button> <span class=muted>wird ein Eintrag im Vorgang</span></form>"
+               if self.may(c, "triage") else "")))
         kid_card = self.children_card(c, kids)
         body = (af.back("../", "Zu den Konversationen") + af.pagehead(c["subject"] or "(ohne Betreff)")
                 + (af.msg(notice) if notice else "") + (af.msg(error, error=True) if error else "") + warn
@@ -497,6 +542,8 @@ class Handler(BaseHTTPRequestHandler):
         return self.page(c["subject"] or "Konversation", body)
 
     def review_form(self, c, m):
+        if m["review"] == "offen" and not self.may(c, "work"):
+            return "<div class=muted>Automatisch gesendet, wartet auf eine Nachprüfung.</div>"
         if m["review"] == "offen":
             return (f"<form class=k-review method=post action='{esc(c['id'])}/pruefen'><input type=hidden name=m value={m['id']}>"
                     "<strong>Automatisch gesendet, bitte nachprüfen.</strong>"
@@ -525,7 +572,7 @@ class Handler(BaseHTTPRequestHandler):
         for q in self.store.questions(c["id"]):
             word, tone = label[q["state"]]
             form = ""
-            if q["state"] in ("offen", "gesendet"):
+            if q["state"] in ("offen", "gesendet") and self.may(c, "work"):
                 form = (f"<details><summary>Selbst beantworten</summary><form method=post action='{esc(c['id'])}/rueckfrage'>"
                         f"<input type=hidden name=q value={q['id']}>"
                         "<textarea name=text aria-label='Antwort an den Bereich' required></textarea>"
@@ -546,12 +593,23 @@ class Handler(BaseHTTPRequestHandler):
         who = self.who()
         if not who:
             return self.send(401, "")
-        if not self.allowed(who):
-            return self.send(403, "")
+        cid, _, act = p[3:].partition("/") if p.startswith("/k/") else ("", "", "")
+        conv = self.store.conversation(cid) if cid else None
+        no = self.enter(who, ((conv or {}).get("number") or "") if cid else None)
+        if no:
+            return self.page(no[0], af.empty(no[1]), no[2])
         if not self.same_origin():
             return self.page("Abgelehnt", "<p>Dieses Formular kam nicht von dieser Seite.</p>", 403)
         form = parse_qs(raw.decode("utf-8", "replace"))
+        if cid:
+            if not conv or not self.may(conv):
+                return self.page("Nicht gefunden", af.empty("Diese Konversation gibt es nicht."), 404)
+            closes = act == "entwurf" and (form.get("do") or [""])[0] == "sendclose"
+            if not self.may(conv, "triage" if act == "sortieren" else "work") or closes and not self.may(conv, "close"):
+                return self.page("Kein Zugang", af.empty("Das kann nur, wer diesen Vorgang bearbeitet."), 403)
         if p == "/postfach":
+            if not self.admin:
+                return self.send(403, "")
             if (form.get("do") or [""])[0] != "resume":
                 return self.send(400, "")
             self.store.set_state("auto_paused", "")

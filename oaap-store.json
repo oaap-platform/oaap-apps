@@ -995,7 +995,7 @@
       "id": "vorgaenge",
       "name": "Vorgänge",
       "type": "native",
-      "version": "0.36.0",
+      "version": "0.37.0",
       "released": "2026-12-22",
       "package": {
         "git": "https://github.com/oaap-platform/oaap-apps",
@@ -1042,13 +1042,15 @@
       "id": "konversationen",
       "name": "Konversationen",
       "type": "native",
-      "version": "0.5.0",
+      "version": "0.6.0",
       "released": "2026-12-22",
       "package": {
         "git": "https://github.com/oaap-platform/oaap-apps",
         "path": "apps/konversationen"
       },
       "roles": [
+        "user",
+        "keyuser",
         "admin"
       ],
       "categories": [
@@ -1071,7 +1073,7 @@
         "einsortieren"
       ],
       "summary": "Mail in Vorgänge: ein Postfach des Mandanten abholen, jede neue Mail ein Vorgang im Posteingang, einsortiert durch Regeln und einen Agenten, Antworten im selben Faden. Je Anliegen ein Kind-Vorgang im Bereich, dessen Ergebnis ein Antwortentwurf wird.",
-      "description": "Konversationen (RFC-0153, RFC-0076 reduziert): holt ein Postfach ab, das der Mandant als zwei tcp-Destinationen bindet (IMAP, SMTP) – sofort per IDLE und zur Sicherheit regelmäßig über UIDs. Jede neue Mail an die gesammelten Adressen wird eine Konversation und ein Vorgang im Eingang „Posteingang“ der App Vorgänge; Antworten des Absenders (In-Reply-To/References oder die Vorgangsnummer im Betreff) kommen in denselben Faden und als Eintrag in denselben Vorgang. Was hinausgeht, ist ein Entwurf, den ein Mensch sendet, mit Kopie unter Gesendet; wahlweise eine automatische Eingangsbestätigung, nie auf automatische Mails. Danach wird die Mail im Postfach ins Archiv verschoben; gelöscht wird sie dort nur auf Wunsch und erst, wenn eine Sicherung der Plattform sie enthält (ab 0.5.0, Plattform ab 0.1.537). Mailtext ist fremder Inhalt: nur als Text, Anhänge werden nicht geöffnet. Seit 0.2.0 wird jede neue Konversation einsortiert: erst feste Regeln, dann ein Agent über die optionale Destination ki, nur aus der Liste der Kategorien; unter der Schwelle entscheidet ein Mensch, jede Entscheidung ist ein Eintrag im Vorgang, umsortieren geht von Hand. Seit 0.3.0 bekommt jeder Bereich einen Kind-Vorgang; seine Rückfragen und Ergebnisse stehen im Wortlaut im Entwurf an den Absender. Seit 0.5.0 ein Zwischenstand, wenn die zugesagte Zeit um ist, wahlweise automatisches Senden mit Stichprobe und Stopp nach einer Beanstandung, eine Auswertung und Filter nach Stand. Nur Standardbibliothek, SQLite und Dateien auf /data. Braucht Vorgänge ab 0.36.0.",
+      "description": "Konversationen (RFC-0153, RFC-0076 reduziert): holt ein Postfach ab, das der Mandant als zwei tcp-Destinationen bindet (IMAP, SMTP) – sofort per IDLE und zur Sicherheit regelmäßig über UIDs. Jede neue Mail an die gesammelten Adressen wird eine Konversation und ein Vorgang im Eingang „Posteingang“ der App Vorgänge; Antworten des Absenders (In-Reply-To/References oder die Vorgangsnummer im Betreff) kommen in denselben Faden und als Eintrag in denselben Vorgang. Was hinausgeht, ist ein Entwurf, den ein Mensch sendet, mit Kopie unter Gesendet; wahlweise eine automatische Eingangsbestätigung, nie auf automatische Mails. Danach wird die Mail im Postfach ins Archiv verschoben; gelöscht wird sie dort nur auf Wunsch und erst, wenn eine Sicherung der Plattform sie enthält (ab 0.5.0, Plattform ab 0.1.537). Mailtext ist fremder Inhalt: nur als Text, Anhänge werden nicht geöffnet. Seit 0.2.0 wird jede neue Konversation einsortiert: erst feste Regeln, dann ein Agent über die optionale Destination ki, nur aus der Liste der Kategorien; unter der Schwelle entscheidet ein Mensch, jede Entscheidung ist ein Eintrag im Vorgang, umsortieren geht von Hand. Seit 0.3.0 bekommt jeder Bereich einen Kind-Vorgang; seine Rückfragen und Ergebnisse stehen im Wortlaut im Entwurf an den Absender. Seit 0.5.0 ein Zwischenstand, wenn die zugesagte Zeit um ist, wahlweise automatisches Senden mit Stichprobe und Stopp nach einer Beanstandung, eine Auswertung und Filter nach Stand. Nur Standardbibliothek, SQLite und Dateien auf /data. Seit 0.6.0 arbeiten die Zuständigen des Posteingangs selbst darin: wer den Vorgang in der App Vorgänge sehen oder bearbeiten darf, darf es hier auch. Braucht Vorgänge ab 0.37.0.",
       "links": [
         {
           "rel": "source",

@@ -412,6 +412,48 @@ st, r = door({"op": "note", "number": pn, "body": "noch etwas", "reopen": True})
 ok("0.36.0: neue Nachricht öffnet ihn wieder", st == 200 and r["status"] == "reopened"
    and A.get(pn)["ended"] == "", (st, r))
 
+# 0.37.0 (RFC-0153 §8): was eine Person an den Vorgängen der App darf
+U = lambda n: f"00000000-0000-4000-8000-00000000000{n}"  # noqa: E731
+A.add_queue("post", "Post")
+A.add_queue("lager", "Lager")
+st, r = door({"title": "Mail eins", "queue": "post"})
+p1 = r["number"]
+st, r = door({"title": "Mail zwei", "queue": "post"})
+p2 = r["number"]
+other = A.create(kind="internal", title="Fremd", body="", reporter=U(9), reporter_name="F", queue="post")["number"]
+for i in range(1, 6):
+    A.see_person(U(i), f"P{i}")
+A.set_member("post", U(1), "handler", "t")
+A.set_member("lager", U(2), "handler", "t")
+
+
+def access(uid, number="", head=None):
+    st, r = door({"op": "access", "user": uid, **({"number": number} if number else {})}, *([head] if head else []))
+    return st, r.get("access", r)
+
+
+st, r = access(U(1))
+ok("0.37.0: Zuständige sehen und bearbeiten die Vorgänge der App im Bereich", st == 200
+   and all({"read", "triage", "close", "work"} <= set(r[n]) for n in (p1, p2)), r)
+ok("0.37.0: kein fremder Vorgang in der Antwort", other not in r, r)
+ok("0.37.0: wer anderswo zuständig ist, sieht nichts", access(U(2)) == (200, {}))
+ok("0.37.0: nur nach einem gefragt, auch nach fremdem oder unbekanntem", set(access(U(1), p1)[1]) == {p1}
+   and access(U(1), other) == (200, {}) and access(U(1), "V-1900-0001") == (200, {}))
+A.set_role(A.get(p1), "assignee", U(3), U(1), "P1")
+p1_id = A.get(p1)["id"]
+with A.lock, A.db:
+    A.db.execute("INSERT INTO involved VALUES (?,?,?,?)", (p1_id, U(4), "consulted", "x"))
+ok("0.37.0: zugewiesen: bearbeiten, nicht umsortieren oder schließen", access(U(3))[1] == {p1: ["read", "work"]}, access(U(3)))
+ok("0.37.0: befragt: nur lesen", access(U(4))[1] == {p1: ["read"]}, access(U(4)))
+GA[U(5)] = [{"object": "case", "activities": ["read"], "fields": {"queue": ["post"]}}]
+ok("0.37.0: Rechte aus „Rollen & Rechte“ gelten mit", access(U(5))[1] == {p1: ["read"], p2: ["read"]}, access(U(5)))
+with A.lock, A.db:
+    A.db.execute("UPDATE cases SET queue='lager' WHERE number=?", (p2,))
+ok("0.37.0: verschoben: der neue Bereich sieht ihn, der alte nicht mehr", set(access(U(2))[1]) == {p2}
+   and set(access(U(1))[1]) == {p1})
+ok("0.37.0: keine Benutzer-ID 400, andere App erfährt nichts", access("anna")[0] == 400
+   and access(U(1), "", OTHER)[0] in (403, 404) or access(U(1), "", OTHER)[1] == {})
+
 app.SUBMISSIONS_PER_HOUR = 2
 st, b, _ = call(URL_A, "POST", "/platform/cases/submit", APPKEY, {"title": "zu viel"},
                 "application/json")

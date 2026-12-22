@@ -216,6 +216,13 @@ oder Namen. `op: note` geht auch an ein solches Kind, mit `reopen: true` öffnet
 beendeten eigenen Vorgang wieder. `op: close` schließt den eigenen Vorgang, wenn kein Kind
 mehr offen ist.
 
+**Wer darf an den Vorgängen einer App was (seit 0.37.0, RFC-0153 §8):** `{"op": "access",
+"user": <Benutzer-ID>, "number"?}` antwortet `{"access": {"V-…": ["read", "comment", "triage",
+"move", "close", "work"]}}` – nur Vorgänge, die diese App angelegt hat, und nur die, die die
+Person sieht (`work` = bearbeiten: Zuständige oder zugewiesen). So zeigt eine App den Vorgang
+denselben Leuten, ohne eine zweite Liste zu führen. Ob die Person den Mandanten verwaltet, weiß
+die Tür nicht; das prüft die App an der Rolle der Anfrage.
+
 **Startformular auf der Webseite (seit 0.29.0, Stufe 3):** Ein Start mit
 `oaap:public="true"` und `oaap:writes` (dazu wahlweise `oaap:requires`) ist ein
 Startformular für Webseiten. Die Tür `/platform/cases/submit` nennt beim Lesen
