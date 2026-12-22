@@ -21,6 +21,7 @@ HERE = os.path.dirname(os.path.abspath(__file__))
 sys.path.insert(0, HERE)
 import app  # noqa: E402
 import appearance  # noqa: E402
+import finding  # noqa: E402
 import written  # noqa: E402
 from library import Library  # noqa: E402
 
@@ -133,8 +134,13 @@ ok("schlechte Farbe abgelehnt", form({"own_color": "on", "accent": "red;}body{x"
 ok("Farbe wie vorgeschlagen, ohne Haken = keine eigene",
    form({"accent": appearance.DEFAULT_ACCENT})[0] == 303 and lib.look.get()["accent"] == "")
 ok("andere Farbe ohne Haken zählt", form({"accent": "#ffee00"})[0] == 303 and lib.look.get()["accent"] == "#ffee00")
-ok("Logo und Freigabe", form({"own_color": "on", "accent": "#ffee00", "search": "on"}, PNG)[0] == 303
-   and lib.look.get() == {"accent": "#ffee00", "search": True, "logo": "image/png", "site": None}, lib.look.get())
+ok("Logo und Freigabe", form({"own_color": "on", "accent": "#ffee00"}, PNG)[0] == 303
+   and lib.look.get() == dict(appearance.EMPTY, accent="#ffee00", logo="image/png"), lib.look.get())
+suche = lambda **f: call("/admin/suche", dict({"ai": "yes"}, **f), ADMIN)[0]          # noqa: E731
+ok("vor der Freigabe: robots.txt sperrt nicht aus, sonst liest niemand das noindex",
+   page("/robots.txt")[:2] == (200, "User-agent: *\nAllow: /\n"), page("/robots.txt"))
+ok("vor der Freigabe: keine llms.txt", call("/llms.txt")[0] == 404)
+ok("Freigabe", suche(search="on") == 303 and lib.look.get()["search"] and lib.look.get()["logo"] == "image/png")
 c, b, h = page("/public/")
 ok("Logo öffentlich", 'src="/public/logo"' in b and call("/public/logo")[1] == PNG and
    call("/public/logo")[2]["Content-Type"] == "image/png")
@@ -161,6 +167,44 @@ c, b, h = page("/public/")
 ok("ohne Adresse bleibt es gesperrt", "noindex" in b and call("/public/sitemap.xml")[0] == 404
    and "keinen eigenen Namen" in page("/admin", ADMIN)[1])
 ENV["OAAP_INSTANCE_NAMES"] = "https://hilfe.example"
+
+
+print("\n=== Gefunden werden (0.15.0) ===")
+ok("robots.txt nennt die Sitemap", page("/robots.txt")[1] == f"User-agent: *\nAllow: /\nSitemap: {A}/sitemap.xml\n", page("/robots.txt"))
+b = page("/llms.txt")[1]
+ok("llms.txt: Karte mit Themen und Adressen, nur Öffentliches", b.startswith("# Hilfe\n") and f"({A}/doc/offen/index)" in b and "ntern" not in b, b)
+ok("nur Antworten: Lernende ausgesperrt, Antwortende nicht", suche(search="on", ai="answers") == 303
+   and "User-agent: GPTBot\n" in page("/robots.txt")[1] and "Claude-User" not in page("/robots.txt")[1] and call("/llms.txt")[0] == 200)
+ok("nein: alle KI-Dienste, keine llms.txt, Suchmaschinen weiter", suche(search="on", ai="no") == 303
+   and "Claude-User" in page("/robots.txt")[1] and page("/robots.txt")[1].endswith(f"User-agent: *\nAllow: /\nSitemap: {A}/sitemap.xml\n")
+   and call("/llms.txt")[0] == 404)
+ok("unbekannte Wahl abgelehnt", suche(search="on", ai="vielleicht") == 400 and lib.look.get()["ai"] == "no")
+ok("Codes: ganzes Schnipsel oder der Code", suche(search="on", verify_google='<meta name="google-site-verification" content="abc_DEF-12345" />',
+   verify_bing="0123456789ABCDEF") == 303 and (lib.look.get()["verify_google"], lib.look.get()["verify_bing"]) == ("abc_DEF-12345", "0123456789ABCDEF"))
+b = page("/public/")[1]
+ok("stehen im Kopf der öffentlichen Seite", '<meta name="google-site-verification" content="abc_DEF-12345">' in b
+   and '<meta name="msvalidate.01" content="0123456789ABCDEF">' in b)
+ok("fremdes Zeug als Code abgelehnt", suche(search="on", verify_google='x"><script>') == 400)
+ok("nur Administratoren, nur von dieser Seite", call("/admin/suche", {"ai": "yes"}, dict(ADMIN, **{"X-OAAP-Roles": "user"}))[0] == 403
+   and call("/admin/suche", {"ai": "yes"}, dict(ADMIN, Origin="https://boese.example"))[0] == 403)
+ok("Aussehen speichern lässt die Freigabe stehen", form({"accent": "#ffee00", "own_color": "on"})[0] == 303 and lib.look.get()["search"])
+ok("Neustart behält alles", appearance.Appearance(DATA).get() == lib.look.get())
+for ch in ("test", "rehearsal"):
+    ENV["OAAP_INSTANCE_CHANNEL"] = ch
+    ok(f"Instanz {ch}: bleibt gesperrt und sagt es", "noindex" in page("/public/")[1] and "Sitemap" not in page("/robots.txt")[1]
+       and call("/public/sitemap.xml")[0] == 404 and "zum Testen da" in page("/admin", ADMIN)[1])
+ENV["OAAP_INSTANCE_CHANNEL"] = "production"
+ENV["OAAP_PORTAL_URL"] = "https://portal.example/instances/hilfe"
+ok("Weg zum Schalter KI-Abrufer", 'href="https://portal.example/instances/hilfe?tab=statistik"' in page("/admin", ADMIN)[1])
+ENV["HELP_PUBLIC"] = "off"
+ok("öffentlicher Pfad aus: beide 404", call("/robots.txt")[0] == 404 and call("/llms.txt")[0] == 404)
+ENV["HELP_PUBLIC"] = "on"
+wb = os.path.join(HERE, "..", "webbau", "webbau", "render.py")
+if os.path.exists(wb):
+    t = open(wb, encoding="utf-8").read()
+    ns = {}
+    exec(t[t.index("AI_TRAIN = "):t.index("def robots_txt")], ns)          # nur die zwei Listen
+    ok("dieselben KI-Kennungen wie im Webbaukasten", (ns["AI_TRAIN"], ns["AI_ANSWER"]) == (finding.AI_TRAIN, finding.AI_ANSWER))
 
 print("\n=== Artikel für den Webbaukasten ===")
 d = json.loads(call("/public/api/v1/docs/offen:index")[1])

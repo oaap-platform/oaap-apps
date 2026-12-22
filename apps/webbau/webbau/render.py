@@ -1045,7 +1045,7 @@ HELP_SAYS = {
 }
 
 
-def help_checks(page, helps):
+def help_checks(page, helps, doubled=()):
     """Die Ampel der Hilfeartikel (RFC-0156 §8.2). Der dritte Wert „publish“ sagt dem
     Editor: Veröffentlichen lohnt sich, auch wenn der Entwurf gleich geblieben ist."""
     out = []
@@ -1062,6 +1062,10 @@ def help_checks(page, helps):
         name = b.get("title") or doc.get("title") or src.get("title") or src.get("ref") or src.get("product") or ""
         out.append((level, text.replace("{t}", f"„{name}“").replace("{why}", why))
                    + (("publish",) if state == "changed" or (state == "gone" and doc) else ()))
+        if b["id"] in doubled:
+            out.append(("warn", f"Hilfeartikel „{name}“ steht auch in der Hilfe für Suchmaschinen frei: derselbe Text unter zwei "
+                                "Adressen. Suchmaschinen zeigen meist nur eine davon. Sie können hier einen Abschnitt oder die "
+                                "Artikelliste nehmen, oder es so lassen."))
         if doc.get("skipped"):
             out.append(("warn", f"Hilfeartikel „{name}“: {doc['skipped']} Bild(er) nicht übernommen (nur PNG, JPEG und WebP "
                                 "bis 4 MB)."))
@@ -1071,7 +1075,7 @@ def help_checks(page, helps):
     return out
 
 
-def checks(site, page, site_url="", cases=None, helps=None):
+def checks(site, page, site_url="", cases=None, helps=None, doubled=()):
     """Ampel je Seite (Odoo „Optimize SEO“): [(Stufe, Satz)], Stufe ok|warn|err.
     cases: was die App über die Vorgänge weiß (Ctx.cases), None = nicht prüfen."""
     out = []
@@ -1142,7 +1146,7 @@ def checks(site, page, site_url="", cases=None, helps=None):
                                         "veröffentlichen (die alte wird noch 30 Tage angenommen)."))
                 else:
                     out.append(("ok", f"Das Formular startet den Prozess „{x.get('name') or x['key']}“"))
-    out += help_checks(page, helps or {})
+    out += help_checks(page, helps or {}, doubled if model.vis(site)["search"] else ())
     voices = [b for b in page["blocks"] if b["type"] == "quotes" and b.get("collect")]
     if voices and cases is not None:
         if not cases.get("ok"):

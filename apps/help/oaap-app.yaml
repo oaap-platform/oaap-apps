@@ -3,7 +3,7 @@ oaap_manifest: "0.31"
 app:
   id: help
   name: Hilfe
-  version: 0.14.0
+  version: 0.15.0
   type: native
   class: frontend
   description: "Die Dokumentation eines Mandanten für Menschen und jede KI: die Hilfe der installierten Apps als Hilfsprodukte (der Knoten reicht sie herein, sobald eine App sie im Manifest erklärt), dazu die Plattform-Doku samt CLI-Referenz (abschaltbar), beliebige Git-Repositories, von außen geschriebene Quellen (REST mit Abo-Schlüssel oder ZIP-Upload) und eigene Notizen. Je Quelle einstellbar: nur angemeldet oder öffentlich, mit oder ohne Rollenfilter. Startseite mit Kacheln je Produkt, Suche mit Filtern nach Produkt und Dokumenttyp, Leseseiten mit Inhaltsverzeichnis; jede App führt mit ihrem Knopf „Hilfe“ direkt auf ihre Produktseite. Lese-API und MCP (help_search, help_read, help_topics, help_products, Vorlagen guide/cli) – im Chat des eigenen Mandanten ohne Freigabeschritt. Einrichtungstür für den Aufbau aus einem Profil. Keine eigene KI."
@@ -29,6 +29,11 @@ routes:
   # (RFC-0156 §3).
   # Die Plattform bremst je Client-Adresse (RFC-0010).
   - path: /public
+    roles: [public]
+  # Feste Adressen für Suchmaschinen und KI-Dienste. Mit HELP_PUBLIC=off 404 wie /public.
+  - path: /robots.txt
+    roles: [public]
+  - path: /llms.txt
     roles: [public]
   # Die Bearbeitungstür (RFC-0078 §15.3, D16): Anfragen nach Anleitungen lesen
   # und schließen. `public`, weil die App selbst prüft: ein Schlüssel, dessen

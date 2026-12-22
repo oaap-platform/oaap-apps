@@ -135,6 +135,10 @@ Die Ampel im Reiter **Seite** sagt, wie es um den Artikel steht:
 | gelb: Hilfe nicht erreichbar | beim Veröffentlichen bleibt der zuletzt geholte Text |
 | rot: nicht mehr öffentlich | das Veröffentlichen fragt, ob die Seite ohne diesen Baustein erscheint |
 
+Steht der ganze Artikel in der Hilfe auch für Suchmaschinen frei, sagt die Ampel das: Derselbe Text
+hat dann zwei Adressen, und Suchmaschinen zeigen meist nur eine. Nehmen Sie auf der Webseite einen
+Abschnitt oder die Liste, wenn das stört.
+
 Ein zurückgezogener Artikel verschwindet nicht von selbst von der Webseite, sondern beim nächsten
 Veröffentlichen.
 

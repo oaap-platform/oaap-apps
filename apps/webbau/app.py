@@ -47,7 +47,7 @@ from webbau import feeds, forms, helpdoc, indexnow, model, office, outlet, rende
 
 APP_NAME = "Webbaukasten"
 APP_ID = "webbau"
-VERSION = "0.13.0"
+VERSION = "0.13.1"
 PORT = int(os.environ.get("PORT", "8000"))
 DATA = os.environ.get("WEBBAU_DATA_DIR", "/data")
 HERE = os.path.dirname(os.path.abspath(__file__))
@@ -1061,8 +1061,8 @@ class Handler(BaseHTTPRequestHandler):
         url = site_url()
         cases = CASES.info() if any(b["type"] in ("form", "process") or (b["type"] == "quotes" and b.get("collect"))
                                     for pg in s["pages"] for b in pg["blocks"]) else None
-        helps = HELP.states(s)
-        return {pg["slug"]: render.checks(s, pg, url, cases, helps) for pg in s["pages"]}
+        helps, twice = HELP.states(s), HELP.doubled(s)
+        return {pg["slug"]: render.checks(s, pg, url, cases, helps, twice) for pg in s["pages"]}
 
     def do_POST(self):
         path = urlparse(self.path).path

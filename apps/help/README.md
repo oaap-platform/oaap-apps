@@ -93,8 +93,12 @@ dann die Liste; ein Abbruch lässt den alten Stand stehen.
 - **Aussehen:** Logo und eine Akzentfarbe, nur für `/public/`. Die Farbe wird je Hintergrund bis 4,5:1
   nachgezogen. Kein SVG als Logo.
 - **Suchmaschinen:** `noindex` (Seite und `X-Robots-Tag`), bis die Verwaltung freigibt; danach nur Seiten
-  mit fester Adresse. Ohne `https`-Namen bleibt es gesperrt. Kein eigenes `robots.txt`: das
-  gehört der Plattform.
+  mit fester Adresse. Ohne `https`-Namen und auf Test- und Probeinstanzen (`OAAP_INSTANCE_CHANNEL`) bleibt
+  es gesperrt.
+- **Gefunden werden (0.15.0, `finding.py`):** wie die „Sichtbarkeit“ des Webbaukastens: `/robots.txt` mit
+  Sitemap und KI-Wahl, `/llms.txt`, Bestätigungscodes. Beide Adressen sind eigene öffentliche Routen
+  und ohne `HELP_PUBLIC` 404. `robots.txt` sperrt Suchmaschinen nie aus, weil sonst niemand das
+  `noindex` läse. Sperrt der Betreiber KI-Abrufer an der Instanz, antwortet die Plattform dort selbst.
 - **Von der Webseite übernehmen:** liest `/info` und `/logo` der Lesetür des Webbaukastens
   (`/_seite/v1`). Nur Seiten unter der eigenen `https`-Adresse der Webseite; übernommen wird, was
   angekreuzt ist. Stündlich nachgesehen, nichts von selbst geändert.

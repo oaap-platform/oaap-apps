@@ -17,6 +17,7 @@ import threading
 import urllib.error
 import urllib.request
 
+import finding
 import source_list as sl
 import sources as src
 
@@ -25,7 +26,7 @@ MAX_LOGO = 512 * 1024
 MAX_INFO = 256 * 1024
 MAX_PAGES = 60
 LOGO_TYPES = ("image/png", "image/jpeg", "image/webp")     # nie SVG: es liegt auf jeder Seite
-EMPTY = {"accent": "", "search": False, "logo": "", "site": None}
+EMPTY = {"accent": "", "search": False, "logo": "", "site": None, "ai": "yes", "verify_google": "", "verify_bing": ""}
 DEFAULT_ACCENT = "#2b5f8a"
 LIGHT_BG, DARK_BG = "#fbfbfa", "#161615"
 
@@ -128,7 +129,9 @@ class Appearance:
                              "search": d.get("search") is True,
                              "logo": d.get("logo") if d.get("logo") in LOGO_TYPES else "",
                              "site": site if isinstance(site, dict) and isinstance(site.get("pages"), list)
-                             and isinstance(site.get("url"), str) else None}
+                             and isinstance(site.get("url"), str) else None,
+                             "ai": d.get("ai") if d.get("ai") in dict(finding.AI) else "yes",
+                             **{k: d[k] if finding.VERIFY.fullmatch(str(d.get(k) or "")) else "" for k, _n in finding.METAS}}
         except (OSError, ValueError):
             pass
 

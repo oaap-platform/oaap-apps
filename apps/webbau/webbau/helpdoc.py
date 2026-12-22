@@ -200,6 +200,7 @@ class Help:
         lang = str(d.get("lang") or "")
         return {"kind": "article", "title": title, "markdown": text, "source": str(d.get("source") or ""),
                 "path": str(d.get("path") or ""), "base": base,
+                "findable": d.get("findable") is True,      # steht dort für Suchmaschinen frei
                 "lang": lang if re.fullmatch(r"[a-z]{2}(-[A-Z]{2})?", lang) else "",
                 "sha": digest(title, text, media)}, media
 
@@ -283,6 +284,21 @@ class Help:
 
     def states(self, site, max_age=60):
         return {b["id"]: self.state(b, max_age) for _p, b in blocks_of(site)}
+
+    def doubled(self, site, max_age=60):
+        """Bausteine mit einem ganzen Artikel, den Suchmaschinen auch in der Hilfe finden."""
+        out = set()
+        for _p, b in blocks_of(site):
+            s = b.get("source") or {}
+            if s.get("mode") != "article" or s.get("section") or not b.get("doc"):
+                continue
+            try:
+                found = self._current(s, max_age)[0]
+            except (Gone, Down):
+                continue
+            if found.get("findable"):
+                out.add(b["id"])
+        return out
 
     def fill(self, b):
         """Nach der Auswahl im Editor: gleich holen."""

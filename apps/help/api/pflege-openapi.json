@@ -2,7 +2,7 @@
  "openapi": "3.1.0",
  "info": {
   "title": "OAAP-Hilfe, Seiten schreiben",
-  "version": "0.14.0",
+  "version": "0.15.0",
   "description": "Hilfeseiten einer geschriebenen Quelle anlegen, ändern und löschen, einzeln oder als ZIP; bei einer Git-Quelle den Abruf anstoßen. Ein Abo schreibt in genau eine Quelle: Der Administrator der Hilfe trägt seinen Namen dort ein. Reichweite, Rollenfilter und Priorität lassen sich hier nicht ändern. Änderungen sind nach wenigen Sekunden in Suche und Seiten. Anmeldung: Authorization: Bearer mit dem Schlüssel des Abos (RFC-0147 §11)."
  },
  "security": [

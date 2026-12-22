@@ -182,6 +182,8 @@ nicht im Store-Katalog.
     unverändert nach `/data/media`, nur PNG, JPEG, WebP; SVG nicht.
   - Mit Redaktion holt die Redaktion; „Auf Produktiv übernehmen“ schickt die fertige Fassung und
     verweigert sich, wenn ein Artikel darin inzwischen zurückgezogen ist.
+  - Seit 0.13.1 nennt die Ampel einen ganzen Artikel, den die Hilfe selbst für Suchmaschinen freigibt
+    (`findable` an `docs/<id>`, ab Hilfe 0.15.0): derselbe Text unter zwei Adressen.
 - **Lesetür `/_seite/v1` (0.13.0):** `info` und `logo` der veröffentlichten Seite (Name, Farben, Seiten aus
   Menü und Fußzeile) für andere Apps des Mandanten, als `calls` im Manifest. Eine Redaktion
   antwortet mit 404.

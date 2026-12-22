@@ -2,7 +2,7 @@
   "openapi": "3.1.0",
   "info": {
     "title": "OAAP-Hilfe, Lese-API",
-    "version": "0.14.0",
+    "version": "0.15.0",
     "description": "Suchen und lesen in der Dokumentation eines Mandanten: die Hilfe der installierten Apps, die Plattform-Doku und eigene Notizen. Nur lesend. Die Treffer sind nach den Rollen des Aufrufers gefiltert (Relevanz, keine Geheimhaltung). Anmeldung: Authorization: Bearer mit dem Schlüssel eines Abos (RFC-0147 §11)."
   },
   "security": [{"bearer": []}],

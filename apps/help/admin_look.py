@@ -1,7 +1,8 @@
-"""Aussehen, Suchmaschinen und „Von der Webseite übernehmen“ auf der Verwaltungsseite
+"""Aussehen, „Gefunden werden“ und „Von der Webseite übernehmen“ auf der Verwaltungsseite
 (RFC-0156 §7, §8.1). Nur Darstellung; geprüft wird in appearance.py."""
 import appframe as af
 import appearance
+import finding
 import source_list as sl
 from admin_sources import _select, _tick, esc
 
@@ -10,14 +11,6 @@ def look_card(lib):
     look = lib.look.get()
     logo = ('<p><img src="/logo" alt="Ihr Logo" style="max-height:48px;max-width:200px"></p>'
             + _tick("nologo", "Logo entfernen", False)) if look["logo"] else ""
-    if look["search"] and not lib.public_base:
-        found = ("<p class=warn>Diese Instanz hat keinen eigenen Namen mit https. Ohne feste Adresse bleiben die Seiten für "
-                 "Suchmaschinen gesperrt.</p>")
-    elif look["search"]:
-        u = lib.public_base + "/public/sitemap.xml"
-        found = f'<p class=meta>Freigegeben. Sitemap für die Search Console: <a href="{esc(u)}">{esc(u)}</a></p>'
-    else:
-        found = "<p class=meta>Zurzeit bittet jede öffentliche Seite Suchmaschinen, sie nicht aufzunehmen.</p>"
     return af.card("Aussehen ohne Anmeldung", "<p>Gilt für die Seiten unter <code>/public/</code>. Angemeldet sieht die Hilfe "
                    "aus wie jede App der Plattform. Der Name kommt aus <code>HELP_TITLE</code>.</p>"
                    '<form method=post action="/admin/aussehen" enctype="multipart/form-data" class="oaap-form">'
@@ -25,8 +18,41 @@ def look_card(lib):
                    + logo + _tick("own_color", "Eigene Akzentfarbe", bool(look["accent"]))
                    + f'<label>Akzentfarbe<input type=color name=accent value="{esc(look["accent"] or appearance.DEFAULT_ACCENT)}"></label>'
                    "<p class=meta>Ist sie zu hell oder zu dunkel zum Lesen, passt die Hilfe sie an.</p>"
-                   + _tick("search", "Für Suchmaschinen freigeben", look["search"]) + found
                    + '<p><button class="primary">Aussehen speichern</button></p></form>')
+
+
+def finding_card(lib):
+    """Wie der Reiter „Sichtbarkeit“ im Webbaukasten; dazu, was die Instanz im Portal schon regelt."""
+    look, base = lib.look.get(), lib.public_base
+    if not finding.production(lib.env):
+        found = ("<p class=warn>Diese Instanz ist zum Testen da. Die Plattform hält sie immer aus Suchmaschinen heraus, auch mit "
+                 "diesem Haken.</p>")
+    elif look["search"] and not base:
+        found = ("<p class=warn>Diese Instanz hat keinen eigenen Namen mit https. Ohne feste Adresse bleiben die Seiten für "
+                 "Suchmaschinen gesperrt.</p>")
+    elif look["search"]:
+        u = base + "/public/sitemap.xml"
+        found = f'<p class=meta>Freigegeben. Alle Adressen stehen in <a href="{esc(u)}">{esc(u)}</a>.</p>'
+    else:
+        found = "<p class=meta>Zurzeit bittet jede öffentliche Seite Suchmaschinen, sie nicht aufzunehmen.</p>"
+    portal = (lib.env.get("OAAP_PORTAL_URL") or "").strip()
+    where = (f'<a href="{esc(portal.split("?")[0])}?tab=statistik">im Portal</a>' if portal.startswith(("https://", "http://"))
+             else "im Portal bei dieser Instanz, Reiter „Statistik“")
+    home = base + "/public/" if base else "/public/"
+    return af.card("Gefunden werden", "<p>Wer die Seiten unter <code>/public/</code> finden und lesen darf.</p>"
+                   '<form method=post action="/admin/suche" class="oaap-form">'
+                   + _tick("search", "Für Suchmaschinen freigeben", look["search"]) + found
+                   + "<label>KI-Assistenten wie ChatGPT, Claude oder Perplexity" + _select("ai", finding.AI, look["ai"]) + "</label>"
+                   "<p class=meta>„Nur für Antworten“: Sie dürfen Fragen mit einem Link hierher beantworten, aber nicht daraus "
+                   f"lernen. Das ist eine Bitte. Ganz abweisen lassen sie sich {where} mit dem Schalter „KI-Abrufer“; er geht vor. "
+                   "Die öffentliche MCP-Tür der Hilfe bleibt offen.</p>"
+                   f'<label>Bestätigungscode Google Search Console<input name=verify_google value="{esc(look["verify_google"])}" '
+                   'autocomplete=off></label>'
+                   f'<label>Bestätigungscode Bing Webmaster Tools<input name=verify_bing value="{esc(look["verify_bing"])}" '
+                   'autocomplete=off></label>'
+                   f"<p class=meta>Der Code oder das ganze &lt;meta …&gt;-Schnipsel. Melden Sie dort die Adresse <code>{esc(home)}</code> an "
+                   "(bei Google als „URL-Präfix“): Die Startseite davor liegt hinter der Anmeldung.</p>"
+                   '<p><button class="primary">Speichern</button></p></form>')
 
 
 def site_card(lib):

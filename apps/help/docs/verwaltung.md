@@ -136,13 +136,28 @@ Die Seiten unter `/public/` können Ihr Logo (PNG, JPEG oder WebP, bis 512 KB) u
 tragen. Ist die Farbe zum Lesen zu hell oder zu dunkel, passt die Hilfe sie an, getrennt für helle
 und dunkle Darstellung. Angemeldet sieht die Hilfe aus wie jede App der Plattform.
 
-## Suchmaschinen
+## Gefunden werden
 
-Von selbst bittet jede öffentliche Seite Suchmaschinen, sie nicht aufzunehmen. Mit **Für
-Suchmaschinen freigeben** fällt diese Bitte weg, jeder Artikel nennt seine feste Adresse, und unter
-`/public/sitemap.xml` liegt die Liste aller öffentlichen Artikel für die Search Console. Dafür
-braucht die Instanz einen eigenen Namen mit `https`. Suchtreffer und andere wechselnde Seiten bleiben
-gesperrt.
+Hier legen Sie fest, wer die Seiten unter `/public/` finden und lesen darf. Die Wörter sind dieselben wie
+im Webbaukasten im Reiter „Sichtbarkeit“.
+
+- **Für Suchmaschinen freigeben:** Von selbst bittet jede öffentliche Seite Suchmaschinen, sie nicht
+  aufzunehmen. Mit dem Haken fällt diese Bitte weg, jeder Artikel nennt seine feste Adresse, und
+  `/robots.txt` nennt die Liste aller Artikel (`/public/sitemap.xml`). Dafür braucht die Instanz einen
+  eigenen Namen mit `https`. Suchtreffer in der Hilfe bleiben gesperrt.
+- **KI-Assistenten:** „Ja, gern“ (lesen und lernen), „Nur für Antworten“ oder „Nein“. Das ist eine Bitte in
+  `/robots.txt`. Außer bei „Nein“ liegt unter `/llms.txt` eine Karte aller Artikel, sobald
+  Suchmaschinen freigegeben sind. Die öffentliche MCP-Tür der Hilfe bleibt in jedem Fall offen.
+- **Bestätigungscodes** für die Google Search Console und die Bing Webmaster Tools. Melden Sie dort die
+  Adresse mit `/public/` an, bei Google als „URL-Präfix“: Die Startseite davor liegt hinter der Anmeldung.
+
+Was im Portal bei der Instanz steht, geht vor:
+
+| Im Portal | Folge für die Hilfe |
+| --- | --- |
+| Testinstanz | nie in Suchmaschinen, auch mit dem Haken |
+| Reiter „Statistik“, **KI-Abrufer** gesperrt | die Plattform weist sie ab und beantwortet `/robots.txt` selbst, dann ohne die Sitemap |
+| Reiter „Statistik“, **Hinweise zur Webseite** | meldet, wenn Google ausbleibt oder Fehler zunehmen |
 
 ## Eigene Notizen
 

@@ -35,6 +35,7 @@ import admin_look
 import admin_sources
 import appearance
 import appframe as af
+import finding
 import guide_requests
 import maint_door
 import multipart
@@ -50,7 +51,7 @@ import apps_source
 from library import APPS_SOURCE, ARCHIVE_SOURCE, LOCAL_SOURCE, Library
 
 APP_ID = "help"
-VERSION = "0.14.0"
+VERSION = "0.15.0"
 PORT = int(os.environ.get("PORT", "8000"))
 DATA_DIR = os.environ.get("HELP_DATA_DIR", "/data")
 LIB = None
@@ -139,6 +140,7 @@ def page(title, body, q="", base="", look=None, canonical=""):
     """Eine öffentliche Seite. Ohne `canonical` soll keine Suchmaschine sie aufnehmen (D10)."""
     t, look = site_title(), look or appearance.EMPTY
     found = (f'<link rel="canonical" href="{esc(canonical)}">' if canonical else '<meta name="robots" content="noindex">')
+    found += "".join(f'<meta name="{n}" content="{esc(look[k])}">' for k, n in finding.METAS if look[k])
     logo = f'<img src="{base}/logo" alt="">' if look["logo"] else ""
     return f"""<!doctype html><html lang="de"><head><meta charset="utf-8">
 <meta name="viewport" content="width=device-width,initial-scale=1">
@@ -210,6 +212,8 @@ class Handler(BaseHTTPRequestHandler):
     # sie dort ohnehin nicht.
     def route(self, path):
         self.public, self.base, self.canonical = False, "", ""
+        if path in ("/robots.txt", "/llms.txt"):       # feste Adressen, sie gelten dem öffentlichen Pfad
+            path = "/public" + path
         if path == "/public" or path.startswith("/public/"):
             if (self.lib.env.get("HELP_PUBLIC") or "").strip().lower() != "on":
                 return None
@@ -256,6 +260,14 @@ class Handler(BaseHTTPRequestHandler):
             urls += [d["link"] for d in items]
         return ('<?xml version="1.0" encoding="UTF-8"?>\n<urlset xmlns="http://www.sitemaps.org/schemas/sitemap/0.9">'
                 + "".join(f"<url><loc>{esc(u)}</loc></url>" for u in urls[:50000]) + "</urlset>")
+
+    def by_product(self):
+        """[(Thema, [(Titel, Adresse)])] aller öffentlichen Dokumente, für llms.txt."""
+        out = []
+        for pid, prod in self.product_titles().items():
+            docs = self.lib.topics(roles=self.view_roles(), product=pid, links=True)
+            out.append((prod.get("title") or pid, sorted((d["title"], d["link"]) for items in docs.values() for d in items)))
+        return out
 
     def footer(self):
         """Die Links des Administrators, auf jeder Seite (RFC-0156 §7)."""
@@ -314,6 +326,7 @@ class Handler(BaseHTTPRequestHandler):
                                 roles=self.view_roles(), version=one("version") or None)
             if doc:
                 doc["media"] = self.lib.media_of(doc)
+                doc["findable"] = self.public and self.lib.searchable
             return self.json(200, doc) if doc else self.json(404, {"error": "not found"})
         if p == "/api/v1/topics":
             return self.json(200, self.lib.topics(prefix=one("prefix"), roles=self.view_roles(),
@@ -330,6 +343,14 @@ class Handler(BaseHTTPRequestHandler):
             logo = self.lib.look.logo()
             self.findable(p)
             return self.send(200, logo[1], logo[0]) if logo else self.send(404, "", "text/plain")
+        if p in ("/robots.txt", "/llms.txt") and self.public:
+            look, base = self.lib.look.get(), self.lib.public_base + "/public"
+            if p == "/robots.txt":
+                return self.send(200, finding.robots_txt(look["ai"], base + "/sitemap.xml" if self.lib.searchable else ""),
+                                 "text/plain; charset=utf-8")
+            if self.lib.searchable and look["ai"] != "no":
+                return self.send(200, finding.llms_txt(site_title(), base, self.by_product()), "text/plain; charset=utf-8")
+            return self.send(404, "", "text/plain")
         if p == "/sitemap.xml" and self.public and self.lib.searchable:
             return self.send(200, self.sitemap(), "application/xml; charset=utf-8")
         if p.startswith("/media/"):
@@ -423,6 +444,12 @@ class Handler(BaseHTTPRequestHandler):
                     m, to = self.admin_written_post(p, f)
                     if m is None:
                         return None
+                elif p == "/admin/suche":
+                    if f.get("ai") not in dict(finding.AI):
+                        raise src.Refused("KI-Assistenten: ja, nur für Antworten oder nein.")
+                    self.lib.look.save(search=f.get("search") == "on", ai=f["ai"],
+                                       **{k: finding.clean_verify(f.get(k)) for k, _n in finding.METAS})
+                    m = "Gespeichert, wer die Seiten finden darf"
                 elif p.startswith("/admin/webseite"):
                     m, to = self.admin_site_post(p, f)
                     if m is None:
@@ -751,7 +778,8 @@ class Handler(BaseHTTPRequestHandler):
                 + (af.msg(f"Erledigt: {msg}") if msg else "")
                 + admin_sources.overview(self.lib, st)
                 + admin_sources.footer_card(self.lib)
-                + admin_look.look_card(self.lib) + admin_look.site_card(self.lib))
+                + admin_look.look_card(self.lib) + admin_look.finding_card(self.lib)
+                + admin_look.site_card(self.lib))
         local = src.read_local(self.lib.data_dir)
         files = "".join(
             f"<li><code>{esc(n)}</code> <form method=post action=\"/admin/local/delete\" style=\"display:inline\">"
@@ -839,7 +867,7 @@ class Handler(BaseHTTPRequestHandler):
                     look.set_logo(z.read())
             elif f.get("nologo") == "on":
                 look.drop_logo()
-            look.save(accent=accent, search=f.get("search") == "on")
+            look.save(accent=accent)
         except (multipart.MultipartError, src.Refused) as x:
             self.send(400, self.page("Nicht möglich", f"<p class=err>{esc(x)}</p><p><a href='/admin'>Zurück</a></p>",
                                      active="/admin"))

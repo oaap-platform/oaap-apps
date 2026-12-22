@@ -19,6 +19,7 @@ from urllib.parse import quote
 
 import appearance
 import apps_source
+import finding
 import guide_requests
 import index as ix
 import source_list as sl
@@ -100,8 +101,9 @@ class Library:
     @property
     def searchable(self):
         """Dürfen Suchmaschinen die öffentlichen Seiten aufnehmen (RFC-0156 D10)?
-        Nur freigegeben UND mit bekannter Adresse: ohne sie gäbe es keine kanonische."""
-        return self.look.get()["search"] and bool(self.public_base)
+        Nur freigegeben UND mit bekannter Adresse: ohne sie gäbe es keine kanonische. Eine
+        Testinstanz nie: dort sagt schon die Plattform an jeder Antwort noindex."""
+        return self.look.get()["search"] and bool(self.public_base) and finding.production(self.env)
 
     def link(self, doc, anchor=""):
         """Die Leseseite dieses Dokuments in der Hilfe selbst, auf dem Pfad, auf dem gefragt

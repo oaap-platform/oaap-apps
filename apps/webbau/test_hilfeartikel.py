@@ -244,6 +244,20 @@ c, j = call("POST", "/edit/api/publish", {})
 check("veröffentlichen geht, Text bleibt", c == 200 and "Kabel legen" in live())
 FAKE["code"] = 0
 
+print("\n=== doppelte Texte (0.13.1) ===")
+twice = lambda: [x for x in lights() if "zwei Adressen" in x[1]]          # noqa: E731
+check("Hilfe nicht freigegeben: kein Hinweis", not twice())
+ARTICLE["findable"] = True
+check("Hilfe freigegeben: Hinweis, der nichts blockiert", len(twice()) == 1 and twice()[0][0] == "warn" and len(twice()[0]) == 2)
+call("POST", "/edit/api/op", {"op": "set_visibility", "search": False})
+check("eigene Seite nicht für Suchmaschinen: kein Hinweis", app.load_site()["visibility"]["search"] is False and not twice())
+call("POST", "/edit/api/op", {"op": "set_visibility", "search": True})
+op(op="set_field", block=B1, path="source", value=dict(SRC, section="kabel-legen"))
+check("nur ein Abschnitt: kein Hinweis", not twice())
+op(op="set_field", block=B1, path="source", value=SRC)
+del ARTICLE["findable"]
+call("POST", "/edit/api/publish", {})
+
 print("\n=== geändert ===")
 ARTICLE["markdown"] += "\nNeuer Absatz.\n"
 ls = lights()
