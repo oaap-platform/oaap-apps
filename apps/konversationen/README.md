@@ -1,4 +1,4 @@
-# Konversationen (RFC-0153 Stufen 1–2)
+# Konversationen (RFC-0153 Stufen 1–3)
 
 Mail in Vorgänge: Postfach abholen (IDLE + Rückfall über UIDs), Konversation je
 Faden, Vorgang je neuer Mail über `/platform/cases/submit`, Antworten des Absenders
@@ -12,6 +12,13 @@ Unter `KONV_THRESHOLD` oder bei „Sonstiges“ wartet die Mail auf einen Mensch
 Jede Entscheidung ist ein Eintrag im Vorgang; ein spät angelegter Vorgang bekommt
 den Faden nachgetragen (RFC-0153 §15 Befund 2).
 
+Seit 0.3.0 (Stufe 3, braucht Vorgänge ≥ 0.36.0) bekommt jede Kategorie mit `queue` dort
+einen Kind-Vorgang (`op: child`) mit Kurzfassung, den Angaben aus `fields` und dem
+Originaltext. Alle 30 s (`KONV_FOLLOW_SECONDS`) holt `Worker.follow` den Stand: Rückfragen
+und Ergebnisse werden Entwürfe des Agenten, gesendet wird nur von einem Menschen. Den
+Entwurf eines Menschen überschreibt der Agent nie; über einen Modellaufruf wird keine
+Sperre gehalten. Ohne Modell gibt es Vorlagen.
+
 | Datei | Inhalt |
 |---|---|
 | `mail.py` | zerlegen, Faden, automatische Mails, Antwort bauen – ohne Netz |
@@ -19,9 +26,10 @@ den Faden nachgetragen (RFC-0153 §15 Befund 2).
 | `worker.py` | Abholer und Senden |
 | `store.py` | SQLite unter /data, Rohmails `raw/<sha256>.eml` |
 | `sorting.py` | Kategorien, Regeln, Agent, Schwelle – ohne Postfach |
-| `app.py` | Oberfläche: Konversationen, Postfach, Umsortieren |
+| `answering.py` | Kurzfassung je Bereich, Entwürfe für Rückfrage und Antwort, Zahlenprüfung – ohne Netz |
+| `app.py` | Oberfläche: Konversationen, Postfach, Umsortieren, Bereiche |
 
-Tests: `py -3 -W ignore test_konversationen.py` und `py -3 -W ignore test_stufe2.py`
+Tests: `py -3 -W ignore test_konversationen.py`, ebenso `test_stufe2.py` und `test_stufe3.py`
 (Nachbildungen für IMAP, SMTP, Vorgänge und Modell in `testfakes.py`).
 
 Einrichten auf einem Knoten:

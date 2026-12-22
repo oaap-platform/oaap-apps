@@ -214,12 +214,23 @@ class Cases:
             except ValueError:
                 body = {}
             return e.code, body
+        except (urllib.error.URLError, OSError, ValueError) as e:
+            # nicht erreichbar (Neustart, Aktualisierung): wie eine Absage, später noch einmal
+            return 0, {"error": f"Vorgänge nicht erreichbar ({type(e).__name__})"}
 
     def submit(self, doc):
         return self._post(doc)
 
-    def note(self, number, body, name):
-        return self._post({"op": "note", "number": number, "body": body, "name": name})
+    def note(self, number, body, name, reopen=False):
+        return self._post({"op": "note", "number": number, "body": body, "name": name,
+                           **({"reopen": True} if reopen else {})})
+
+    # Stufe 3 (Vorgänge 0.36.0)
+    def child(self, number, doc):
+        return self._post(dict(doc, op="child", number=number))
+
+    def close(self, number, body, name):
+        return self._post({"op": "close", "number": number, "body": body, "name": name})
 
     def read(self, number):
         return self._post({"op": "read", "number": number})

@@ -41,6 +41,8 @@ def categories_from(text):
                               "queue": str(c.get("queue") or "").strip()[:60],
                               "description": str(c.get("description") or "").strip()[:500],
                               "examples": [str(x)[:200] for x in (c.get("examples") or [])][:5],
+                              # Stufe 3: Angaben, die der Agent für den Bereich aus der Mail liest
+                              "fields": [str(x).strip()[:60] for x in (c.get("fields") or []) if str(x).strip()][:10],
                               "answer": c.get("answer", True) is not False})
         except (ValueError, TypeError) as e:
             hint = f"KONV_CATEGORIES ist kein gültiges JSON ({e})."
@@ -48,7 +50,7 @@ def categories_from(text):
     names = {c["name"].lower() for c in items}
     if OTHER.lower() not in names:
         items.append({"name": OTHER, "queue": "", "description": "passt zu keiner anderen Kategorie; "
-                      "ein Mensch des Posteingangs entscheidet", "examples": [], "answer": True})
+                      "ein Mensch des Posteingangs entscheidet", "examples": [], "fields": [], "answer": True})
     return items, hint
 
 
@@ -191,16 +193,18 @@ class Agent:
         return bool(self.url)
 
     def sort(self, m, categories):
-        body = {"model": self.model or "standard", "messages": prompt(m, categories),
-                "temperature": 0, **self.extra}
+        return parse_answer(self.ask(prompt(m, categories)), categories)
+
+    def ask(self, messages):
+        """Ein Aufruf ohne Werkzeuge; gibt den Text der Antwort zurück."""
+        body = {"model": self.model or "standard", "messages": messages, "temperature": 0, **self.extra}
         st, d = self.post(self.url + "/chat/completions", body,
                           {"X-OAAP-Light": self.light} if self.light else {}, self.timeout)
         if st != 200 or not isinstance(d, dict) or not d.get("choices"):
             msg = (d.get("error") or {}).get("message", "") if isinstance(d, dict) and isinstance(
                 d.get("error"), dict) else ""
             raise Unreachable(f"KI-Gateway antwortet {st}{': ' + msg[:200] if msg else ''}")
-        content = (d["choices"][0].get("message") or {}).get("content") or ""
-        return parse_answer(content, categories)
+        return (d["choices"][0].get("message") or {}).get("content") or ""
 
 
 def decide(categories, conf, threshold):

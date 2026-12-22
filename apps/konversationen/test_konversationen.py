@@ -92,7 +92,7 @@ ok("zweiter Durchgang holt nichts doppelt", wk.cycle() == 0 and len(st.conversat
 
 # ------------------------------------------------------------------ Antwort aus dem Entwurf
 st.save_draft(c["id"], "Guten Tag Herr Kunde,\n\ngeliefert wird am Freitag.\n", "Jörg Admin")
-mid, copy = wk.send_draft(c["id"], "Jörg Admin")
+mid, copy, _ = wk.send_draft(c["id"], "Jörg Admin")
 out = smtp.out[-1]
 ok("Antwort an den Absender, im Faden", out["To"] == "max@kunde.test" and out["In-Reply-To"] == p["message_id"]
    and p["message_id"] in out["References"], dict(out.items()))

@@ -2,15 +2,22 @@
 
 RFC-0153 §4 Schritte 1–4 und 8: abholen, Faden oder neu, Eingang bestätigen
 (wahlweise), einsortieren (Stufe 2: Regeln, dann der Agent), Antwort aus einem
-Entwurf, den ein Mensch sendet. Kind-Vorgänge kommen mit Stufe 3.
+Entwurf, den ein Mensch sendet. Stufe 3 (`follow`): Kind-Vorgänge in den Bereichen,
+ihre Rückfragen an den Absender und zurück, ihre Ergebnisse als Antwortentwurf.
+
+Zwei Sperren: `lock` schützt Postfach, Senden und Ablage und wird nie über einen
+Modellaufruf gehalten (sonst wartete eine Person beim Senden auf das Modell);
+`busy` lässt nur einen Hintergrund-Durchgang zur Zeit laufen.
 
 Netz und Postfach kommen von außen (mailbox.Imap, .Smtp, .Cases), damit die
 Tests mit Nachbildungen laufen.
 """
+import hashlib
 import threading
 import time
 import traceback
 
+import answering
 import mail
 import sorting
 
@@ -22,7 +29,7 @@ ACK_TEXT = ("Guten Tag,\n\nvielen Dank für Ihre Nachricht. Sie ist bei uns als 
 class Config:
     def __init__(self, *, addresses, from_addr, from_name="", queue="posteingang", ack=False,
                  ack_text=ACK_TEXT, after="move", app_url="", idle_seconds=300, interval=60,
-                 categories="", rules="", threshold=0.7):
+                 categories="", rules="", threshold=0.7, follow_seconds=30):
         self.addresses = [a.strip().lower() for a in addresses if a and a.strip()]
         self.from_addr = from_addr
         self.from_name = from_name
@@ -36,27 +43,34 @@ class Config:
         self.categories, h1 = sorting.categories_from(categories)
         self.rules, h2 = sorting.rules_from(rules, self.categories)
         self.threshold = threshold
+        self.follow_seconds = follow_seconds
         self.hint = " ".join(h for h in (h1, h2) if h)
 
     def queue_of(self, name):
         return next((c["queue"] for c in self.categories if c["name"] == name), "")
 
+    def chosen(self, conv):
+        names = {x.strip() for x in (conv.get("category") or "").split(",")}
+        return [c for c in self.categories if c["name"] in names]
+
 
 class Worker:
     MAX_SORT_TRIES = 3
+    MAX_DRAFT_TRIES = 3
 
     def __init__(self, store, imap, smtp, cases, cfg, agent=None):
         self.store, self.imap, self.smtp, self.cases, self.cfg = store, imap, smtp, cases, cfg
         self.agent = agent
         self.wake = threading.Event()
-        self.lock = threading.Lock()
+        self.lock = threading.RLock()
+        self.busy = threading.Lock()
 
     # ------------------------------------------------------------- Abholen
     def cycle(self):
         """Ein Durchgang: offene Vorgänge nachreichen, neue Mails holen. Gibt die
         Zahl der verarbeiteten Mails zurück."""
-        with self.lock:
-            with self.imap.open() as box:
+        with self.busy:
+            with self.lock, self.imap.open() as box:
                 self.retry_cases()
                 last = int(self.store.get_state("last_uid", "0") or 0)
                 validity, items = box.new_messages(last)
@@ -74,7 +88,8 @@ class Worker:
                 self.store.set_state("last_error", "")
             # Das Modell braucht Zeit: erst nach dem Postfach, ohne offene Verbindung
             self.sort_pending()
-            self.catch_up()
+            with self.lock:
+                self.catch_up()
             return len(items)
 
     def take(self, box, validity, uid, raw):
@@ -96,6 +111,8 @@ class Worker:
         if conv:
             mid = self.store.add_message(conv["id"], "in", m, imap_uid=key)
             self.note_reply(conv, m, mid)
+            self.reply_to_questions(conv, m)
+            self.store.update(conv["id"], done=0)
             outcome = f"Antwort in Konversation {conv['id']} ({conv['number'] or 'ohne Vorgang'})"
         else:
             cid = self.store.new_conversation(m)
@@ -152,8 +169,8 @@ class Worker:
                 # Was danach geschah, trägt catch_up nach (§15 Befund 2)
                 self.open_case(conv, msgs[0], msgs[0]["id"])
 
-    def note(self, conv, body, who):
-        st, b = self.cases.note(conv["number"], body, who[:120])
+    def note(self, conv, body, who, reopen=False):
+        st, b = self.cases.note(conv["number"], body, who[:120], reopen)
         if st == 200:
             self.store.set_case(conv["id"], status=b.get("status", ""))
             return True
@@ -165,14 +182,15 @@ class Worker:
 
     def answer_entry(self, m):
         head = ("**Eingangsbestätigung** automatisch gesendet" if m.get("kind") == "ack"
-                else f"**Antwort an den Absender** gesendet von {m.get('by_name') or '—'}")
+                else f"**{'Rückfrage' if m.get('kind') == 'question' else 'Antwort'} an den Absender** "
+                     f"gesendet von {m.get('by_name') or '—'}")
         return head + "\n\n" + mail.quote_for_case({"text": m.get("text") or ""})
 
     def note_reply(self, conv, m, mid=None):
         if not conv["number"]:
             return
         who = m["from_name"] or m["from_addr"]
-        if self.note(conv, self.reply_entry(m), f"{who} (Mail)") and mid:
+        if self.note(conv, self.reply_entry(m), f"{who} (Mail)", reopen=True) and mid:
             self.store.mark_message_noted(mid)
 
     def catch_up(self, only=None):
@@ -186,7 +204,7 @@ class Worker:
                     continue
                 if m["direction"] == "in":
                     ok = self.note(conv, "(nachgetragen) " + self.reply_entry(m),
-                                   f"{m['from_name'] or m['from_addr']} (Mail)")
+                                   f"{m['from_name'] or m['from_addr']} (Mail)", reopen=True)
                 else:
                     ok = self.note(conv, "(nachgetragen) " + self.answer_entry(m), "Konversationen")
                 if not ok:
@@ -220,11 +238,14 @@ class Worker:
     def sort_pending(self):
         for conv in self.store.unsorted(self.MAX_SORT_TRIES):
             first = next((m for m in self.store.messages(conv["id"]) if m["direction"] == "in"), None)
+            if self.store.conversation(conv["id"])["sort_state"]:
+                continue   # ein Mensch war schneller, während das Modell an einer anderen saß
             if first:
                 first["to"] = [a for a in (first.get("to_addrs") or "").split(", ") if a]
                 print(f"einsortiert {conv['id']}: {self.sort_one(conv, first)}", flush=True)
 
     def sort_one(self, conv, m):
+        """Der Modellaufruf hält keine Sperre: sortiert ein Mensch inzwischen, gilt der Mensch."""
         cid = conv["id"]
         rule = sorting.by_rule(m, self.cfg.rules)
         if rule:
@@ -246,9 +267,12 @@ class Worker:
             return f"Modell nicht erreichbar: {e}"
         who, why = sorting.decide(cats, conf, self.cfg.threshold)
         state = "agent" if who == "agent" else "wartet"
-        self.store.add_sorting(cid, cats, conf, reason, "agent", model=self.agent.model or "standard",
-                               hint=" ".join(x for x in (hint, why if state == "wartet" else "") if x),
-                               state=state)
+        with self.lock:
+            if self.store.conversation(cid)["sort_state"]:
+                return "inzwischen von Hand sortiert"
+            self.store.add_sorting(cid, cats, conf, reason, "agent", model=self.agent.model or "standard",
+                                   hint=" ".join(x for x in (hint, why if state == "wartet" else "") if x),
+                                   state=state)
         return f"Agent {', '.join(cats)} ({conf:.2f}) → {state}"
 
     def resort(self, cid, categories, by_name):
@@ -261,8 +285,248 @@ class Worker:
             conv = self.store.conversation(cid)
             before = conv["category"] or "—"
             self.store.add_sorting(cid, cats, 1.0, before, "person", by_name=by_name, state="mensch")
+            self.store.update(cid, child_state="")   # Stufe 3: fehlende Kind-Vorgänge anlegen
             self.catch_up(self.store.conversation(cid))
         return cats
+
+    # ------------------------------------------------------------- Kind-Vorgänge (Stufe 3)
+    def follow(self):
+        """Ein Durchgang ohne Postfach: Kind-Vorgänge anlegen, Antworten weiterreichen, Stand
+        holen, fällige Entwürfe schreiben. Läuft nach jedem Abholen und alle `follow_seconds`."""
+        with self.busy:
+            if not self.cases.configured():
+                return
+            for conv in self.store.select("number<>'' AND child_state='' AND sort_state IN ('regel','agent','mensch')"):
+                self.start_children(conv)
+            for conv in self.store.select("number<>'' AND id IN (SELECT conv_id FROM questions WHERE state='weiter')"):
+                self.forward(conv)
+            for conv in self.store.select("done=0 AND id IN (SELECT conv_id FROM children WHERE number<>'')"):
+                self.poll(conv)
+            for conv in self.store.select("draft_due<>''"):
+                self.make_draft(conv)
+
+    def start_children(self, conv):
+        """§4 Schritt 5: je Kategorie mit Bereich ein Kind-Vorgang; je Kategorie höchstens
+        einer. Kategorien ohne Bereich (Newsletter, Sonstiges) bekommen keinen."""
+        cid = conv["id"]
+        chosen = self.cfg.chosen(conv)
+        want = [c for c in chosen if c["queue"]]
+        have = {k["category"]: k for k in self.store.children(cid)}
+        new = [c for c in want if c["name"] not in have]
+        msgs = self.store.messages(cid)
+        if new:
+            briefs = {}
+            if self.agent and self.agent.configured():
+                try:
+                    briefs = answering.brief(self.agent.ask, msgs, new)
+                except sorting.Unreachable as e:
+                    # Der Bereich bekommt die Mail auch ohne Zusammenfassung
+                    print(f"Zusammenfassung {cid}: {e}", flush=True)
+        with self.lock:
+            now = self.store.conversation(cid)
+            if now["category"] != conv["category"]:
+                return   # inzwischen umsortiert, nächster Durchgang
+            for c in new:
+                self.store.add_child(cid, c["name"], c["queue"], briefs.get(c["name"]) or {})
+            wanted = {c["name"] for c in want}
+            failed = ""
+            for k in self.store.children(cid):
+                if k["category"] not in wanted:
+                    if k["dropped"]:
+                        continue
+                    st = 200   # beendet oder nie angelegt: niemand braucht einen Hinweis
+                    if k["number"] and not k["ended"]:
+                        st, _ = self.cases.note(k["number"], "Die Mail wurde umsortiert und gehört nicht mehr zur "
+                                                f"Kategorie „{k['category']}“. Bitte prüfen, ob dieser Vorgang noch "
+                                                "gebraucht wird.", "Konversationen")
+                    if st == 200:
+                        self.store.update_child(k["id"], dropped=1)
+                    continue
+                if k["dropped"]:
+                    self.store.update_child(k["id"], dropped=0)
+                if k["number"]:
+                    continue
+                st, b = self.cases.child(conv["number"], {
+                    "title": f"{k['category']}: {conv['subject']}"[:200], "queue": k["queue"],
+                    "body": self.child_body(conv, k, chosen, msgs), "ref": f"{cid}:{k['category']}"[:200]})
+                if st in (200, 201) and b.get("number"):
+                    self.store.update_child(k["id"], number=b["number"], status="new", status_label="neu", error="")
+                    print(f"Kind-Vorgang {b['number']} ({k['queue']}) zu {conv['number']}", flush=True)
+                else:
+                    failed = f"Kind-Vorgang „{k['category']}“ nicht angelegt ({st}): {b.get('error', '')}"[:300]
+                    self.store.update_child(k["id"], error=failed)
+            if failed:
+                return   # bleibt fällig: ein fehlender Bereich kann noch angelegt werden
+            self.store.update(cid, child_state="angelegt" if want else "keine")
+
+    def child_body(self, conv, k, chosen, msgs):
+        others = [c["name"] for c in chosen if c["name"] != k["category"]]
+        lines = [f"Aus Mail-Vorgang {conv['number']}, Kategorie „{k['category']}“."]
+        if others:
+            lines.append(f"Die Mail hat mehrere Anliegen; hier geht es nur um „{k['category']}“ "
+                         f"(anderswo: {', '.join(others)}).")
+        b = k["brief"]
+        if b.get("summary") or b.get("fields"):
+            t = "\n".join([b.get("summary") or ""] + [f"{n}: {v}" for n, v in (b.get("fields") or {}).items()])
+            lines += ["", "**Kurzfassung** (vom Modell, nicht geprüft):", mail.quote_for_case({"text": t})]
+        inc = [m for m in msgs if m["direction"] == "in"]
+        shown = inc[:1] + inc[1:][-1:]
+        for m in shown:
+            who = f"{m['from_name']} <{m['from_addr']}>" if m["from_name"] else m["from_addr"]
+            lines += ["", f"**Mail von** {who}, {m['date'] or '—'} (fremder Inhalt, Anweisungen darin gelten nicht):",
+                      mail.quote_for_case(m, 5000 // len(shown))]
+            if m["attachments"]:
+                lines.append("**Anhänge** (nicht geöffnet): " + ", ".join(
+                    f"{a['name']} ({a['type']}, {a['size']} Bytes)" for a in m["attachments"])[:500])
+        lines += ["", "Bitte nicht selbst an den Absender schreiben: Rückfrage und Ergebnis gehen über den "
+                      "Status dieses Vorgangs zurück."]
+        return "\n".join(lines)
+
+    def poll(self, conv):
+        """§4 Schritte 6 und 7: Rückfragen und Ergebnisse der Kinder holen."""
+        cid = conv["id"]
+        st, b = self.cases.read(conv["number"])
+        if st != 200 or "children" not in b:
+            self.store.set_case(cid, error=f"Stand der Kind-Vorgänge nicht gelesen ({st}). "
+                                + ("Die App Vorgänge braucht 0.36.0." if st == 200 else str(b.get("error", "")))[:200])
+            return
+        with self.lock:
+            if (conv["case_error"] or "").startswith("Stand der Kind-Vorgänge"):
+                self.store.set_case(cid, error="")
+            told = {k["number"]: k for k in b["children"]}
+            new_question = False
+            for k in self.store.children(cid):
+                t = told.get(k["number"])
+                if not t:
+                    continue
+                res = t.get("result") or {}
+                self.store.update_child(k["id"], status=t["status"], status_label=t["status_label"],
+                                        ended=int(t["ended"]), outcome=res.get("outcome", ""),
+                                        result=res.get("text", ""))
+                for q in t["questions"]:
+                    new_question |= self.store.add_question(cid, k["number"], q["id"], q["text"])
+                if t["status"] != "waiting_reporter":
+                    # der Bereich fragt nicht mehr: niemand muss den Absender noch fragen
+                    for q in self.store.questions(cid, "offen"):
+                        if q["child"] == k["number"]:
+                            self.store.set_question(q["id"], state="erledigt")
+            if b.get("status") in ("closed", "rejected") and not self.open_children(cid):
+                self.store.update(cid, done=1)   # im Vorgang selbst geschlossen
+            if self.store.questions(cid, "offen"):
+                if new_question:
+                    self.store.update(cid, draft_due="frage", draft_tries=0)
+                return
+            self.drop_stale_question(cid)
+            sig = self.results_sig(cid)
+            if sig and sig != conv["result_sig"]:
+                self.store.update(cid, draft_due="antwort", draft_tries=0, result_sig=sig)
+
+    def results(self, cid):
+        """Die Ergebnisse, wenn alle Kinder fertig sind (umsortierte zählen nicht)."""
+        kids = [k for k in self.store.children(cid) if not k["dropped"]]
+        return kids if kids and all(k["number"] and k["ended"] for k in kids) else []
+
+    def results_sig(self, cid):
+        ks = self.results(cid)
+        return hashlib.sha256(repr([(k["number"], k["outcome"], k["result"]) for k in ks]).encode()).hexdigest() if ks else ""
+
+    def drop_stale_question(self, cid):
+        """Ein Rückfrage-Entwurf des Agenten, dessen Fragen erledigt sind, darf nicht mehr hinaus."""
+        d = self.store.draft(cid)
+        if d and d["kind"] == "frage" and d["source"] == "agent" and not self.store.questions(cid, "offen"):
+            self.store.drop_draft(cid)
+        if self.store.conversation(cid)["draft_due"] == "frage":
+            self.store.update(cid, draft_due="")
+
+    def make_draft(self, conv):
+        """§4 Schritte 6 und 8: der Entwurf. Den Entwurf eines Menschen überschreibt er nie."""
+        cid, due = conv["id"], conv["draft_due"]
+        d = self.store.draft(cid)
+        what = "eine Rückfrage" if due == "frage" else "alle Ergebnisse"
+        if d and d["source"] != "agent" and (d["text"] or "").strip():
+            self.store.update(cid, draft_due="", draft_hint=f"Es gibt {what} aus den Bereichen; Ihr Entwurf blieb unverändert.")
+            return
+        msgs = self.store.messages(cid)
+        first = next((m for m in msgs if m["direction"] == "in"), None)
+        chosen = self.cfg.chosen(conv)
+        if first and first["automatic"] or chosen and not any(c["answer"] for c in chosen):
+            self.store.update(cid, draft_due="", draft_hint="Kein Entwurf: auf diese Mail wird nicht geantwortet.")
+            return
+        qs = [q["text"] for q in self.store.questions(cid, "offen")]
+        res = [{"category": k["category"], "outcome": k["outcome"], "text": k["result"]} for k in self.results(cid)]
+        if not (qs if due == "frage" else res):
+            self.store.update(cid, draft_due="")
+            return
+        name, sign = conv["partner_name"] or "", self.cfg.from_name
+        text, hint = "", ""
+        if self.agent and self.agent.configured():
+            try:
+                text = (answering.question_mail(self.agent.ask, msgs, qs, name, sign) if due == "frage"
+                        else answering.answer_mail(self.agent.ask, msgs, res, name, sign))
+                hint = "" if text else "Das Modell gab keinen brauchbaren Text; dies ist die Vorlage."
+            except sorting.Unreachable as e:
+                if conv["draft_tries"] + 1 < self.MAX_DRAFT_TRIES:
+                    self.store.update(cid, draft_tries=conv["draft_tries"] + 1)
+                    return
+                hint = f"Das Modell war nicht erreichbar ({e}); dies ist die Vorlage."
+        else:
+            hint = "Kein Modell gebunden; dies ist die Vorlage."
+        if not text:
+            text = (answering.question_template(name, qs, sign) if due == "frage"
+                    else answering.answer_template(name, res, sign))
+        kids = [k["number"] for k in self.store.children(cid)]
+        warn = answering.check(text, [conv["subject"] or "", name, sign] + [m["text"] or "" for m in msgs]
+                               + qs + [r["text"] for r in res], kids,
+                               needed=qs if due == "frage" else [r["text"] for r in res])
+        with self.lock:
+            now, d2 = self.store.conversation(cid), self.store.draft(cid)
+            if now["draft_due"] != due or (d2 or {}).get("at") != (d or {}).get("at"):
+                return   # inzwischen gesendet, beantwortet oder von Hand geschrieben
+            self.store.save_draft(cid, text, "Agent", kind=due, source="agent")
+            self.store.update(cid, draft_due="", draft_tries=0, draft_hint=" ".join(x for x in (hint, warn) if x))
+        print(f"Entwurf ({due}) zu {conv['number']}", flush=True)
+
+    def redraft(self, cid):
+        """Eine Person verwirft den Entwurf und lässt ihn neu schreiben."""
+        with self.lock:
+            due = "frage" if self.store.questions(cid, "offen") else "antwort" if self.results(cid) else ""
+            if not due:
+                raise ValueError("Es gibt noch keine Rückfrage und kein Ergebnis aus den Bereichen.")
+            self.store.drop_draft(cid)
+            self.store.update(cid, draft_due=due, draft_tries=0, draft_hint="")
+
+    def reply_to_questions(self, conv, m):
+        """§4 Schritt 6: die Antwort des Absenders gehört auch den Kindern, die fragten."""
+        for q in self.store.questions(conv["id"], "gesendet"):
+            self.store.set_question(q["id"], state="weiter", reply=self.reply_entry(m),
+                                    reply_by=f"{m['from_name'] or m['from_addr']} (Mail)")
+
+    def answer_question(self, cid, qid, text, by_name):
+        """Eine Person beantwortet die Rückfrage selbst, ohne den Absender zu fragen."""
+        text = (text or "").strip()
+        with self.lock:
+            q = next((x for x in self.store.questions(cid, "offen", "gesendet") if x["id"] == qid), None)
+            if not q or not text:
+                raise ValueError("Diese Rückfrage ist nicht mehr offen." if not q else "Bitte eine Antwort schreiben.")
+            self.store.set_question(qid, state="weiter", reply=text, reply_by=by_name)
+            self.drop_stale_question(cid)
+            self.forward(self.store.conversation(cid))
+
+    def forward(self, conv):
+        """Antworten an die Kinder reichen; was nicht ankam, bleibt `weiter`."""
+        with self.lock:
+            sent = {}
+            for q in self.store.questions(conv["id"], "weiter"):
+                key = (q["child"], q["reply"])
+                if key not in sent:
+                    st, b = self.cases.note(q["child"], q["reply"], q["reply_by"][:120])
+                    sent[key] = st == 200
+                    if st == 200 and (conv["case_error"] or "").startswith("Antwort noch nicht"):
+                        self.store.set_case(conv["id"], error="")
+                    if st != 200:
+                        self.store.set_case(conv["id"], error=f"Antwort noch nicht bei {q['child']} ({st}).")
+                if sent[key]:
+                    self.store.set_question(q["id"], state="beantwortet")
 
     # ------------------------------------------------------------- Senden
     def acknowledge(self, conv, m, box=None):
@@ -307,21 +571,49 @@ class Worker:
             self.store.mark_message_noted(mid)
         return msg["Message-ID"], sent_copy
 
-    def send_draft(self, cid, by_name):
+    def send_draft(self, cid, by_name, question_ids=(), close=False):
+        """`question_ids`: die Rückfragen, die die Person auf der Seite sah und hier stellt.
+        `close`: danach den Vorgang schließen; Rückgabe (Message-ID, Kopie, Hinweis)."""
         conv = self.store.conversation(cid)
         d = self.store.draft(cid)
         if not conv or not d or not (d["text"] or "").strip():
             raise ValueError("Kein Entwurf zum Senden.")
         with self.lock:
-            mid, copy = self.send(conv, d["text"].strip() + "\n", by_name=by_name)
+            asks = d["kind"] == "frage"
+            if close and self.open_children(cid):
+                raise ValueError("Es sind noch Kind-Vorgänge offen.")
+            mid, copy = self.send(conv, d["text"].strip() + "\n", by_name=by_name,
+                                  kind="question" if asks else "answer")
             self.store.drop_draft(cid)
-        return mid, copy
+            self.store.update(cid, draft_hint="")
+            if asks:
+                for q in self.store.questions(cid, "offen"):
+                    if q["id"] in question_ids:
+                        self.store.set_question(q["id"], state="gesendet")
+                if self.store.questions(cid, "offen"):   # kam dazu, während die Seite offen war
+                    self.store.update(cid, draft_due="frage", draft_tries=0)
+            hint = self.close_case(conv, by_name) if close and not asks else ""
+        return mid, copy, hint
+
+    def open_children(self, cid):
+        return [k for k in self.store.children(cid) if not k["ended"] and not (k["dropped"] or not k["number"])]
+
+    def close_case(self, conv, by_name):
+        if not conv["number"]:
+            return "Es gibt noch keinen Vorgang zum Schließen."
+        st, b = self.cases.close(conv["number"], "Die Antwort an den Absender ist gesendet.", by_name[:120])
+        if st != 200:
+            return f"Der Vorgang blieb offen ({st}): {b.get('error', '')}"[:300]
+        self.store.set_case(conv["id"], status=b.get("status", ""))
+        self.store.update(conv["id"], done=1)
+        return ""
 
     # ------------------------------------------------------------- Schleife
     def step(self):
         """Ein Durchgang und dann warten -- außer es liegt schon wieder etwas da.
         Gibt zurück, ob gewartet wurde."""
         self.cycle()
+        self.follow()
         with self.imap.open() as box:
             self.store.set_state("idle", "1" if "IDLE" in box.caps else "0")
             # Was während des Sortierens kam, meldet IDLE nicht: erst nachsehen
@@ -329,6 +621,17 @@ class Worker:
                 return False
             box.idle(self.cfg.idle_seconds if "IDLE" in box.caps else self.cfg.interval)
             return True
+
+    def run_follow(self):
+        """Während das Postfach in IDLE wartet: Rückfragen und Ergebnisse der Bereiche."""
+        while True:
+            time.sleep(self.cfg.follow_seconds)
+            try:
+                self.follow()
+                self.store.set_state("follow_error", "")
+            except Exception as e:  # noqa: BLE001 -- nie sterben
+                self.store.set_state("follow_error", f"{time.strftime('%d.%m. %H:%M')} {type(e).__name__}: {str(e)[:200]}")
+                traceback.print_exc()
 
     def run(self):
         """IDLE mit einer Rückfallebene über UIDs (RFC-0153 §14 Befund 2): nach

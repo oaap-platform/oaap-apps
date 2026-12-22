@@ -1,4 +1,4 @@
-"""OAAP Konversationen 0.2 -- Mail in Vorgänge (RFC-0153 Stufen 1–2, RFC-0076 reduziert).
+"""OAAP Konversationen 0.3 -- Mail in Vorgänge (RFC-0153 Stufen 1–3, RFC-0076 reduziert).
 
 Eine Instanz je Mandant und Postfach. Sie holt Mails aus dem Postfach, das der
 Mandant als zwei Destinationen bindet (`imap`, `smtp`), und macht aus jeder
@@ -12,6 +12,10 @@ Seit 0.2.0 (Stufe 2) wird jede neue Konversation einsortiert: erst feste Regeln,
 dann ein Agent (Modell hinter der Destination ki), nur aus der Liste der
 Kategorien; unter der Schwelle entscheidet ein Mensch. Jede Entscheidung ist ein
 Eintrag im Vorgang, ein Mensch kann umsortieren.
+
+Seit 0.3.0 (Stufe 3) bekommt jede Kategorie mit einem Bereich dort einen Kind-Vorgang.
+Fragt der Bereich zurück oder ist er fertig, schreibt der Agent den Entwurf an den
+Absender; ein Mensch sendet ihn. Nur diese App spricht mit dem Absender.
 
 Gebaut wie jede Referenz-App: kein eigener Login, ein HTTP-Port, Daten nur
 unter /data, Logs nach stdout, nur Standardbibliothek.
@@ -35,7 +39,7 @@ import sorting  # noqa: E402
 import store as store_mod  # noqa: E402
 import worker as worker_mod  # noqa: E402
 
-VERSION = "0.2.0"
+VERSION = "0.3.0"
 APP = "Konversationen"
 esc = html.escape
 BODY_LIMIT = 64 * 1024
@@ -48,6 +52,9 @@ STYLE = """
 .k-draft textarea{width:100%;min-height:12rem;font:inherit}
 .k-actions{display:flex;gap:.6rem;margin-top:.5rem}
 .k-cats{display:flex;flex-wrap:wrap;gap:.4rem 1rem;margin:.4rem 0}
+.k-res,.k-q{white-space:pre-wrap;word-break:break-word}
+.k-q{font:inherit;margin:.2rem 0}
+.k-log textarea{width:100%;min-height:4rem;font:inherit}
 .k-log{font-size:.9rem;margin:.3rem 0 0;padding-left:1.1rem}
 """
 
@@ -66,7 +73,8 @@ def config_from_env():
         after=env("KONV_AFTER", "move"), app_url=env("KONV_URL"),
         idle_seconds=int(env("KONV_IDLE_SECONDS", "300") or 300),
         interval=int(env("KONV_INTERVAL", "60") or 60),
-        categories=env("KONV_CATEGORIES"), rules=env("KONV_RULES"), threshold=threshold_from_env())
+        categories=env("KONV_CATEGORIES"), rules=env("KONV_RULES"), threshold=threshold_from_env(),
+        follow_seconds=max(10, int(env("KONV_FOLLOW_SECONDS", "30") or 30)))
 
 
 def threshold_from_env():
@@ -186,9 +194,8 @@ class Handler(BaseHTTPRequestHandler):
             return self.page("Konversationen", body)
         trs = []
         for c in rows:
-            state = ("Entwurf liegt" if c["has_draft"] else
-                     "wartet auf Antwort" if c["last_dir"] == "in" else "beantwortet")
-            badge = af.badge(state, "warn" if c["last_dir"] == "in" else "")
+            state, tone = self.stand(c)
+            badge = af.badge(state, tone)
             err = af.badge("Vorgang fehlt", "error") if not c["number"] else ""
             lab, tone = SORT_LABEL.get(c.get("sort_state") or "", SORT_LABEL[""])
             cat = f"{esc(c.get('category') or '—')}<br>{af.badge(lab, tone)}"
@@ -203,10 +210,26 @@ class Handler(BaseHTTPRequestHandler):
         body = af.pagehead("Konversationen") + summary + af.table(head, "".join(trs))
         return self.page("Konversationen", body)
 
+    def stand(self, c):
+        """Wer ist dran? (§10)"""
+        kids = [k for k in self.store.children(c["id"]) if not k["dropped"]]
+        done = sum(1 for k in kids if k["ended"])
+        if c["done"]:
+            return "abgeschlossen", "ok"
+        if c["has_draft"]:
+            return "Entwurf liegt", "warn"
+        if self.store.questions(c["id"], "offen"):
+            return "Rückfrage aus einem Bereich", "warn"
+        if self.store.questions(c["id"], "gesendet"):
+            return "wartet auf den Absender", ""
+        if kids and done < len(kids):
+            return f"in den Bereichen ({done} von {len(kids)} fertig)", ""
+        return ("wartet auf Antwort", "warn") if c["last_dir"] == "in" else ("beantwortet", "")
+
     def mailbox_page(self):
         cfg = self.worker.cfg
         s = self.store
-        err = s.get_state("last_error")
+        err = s.get_state("last_error") or s.get_state("follow_error")
         facts = af.facts([
             ("Postfach", esc(self.worker.imap.user or "— (Destination imap nicht gebunden)")),
             ("Gesammelte Adressen", esc(", ".join(cfg.addresses) or "—")),
@@ -227,13 +250,14 @@ class Handler(BaseHTTPRequestHandler):
         ])
         cats = "".join(
             f"<tr><td>{esc(c['name'])}</td><td>{esc(c['queue'] or '— bleibt im Posteingang')}</td>"
-            f"<td>{esc(c['description'])}</td><td>{esc('; '.join(c['examples']))}</td></tr>" for c in cfg.categories)
+            f"<td>{esc(c['description'])}</td><td>{esc('; '.join(c['examples']))}</td>"
+            f"<td>{esc(', '.join(c['fields']) or '—')}</td></tr>" for c in cfg.categories)
         rule_names = {"from_domain": "Absenderdomain", "from": "Absender", "to": "Empfänger",
                       "automatic": "automatische Mail"}
         rules = "".join(f"<tr><td>{rule_names[r['key']]}</td><td>{esc(r['value'] or 'ja')}</td>"
                         f"<td>{esc(r['category'])}</td></tr>" for r in cfg.rules)
         sort_card = af.card("Einsortieren", (af.msg(cfg.hint, error=True) if cfg.hint else "")
-                            + af.table("<tr><th>Kategorie</th><th>Bereich</th><th>Beschreibung</th><th>Beispiele</th></tr>", cats)
+                            + af.table("<tr><th>Kategorie</th><th>Bereich</th><th>Beschreibung</th><th>Beispiele</th><th>Angaben für den Bereich</th></tr>", cats)
                             + "<h3>Regeln vor dem Agenten</h3>"
                             + (af.table("<tr><th>Wenn</th><th>gleich</th><th>dann</th></tr>", rules) if rules
                                else "<p class=muted>Keine Regeln.</p>")
@@ -251,7 +275,8 @@ class Handler(BaseHTTPRequestHandler):
         msgs = self.store.messages(cid)
         parts = []
         for m in msgs:
-            kind = {"ack": "Eingangsbestätigung (automatisch)", "answer": f"Antwort von {m['by_name']}"}.get(
+            kind = {"ack": "Eingangsbestätigung (automatisch)", "answer": f"Antwort von {m['by_name']}",
+                    "question": f"Rückfrage von {m['by_name']}"}.get(
                 m["kind"], "") if m["direction"] == "out" else ""
             frm = (f"{esc(m['from_name'])} &lt;{esc(m['from_addr'])}&gt;" if m["from_name"] else esc(m["from_addr"]))
             atts = ""
@@ -268,14 +293,32 @@ class Handler(BaseHTTPRequestHandler):
         greet = c["partner_name"] or ""
         text = d["text"] if d else f"Guten Tag{' ' + greet if greet else ''},\n\n\n\nFreundliche Grüße\n"
         subj = esc(worker_mod.mail.reply_subject(c["subject"], c["number"]))
-        saved = (f"<div class=muted>Entwurf gespeichert von {esc(d['by_name'])}, {fmt_time(d['at'])}</div>"
-                 if d else "")
+        saved = (f"<div class=muted>Entwurf {'geschrieben vom Agenten' if d['source'] == 'agent' else 'gespeichert von ' + esc(d['by_name'])}"
+                 f", {fmt_time(d['at'])}</div>" if d else "")
+        kids, open_qs = self.store.children(cid), self.store.questions(cid, "offen")
+        asks = bool(d) and d["kind"] == "frage"
+        if d and d["source"] == "agent":
+            saved += ("<p class=muted>Vor dem Senden lesen und mit den Angaben unter „In den Bereichen“ vergleichen: "
+                      "der Agent kann sich irren.</p>")
+        if c["draft_hint"]:
+            saved += af.msg(c["draft_hint"], error=True)
+        if c["draft_due"]:
+            saved += "<p class=muted>Der Agent schreibt gerade einen Entwurf; Seite in etwa einer Minute neu laden.</p>"
+        hidden = f"<input type=hidden name=kind value='{'frage' if asks else 'antwort'}'>" + "".join(
+            f"<input type=hidden name=q value={q['id']}>" for q in open_qs if asks)
+        may_close = c["number"] and not c["done"] and not asks and not self.worker.open_children(cid)
+        redraft = ("<button name=do value=redraft>Vom Agenten neu schreiben lassen</button>"
+                   if open_qs or self.worker.results(cid) else "")
         draft = (
             "<form class=k-draft method=post action='" + esc(cid) + "/entwurf'>"
             f"<div class=muted>An: <strong>{esc(c['partner'])}</strong> · Betreff: {subj}</div>"
-            f"<textarea name=text aria-label='Antwort'>{esc(text)}</textarea>{saved}"
+            f"{hidden}<textarea name=text aria-label='Antwort'>{esc(text)}</textarea>{saved}"
             "<div class=k-actions><button name=do value=save>Entwurf speichern</button>"
-            "<button name=do value=send class=primary>Senden</button></div>"
+            + redraft
+            + (f"<button name=do value=send{'' if may_close else ' class=primary'}>"
+               f"{'Rückfrage senden' if asks else 'Senden'}</button>")
+            + ("<button name=do value=sendclose class=primary>Senden und Vorgang schließen</button>" if may_close else "")
+            + "</div>"
             "<p class=muted>Gesendet wird genau dieser Text, an diese Adresse, im selben Faden; "
             "eine Kopie kommt in den Ordner Gesendet und ein Eintrag in den Vorgang.</p></form>")
         info = af.facts([("Vorgang", esc(c["number"] or "— noch nicht angelegt")),
@@ -300,10 +343,39 @@ class Handler(BaseHTTPRequestHandler):
             + (f"<ol class=k-log>{''.join(log)}</ol>" if log else "")
             + f"<form method=post action='{esc(cid)}/sortieren'><div class=k-cats>{boxes}</div>"
               "<button>Umsortieren</button> <span class=muted>wird ein Eintrag im Vorgang</span></form>"))
+        kid_card = self.children_card(c, kids)
         body = (af.back("../", "Zu den Konversationen") + af.pagehead(c["subject"] or "(ohne Betreff)")
                 + (af.msg(notice) if notice else "") + (af.msg(error, error=True) if error else "") + warn
-                + af.card("Vorgang", info) + sort_card + "".join(parts) + af.card("Antwort", draft))
+                + af.card("Vorgang", info) + sort_card + kid_card + "".join(parts)
+                + af.card("Rückfrage an den Absender" if asks else "Antwort", draft))
         return self.page(c["subject"] or "Konversation", body)
+
+    def children_card(self, c, kids):
+        """Was die Bereiche tun: Kind-Vorgänge, ihre Rückfragen, ihre Ergebnisse."""
+        if not kids:
+            return ""
+        rows = ""
+        for k in kids:
+            state = ("umsortiert, zählt nicht mehr" if k["dropped"] else k["status_label"] or "noch nicht angelegt")
+            tone = "ok" if k["ended"] else "error" if k["error"] else "warn" if k["status"] == "waiting_reporter" else ""
+            rows += (f"<tr><td>{esc(k['category'])}</td><td>{esc(k['queue'])}</td><td>{esc(k['number'] or '—')}</td>"
+                     f"<td>{af.badge(state, tone)}</td><td class=k-res>{esc(k['result'] or k['error'] or '—')}</td></tr>")
+        label = {"offen": ("offen", "warn"), "gesendet": ("beim Absender", ""), "weiter": ("Antwort unterwegs", ""),
+                 "beantwortet": ("beantwortet", "ok"), "erledigt": ("nicht mehr nötig", "")}
+        qs = ""
+        for q in self.store.questions(c["id"]):
+            word, tone = label[q["state"]]
+            form = ""
+            if q["state"] in ("offen", "gesendet"):
+                form = (f"<details><summary>Selbst beantworten</summary><form method=post action='{esc(c['id'])}/rueckfrage'>"
+                        f"<input type=hidden name=q value={q['id']}>"
+                        "<textarea name=text aria-label='Antwort an den Bereich' required></textarea>"
+                        "<div class=k-actions><button>An den Bereich geben</button></div></form></details>")
+            qs += (f"<li>{esc(q['child'])} {af.badge(word, tone)}<pre class=k-q>{esc(q['text'])}</pre>{form}</li>")
+        return af.card("In den Bereichen", af.table(
+            "<tr><th>Kategorie</th><th>Bereich</th><th>Vorgang</th><th>Stand</th><th>Ergebnis</th></tr>", rows)
+            + (f"<h3>Rückfragen</h3><ul class=k-log>{qs}</ul>" if qs else "")
+            + "<p class=muted>Die Bereiche schreiben nie selbst an den Absender.</p>")
 
     # -------------------------------------------------------------- POST
     def do_POST(self):
@@ -329,22 +401,46 @@ class Handler(BaseHTTPRequestHandler):
             except ValueError as e:
                 return self.conv_page(cid, {}, error=str(e))
             return self.conv_page(cid, {}, notice="Einsortiert: " + ", ".join(cats) + ".")
+        if p.startswith("/k/") and p.endswith("/rueckfrage"):
+            cid = p[3:-len("/rueckfrage")].strip("/")
+            if not self.store.conversation(cid):
+                return self.page("Nicht gefunden", af.empty("Diese Konversation gibt es nicht."), 404)
+            q = (form.get("q") or [""])[0]
+            try:
+                self.worker.answer_question(cid, int(q) if q.isdigit() else 0,
+                                            (form.get("text") or [""])[0].replace("\r\n", "\n")[:5000], who["name"])
+            except ValueError as e:
+                return self.conv_page(cid, {}, error=str(e))
+            return self.conv_page(cid, {}, notice="An den Bereich gegeben.")
         if p.startswith("/k/") and p.endswith("/entwurf"):
             cid = p[3:-len("/entwurf")].strip("/")
             if not self.store.conversation(cid):
                 return self.page("Nicht gefunden", af.empty("Diese Konversation gibt es nicht."), 404)
             text = (form.get("text") or [""])[0].replace("\r\n", "\n")[:20000]
-            self.store.save_draft(cid, text, who["name"])
-            if (form.get("do") or [""])[0] != "send":
+            do = (form.get("do") or [""])[0]
+            if do == "redraft":
+                try:
+                    self.worker.redraft(cid)
+                except ValueError as e:
+                    return self.conv_page(cid, {}, error=str(e))
+                return self.conv_page(cid, {}, notice="Der Agent schreibt einen neuen Entwurf.")
+            kind = "frage" if (form.get("kind") or [""])[0] == "frage" else "antwort"
+            self.store.save_draft(cid, text, who["name"], kind=kind)
+            if do not in ("send", "sendclose"):
                 return self.conv_page(cid, {}, notice="Entwurf gespeichert.")
             try:
-                mid, copy = self.worker.send_draft(cid, who["name"])
+                mid, copy, hint = self.worker.send_draft(
+                    cid, who["name"], question_ids={int(x) for x in form.get("q") or [] if x.isdigit()},
+                    close=do == "sendclose")
+            except ValueError as e:
+                return self.conv_page(cid, {}, error=f"Nicht gesendet: {e}")
             except Exception as e:  # noqa: BLE001
                 print(f"Senden fehlgeschlagen: {type(e).__name__}", flush=True)
                 return self.conv_page(cid, {}, error=f"Nicht gesendet: {type(e).__name__}. "
                                                      "Der Entwurf bleibt liegen.")
-            return self.conv_page(cid, {}, notice="Gesendet." + ("" if copy else
-                                                                  " Keine Kopie unter Gesendet (Ordner nicht gefunden)."))
+            return self.conv_page(cid, {}, error=hint, notice="Gesendet." + (
+                " Der Vorgang ist geschlossen." if do == "sendclose" and not hint else "") + (
+                "" if copy else " Keine Kopie unter Gesendet (Ordner nicht gefunden)."))
         return self.send(404, "")
 
 
@@ -363,6 +459,7 @@ def main():
           flush=True)
     if imap.configured():
         threading.Thread(target=w.run, daemon=True, name="abholer").start()
+        threading.Thread(target=w.run_follow, daemon=True, name="bereiche").start()
     srv.serve_forever()
 
 

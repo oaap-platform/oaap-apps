@@ -36,6 +36,17 @@ den Kommentar lesen soll.
 **Formatiert / Roh** schaltet um, ob Texte mit Markdown, Tabellen und Diagrammen oder als
 reiner Text erscheinen.
 
+## Ein Vorgang aus einer Mail
+
+Steht oben „Teil von Vorgang V-…“ und kam der Vorgang aus der App Konversationen, gehört
+er zu einer Mail. Schreiben Sie dem Absender nicht selbst:
+
+- **Frage an den Absender:** Status „Rückfrage an die Meldende“, die Frage als Text. Die
+  Antwort kommt als Eintrag zurück, und der Vorgang geht wieder „in Arbeit“.
+- **Fertig:** Status „beantwortet“, das Ergebnis als Text. Der Vorgang schließt sich, und
+  das Ergebnis geht in die Antwort an den Absender ein. Nur dieser Text geht hinaus,
+  keine Kommentare und keine internen Einträge.
+
 ## Den Status nicht ändern können?
 
 Dann steht im Überblick, wer es kann: die Zuständigen des Bereichs und der

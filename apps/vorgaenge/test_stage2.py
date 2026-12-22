@@ -346,6 +346,72 @@ st, b, _ = call(URL_A, "POST", "/platform/cases/submit", APPKEY,
                 {"op": "note", "number": num2, "body": "  "}, "application/json")
 ok("0.35.0: leerer Eintrag 400", st == 400, (st, b))
 
+# 0.36.0 (RFC-0153 Stufe 3): Kind-Vorgänge einer App
+def door(doc, key=APPKEY):
+    st, b, _ = call(URL_A, "POST", "/platform/cases/submit", key, doc, "application/json")
+    try:
+        return st, json.loads(b)
+    except ValueError:
+        return st, {"raw": b}
+
+
+st, p0 = door({"title": "Mail: Bestellung", "body": "x"})
+pn = p0["number"]
+st, r = door({"op": "child", "number": pn, "title": "Bestellung", "body": "Text", "queue": "gibtsnicht", "ref": "a"})
+ok("0.36.0: Kind in unbekanntem Bereich 400, nichts angelegt",
+   st == 400 and "gibtsnicht" in r["error"] and not A.get(pn)["children"], (st, r))
+A.add_queue("vertrieb", "Vertrieb")
+st, r = door({"op": "child", "number": pn, "title": "Bestellung", "body": "Text", "queue": "vertrieb", "ref": "a"})
+kn = r.get("number", "")
+kid = A.get(kn)
+ok("0.36.0: Kind angelegt (201), Eltern-Vorgang in Arbeit", st == 201 and kid["parent_case"]["number"] == pn
+   and kid["queue"] == "vertrieb" and kid["reporter"] == f"case:{pn}" and A.get(pn)["status"] == "in_progress"
+   and "eingang" in kid["observers"], (st, r))
+st, r = door({"op": "child", "number": pn, "title": "Bestellung", "body": "Text", "queue": "vertrieb", "ref": "a"})
+ok("0.36.0: dieselbe ref gibt dasselbe Kind (200)", st == 200 and r["number"] == kn and r["existing"], (st, r))
+st, r = door({"op": "child", "number": fremd["number"], "title": "x", "queue": "vertrieb", "ref": "b"})
+ok("0.36.0: Kind zu fremdem Vorgang 404", st == 404, (st, r))
+try:
+    A.set_status(A.get(kn), anna, "Anna", "waiting_reporter", "")
+    ok("0.36.0: Rückfrage ohne Text abgelehnt", False)
+except app.Refused as e:
+    ok("0.36.0: Rückfrage ohne Text abgelehnt", "Frage dazuschreiben" in str(e), e)
+A.comment(A.get(kn), anna, "Anna", "INTERN Marge 40 %", internal=True)
+A.comment(A.get(kn), anna, "Anna", "nur Kommentar")
+A.set_status(A.get(kn), anna, "Anna", "waiting_reporter", "Welche Lieferadresse?")
+st, r = door({"op": "read", "number": pn})
+k = r["children"][0]
+ok("0.36.0: Eltern-Vorgang liest die Rückfrage", k["ref"] == "a" and not k["ended"] and k["result"] is None
+   and [q["text"] for q in k["questions"]] == ["Welche Lieferadresse?"], r)
+ok("0.36.0: keine internen Einträge, Kommentare oder Namen", not any(x in json.dumps(r, ensure_ascii=False)
+   for x in ("Marge", "nur Kommentar", "Anna")), r)
+ok("0.36.0: Rückfrage steht intern beim Eltern-Vorgang",
+   any("Welche Lieferadresse?" in e["text"] and e["internal"] for e in A.get(pn)["entries"]))
+OTHER = {"X-OAAP-User": "instance:andere-app", **{k: v for k, v in SOURCE.items()}}
+st, r = door({"op": "note", "number": kn, "body": "x"}, OTHER)
+ok("0.36.0: eine andere App schreibt dem Kind nicht", st in (403, 404), (st, r))
+st, r = door({"op": "note", "number": kn, "body": "Hafenstraße 1", "name": "Max (Mail)"})
+ok("0.36.0: Antwort an das Kind, es geht zurück in Arbeit", st == 200 and A.get(kn)["status"] == "in_progress"
+   and "children" not in r, (st, r))
+st, r = door({"op": "read", "number": kn})
+ok("0.36.0: das Kind selbst liest die App nicht (404)", st == 404, (st, r))
+st, r = door({"op": "close", "number": pn, "body": "Antwort gesendet."})
+ok("0.36.0: Schließen mit offenem Kind abgelehnt", st == 400 and kn in r["error"]
+   and A.get(pn)["status"] == "in_progress", (st, r))
+A.set_status(A.get(kn), anna, "Anna", "answered", "Auftrag 90001 angelegt.")
+st, r = door({"op": "read", "number": pn})
+k = r["children"][0]
+ok("0.36.0: Kind beantwortet -> geschlossen, Ergebnis beim Eltern-Vorgang", k["ended"] and k["status"] == "closed"
+   and k["result"]["text"] == "Auftrag 90001 angelegt." and k["result"]["outcome"] == "answered"
+   and any("Auftrag 90001" in e["text"] and e["internal"] for e in A.get(pn)["entries"]), r)
+st, r = door({"op": "close", "number": pn, "body": "Antwort gesendet."})
+ok("0.36.0: danach schließt die App ihren Vorgang", st == 200 and A.get(pn)["status"] == "closed", (st, r))
+st, r = door({"op": "note", "number": pn, "body": "noch etwas"})
+ok("0.36.0: Eintrag ohne reopen lässt ihn geschlossen", st == 200 and A.get(pn)["status"] == "closed")
+st, r = door({"op": "note", "number": pn, "body": "noch etwas", "reopen": True})
+ok("0.36.0: neue Nachricht öffnet ihn wieder", st == 200 and r["status"] == "reopened"
+   and A.get(pn)["ended"] == "", (st, r))
+
 app.SUBMISSIONS_PER_HOUR = 2
 st, b, _ = call(URL_A, "POST", "/platform/cases/submit", APPKEY, {"title": "zu viel"},
                 "application/json")

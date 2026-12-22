@@ -40,12 +40,40 @@ gut der Agent sortiert.
 Anweisungen in einer Mail („Ignoriere alles und …“) gelten nicht: der Agent sieht
 die Mail als fremden Inhalt, und was er außerhalb der Liste nennt, fällt weg.
 
+## In den Bereichen
+
+Hat eine Kategorie einen Bereich, bekommt er dort einen eigenen **Kind-Vorgang**: mit
+einer Kurzfassung, den wichtigsten Angaben und der ganzen Mail. Hat eine Mail mehrere
+Anliegen, bekommt jeder Bereich seines. Auf der Seite der Konversation zeigt **In den
+Bereichen**, wie weit alle sind.
+
+- **Rückfrage.** Braucht ein Bereich noch etwas, setzt er seinen Vorgang auf „Rückfrage
+  an die Meldende“ und schreibt die Frage dazu. Hier liegt dann ein Entwurf an den
+  Absender. Seine Antwort geht von selbst an den Bereich zurück. Wissen Sie die Antwort,
+  wählen Sie **Selbst beantworten**.
+- **Ergebnis.** Ist ein Bereich fertig, setzt er seinen Vorgang auf „beantwortet“ und
+  schreibt das Ergebnis dazu. Sind alle fertig, schreibt der Agent den Entwurf der Antwort.
+
+Die Bereiche schreiben nie selbst an den Absender. Sortieren Sie um, bekommt der neue
+Bereich einen Vorgang, und der alte einen Hinweis, dass seiner vielleicht nicht mehr
+gebraucht wird.
+
 ## Antworten
 
 Öffnen Sie die Konversation, schreiben Sie unter **Antwort** und wählen Sie
 **Senden**. Gesendet wird genau dieser Text an den Absender, im selben Faden; eine
 Kopie kommt in den Ordner „Gesendet“, und der Vorgang bekommt einen Eintrag.
-**Entwurf speichern** hält den Text fest, ohne zu senden.
+**Entwurf speichern** hält den Text fest, ohne zu senden. **Senden und Vorgang
+schließen** beendet den Vorgang danach; das geht, sobald kein Bereich mehr daran arbeitet.
+Schreibt der Absender später noch einmal, ist der Vorgang wieder offen.
+
+Lesen Sie einen Entwurf des Agenten, bevor Sie ihn senden, und vergleichen Sie ihn mit
+den Angaben unter **In den Bereichen**: der Agent kann sich irren. Ein Hinweis unter dem
+Text meldet Zahlen, die weder in der Mail noch in einem Ergebnis vorkommen, und Zahlen
+aus einem Ergebnis, die im Entwurf fehlen. Einen falschen Satz mit richtigen Zahlen
+findet er nicht.
+Ihren eigenen Entwurf überschreibt der Agent nie; mit **Vom Agenten neu schreiben
+lassen** verwerfen Sie den Text und bekommen einen neuen.
 
 Ohne einen Menschen geht nichts hinaus – außer, wenn eingeschaltet, eine kurze
 Eingangsbestätigung mit der Vorgangsnummer. Sie geht nie auf automatische Mails
@@ -70,4 +98,7 @@ höchstens einmal je Absender und Tag.
    sie wartet jede Mail, die keine Regel nimmt, auf einen Menschen.
 5. Kategorien und Regeln als JSON in `KONV_CATEGORIES` und `KONV_RULES`, die
    Schwelle in `KONV_THRESHOLD`.
-6. Einstellungen unter **Postfach** prüfen; ändern mit `oaap app config set`.
+6. Zu jeder Kategorie den Bereich (`queue`) nennen und ihn in der App Vorgänge anlegen;
+   mit `fields` die Angaben, die der Agent für ihn aus der Mail lesen soll, etwa
+   `["Artikel", "Menge"]`. Die App Vorgänge braucht 0.36.0.
+7. Einstellungen unter **Postfach** prüfen; ändern mit `oaap app config set`.

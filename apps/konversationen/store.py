@@ -24,12 +24,30 @@ CREATE TABLE IF NOT EXISTS sortings (
   id INTEGER PRIMARY KEY AUTOINCREMENT, conv_id TEXT, categories TEXT, confidence REAL,
   reason TEXT, by TEXT, by_name TEXT, rule TEXT, model TEXT, hint TEXT, at REAL,
   noted INTEGER DEFAULT 0);
+CREATE TABLE IF NOT EXISTS children (
+  id INTEGER PRIMARY KEY AUTOINCREMENT, conv_id TEXT, category TEXT, queue TEXT, number TEXT DEFAULT '',
+  brief TEXT DEFAULT '{}', status TEXT DEFAULT '', status_label TEXT DEFAULT '', ended INTEGER DEFAULT 0,
+  outcome TEXT DEFAULT '', result TEXT DEFAULT '', error TEXT DEFAULT '', dropped INTEGER DEFAULT 0,
+  at REAL, UNIQUE (conv_id, category));
+CREATE TABLE IF NOT EXISTS questions (
+  id INTEGER PRIMARY KEY AUTOINCREMENT, conv_id TEXT, child TEXT, qid TEXT, text TEXT, at REAL,
+  state TEXT DEFAULT 'offen', reply TEXT DEFAULT '', reply_by TEXT DEFAULT '', UNIQUE (child, qid));
 """
 # Spalten, die nach Stufe 1 dazukamen (eine bestehende Ablage bekommt sie nachgetragen)
 COLUMNS = [("conversations", "category", "TEXT DEFAULT ''"),
            ("conversations", "sort_state", "TEXT DEFAULT ''"),
            ("conversations", "sort_tries", "INTEGER DEFAULT 0"),
-           ("messages", "noted", "INTEGER DEFAULT 0")]
+           ("messages", "noted", "INTEGER DEFAULT 0"),
+           # Stufe 3: Kind-Vorgänge ('' = noch anzulegen, angelegt, keine, alt), fälliger
+           # Entwurf ('', frage, antwort), Ergebnisse des letzten Entwurfs, abgeschlossen
+           ("conversations", "child_state", "TEXT DEFAULT ''"),
+           ("conversations", "draft_due", "TEXT DEFAULT ''"),
+           ("conversations", "draft_tries", "INTEGER DEFAULT 0"),
+           ("conversations", "draft_hint", "TEXT DEFAULT ''"),
+           ("conversations", "result_sig", "TEXT DEFAULT ''"),
+           ("conversations", "done", "INTEGER DEFAULT 0"),
+           ("drafts", "kind", "TEXT DEFAULT 'antwort'"),
+           ("drafts", "source", "TEXT DEFAULT 'person'")]
 
 
 class Store:
@@ -49,6 +67,10 @@ class Store:
                     if (table, col) == ("messages", "noted"):
                         # Stufe 1 schrieb jede Mail sofort in den Vorgang: nichts nachtragen
                         self.db.execute("UPDATE messages SET noted=1")
+                    if (table, col) == ("conversations", "child_state"):
+                        # Vor Stufe 3 einsortiert: nicht nachträglich Kind-Vorgänge anlegen;
+                        # wer umsortiert, bekommt sie
+                        self.db.execute("UPDATE conversations SET child_state='alt' WHERE sort_state<>''")
 
     # ------------------------------------------------------------ Zustand
     def get_state(self, key, default=""):
@@ -179,10 +201,10 @@ class Store:
             r = self.db.execute("SELECT * FROM drafts WHERE conv_id=?", (cid,)).fetchone()
         return dict(r) if r else None
 
-    def save_draft(self, cid, text, by_name):
+    def save_draft(self, cid, text, by_name, kind="antwort", source="person"):
         with self.lock, self.db:
-            self.db.execute("INSERT OR REPLACE INTO drafts VALUES (?,?,?,?)",
-                            (cid, text, by_name, time.time()))
+            self.db.execute("INSERT OR REPLACE INTO drafts (conv_id, text, by_name, at, kind, source) "
+                            "VALUES (?,?,?,?,?,?)", (cid, text, by_name, time.time(), kind, source))
 
     def drop_draft(self, cid):
         with self.lock, self.db:
@@ -229,6 +251,53 @@ class Store:
         with self.lock, self.db:
             self.db.execute("UPDATE conversations SET sort_tries=sort_tries+1, case_error=? WHERE id=?",
                             (error[:300], cid))
+
+    # ------------------------------------------------------------ Kind-Vorgänge (Stufe 3)
+    def update(self, cid, **values):
+        """Spalten der Konversation setzen (Namen nur aus dem Programm)."""
+        with self.lock, self.db:
+            self.db.execute(f"UPDATE conversations SET {', '.join(k + '=?' for k in values)} WHERE id=?",
+                            (*values.values(), cid))
+
+    def select(self, where, args=()):
+        with self.lock:
+            return [dict(r) for r in self.db.execute(
+                f"SELECT * FROM conversations WHERE {where} ORDER BY created", args)]
+
+    def add_child(self, cid, category, queue, brief):
+        with self.lock, self.db:
+            self.db.execute("INSERT OR IGNORE INTO children (conv_id, category, queue, brief, at) VALUES (?,?,?,?,?)",
+                            (cid, category, queue, json.dumps(brief, ensure_ascii=False), time.time()))
+
+    def children(self, cid):
+        with self.lock:
+            rows = [dict(r) for r in self.db.execute("SELECT * FROM children WHERE conv_id=? ORDER BY id", (cid,))]
+        for r in rows:
+            r["brief"] = json.loads(r["brief"] or "{}")
+        return rows
+
+    def update_child(self, kid, **values):
+        with self.lock, self.db:
+            self.db.execute(f"UPDATE children SET {', '.join(k + '=?' for k in values)} WHERE id=?",
+                            (*values.values(), kid))
+
+    def add_question(self, cid, child, qid, text):
+        """True, wenn die Rückfrage neu ist."""
+        with self.lock, self.db:
+            return self.db.execute("INSERT OR IGNORE INTO questions (conv_id, child, qid, text, at) "
+                                   "VALUES (?,?,?,?,?)", (cid, child, str(qid), text, time.time())).rowcount > 0
+
+    def questions(self, cid, *states):
+        """offen (niemand fragte), gesendet (der Absender ist dran), weiter (die Antwort muss
+        noch zum Kind), beantwortet, erledigt (das Kind braucht sie nicht mehr)."""
+        with self.lock:
+            rows = [dict(r) for r in self.db.execute("SELECT * FROM questions WHERE conv_id=? ORDER BY id", (cid,))]
+        return [r for r in rows if not states or r["state"] in states]
+
+    def set_question(self, qid, **values):
+        with self.lock, self.db:
+            self.db.execute(f"UPDATE questions SET {', '.join(k + '=?' for k in values)} WHERE id=?",
+                            (*values.values(), qid))
 
     def mark_message_noted(self, mid):
         with self.lock, self.db:

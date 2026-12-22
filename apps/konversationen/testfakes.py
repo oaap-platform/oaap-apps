@@ -88,11 +88,57 @@ class FakeCases:
             out.update(queue_fallback=True, queue_asked=doc.get("queue"))
         return 201, out
 
-    def note(self, number, body, name):
-        if number not in self.cases:
-            return 404, {}
+    def note(self, number, body, name, reopen=False):
+        if number not in self.cases or self.down:
+            return (0 if self.down else 404), {}
         self.notes.append((number, body, name))
-        return 200, {"number": number, "status": "in_progress"}
+        c = self.cases[number]
+        if c.get("parent") and c["status"] == "waiting_reporter":
+            c["status"] = "in_progress"
+        if reopen and c["status"] == "closed":
+            c["status"] = "reopened"
+        return 200, {"number": number, "status": c["status"] if c["status"] != "new" else "in_progress"}
+
+    # Stufe 3: die Tür von Vorgänge 0.36.0
+    down = False
+
+    def child(self, number, doc):
+        if self.down:
+            return 0, {"error": "Vorgänge nicht erreichbar"}
+        if doc["queue"] not in self.queues:
+            return 400, {"error": f"Den Bereich „{doc['queue']}“ gibt es nicht."}
+        for n, c in self.cases.items():
+            if c.get("parent") == number and c["ref"] == doc["ref"]:
+                return 200, {"number": n, "queue": c["queue"], "existing": True}
+        self.n += 1
+        num = f"V-2026-{self.n:04d}"
+        self.cases[num] = dict(doc, status="new", parent=number, questions=[], result=None)
+        return 201, {"number": num, "queue": doc["queue"], "existing": False}
+
+    def ask(self, num, text):
+        c = self.cases[num]
+        c["status"] = "waiting_reporter"
+        c["questions"].append({"id": 100 + self.n + len(c["questions"]), "at": "", "text": text})
+
+    def finish(self, num, text, outcome="answered"):
+        self.cases[num].update(status="rejected" if outcome == "rejected" else "closed",
+                               result={"at": "", "outcome": outcome, "text": text})
+
+    def read(self, number):
+        if self.down:
+            return 0, {"error": "Vorgänge nicht erreichbar"}
+        kids = [{"number": n, "ref": c["ref"], "queue": c["queue"], "status": c["status"], "status_label": c["status"],
+                 "ended": c["status"] in ("closed", "rejected"), "questions": list(c["questions"]),
+                 "result": c["result"] if c["status"] in ("closed", "rejected") else None}
+                for n, c in self.cases.items() if c.get("parent") == number]
+        return 200, {"number": number, "status": self.cases[number]["status"], "children": kids}
+
+    def close(self, number, body, name):
+        still = [n for n, c in self.cases.items() if c.get("parent") == number and c["status"] not in ("closed", "rejected")]
+        if still:
+            return 400, {"error": "Noch offen: " + ", ".join(still) + "."}
+        self.cases[number]["status"] = "closed"
+        return 200, {"number": number, "status": "closed"}
 
 
 def incoming(subject, text, *, frm="Max Kunde <max@kunde.test>", to=ME, mid=None, reply_to=None,

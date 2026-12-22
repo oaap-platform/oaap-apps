@@ -206,6 +206,16 @@ Zugang zum Zwilling (oder wenn er nicht antwortet) gilt die Regel von Stufe 1,
 der Pfad nennt den Grund. Realm-Teams als Halter und ein Reiter im Portal
 folgen, wenn Apps Teams lesen können.
 
+**Kind-Vorgänge einer App (seit 0.36.0, RFC-0153 Stufe 3):** Das Backend einer App legt
+an der Tür `/platform/cases/submit` zu einem Vorgang, den sie selbst angelegt hat, einen
+Kind-Vorgang an: `{"op": "child", "number", "title", "body", "queue", "ref"}`. Den Bereich
+muss es geben (400 statt Rückfall in den Eingang); dieselbe `ref` gibt das vorhandene Kind
+zurück. `op: read` nennt unter `children` Stand, Rückfragen (Text am Status
+`waiting_reporter`) und Ergebnis (Text am Abschluss) – keine Kommentare, internen Einträge
+oder Namen. `op: note` geht auch an ein solches Kind, mit `reopen: true` öffnet sie einen
+beendeten eigenen Vorgang wieder. `op: close` schließt den eigenen Vorgang, wenn kein Kind
+mehr offen ist.
+
 **Startformular auf der Webseite (seit 0.29.0, Stufe 3):** Ein Start mit
 `oaap:public="true"` und `oaap:writes` (dazu wahlweise `oaap:requires`) ist ein
 Startformular für Webseiten. Die Tür `/platform/cases/submit` nennt beim Lesen

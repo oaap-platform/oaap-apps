@@ -781,6 +781,13 @@ class Store:
         if typ == "status" and (data or {}).get("to") in ("answered",) + ENDED \
                 and (data or {}).get("mark") != "returned":
             self._child_status(cid, data["to"], text or "")
+        # 0.36.0 (RFC-0153 §4 Schritt 6): die Rückfrage eines Kindes steht auch beim Eltern-Vorgang
+        if typ == "status" and (data or {}).get("to") == "waiting_reporter" and text:
+            k = self.db.execute("SELECT number, parent FROM cases WHERE id=?", (cid,)).fetchone()
+            if k and k["parent"]:
+                self._entry(k["parent"], "system", f"Kind-Vorgang {k['number']}", "comment",
+                            f"Rückfrage aus Kind-Vorgang {k['number']}: {_clip(text, 2000)}",
+                            {"event": "question", "child": k["number"]}, internal=True)
 
     EVENT_TYPE = "app.vorgaenge.case.statuschanged.v1"
 
@@ -991,6 +998,12 @@ class Store:
         text = (text or "").strip()
         if new == "rejected" and not text:
             raise Refused("Eine Ablehnung braucht eine Begründung.")
+        # 0.36.0 (RFC-0153 Stufe 3): bei einem Kind-Vorgang einer App IST der Text die
+        # Rückfrage oder das Ergebnis, die App bekommt nichts anderes
+        if new in ("waiting_reporter", "answered") and not text and self.app_child(c):
+            raise Refused("Bitte das Ergebnis dazuschreiben: es geht an den übergeordneten Vorgang."
+                          if new == "answered" else
+                          "Bitte die Frage dazuschreiben: sie geht an den übergeordneten Vorgang.")
         with self.lock, self.db:
             # Q6: die Frist laeuft ab dem Abschluss, und ein Wiederoeffnen
             # haelt sie an
@@ -2557,6 +2570,103 @@ class Store:
                     {"step": s["id"], "event": "child", "child": made["number"]}, internal=True)
         return made
 
+    # ------------------------------- Kind-Vorgänge einer App (0.36.0, RFC-0153 Stufe 3)
+    @staticmethod
+    def app_child(c):
+        """Ein Kind-Vorgang, den das Backend einer App angelegt hat (nicht ein Prozess)."""
+        return bool(c.get("parent")) and bool(
+            ((c.get("tech") or {}).get("attested") or {}).get("submitted_by"))
+
+    def create_child(self, parent, *, title, body, queue, ref, attested):
+        """Eine App legt zu IHREM Vorgang einen Kind-Vorgang in einem anderen Bereich an,
+        ohne Prozess. Den Bereich muss es geben: ein Rückfall in den Eingang wäre hier
+        falsch zugestellt. Dieselbe `ref` gibt das vorhandene Kind zurück, auch wenn es
+        schon beendet ist (die Antwort auf den ersten Aufruf kann verloren gehen)."""
+        title, body, ref = (title or "").strip(), body or "", _clip(ref, 200).strip()
+        if not title:
+            raise Refused("Bitte einen Betreff angeben.")
+        if not ref:
+            raise Refused("ref fehlt: der Bezug des Kind-Vorgangs.")
+        if len(title) > TITLE_MAX or len(body) > BODY_MAX:
+            raise Refused(f"Betreff höchstens {TITLE_MAX}, Beschreibung höchstens {BODY_MAX} Zeichen.")
+        with self.lock, self.db:
+            have = self.db.execute("SELECT id, number, queue FROM cases WHERE parent=? AND object_kind='child' "
+                                   "AND object_id=?", (parent["id"], ref)).fetchone()
+            if have:
+                return dict(have, existing=True)
+            p = self.db.execute("SELECT status, queue FROM cases WHERE id=?", (parent["id"],)).fetchone()
+            if p["status"] in ENDED:
+                raise Refused("Der Vorgang ist beendet und bekommt keinen Kind-Vorgang mehr.")
+            if not self.db.execute("SELECT 1 FROM queues WHERE id=?", (queue,)).fetchone():
+                raise Refused(f"Den Bereich „{_clip(queue, 60)}“ gibt es nicht.")
+            if self._depth(parent["id"]) + 1 > CALL_DEPTH_MAX:
+                raise Refused(f"Kind-Vorgänge höchstens {CALL_DEPTH_MAX} Ebenen tief.")
+            made = self._create_in("internal", title, body, f"case:{parent['number']}",
+                                   f"Vorgang {parent['number']}", queue, "child", ref, attested,
+                                   {"attested": dict(attested, parent=parent["number"])}, None, None, "",
+                                   parent=parent["id"])
+            if p["queue"] != queue:
+                self.db.execute("INSERT OR IGNORE INTO observers VALUES (?,?)", (made["id"], p["queue"]))
+            self._entry(parent["id"], "system", "Kind-Vorgang", "comment",
+                        f"Kind-Vorgang {made['number']} angelegt (Bereich {queue}).",
+                        {"event": "child", "child": made["number"]}, internal=True)
+            if p["status"] in ("new", "triage", "reopened"):
+                self.db.execute("UPDATE cases SET status='in_progress' WHERE id=?", (parent["id"],))
+                self._entry(parent["id"], "system", "Automatisch", "status", "Kind-Vorgang läuft.",
+                            {"from": p["status"], "to": "in_progress"}, internal=True)
+            return dict(made, queue=queue, existing=False)
+
+    def app_children(self, c, me):
+        """Was die App von ihren Kind-Vorgängen erfährt: Stand, offene und frühere
+        Rückfragen, Ergebnis. Nur der Text, mit dem jemand den Status setzte -- keine
+        Kommentare, keine internen Einträge, keine Namen."""
+        out = []
+        for k in c.get("children") or ():
+            f = self.get(k["number"])
+            if not self.app_child(f) or f["tech"]["attested"]["submitted_by"] != me:
+                continue
+            questions, result = [], None
+            for e in f["entries"]:
+                to = e["data"].get("to") if e["type"] == "status" else ""
+                if to == "waiting_reporter" and e["text"]:
+                    questions.append({"id": e["seq"], "at": e["at"], "text": e["text"]})
+                elif to in ("answered",) + ENDED and e["data"].get("mark") != "returned":
+                    if e["text"] or not result:
+                        result = {"at": e["at"], "outcome": to, "text": e["text"]}
+                elif to == "reopened":
+                    result = None
+            ended = f["status"] in ENDED
+            out.append({"number": f["number"], "ref": f["object_id"], "queue": f["queue"],
+                        "status": f["status"], "status_label": STATUS_LABEL.get(f["status"], f["status"]),
+                        "ended": ended, "questions": questions, "result": result if ended else None})
+        return out
+
+    def close_by_app(self, c, actor, actor_name, text):
+        """Die App schließt ihren eigenen Vorgang (die Antwort ist hinaus) -- nicht,
+        solange ein Kind-Vorgang offen ist. Schon beendet: bleibt (False)."""
+        if c["status"] in ENDED:
+            return False
+        with self.lock, self.db:
+            kids = [r["number"] for r in self.db.execute(
+                "SELECT number FROM cases WHERE parent=? AND status NOT IN ('closed', 'rejected')", (c["id"],))]
+            if kids:
+                raise Refused("Noch offen: " + ", ".join(kids) + ".")
+            if not self.db.execute("UPDATE cases SET status='closed', mark='', ended=? WHERE id=? AND status=?",
+                                   (_now(), c["id"], c["status"])).rowcount:
+                raise Refused("Der Vorgang wurde inzwischen geändert.")
+            self._entry(c["id"], actor, actor_name, "status", (text or "").strip()[:BODY_MAX],
+                        {"from": c["status"], "to": "closed", "by": "app"})
+        return True
+
+    def reopen_by_app(self, c, actor, actor_name):
+        """Zu einem beendeten Vorgang der App kam noch etwas (der Absender schreibt wieder)."""
+        with self.lock, self.db:
+            if self.db.execute("UPDATE cases SET status='reopened', mark='', ended='' WHERE id=? AND status=? "
+                               "AND status IN ('closed', 'rejected', 'answered')",
+                               (c["id"], c["status"])).rowcount:
+                self._entry(c["id"], actor, actor_name, "status", "Wieder offen: es kam eine neue Nachricht.",
+                            {"from": c["status"], "to": "reopened"})
+
     def _child_status(self, cid, to, text):
         """Aus `_entry`, in der Sperre. Ein Kind beantwortet -> es schließt sich und gibt das
         Ergebnis zurück; ein Kind beendet -> Rückgabe; ein Eltern-Vorgang beendet -> seine
@@ -2584,6 +2694,14 @@ class Store:
         try:
             status, tech, st, ctx, model = self._case_process({"id": parent}, None)
         except Refused:
+            r = self.db.execute("SELECT tech FROM cases WHERE id=?", (parent,)).fetchone()
+            if r and not json.loads(r["tech"] or "{}").get("process"):
+                # 0.36.0 (RFC-0153 Stufe 3): ein Eltern-Vorgang ohne Prozess bekommt das Ergebnis
+                word = {"rejected": "abgelehnt", "closed": "abgeschlossen"}.get(outcome, "beantwortet")
+                self._entry(parent, "system", f"Kind-Vorgang {number}", "comment",
+                            f"Kind-Vorgang {number} {word}" + (f": {_clip(text, 2000)}" if text else "."),
+                            {"event": "returned", "child": number, "outcome": outcome}, internal=True)
+                return
             self._entry(child, "system", "Prozess", "comment",
                         "Der übergeordnete Vorgang wartet nicht mehr auf dieses Ergebnis.", {}, internal=True)
             return

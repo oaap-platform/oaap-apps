@@ -73,7 +73,7 @@ from store import (ACCEPT_DAYS, BUTTON_KINDS, DEFAULT_QUEUE, ENDED, KIND_LABEL, 
                    MARK_LABEL, NEXT, OPEN, QUEUE_ID, RETENTION_MONTHS, REVIEW_REASON, REVIEW_RESULT,
                    STATUS_LABEL, SUBSTATUS, TASKS_MAX, Refused, Store, canonical)
 
-VERSION = "0.35.0"
+VERSION = "0.36.0"
 APP_ID = "vorgaenge"
 PORT = 8000
 DATA_DIR = os.environ.get("VORGAENGE_DATA_DIR", "/data")
@@ -1329,7 +1329,7 @@ class Handler(BaseHTTPRequestHandler):
             doc = json.loads(self.body().decode("utf-8") or "{}")
             if not isinstance(doc, dict):
                 raise Refused("JSON-Objekt erwartet.")
-            if doc.get("op") in ("note", "read"):
+            if doc.get("op") in ("note", "read", "child", "close"):
                 return self.backend_own_case(doc, src)
             on = doc.get("on_behalf_of") or {}
             if isinstance(on, str):
@@ -1372,19 +1372,44 @@ class Handler(BaseHTTPRequestHandler):
         eine Mail) oder liest seinen Stand (`op: read`). Ein fremder Vorgang ist für
         sie nicht da -- dieselbe Antwort wie ein unbekannter, damit sie nicht raten kann.
         Der Eintrag steht unter der App als meldender Stelle: wartet der Vorgang auf die
-        Meldende, geht er damit zurück nach „in Arbeit“."""
+        Meldende, geht er damit zurück nach „in Arbeit“.
+        0.36.0 (RFC-0153 Stufe 3): `op: child` legt zu einem eigenen Vorgang einen
+        Kind-Vorgang in einem Bereich an, `read` nennt die Kinder mit Rückfragen und
+        Ergebnis, `note` geht auch an ein solches Kind (die Antwort auf seine Rückfrage),
+        `close` schließt den eigenen Vorgang, wenn kein Kind mehr offen ist."""
         me = f"app:{src['instance']}"
+        op = doc["op"]
         c = self.store.get(str(doc.get("number") or "").strip()[:40])
-        if not c or c["reporter"] != me:
+        own = bool(c) and c["reporter"] == me
+        child = (bool(c) and not own and self.store.app_child(c)
+                 and c["tech"]["attested"]["submitted_by"] == me)
+        if not (own or child and op == "note"):
             return self.json(404, {"error": "Kein Vorgang dieser App mit dieser Nummer."})
-        if doc["op"] == "note":
-            name = str(doc.get("name") or "").strip()[:120] or c["reporter_name"]
-            self.store.comment(c, me, name, str(doc.get("body") or ""))
+        name = str(doc.get("name") or "").strip()[:120] or c["reporter_name"]
+        if op == "child":
+            made = self.store.create_child(
+                c, title=str(doc.get("title") or ""), body=str(doc.get("body") or ""),
+                queue=str(doc.get("queue") or ""), ref=str(doc.get("ref") or ""),
+                attested=dict(src, submitted_by=me))
+            print(f"case {made['number']} child of {c['number']} from backend of {src['instance']}", flush=True)
+            return self.json(200 if made["existing"] else 201,
+                             {"ok": True, "number": made["number"], "queue": made["queue"],
+                              "existing": made["existing"]})
+        if op == "close":
+            closed = self.store.close_by_app(c, me, name, str(doc.get("body") or ""))
+            print(f"case {c['number']} closed by backend of {src['instance']}: {closed}", flush=True)
+            c = self.store.get(c["number"])
+        if op == "note":
+            # Ein Kind sieht „Vorgang V-…“ als meldende Stelle: deren Antwort holt es zurück
+            self.store.comment(c, c["reporter"], name, str(doc.get("body") or ""))
+            if own and doc.get("reopen") is True and c["status"] in ("answered",) + tuple(ENDED):
+                self.store.reopen_by_app(c, me, name)
             print(f"case {c['number']} note from backend of {src['instance']}", flush=True)
             c = self.store.get(c["number"])
         return self.json(200, {"ok": True, "number": c["number"], "status": c["status"],
                                "status_label": STATUS_LABEL.get(c["status"], c["status"]),
-                               "queue": c.get("queue")})
+                               "queue": c.get("queue"),
+                               **({"children": self.store.app_children(c, me)} if own else {})})
 
     # --- Vorgaenge vom Knoten selbst (RFC-0069 Stufe 2)
     def node_post(self):
@@ -3128,7 +3153,11 @@ Betreff und Text.</p>
         pc = c.get("parent_case")
         if pc:
             observers += (f"<div class=muted>Teil von Vorgang <a href='/v/{quote(pc['number'])}'>{esc(pc['number'])}</a>"
-                          f" „{esc(pc['title'])}“. Nach außen spricht nur dessen Leitung.</div>")
+                          f" „{esc(pc['title'])}“. Nach außen spricht nur dessen Leitung."
+                          + (" Eine Frage nach außen: Status „" + esc(STATUS_LABEL["waiting_reporter"])
+                             + "“ mit der Frage als Text. Das Ergebnis: Status „" + esc(STATUS_LABEL["answered"])
+                             + "“ mit dem Ergebnis als Text; damit schließt dieser Vorgang."
+                             if self.store.app_child(c) else "") + "</div>")
         if c.get("children"):
             observers += ("<div class=muted>Kind-Vorgänge: " + ", ".join(
                 f"<a href='/v/{quote(k['number'])}'>{esc(k['number'])}</a> "

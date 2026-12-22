@@ -121,6 +121,9 @@ class FakeAgent:
     def configured(self):
         return True
 
+    def ask(self, messages):
+        raise sorting.Unreachable("hier kein Modell für Stufe 3")
+
     def sort(self, m, categories):
         self.calls.append(m["subject"])
         if self.down:
