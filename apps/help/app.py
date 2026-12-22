@@ -11,7 +11,9 @@ Drei Türen auf denselben Kern (library.py):
 Zwei Pfade (O3): ohne Präfix angemeldet, mit Zielgruppenfilter nach den
 Rollen der Person; unter /public/ dieselben Türen ohne Anmeldung -- nur mit
 HELP_PUBLIC=on, und nur mit Quellen, die öffentlich gestellt sind (RFC-0156).
-Dazu /admin (Route nur für admin): Quellenliste, Fußzeile, Abruf „jetzt
+Seit 0.14.0 tragen die öffentlichen Seiten Logo und Akzentfarbe des Betriebs
+und sind für Suchmaschinen gesperrt, bis die Verwaltung sie freigibt.
+Dazu /admin (Route nur für admin): Quellenliste, Fußzeile, Aussehen, Abruf „jetzt
 holen“, eigene Notizen ablegen (Quelle `local`). Und /oaap/setup (RFC-0104 §3.1, Route nur
 für admin): die Einrichtungstür für den Aufbau aus einem Profil, geprüft nur
 mit OAAP_SETUP_KEY (setup_door.py).
@@ -29,7 +31,9 @@ import time
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from urllib.parse import parse_qs, quote, unquote, urlparse
 
+import admin_look
 import admin_sources
+import appearance
 import appframe as af
 import guide_requests
 import maint_door
@@ -46,7 +50,7 @@ import apps_source
 from library import APPS_SOURCE, ARCHIVE_SOURCE, LOCAL_SOURCE, Library
 
 APP_ID = "help"
-VERSION = "0.13.0"
+VERSION = "0.14.0"
 PORT = int(os.environ.get("PORT", "8000"))
 DATA_DIR = os.environ.get("HELP_DATA_DIR", "/data")
 LIB = None
@@ -58,8 +62,8 @@ CSP = ("default-src 'none'; style-src 'self' 'unsafe-inline'; script-src 'self';
 # Der öffentliche Pfad (/public/, zentrale Instanz) behält sein eigenes Aussehen
 # (RFC-0118: öffentliche Seiten ohne Rahmen); angemeldet trägt die Hilfe den Rahmen.
 STYLE = """
-:root{--bg:#fbfbfa;--fg:#1d1d1b;--mute:#6b6b66;--line:#e2e1dc;--card:#fff;--acc:#2b5f8a;--code:#f2f1ec;--warn:#8a5a00}
-@media (prefers-color-scheme:dark){:root{--bg:#161615;--fg:#e8e7e2;--mute:#9a9992;--line:#33322f;--card:#1f1f1d;--acc:#7fb0dc;--code:#262624;--warn:#e0b050}}
+:root{--bg:#fbfbfa;--fg:#1d1d1b;--mute:#6b6b66;--line:#e2e1dc;--card:#fff;--acc:#2b5f8a;--code:#f2f1ec;--warn:#8a5a00;--onacc:#fff}
+@media (prefers-color-scheme:dark){:root{--bg:#161615;--fg:#e8e7e2;--mute:#9a9992;--line:#33322f;--card:#1f1f1d;--acc:#7fb0dc;--code:#262624;--warn:#e0b050;--onacc:#161615}}
 *{box-sizing:border-box}body{margin:0;background:var(--bg);color:var(--fg);font:16px/1.55 system-ui,-apple-system,"Segoe UI",sans-serif}
 header{border-bottom:1px solid var(--line);background:var(--card)}
 .wrap{max-width:860px;margin:0 auto;padding:0 16px}
@@ -67,7 +71,7 @@ header .wrap{display:flex;gap:16px;align-items:center;min-height:56px;flex-wrap:
 header a.brand{font-weight:650;color:var(--fg);text-decoration:none}
 header form{flex:1;display:flex;gap:8px;min-width:220px}
 input[type=search],input[type=text],textarea{width:100%;padding:8px 10px;border:1px solid var(--line);border-radius:6px;background:var(--bg);color:var(--fg);font:inherit}
-button{padding:8px 14px;border:1px solid var(--acc);background:var(--acc);color:#fff;border-radius:6px;font:inherit;cursor:pointer}
+button{padding:8px 14px;border:1px solid var(--acc);background:var(--acc);color:var(--onacc);border-radius:6px;font:inherit;cursor:pointer}
 button.ghost{background:transparent;color:var(--acc)}
 a{color:var(--acc)}main{padding:24px 0 48px}
 .hit{padding:14px 0;border-bottom:1px solid var(--line)}.hit h3{margin:0 0 4px;font-size:1.05em}
@@ -86,7 +90,8 @@ ul.plain{list-style:none;padding:0}ul.plain li{padding:3px 0}
 .tile:hover{border-color:var(--tc,var(--acc))}.tile b{display:block;font-size:1.05em;margin-bottom:4px}
 .tile .meta{display:block}.chips{display:flex;flex-wrap:wrap;gap:6px;margin:6px 0 14px}
 .chip{display:inline-block;padding:2px 10px;border:1px solid var(--line);border-radius:14px;font-size:.86em;color:var(--fg);text-decoration:none}
-.chip.on{background:var(--acc);border-color:var(--acc);color:#fff}
+.chip.on{background:var(--acc);border-color:var(--acc);color:var(--onacc)}
+header a.brand{display:flex;gap:10px;align-items:center}header a.brand img{height:36px;width:auto;max-width:160px;object-fit:contain}
 .doc img{max-width:100%;height:auto}.hfoot{border-top:1px solid var(--line);margin-top:32px;padding-top:12px;display:flex;flex-wrap:wrap;gap:6px 18px;font-size:.9em}
 """
 # Was der Hilfe im Rahmen eigen ist -- Farben nur aus dem Kit (var(--oaap-…)).
@@ -130,12 +135,15 @@ def site_title():
     return (os.environ.get("HELP_TITLE") or APP_NAME).strip()[:60] or APP_NAME
 
 
-def page(title, body, q="", base=""):
-    t = site_title()
+def page(title, body, q="", base="", look=None, canonical=""):
+    """Eine öffentliche Seite. Ohne `canonical` soll keine Suchmaschine sie aufnehmen (D10)."""
+    t, look = site_title(), look or appearance.EMPTY
+    found = (f'<link rel="canonical" href="{esc(canonical)}">' if canonical else '<meta name="robots" content="noindex">')
+    logo = f'<img src="{base}/logo" alt="">' if look["logo"] else ""
     return f"""<!doctype html><html lang="de"><head><meta charset="utf-8">
 <meta name="viewport" content="width=device-width,initial-scale=1">
-<title>{esc(title)} · {esc(t)}</title><style>{STYLE}</style></head><body>
-<header><div class="wrap"><a class="brand" href="{base}/">{esc(t)}</a>
+{found}<title>{esc(title)} · {esc(t)}</title><style>{STYLE}{appearance.css(look['accent'])}</style></head><body>
+<header><div class="wrap"><a class="brand" href="{base}/">{logo}{esc(t)}</a>
 <form action="{base}/" method="get" role="search"><input type="search" name="q" value="{esc(q)}" placeholder="Wie richte ich …?" aria-label="Suchen"><button>Suchen</button></form>
 </div></header><main><div class="wrap">{body}</div></main></body></html>"""
 
@@ -179,6 +187,8 @@ class Handler(BaseHTTPRequestHandler):
         self.send_header("X-Content-Type-Options", "nosniff")
         if ctype.startswith("text/html"):
             self.send_header("Content-Security-Policy", CSP)
+        if getattr(self, "public", False) and not self.canonical:
+            self.send_header("X-Robots-Tag", "noindex")
         for k, v in (headers or {}).items():
             self.send_header(k, v)
         self.end_headers()
@@ -199,7 +209,7 @@ class Handler(BaseHTTPRequestHandler):
     # entfernt das Gateway gefälschte Identitäts-Kopfzeilen; gelesen werden
     # sie dort ohnehin nicht.
     def route(self, path):
-        self.public, self.base = False, ""
+        self.public, self.base, self.canonical = False, "", ""
         if path == "/public" or path.startswith("/public/"):
             if (self.lib.env.get("HELP_PUBLIC") or "").strip().lower() != "on":
                 return None
@@ -224,13 +234,28 @@ class Handler(BaseHTTPRequestHandler):
         mit der Suche oben und den Reitern Übersicht · Verwaltung (nur admin)."""
         body += self.footer()
         if self.public:
-            return page(title, body, q, self.base)
+            return page(title, body, q, self.base, self.lib.look.get(), self.canonical)
         search = (f'<form class="hsearch" action="/" method="get" role="search">'
                   f'<input type="search" name="q" value="{esc(q)}" placeholder="Wie richte ich …?" '
                   f'aria-label="In der Hilfe suchen"><button class="primary">Suchen</button></form>')
         tabs = [("/", "Übersicht")] + ([("/admin", "Verwaltung")] if "admin" in self.roles() else [])
         return af.page(title, back + search + body, app=site_title(), version=VERSION, product=APP_ID,
                        tabs=tabs, active=active, style=FRAME_STYLE)
+
+    def findable(self, path):
+        """Diese öffentliche Antwort darf in Suchmaschinen stehen, unter dieser Adresse --
+        wenn die Verwaltung das freigegeben hat (RFC-0156 §7)."""
+        if self.public and self.lib.searchable:
+            self.canonical = self.lib.public_base + "/public" + path
+
+    def sitemap(self):
+        """Nur öffentliche Dokumente: derselbe Index wie der ganze öffentliche Pfad."""
+        base = self.lib.public_base + "/public"
+        urls = [base + "/"] + [base + "/produkt/" + quote(p) for p in self.product_titles()]
+        for items in self.lib.topics(roles=self.view_roles(), links=True).values():
+            urls += [d["link"] for d in items]
+        return ('<?xml version="1.0" encoding="UTF-8"?>\n<urlset xmlns="http://www.sitemaps.org/schemas/sitemap/0.9">'
+                + "".join(f"<url><loc>{esc(u)}</loc></url>" for u in urls[:50000]) + "</urlset>")
 
     def footer(self):
         """Die Links des Administrators, auf jeder Seite (RFC-0156 §7)."""
@@ -287,16 +312,26 @@ class Handler(BaseHTTPRequestHandler):
         if p.startswith("/api/v1/docs/"):
             doc = self.lib.read(unquote(p[len("/api/v1/docs/"):]), section=one("section") or None,
                                 roles=self.view_roles(), version=one("version") or None)
+            if doc:
+                doc["media"] = self.lib.media_of(doc)
             return self.json(200, doc) if doc else self.json(404, {"error": "not found"})
         if p == "/api/v1/topics":
             return self.json(200, self.lib.topics(prefix=one("prefix"), roles=self.view_roles(),
-                                                  product=one("product") or None))
+                                                  product=one("product") or None, links=True))
+        if p.startswith("/api/v1/media/"):
+            return self.image(unquote(p[len("/api/v1/media/"):]))
         if p == "/api/v1/status":
             return self.json(200, self.status())
         if p == "/admin" or p == "/admin/":
             return self.admin_page(one("m"))
         if p.startswith("/admin/"):
             return self.admin_sub(unquote(p), one("m"))
+        if p == "/logo":
+            logo = self.lib.look.logo()
+            self.findable(p)
+            return self.send(200, logo[1], logo[0]) if logo else self.send(404, "", "text/plain")
+        if p == "/sitemap.xml" and self.public and self.lib.searchable:
+            return self.send(200, self.sitemap(), "application/xml; charset=utf-8")
         if p.startswith("/media/"):
             return self.image(unquote(p[len("/media/"):]))
         if p.startswith("/doc/"):
@@ -338,6 +373,9 @@ class Handler(BaseHTTPRequestHandler):
         u = urlparse(self.path)
         if is_write_door(u.path):
             return write_door.answer(self, "POST", u.path, u.query)
+        if u.path == "/admin/aussehen":
+            self.route(u.path)
+            return self.look_upload()
         if u.path == "/admin/paket":
             self.route(u.path)          # setzt Pfad und Ansicht für die Antwortseite
             return self.package_upload()
@@ -383,6 +421,10 @@ class Handler(BaseHTTPRequestHandler):
                     m = "geholt" if all(e.get("ok") for e in got) else "fehler"
                 elif p.startswith("/admin/paket/") or p == "/admin/stand":
                     m, to = self.admin_written_post(p, f)
+                    if m is None:
+                        return None
+                elif p.startswith("/admin/webseite"):
+                    m, to = self.admin_site_post(p, f)
                     if m is None:
                         return None
                 elif p.startswith("/admin/quelle") or p == "/admin/fusszeile":
@@ -568,6 +610,7 @@ class Handler(BaseHTTPRequestHandler):
                 body += (f"<p class=meta>{len(hits)} Treffer für „{esc(q)}“{more}</p>"
                          + "".join(self.hit_row(h, titles) for h in hits))
             return self.send(200, self.page(q, body, q))
+        self.findable("/")
         st = self.status()
         layout = (self.lib.env.get("HELP_LAYOUT") or "kacheln").strip().lower()
         products = list(titles.values())
@@ -616,6 +659,7 @@ class Handler(BaseHTTPRequestHandler):
         if not pr:
             return self.send(404, self.page("Nicht gefunden", "<p>Dieses Thema gibt es hier nicht. "
                                             f"<a href=\"{self.base}/\">Zur Übersicht</a></p>"))
+        self.findable("/produkt/" + quote(pid))
         tree = self.lib.topics(roles=self.view_roles(), product=pid)
         docs = [d for items in tree.values() for d in items]
         by_kind = {}
@@ -648,6 +692,9 @@ class Handler(BaseHTTPRequestHandler):
         doc = self.lib.read(f"{source}:{doc_id}", roles=self.view_roles())
         if not doc:
             return self.send(404, self.page("Nicht gefunden", "<p>Dieses Dokument gibt es hier nicht.</p>"))
+        if not doc["shadowed_by"]:          # eine überdeckte Fassung steht auch nicht in der Sitemap
+            self.findable(f"/doc/{quote(doc['source'])}/{quote(doc['id'])}")
+
         def link_for(rel_path):
             return self.base + "/p/" + quote(source) + "/" + quote(rel_path)
 
@@ -688,6 +735,7 @@ class Handler(BaseHTTPRequestHandler):
         found = self.lib.index.image(source, path, self.view_roles()) if path else None
         if not found:
             return self.send(404, self.page("Nicht gefunden", "<p>Dieses Bild gibt es hier nicht.</p>"))
+        self.findable("/media/" + quote(ref))
         # Direkt geöffnet darf ein SVG nichts ausführen und nichts nachladen.
         return self.send(200, found[1], found[0], {
             "Content-Security-Policy": "sandbox; default-src 'none'; style-src 'unsafe-inline'",
@@ -702,7 +750,8 @@ class Handler(BaseHTTPRequestHandler):
         body = (af.pagehead("Verwaltung", '<form method=post action="/admin/fetch"><button class="primary">Jetzt holen</button></form>')
                 + (af.msg(f"Erledigt: {msg}") if msg else "")
                 + admin_sources.overview(self.lib, st)
-                + admin_sources.footer_card(self.lib))
+                + admin_sources.footer_card(self.lib)
+                + admin_look.look_card(self.lib) + admin_look.site_card(self.lib))
         local = src.read_local(self.lib.data_dir)
         files = "".join(
             f"<li><code>{esc(n)}</code> <form method=post action=\"/admin/local/delete\" style=\"display:inline\">"
@@ -767,6 +816,57 @@ class Handler(BaseHTTPRequestHandler):
                     "Quelle gespeichert; der Abruf scheiterte, der Grund steht unten"), "/admin/quelle/" + entry["id"]
         return "Quelle gespeichert", "/admin/quelle/" + entry["id"]
 
+
+    # --- Aussehen und Webseite (RFC-0156 §7, §8.1)
+    def look_upload(self):
+        if "admin" not in self.roles() or not self.same_origin():
+            self.send(403, self.page("Abgelehnt", "<p>Das Aussehen ändern nur Administratoren, von dieser Seite aus.</p>"))
+            return write_door.discard(self)
+        try:
+            n = int(self.headers.get("Content-Length") or 0)
+        except ValueError:
+            n = 0
+        files, limit = {}, appearance.MAX_LOGO + (1 << 16)
+        try:
+            f, files = multipart.parse(self.rfile, self.headers.get("Content-Type", ""), n, limit)
+            up, look = files.get("logo"), self.lib.look
+            # Wer nur die Farbe wählt und den Haken vergisst, meint sie auch.
+            accent = f.get("accent", "").strip().lower()
+            if f.get("own_color") != "on" and accent == (look.get()["accent"] or appearance.DEFAULT_ACCENT):
+                accent = ""
+            if up and up["bytes"]:           # zuerst: ein abgelehntes Logo ändert auch den Rest nicht
+                with open(up["path"], "rb") as z:
+                    look.set_logo(z.read())
+            elif f.get("nologo") == "on":
+                look.drop_logo()
+            look.save(accent=accent, search=f.get("search") == "on")
+        except (multipart.MultipartError, src.Refused) as x:
+            self.send(400, self.page("Nicht möglich", f"<p class=err>{esc(x)}</p><p><a href='/admin'>Zurück</a></p>",
+                                     active="/admin"))
+            return write_door.discard(self) if n > limit else None
+        finally:
+            multipart.cleanup(files)
+        return self.send(303, "", headers={"Location": "/admin?m=" + quote("Aussehen gespeichert")})
+
+    def admin_site_post(self, p, f):
+        """(Meldung, Ziel) -- oder (None, Antwort): erst zeigen, was die Webseite anbietet."""
+        lib = self.lib
+        if p == "/admin/webseite/vergessen":
+            lib.look.save(site=None)
+            return "Webseite vergessen; Links, Logo und Farbe bleiben", "/admin"
+        site = lib.look.look_at_site(f.get("destination", ""), lib.env)
+        if p == "/admin/webseite":
+            return None, self.send(200, self.page("Von der Webseite übernehmen", admin_look.site_question(lib, site),
+                                                  active="/admin", back=af.back("/admin", "Zur Verwaltung")))
+        if p != "/admin/webseite/ja":
+            raise src.Refused("Das gibt es hier nicht.")
+        picked = {v for k, v in f.items() if k.startswith("page")}
+        links = appearance.merge(lib.list.links(), site, picked)
+        if len(links) > source_list.MAX_LINKS:
+            raise src.Refused(f"Das wären {len(links)} Links; in die Fußzeile passen {source_list.MAX_LINKS}.")
+        lib.look.take(site, lib.env, f.get("logo") == "on", f.get("color") == "on")
+        lib.list.save_links(links)
+        return "Von der Webseite übernommen", "/admin"
 
     # --- geschriebene Quellen im Browser (RFC-0156 §5)
     def written_source(self, sid):
@@ -881,6 +981,7 @@ def fetch_loop(lib, hours, seconds=60):
     first = True
     while True:
         try:
+            lib.look.recheck_due(lib.env)
             for sid in [None] if first else lib.due(hours):
                 st = lib.refresh(sid)
                 for k in ([ARCHIVE_SOURCE] if lib.oaap_docs else []) + list(st.get("git") or {}) if first else [sid]:

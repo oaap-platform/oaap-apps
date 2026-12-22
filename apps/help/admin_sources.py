@@ -109,13 +109,16 @@ def overview(lib, st):
 
 def footer_card(lib):
     links = lib.list.links()
+    dead = lib.look.dead(links)
+    warn = "".join(f"<p class=warn>„{esc(x['label'])}“ ({esc(x['target'])}) steht nicht mehr auf der Webseite. "
+                   "Übernehmen Sie die Links neu oder ändern Sie das Ziel.</p>" for x in links if x["target"] in dead)
     rows = "".join(
         f'<div class=pair><input type=text name=label{i} maxlength=60 aria-label="Text {i + 1}" placeholder="Text" value="{esc(x["label"])}">'
         f'<input type=text name=target{i} maxlength=500 aria-label="Ziel {i + 1}" placeholder="https://… oder quelle:id" value="{esc(x["target"])}"></div>'
         for i, x in enumerate(links + [{"label": "", "target": ""}] * (sl.MAX_LINKS - len(links))))
     return af.card("Fußzeile", "<p>Bis zu acht Links auf jeder Seite, auch ohne Anmeldung: zum Beispiel Impressum und "
                    "Datenschutz Ihrer Webseite. Ziel ist eine https-Adresse oder ein Dokument dieser Hilfe als "
-                   "<code>quelle:id</code>. Ein Dokument, das jemand nicht sehen darf, fehlt dort.</p>"
+                   "<code>quelle:id</code>. Ein Dokument, das jemand nicht sehen darf, fehlt dort.</p>" + warn +
                    f'<form method=post action="/admin/fusszeile" class="oaap-form" style="max-width:none">{rows}'
                    '<p><button class="primary">Fußzeile speichern</button></p></form>')
 

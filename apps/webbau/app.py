@@ -25,6 +25,8 @@ bearbeitet und schickt Fassungen an eine Test- und eine Produktiv-Ausgabe (webba
 Ohne Einstellung bleibt alles wie bisher (`single`).
 Seit 0.11.0 das Prozessformular (RFC-0152 Stufe 3): ein Baustein, der das öffentliche
 Startformular eines Prozesses der App „Vorgänge“ zeigt; /_form/prozess startet den Prozess.
+Seit 0.13.0 (RFC-0156 Stufe 3) der Baustein „Hilfeartikel“ (webbau/helpdoc.py) und die
+Lesetür /_seite/v1 mit den öffentlichen Angaben der Seite, für die Fußzeile der Hilfe.
 
 Nur Standardbibliothek plus appframe/ (Kopie aus lib/).
 """
@@ -41,11 +43,11 @@ from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from urllib.parse import parse_qs, quote, unquote, urlparse
 
 import appframe as af
-from webbau import feeds, forms, indexnow, model, office, outlet, render, templates, undo
+from webbau import feeds, forms, helpdoc, indexnow, model, office, outlet, render, templates, undo
 
 APP_NAME = "Webbaukasten"
 APP_ID = "webbau"
-VERSION = "0.12.0"
+VERSION = "0.13.0"
 PORT = int(os.environ.get("PORT", "8000"))
 DATA = os.environ.get("WEBBAU_DATA_DIR", "/data")
 HERE = os.path.dirname(os.path.abspath(__file__))
@@ -104,7 +106,7 @@ OP_LABEL = {"set_field": "Text geändert", "add_block": "Baustein eingefügt", "
             "put_item": "Eintrag geändert", "set_page": "Seite geändert", "add_page": "Seite angelegt",
             "delete_page": "Seite gelöscht", "move_page": "Seite verschoben", "set_design": "Design geändert"}
 OP_LABEL["set_visibility"] = "Sichtbarkeit geändert"
-FIELD_LABEL = {"variant": "Ansicht geändert", "bg": "Hintergrund geändert"}
+FIELD_LABEL = {"variant": "Ansicht geändert", "bg": "Hintergrund geändert", "source": "Hilfeartikel gewählt"}
 
 
 def commit(new, key=None, label=""):
@@ -255,6 +257,20 @@ def sniff(data):
     return None
 
 
+def store_help_image(data):
+    """Ein Bild eines Hilfeartikels, unverändert abgelegt: {src, w, h}. None, wenn es keines
+    ist, das eine Seite zeigen darf (auch hier: nie SVG)."""
+    ext = sniff(data)
+    w, h = helpdoc.dims(data) if ext else (0, 0)
+    if not w or not h:
+        return None
+    os.makedirs(p("media"), exist_ok=True)
+    name = f"{hashlib.sha256(data).hexdigest()[:16]}.{ext}"
+    if not os.path.exists(p("media", name)):
+        write_atomic(p("media", name), data)
+    return {"src": name, "w": w, "h": h}
+
+
 def store_image(body):
     """{large, small: base64, w, h} → das Bildobjekt des Modells. Nur JPEG, PNG,
     WebP (am Inhalt erkannt, nie SVG); Name = Prüfsumme, gleiche Bilder einmal."""
@@ -341,8 +357,12 @@ def record_version(s, by):
     return stamp, at
 
 
-def publish(s, by):
-    """„Veröffentlichen“: hier (single), an die erste Ausgabe (office), nie in einer Ausgabe."""
+def publish(s, by, leave_out=()):
+    """„Veröffentlichen“: hier (single), an die erste Ausgabe (office), nie in einer Ausgabe.
+    leave_out: Hilfeartikel, die es nicht mehr öffentlich gibt und die wegbleiben sollen."""
+    if MODE != "outlet" and helpdoc.blocks_of(s):
+        # 0.13.0 (RFC-0156 D9): jeden Hilfeartikel jetzt holen; fehlt einer, fragt das hier
+        s = HELP.freeze(s, leave_out)
     if MODE != "outlet" and any(b["type"] == "process" for pg in s["pages"] for b in pg["blocks"]):
         # 0.11.0 (RFC-0152 D9): die Feldlisten der Prozessformulare jetzt holen und einfrieren
         s = forms.freeze_forms(s, CASES.info(max_age=0))
@@ -431,13 +451,17 @@ def promote(by):
     except (OSError, ValueError):
         raise model.OpError("Die Fassung auf Test gibt es hier nicht mehr – bitte neu auf Test veröffentlichen.")
     m.pop("_version", None)
+    lost = HELP.withdrawn(m)
+    if lost:
+        raise model.OpError(f"In dieser Fassung steht der Hilfeartikel „{lost[0]}“, der in der Hilfe nicht mehr öffentlich "
+                            "ist. Bitte zuerst neu auf Test veröffentlichen.")
     return ship(m, "production", vid, by)
 
 
 def targets_view():
     """Für den Reiter „Ziele“: gebundene Destinationen, Wahl, Stand je Ziel (live gefragt)."""
     t = OFFICE.load()
-    out = {"available": [{"name": n, "label": office.label(n)} for n in sorted(office.destinations())],
+    out = {"available": [{"name": n, "label": office.label(n)} for n in sorted(set(office.destinations()) - set(HELP.helps()))],
            "test": t["test"], "production": t["production"], "roles": {}}
     for role in office.ROLES:
         if not t[role]:
@@ -582,6 +606,7 @@ def editor_page(s):
   </div>
 </div>
 <script type="application/json" id="wb-boot">{boot.replace("</", "<\\/")}</script>
+<script src="/edit/static/helppick.js" defer></script>
 <script src="/edit/static/editor.js" defer></script>"""
     return af.page("Editor", body, app=APP_NAME, version=VERSION, product=APP_ID,
                    head='<link rel="stylesheet" href="/edit/static/editor.css">',
@@ -606,6 +631,21 @@ def office_landing():
             '<title>Redaktion</title><body style="font:18px system-ui;display:grid;place-items:center;min-height:90vh">'
             '<p>Dies ist eine Redaktion des Webbaukastens. Die Seiten liegen bei ihren Ausgaben. '
             '<a href="/edit/">Zum Editor</a></p>')
+
+
+def site_facts():
+    """Die Lesetür (RFC-0156 §8.1): was die veröffentlichte Seite ohnehin jedem zeigt --
+    Name, Logo, Farben und die Adressen der Seiten aus Menü und Fußzeile. Sonst nichts;
+    None, solange nichts veröffentlicht ist, und in einer Redaktion."""
+    pub = load_published() if MODE != "office" else None
+    if not pub:
+        return None
+    d, url = pub["design"], site_url()
+    return {"v": 1, "name": d["site_name"], "url": url, "primary": d["primary"], "accent": d["accent"],
+            "logo": bool(d.get("logo")), "test": MODE == "outlet" and OUTLET.role() == "test",
+            "pages": [{"title": pg["title"], "url": url + "/" + (pg["slug"] + "/" if pg["slug"] else ""),
+                       "legal": pg["slug"] in model.LEGAL}
+                      for pg in pub["pages"] if not pg["slug"] or pg.get("in_menu") or pg["slug"] in model.LEGAL]}
 
 
 def outlet_status():
@@ -729,6 +769,16 @@ class Handler(BaseHTTPRequestHandler):
     def sender(self):
         fwd = (self.headers.get("X-Forwarded-For") or "").split(",")[0].strip()
         return fwd or self.client_address[0]
+
+    def facts(self, path):
+        f = site_facts()
+        if f and path == "/_seite/v1/info":
+            return self.json(200, f)
+        if f and f["logo"] and path == "/_seite/v1/logo":
+            name = load_published()["design"]["logo"]["src_small"]
+            if model.IMG_RE.match(name) and self.file(os.path.join(p("public"), "img", name), "no-cache"):
+                return None
+        return self.json(404, {"error": "Nichts veröffentlicht." if not f else "Unbekannt."})
 
     def form_answer(self, code, site, title, text, back_title, back_href):
         if site:
@@ -942,6 +992,8 @@ class Handler(BaseHTTPRequestHandler):
             return DOOR.serve(self)
         if path == "/healthz":
             return self.json(200, {"status": "ok", "version": VERSION, "mode": MODE})
+        if path.startswith("/_seite/"):
+            return self.facts(path)
         if path == "/_form/danke":
             return self.form_thanks()
         if not path.startswith("/edit"):
@@ -984,6 +1036,14 @@ class Handler(BaseHTTPRequestHandler):
                                    "targets": OFFICE.load() if MODE == "office" else None})
         if path == "/edit/api/targets" and MODE == "office":
             return self.json(200, targets_view())
+        if path in ("/edit/api/help", "/edit/api/help/doc"):
+            q = parse_qs(urlparse(self.path).query)
+            one = lambda k: (q.get(k) or [""])[0]          # noqa: E731
+            try:
+                return self.json(200, HELP.pick(one("help"), one("q"), one("product")) if path.endswith("help")
+                                 else HELP.outline(one("help"), one("ref")))
+            except model.OpError as e:
+                return self.json(400, {"error": str(e)})
         if path == "/edit/api/versions":
             return self.json(200, {"versions": versions()})
         if path == "/edit/api/voices":
@@ -1001,7 +1061,8 @@ class Handler(BaseHTTPRequestHandler):
         url = site_url()
         cases = CASES.info() if any(b["type"] in ("form", "process") or (b["type"] == "quotes" and b.get("collect"))
                                     for pg in s["pages"] for b in pg["blocks"]) else None
-        return {pg["slug"]: render.checks(s, pg, url, cases) for pg in s["pages"]}
+        helps = HELP.states(s)
+        return {pg["slug"]: render.checks(s, pg, url, cases, helps) for pg in s["pages"]}
 
     def do_POST(self):
         path = urlparse(self.path).path
@@ -1044,6 +1105,8 @@ class Handler(BaseHTTPRequestHandler):
                         return self.json(409, {"error": "Die Seite wurde inzwischen geändert – bitte neu laden.",
                                                "site": s})
                     s = model.apply(s, body)
+                    if body.get("op") == "set_field" and body.get("path") == "source":     # ein Hilfeartikel
+                        HELP.fill(model.block_of(model.page_of(s, body.get("page")), body.get("block")))
                     label = FIELD_LABEL.get(body.get("path")) if body.get("op") == "set_field" else None
                     commit(s, op_key(body), label or OP_LABEL.get(body.get("op"), "Änderung"))
                     return self.json(200, {"site": s, "checks": self.all_checks(s), "history": UNDO.counts(),
@@ -1070,7 +1133,8 @@ class Handler(BaseHTTPRequestHandler):
                     img = store_image(body)
                     return self.json(200, {"image": img})
                 if path == "/edit/api/publish":
-                    s = publish(load_site(), w["user"])
+                    out = body.get("leave_out")
+                    s = publish(load_site(), w["user"], [x for x in out if isinstance(x, str)] if isinstance(out, list) else ())
                     return self.json(200, {"site": s, "checks": self.all_checks(s), "history": UNDO.counts(),
                                            "versions": versions(), "indexnow": PINGER.status(),
                                            "targets": OFFICE.load() if MODE == "office" else None})
@@ -1080,6 +1144,8 @@ class Handler(BaseHTTPRequestHandler):
                 if path == "/edit/api/promote" and MODE == "office":
                     res = promote(w["user"])
                     return self.json(200, {"result": res, "targets": OFFICE.load()})
+        except helpdoc.NeedsDecision as e:
+            return self.json(409, {"error": str(e), "ask": e.asks})
         except model.OpError as e:
             return self.json(400, {"error": str(e)})
         return self.json(404, {"error": "Unbekannt."})
@@ -1093,6 +1159,7 @@ UNDO = undo.History(p("undo.json"))
 PINGER = indexnow.Pinger(p("indexnow.json"))
 OUTLET = outlet.Outlet(DATA)
 OFFICE = office.Office(DATA)
+HELP = helpdoc.Help(DATA, store_help_image)
 VOICES = office.RemoteVoices(OFFICE) if MODE == "office" else forms.Voices(p("voices.json"))
 KEY_PATH = re.compile(r"^/[0-9a-f]{32}\.txt$")
 

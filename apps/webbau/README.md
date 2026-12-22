@@ -167,6 +167,25 @@ nicht im Store-Katalog.
   `OAAP_INSTANCE_NAMES`, und Canonical und Sitemap nennen sie (wenn `WEBBAU_SITE_URL` leer ist).
   Am Code der App ändert sich nichts.
 
+- **Hilfeartikel (0.13.0, RFC-0156 Stufe 3):** Baustein `help` mit `source` (Destination, Artikel,
+  Abschnitt oder Produktliste) und `doc` (der geholte Text samt Bildern). `webbau/helpdoc.py` fragt nur die
+  öffentliche Tür der Hilfe über eine Destination der Familie `ausgabe`: innerhalb des Mandanten
+  `app:<hilfe-instanz>`, sonst deren `https`-Adresse mit `/public/api/v1`. Welche Destination eine
+  Hilfe ist, sagt deren `/status`; sie fehlt dann in der Liste der Ausgaben.
+  - Geholt wird bei der Auswahl und bei jedem Veröffentlichen. Die Seite braucht die Hilfe nicht.
+  - 404 heißt „nicht mehr öffentlich“: `POST /edit/api/publish` antwortet 409 mit `ask`, der Editor
+    fragt, `leave_out` nennt genau die Bausteine, die wegbleiben. `/data/help-gone.json` merkt sich
+    das; auch eine frühere Fassung bringt den Text nicht zurück, solange die Hilfe schweigt.
+    Der Assistent im Chat kann nicht zustimmen.
+  - Alles andere (5xx, 403, Umleitung, Netz) heißt „nicht erreichbar“: der letzte Text bleibt.
+  - `webbau/markdown.py` stellt selbst dar: erst alles escapen, dann wenige Formen. Bilder kommen
+    unverändert nach `/data/media`, nur PNG, JPEG, WebP; SVG nicht.
+  - Mit Redaktion holt die Redaktion; „Auf Produktiv übernehmen“ schickt die fertige Fassung und
+    verweigert sich, wenn ein Artikel darin inzwischen zurückgezogen ist.
+- **Lesetür `/_seite/v1` (0.13.0):** `info` und `logo` der veröffentlichten Seite (Name, Farben, Seiten aus
+  Menü und Fußzeile) für andere Apps des Mandanten, als `calls` im Manifest. Eine Redaktion
+  antwortet mit 404.
+
 ## Ablage
 
 `/data/site.json` (Entwurf), `/data/media/` (Bilder), `/data/public/` (veröffentlicht, in
@@ -193,6 +212,7 @@ App den ersten Namen der Instanz. Für das Kontaktformular braucht der Mandant d
 py -3 test_webbau.py      # Normalfall
 py -3 test_redaktion.py   # Redaktion + zwei Ausgaben als echte Prozesse (RFC-0151)
 py -3 test_prozessformular.py   # Prozessformular (RFC-0152 Stufe 3)
+py -3 test_hilfeartikel.py      # Hilfeartikel und Lesetür (RFC-0156 Stufe 3)
 ```
 
 ## Offen (vor einem RFC)

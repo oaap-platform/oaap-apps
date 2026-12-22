@@ -67,3 +67,5 @@ font:inherit;color:inherit}
 .wb-stars-sel{display:block;margin:0 0 10px;font:13px system-ui,sans-serif;border:1px dashed #94a3b8;border-radius:6px;
 padding:2px 6px;background:transparent;color:inherit}
 .wb-voice-edit .wb-btn{margin-right:12px}.wb-voice-edit .wb-muted{font:13px system-ui,sans-serif;margin:8px 0 0}
+/* 0.13.0: Hilfeartikel – der Text kommt aus der Hilfe und wird hier nicht bearbeitet */
+.wb-help-tools{display:flex;gap:8px;flex-wrap:wrap;margin-top:8px}

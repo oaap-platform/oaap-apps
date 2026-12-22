@@ -16,7 +16,7 @@
     return fetch(url, {method: "POST", credentials: "same-origin",
       headers: {"Content-Type": "application/json", "X-Webbau": "1"}, body: JSON.stringify(body)})
       .then(function (r) { return r.json().then(function (j) {
-        if (!r.ok) { setStatus("error", j.error); throw new Error(j.error); }
+        if (!r.ok) { setStatus("error", j.error); var err = new Error(j.error); err.ask = j.ask; throw err; }
         if (j.history) takeHistory(j.history);
         if (j.indexnow !== undefined) state.indexnow = j.indexnow;
         if (j.targets !== undefined) state.targets = j.targets;
@@ -141,7 +141,7 @@
 
   // ----------------------------------------------------------- Palette
   var ICONS = {hero: "▀", text_image: "▤", text: "≡", events: "📅", cards: "👥", sponsors: "★", cta: "➜", contact: "✉", form: "✍", process: "⚙",
-               features: "▦", gallery: "🖼", faq: "?", pricing: "€", hours: "🕑", stats: "#", quotes: "❝", news: "📰"};
+               features: "▦", gallery: "🖼", faq: "?", pricing: "€", hours: "🕑", stats: "#", quotes: "❝", news: "📰", help: "📖"};
   function renderPalette() {
     $("palette").innerHTML = BOOT.blocks.map(function (b) {
       return '<button type="button" class="wb-tile" draggable="true" data-block="' + b.type + '">' +
@@ -445,7 +445,9 @@
 
   function renderPub() {
     var pub = state.site.published;
-    var dirty = !pub || pub.rev !== state.site.rev;
+    // Der dritte Wert „publish“ einer Prüfung: ein Hilfeartikel hat sich geändert oder ist weg.
+    var dirty = !pub || pub.rev !== state.site.rev || Object.keys(state.checks).some(function (k) {
+      return state.checks[k].some(function (c) { return c[2] === "publish"; }); });
     if (BOOT.mode === "office") return renderOffice(dirty);
     $("publish").disabled = !dirty;
     $("publish").textContent = dirty ? "Veröffentlichen" : "Veröffentlicht ✓";
@@ -455,17 +457,26 @@
     Object.keys(state.checks).forEach(function (k) { reds += state.checks[k].filter(function (c) { return c[0] === "err"; }).length; });
     $("publish").title = reds ? reds + " rote Punkte in der Prüfung (Reiter „Seite“) – veröffentlichen geht trotzdem" : "";
   }
-  $("publish").addEventListener("click", function () {
-    frame.contentWindow.postMessage({wb: 1, type: "flush"}, location.origin);
-    setTimeout(function () {
-      post("/edit/api/publish", {}).then(function (j) {
+  function publish(body) {
+      post("/edit/api/publish", body).then(function (j) {
         setStatus("saved", BOOT.mode === "office" && state.targets && state.targets.test ? "Auf Test veröffentlicht" : "Veröffentlicht"); if (j.versions) renderVersions(j.versions);
         if (vis().indexnow && vis().search) setTimeout(function () {    // IndexNow meldet im Hintergrund
           fetch("/edit/api/site", {credentials: "same-origin"}).then(function (r) { return r.json(); })
             .then(function (k) { state.indexnow = k.indexnow || null; renderAll(); });
         }, 2500);
+        reloadFrame();
+      }, function (e) {           // ein Hilfeartikel ist nicht mehr öffentlich (RFC-0156 §8.2)
+        if (!e.ask) return;
+        var names = e.ask.map(function (a) { return "• " + a.title + " (Seite " + a.page + ")"; }).join("\n");
+        if (confirm("In der Hilfe nicht mehr öffentlich:\n" + names + "\n\nOhne " + (e.ask.length > 1 ? "diese Bausteine" :
+                    "diesen Baustein") + " veröffentlichen? „Abbrechen“ lässt die öffentliche Seite, wie sie ist."))
+          publish({leave_out: e.ask.map(function (a) { return a.id; })});
+        else setStatus("saved", "Nicht veröffentlicht");
       });
-    }, 300);
+  }
+  $("publish").addEventListener("click", function () {
+    frame.contentWindow.postMessage({wb: 1, type: "flush"}, location.origin);
+    setTimeout(function () { publish({}); }, 300);
   });
 
   function renderAll() {
@@ -504,6 +515,9 @@
     }
     if (m.type === "site") { take(m.site, m.checks); if (m.history) takeHistory(m.history); }
     if (m.type === "key") step(m.what);
+    if (m.type === "help") HelpPick.open(m.source, function (v) {
+      op({op: "set_field", block: m.block, path: "source", value: v}).then(reloadFrame, function () {});
+    });
     if (m.type === "ready" && m.page !== state.page) {      // im Menü der Vorschau gewechselt
       state.page = m.page; try { sessionStorage.setItem("wb-page", m.page); } catch (x) {}
       renderAll();

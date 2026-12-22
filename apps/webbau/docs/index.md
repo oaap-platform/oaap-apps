@@ -112,6 +112,40 @@ wird ihr Entwurf.
   eine davon in den Editor; öffentlich wird sie erst, wenn Sie wieder veröffentlichen. Passt
   sie doch nicht, holt ↶ Ihren vorigen Entwurf zurück.
 
+## Hilfeartikel
+
+Mit dem Baustein **Hilfeartikel** steht ein Text aus der App „Hilfe“ auf Ihrer Webseite, ohne dass
+Sie ihn abschreiben: ein ganzer Artikel, ein Abschnitt daraus oder die Liste aller Artikel zu einem
+Thema. Ein Abschnitt reicht von seiner Überschrift bis zur nächsten.
+
+1. Den Baustein auf die Seite ziehen und **Artikel wählen …** drücken.
+2. Suchen oder ein Thema wählen, dann **Ganzer Artikel**, **Abschnitt …** oder die Liste nehmen.
+3. **Veröffentlichen**. Dabei holt der Webbaukasten den Text samt Bildern noch einmal frisch. Danach
+   gehört er zur Seite; sie steht auch, wenn die Hilfe gerade nicht läuft.
+
+Zur Wahl stehen nur Artikel, die die Hilfe ohne Anmeldung zeigt. Die Überschrift dürfen Sie
+ändern, den Text ändern Sie in der Hilfe. Bilder kommen als PNG, JPEG oder WebP mit, SVG nicht.
+
+Die Ampel im Reiter **Seite** sagt, wie es um den Artikel steht:
+
+| Ampel | Bedeutung |
+| --- | --- |
+| grün | aktuell |
+| gelb: seit der Veröffentlichung geändert | **Veröffentlichen** holt den neuen Text |
+| gelb: Hilfe nicht erreichbar | beim Veröffentlichen bleibt der zuletzt geholte Text |
+| rot: nicht mehr öffentlich | das Veröffentlichen fragt, ob die Seite ohne diesen Baustein erscheint |
+
+Ein zurückgezogener Artikel verschwindet nicht von selbst von der Webseite, sondern beim nächsten
+Veröffentlichen.
+
+**Einmal einrichten (Betreuung):** In der Hilfe den öffentlichen Pfad einschalten (`HELP_PUBLIC`) und
+eine Quelle öffentlich stellen. Im Portal unter **Destinationen** eine mit dem Ziel
+`app:<Instanz der Hilfe>` anlegen und dem Webbaukasten zuordnen. Liegt die Hilfe woanders, ist das Ziel
+ihre Adresse mit `/public/api/v1`.
+
+**Umgekehrt** kann die Hilfe Impressum, Datenschutz, Logo und Farbe von Ihrer Webseite übernehmen
+(dort unter **Verwaltung**).
+
 ## Kontaktformular
 
 Ziehen Sie den Baustein **Kontaktformular** auf eine Seite. Besucher geben Name, E-Mail,

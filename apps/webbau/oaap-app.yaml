@@ -3,10 +3,10 @@ oaap_manifest: "0.33"
 app:
   id: webbau
   name: Webbaukasten
-  version: 0.12.0
+  version: 0.13.0
   type: native
   class: frontend
-  description: "Vereins- und Betriebsseiten aus fertigen Bausteinen (I-84, Prototyp nach dem Vorbild des Odoo-Website-Builders): Schnellstart mit Thema (Verein, Handwerk, Praxis, Gastronomie, Veranstaltung) und Stil – eine fertige Seite mit Beispieltexten in zwei Minuten –, Texte direkt auf der Seite bearbeiten, Bausteine hineinziehen, ein Design für alles, Ampel je Seite für Suchmaschinen, Termine und Stimmen auch aus dem Chat, ein Kontaktformular, dessen Nachrichten Vorgänge im Mandanten werden, ein Prozessformular, das einen Prozess der Vorgänge startet, Rückgängig und frühere Fassungen, Sichtbarkeit für Suchmaschinen und KI-Assistenten (robots.txt, llms.txt, Bild für geteilte Links, IndexNow), Stimmen mit Sternen, die Besucher selbst abgeben und die erst nach Freigabe erscheinen, Neuigkeiten als RSS-Feed und Termine zum Abonnieren im eigenen Kalender. Wahlweise als Redaktion, die Test- und Produktiv-Ausgaben bedient, oder als Ausgabe einer Redaktion (RFC-0151). Veröffentlicht wird fertiges HTML ohne Skript – mit Canonical, Sitemap, strukturierten Daten, verkleinerten Bildern, Impressum und Datenschutz."
+  description: "Vereins- und Betriebsseiten aus fertigen Bausteinen (I-84, Prototyp nach dem Vorbild des Odoo-Website-Builders): Schnellstart mit Thema (Verein, Handwerk, Praxis, Gastronomie, Veranstaltung) und Stil – eine fertige Seite mit Beispieltexten in zwei Minuten –, Texte direkt auf der Seite bearbeiten, Bausteine hineinziehen, ein Design für alles, Ampel je Seite für Suchmaschinen, Termine und Stimmen auch aus dem Chat, ein Kontaktformular, dessen Nachrichten Vorgänge im Mandanten werden, ein Prozessformular, das einen Prozess der Vorgänge startet, Rückgängig und frühere Fassungen, Sichtbarkeit für Suchmaschinen und KI-Assistenten (robots.txt, llms.txt, Bild für geteilte Links, IndexNow), Stimmen mit Sternen, die Besucher selbst abgeben und die erst nach Freigabe erscheinen, Neuigkeiten als RSS-Feed und Termine zum Abonnieren im eigenen Kalender, öffentliche Artikel der App Hilfe als Baustein. Wahlweise als Redaktion, die Test- und Produktiv-Ausgaben bedient, oder als Ausgabe einer Redaktion (RFC-0151). Veröffentlicht wird fertiges HTML ohne Skript – mit Canonical, Sitemap, strukturierten Daten, verkleinerten Bildern, Impressum und Datenschutz."
 
 care:
   # Nur Standardbibliothek, beim Bau wird nichts nachgeladen.
@@ -16,6 +16,9 @@ services:
   web:
     build: .
     port: 8000
+    # RFC-0156 §8.3: die Lesetür für andere Apps des Mandanten (die Hilfe übernimmt Links,
+    # Logo und Farbe): nur, was die veröffentlichte Seite ohnehin jedem zeigt.
+    calls: /_seite/v1
 
 # Der längere Pfad gewinnt. Die Seite ist für Besucher, der Editor nur für die
 # Administration des Mandanten (tenant_admin kommt über admin herein).
@@ -65,7 +68,7 @@ destinations:
   - name: ausgabe
     kind: http
     any: true
-    purpose: "Ausgaben dieser Redaktion (Test und Produktiv, RFC-0151)"
+    purpose: "Ausgaben dieser Redaktion (Test und Produktiv, RFC-0151) und Hilfen für den Baustein „Hilfeartikel“ (app:<hilfe-instanz>, oder https://…/public/api/v1; RFC-0156)"
 # RFC-0119: Vorlage für den Assistenten „Termine“ – schreibende Werkzeuge nur einzeln angehakt.
 assistant_templates:
   path: assistants/

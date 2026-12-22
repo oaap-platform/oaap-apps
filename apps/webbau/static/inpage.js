@@ -118,6 +118,17 @@
                   path: sel.dataset.wbQueue || sel.dataset.wbSelect, value: sel.value});
     });
   });
+  // ------------------------------------------------------------ Hilfeartikel (0.13.0)
+  document.querySelectorAll("[data-wb-help]").forEach(function (box) {
+    var id = blockOf(box).dataset.wbBlock, src = JSON.parse(box.dataset.wbHelp);
+    box.querySelector("[data-wb-help-pick]").addEventListener("click", function () {
+      flush().then(function () { tell({type: "help", block: id, source: src}); });
+    });
+    var again = box.querySelector("[data-wb-help-again]");
+    if (again) again.addEventListener("click", function () {
+      structural({op: "set_field", block: id, path: "source", value: src});
+    });
+  });
   // ------------------------------------------------------------ Schalter (Stimmen sammeln)
   document.querySelectorAll("[data-wb-flag]").forEach(function (box) {
     box.addEventListener("change", function () {

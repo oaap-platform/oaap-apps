@@ -207,9 +207,14 @@ def build(app):
         admin(who)
         with app.LOCK:
             s = app.load_site()
-            if s.get("published") and s["published"]["rev"] == s["rev"]:
+            helps = app.HELP.states(s, 0)         # ein Hilfeartikel kann sich ohne den Entwurf ändern
+            stale = any(len(c) > 2 for pg in s["pages"] for c in app.render.help_checks(pg, helps))
+            if not stale and s.get("published") and s["published"]["rev"] == s["rev"]:
                 return answer(s, "Nichts zu tun: Der Entwurf ist schon veröffentlicht.")
-            s = app.publish(s, who.get("user") or "mcp")
+            try:
+                s = app.publish(s, who.get("user") or "mcp")
+            except model.OpError as e:
+                raise mcpdoor.Refused(str(e))
         return answer(s, "Veröffentlicht.")
 
     # ---------------------------------------------------------- Stimmen

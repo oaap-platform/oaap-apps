@@ -11,7 +11,7 @@ import html
 import json
 from urllib.parse import quote
 
-from . import feeds, model
+from . import feeds, markdown, model
 
 esc = html.escape
 MONTHS_LONG = ["Januar", "Februar", "März", "April", "Mai", "Juni", "Juli", "August", "September", "Oktober",
@@ -456,6 +456,37 @@ def b_process(ctx, b, first):
     return '<div class="wb-wrap wb-narrow">' + head + form + "</div>"
 
 
+def b_help(ctx, b, first):
+    """Ein Artikel der Hilfe (RFC-0156 §8.2), aus dem abgelegten Text (`doc`), nie live."""
+    doc, src = b.get("doc") or {}, b.get("source")
+    if not doc and not ctx.edit:
+        return ""
+    nested = ctx.h1_done
+    name = doc.get("title") or "Überschrift"
+    head = (field(ctx, "h2" if nested else "h1", b.get("title"), "title", name) if ctx.edit
+            else heading(ctx, b.get("title") or doc["title"], "title", ""))
+    if ctx.edit:
+        ctx.h1_done = True
+    if doc.get("kind") == "list":
+        body = '<ul class="wb-arts">' + "".join(
+            f'<li><a href="{esc(x["link"])}" rel="noopener">{esc(x["title"])}</a></li>' if x.get("link")
+            else f'<li>{esc(x["title"])}</li>' for x in doc.get("items") or []) + "</ul>"
+    elif doc:
+        w = markdown.Writer(prefix=f"{b['id']}-", shift=int(nested), images=doc.get("images"), media=ctx.media,
+                            base=doc.get("base") or "", source=doc.get("source") or "", path=doc.get("path") or "")
+        lang = f' lang="{esc(doc["lang"])}"' if doc.get("lang") not in ("", None, "de") else ""
+        body = f'<div class="wb-article"{lang}>' + w.blocks(markdown.strip_title(doc.get("markdown") or "")) + "</div>"
+    else:
+        body = ('<p class="wb-edit-warn">' + ("Von diesem Artikel ist kein Text da – die Ampel im Reiter „Seite“ sagt, warum."
+                                              if src else "Noch kein Artikel gewählt.") + "</p>")
+    tools = ""
+    if ctx.edit:
+        tools = (f'<div class="wb-help-tools" data-wb-help="{esc(json.dumps(src, ensure_ascii=False))}">'
+                 f'<button type="button" class="wb-edit-chip" data-wb-help-pick>{"Anderen Artikel" if src else "Artikel"} wählen …</button>'
+                 + (' <button type="button" class="wb-edit-chip" data-wb-help-again>Neu holen</button>' if src else "") + "</div>")
+    return '<div class="wb-wrap wb-narrow">' + head + body + tools + "</div>"
+
+
 def items_of(ctx, b, need):
     """(Index, Eintrag) der Einträge, die erscheinen: im Editor alle, sonst die mit
     einem der Felder `need`."""
@@ -674,7 +705,7 @@ def b_news(ctx, b, first):
 RENDER = {"hero": b_hero, "text_image": b_text_image, "text": b_text, "cta": b_cta,
           "events": b_events, "cards": b_cards, "sponsors": b_sponsors, "contact": b_contact,
           "form": b_form, "process": b_process, "features": b_features, "gallery": b_gallery, "faq": b_faq, "pricing": b_pricing,
-          "hours": b_hours, "stats": b_stats, "quotes": b_quotes, "news": b_news}
+          "hours": b_hours, "stats": b_stats, "quotes": b_quotes, "news": b_news, "help": b_help}
 
 
 # --------------------------------------------------------------------- Seite
@@ -770,6 +801,8 @@ def is_empty(b):
         return False          # das Formular selbst ist der Inhalt
     if b["type"] == "process":
         return not (b.get("form") or {}).get("fields")     # ohne eingefrorene Felder kein Formular
+    if b["type"] == "help":
+        return not b.get("doc")                            # nichts geholt oder weggelassen
     if b["type"] in ESSENTIAL:
         need = ESSENTIAL[b["type"]]
         return not any(any(it.get(k) for k in need) for it in b.get("items") or [])
@@ -1001,7 +1034,44 @@ def sitemap(site, site_url):
 
 
 # ------------------------------------------------------------------ Prüfung
-def checks(site, page, site_url="", cases=None):
+HELP_SAYS = {
+    "none": ("err", "Hilfeartikel ohne Auswahl – er erscheint nicht auf der Seite."),
+    "ok": ("ok", "Hilfeartikel {t}: aktuell"),
+    "changed": ("warn", "Hilfeartikel {t}: Artikel wurde seit der Veröffentlichung geändert – neu veröffentlichen "
+                        "holt den neuen Text."),
+    "down": ("warn", "Hilfeartikel {t}: {why} Beim Veröffentlichen bleibt der zuletzt geholte Text."),
+    "gone": ("err", "Hilfeartikel {t} ist in der Hilfe nicht mehr öffentlich – das Veröffentlichen fragt, ob die Seite "
+                    "ohne ihn erscheint."),
+}
+
+
+def help_checks(page, helps):
+    """Die Ampel der Hilfeartikel (RFC-0156 §8.2). Der dritte Wert „publish“ sagt dem
+    Editor: Veröffentlichen lohnt sich, auch wenn der Entwurf gleich geblieben ist."""
+    out = []
+    for b in page["blocks"]:
+        if b["type"] != "help" or b["id"] not in helps:
+            continue
+        state, why = helps[b["id"]]
+        doc, src = b.get("doc") or {}, b.get("source") or {}
+        level, text = HELP_SAYS[state]
+        if state == "down" and not doc:
+            level, text = "err", "Hilfeartikel {t}: {why} Er erscheint erst, wenn der Text geholt ist."
+        if state == "gone" and not doc:
+            text = "Hilfeartikel {t} ist in der Hilfe nicht mehr öffentlich und steht nicht auf der Seite."
+        name = b.get("title") or doc.get("title") or src.get("title") or src.get("ref") or src.get("product") or ""
+        out.append((level, text.replace("{t}", f"„{name}“").replace("{why}", why))
+                   + (("publish",) if state == "changed" or (state == "gone" and doc) else ()))
+        if doc.get("skipped"):
+            out.append(("warn", f"Hilfeartikel „{name}“: {doc['skipped']} Bild(er) nicht übernommen (nur PNG, JPEG und WebP "
+                                "bis 4 MB)."))
+        if any(not x.get("link") for x in doc.get("items") or []):
+            out.append(("warn", f"Hilfeartikel „{name}“: Die Hilfe kennt ihre öffentliche Adresse nicht, die Liste hat "
+                                "keine Links."))
+    return out
+
+
+def checks(site, page, site_url="", cases=None, helps=None):
     """Ampel je Seite (Odoo „Optimize SEO“): [(Stufe, Satz)], Stufe ok|warn|err.
     cases: was die App über die Vorgänge weiß (Ctx.cases), None = nicht prüfen."""
     out = []
@@ -1072,6 +1142,7 @@ def checks(site, page, site_url="", cases=None):
                                         "veröffentlichen (die alte wird noch 30 Tage angenommen)."))
                 else:
                     out.append(("ok", f"Das Formular startet den Prozess „{x.get('name') or x['key']}“"))
+    out += help_checks(page, helps or {})
     voices = [b for b in page["blocks"] if b["type"] == "quotes" and b.get("collect")]
     if voices and cases is not None:
         if not cases.get("ok"):
@@ -1227,6 +1298,16 @@ font-family:var(--fh);color:var(--p);line-height:1.1;margin-top:8px}.wb-pr-dots{
 .wb-news{list-style:none;margin:0;padding:0;display:grid;grid-template-columns:repeat(auto-fill,minmax(300px,1fr));gap:20px}
 .wb-news-i{padding:26px;border-radius:var(--r);border:1px solid var(--line);background:var(--bg);color:var(--ink);height:100%}
 .wb-news-i time{display:block;font-size:.85rem;color:var(--a);font-weight:700;text-transform:uppercase;letter-spacing:.06em;margin-bottom:8px}
+.wb-article{overflow-wrap:break-word}.wb-article img{border-radius:var(--r);margin:1.2em 0}
+.wb-article h2,.wb-article h3,.wb-article h4,.wb-article h5,.wb-article h6{margin:1.6em 0 .5em;scroll-margin-top:90px}
+.wb-article h3{font-size:1.35rem}.wb-article h4,.wb-article h5,.wb-article h6{font-size:1.1rem}
+.wb-article ul,.wb-article ol{padding-left:1.4em;margin:0 0 1em}.wb-article li{margin:.25em 0}
+.wb-article code{background:var(--soft);padding:2px 5px;border-radius:5px;font-size:.92em}
+.wb-article pre{background:var(--soft);padding:16px;border-radius:var(--r);overflow-x:auto;font-size:.9rem;line-height:1.5}
+.wb-article pre code{background:none;padding:0}.wb-article blockquote{margin:0 0 1em;padding:2px 18px;border-left:4px solid var(--a);color:var(--mut)}
+.wb-art-tab{overflow-x:auto;margin:0 0 1em}.wb-art-tab table{border-collapse:collapse;font-size:.95rem}
+.wb-art-tab th,.wb-art-tab td{border:1px solid var(--line);padding:8px 12px;text-align:left;vertical-align:top}.wb-art-tab th{background:var(--soft)}
+.wb-arts{list-style:none;margin:0;padding:0;border-top:1px solid var(--line)}.wb-arts li{border-bottom:1px solid var(--line);padding:12px 0}
 .wb-form{display:grid;gap:14px;margin-top:8px}.wb-help{font-weight:400;font-size:.85rem;color:var(--mut)}.wb-fl{display:grid;gap:4px;font-weight:600;font-size:.95rem}
 .wb-fl input,.wb-fl textarea,.wb-fl select{font:inherit;font-weight:400;padding:12px 14px;border:1px solid #cbd5e1;
 border-radius:10px;background:#fff;color:#0f172a;width:100%}.wb-fl input:focus,.wb-fl textarea:focus,.wb-fl select:focus{outline:3px solid

@@ -108,6 +108,11 @@ BLOCKS = {
     "process": {"label": "Prozessformular", "hint": "Startet einen Prozess der Vorgänge",
                 "fields": {"title": "line", "text": "text", "button_text": "line", "thanks": "text",
                            "process": "process", "queue": "queue"}},
+    # 0.13.0 (RFC-0156 §8.2): ein Artikel, ein Abschnitt oder die Artikelliste eines
+    # Produkts aus der App „Hilfe“. `source` = die Wahl; den Text holt die App bei der
+    # Auswahl und beim Veröffentlichen und legt ihn im Baustein ab (`doc`).
+    "help": {"label": "Hilfeartikel", "hint": "Text aus der Hilfe, bleibt aktuell",
+             "fields": {"title": "line", "source": "help"}},
 }
 CHOICES = {"image_side": ("right", "left")}
 # 0.5.0: Ansichten je Baustein (Odoo „Optionen“), die erste ist der Standard.
@@ -135,6 +140,8 @@ COLOR_RE = re.compile(r"^#[0-9a-fA-F]{6}$")
 IMG_RE = re.compile(r"^[a-f0-9]{16}(?:-s)?\.(?:webp|jpg|png)$")
 QUEUE_RE = re.compile(r"^[a-z0-9][a-z0-9-]{0,39}$")   # wie QUEUE_ID in vorgaenge
 PROCESS_RE = re.compile(r"^[a-z][a-z0-9-]{0,39}$")   # wie prozess.KEY in vorgaenge
+HELP_RE = re.compile(r"^[A-Z0-9_]{1,64}$")            # Name einer Destination, wie in office
+HELP_REF_RE = re.compile(r"^[a-z][a-z0-9-]{1,30}:[^\s\x00-\x1f\"'<>\\]{1,300}$")
 VERIFY_RE = re.compile(r"^[A-Za-z0-9_-]{8,100}$")
 
 # 0.6.0 Sichtbarkeit: wer die Seite finden und lesen darf. Gilt ab dem nächsten
@@ -173,7 +180,7 @@ def new_block(kind):
     for f, art in BLOCKS[kind]["fields"].items():
         b[f] = ([sample_item(kind) for _ in range(BLANK_ITEMS.get(kind, 1))] if art == "items"
                 else None if art == "image" else CHOICES[f][0] if art == "choice"
-                else False if art == "flag" else "")
+                else False if art == "flag" else None if art == "help" else "")
     if kind in VARIANTS:
         b["variant"] = VARIANTS[kind][0][0]
     if kind == "features":
@@ -305,6 +312,24 @@ def clean_process(v):
     return v
 
 
+def clean_help(v):
+    """Die Wahl eines Hilfeartikels: {help, mode: article|list, ref, section | product, title}."""
+    if v in (None, "", {}):
+        return None
+    if not isinstance(v, dict) or not HELP_RE.match(str(v.get("help") or "")):
+        raise OpError("Unbekannte Hilfe.")
+    out = {"help": v["help"], "title": clean_line(v.get("title"))}
+    if v.get("mode") == "list":
+        product = clean_line(v.get("product"))
+        if not QUEUE_RE.match(product):
+            raise OpError("Unbekanntes Hilfsprodukt.")
+        return dict(out, mode="list", product=product)
+    ref = clean_line(v.get("ref"))
+    if v.get("mode") != "article" or not HELP_REF_RE.match(ref):
+        raise OpError("Unbekannter Artikel.")
+    return dict(out, mode="article", ref=ref, section=clean_line(v.get("section")))
+
+
 def clean_queue(v):
     v = clean_line(v)
     if v and not QUEUE_RE.match(v):
@@ -313,7 +338,8 @@ def clean_queue(v):
 
 
 CLEAN = {"line": clean_line, "text": clean_text, "link": clean_link, "date": clean_date,
-         "image": clean_image, "queue": clean_queue, "process": clean_process, "flag": clean_flag, "stars": clean_stars}
+         "image": clean_image, "queue": clean_queue, "process": clean_process, "flag": clean_flag, "stars": clean_stars,
+         "help": clean_help}
 
 
 # --------------------------------------------------------------- Zugriff
@@ -356,6 +382,8 @@ def set_path(block, path, value):
             block[f] = value
         else:
             block[f] = CLEAN[art](value)
+        if art == "help":
+            block["doc"] = None              # der Text gehört zur alten Wahl; die App holt den neuen
         return
     if len(parts) == 3 and parts[0] == "items" and spec.get("items") == "items":
         try:
@@ -654,6 +682,7 @@ def images_in(site):
     for p in site["pages"]:
         for b in p["blocks"]:
             take(b.get("image"))
+            out.update(x["src"] for x in ((b.get("doc") or {}).get("images") or {}).values())
             for it in b.get("items") or []:
                 take(it.get("image"))
     return out

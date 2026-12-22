@@ -114,6 +114,36 @@ Hilfe Impressum und Datenschutz Ihrer Webseite ein; fehlt einer davon, erinnert 
 daran. Ein Ziel ist eine `https`-Adresse oder ein Dokument der Hilfe als `quelle:id`, zum
 Beispiel `local:kontakt`.
 
+### Von der Webseite übernehmen
+
+Haben Sie Ihre Webseite mit dem Webbaukasten gebaut, müssen Sie nichts abtippen:
+
+1. Im Portal unter **Destinationen** eine mit dem Ziel `app:<Instanz des Webbaukastens>` anlegen und
+   dieser Hilfe zuordnen. Bei einer Redaktion mit Ausgaben nehmen Sie die Produktiv-Ausgabe.
+2. In der Verwaltung der Hilfe **Von der Webseite übernehmen …** drücken.
+3. Seiten für die Fußzeile ankreuzen, auf Wunsch auch Logo und Hauptfarbe, dann **Übernehmen**.
+
+Übernommen werden Adressen, nie Texte: Ihr Impressum steht weiterhin nur auf der Webseite. Ändert
+sich dort eine Adresse, drücken Sie den Knopf noch einmal. Die Hilfe sieht stündlich nach und
+markiert Links, die es auf der Webseite nicht mehr gibt.
+
+Den umgekehrten Weg, einen Hilfeartikel auf der Webseite, gehen Sie im Webbaukasten mit dem
+Baustein **Hilfeartikel**.
+
+## Aussehen ohne Anmeldung
+
+Die Seiten unter `/public/` können Ihr Logo (PNG, JPEG oder WebP, bis 512 KB) und eine Akzentfarbe
+tragen. Ist die Farbe zum Lesen zu hell oder zu dunkel, passt die Hilfe sie an, getrennt für helle
+und dunkle Darstellung. Angemeldet sieht die Hilfe aus wie jede App der Plattform.
+
+## Suchmaschinen
+
+Von selbst bittet jede öffentliche Seite Suchmaschinen, sie nicht aufzunehmen. Mit **Für
+Suchmaschinen freigeben** fällt diese Bitte weg, jeder Artikel nennt seine feste Adresse, und unter
+`/public/sitemap.xml` liegt die Liste aller öffentlichen Artikel für die Search Console. Dafür
+braucht die Instanz einen eigenen Namen mit `https`. Suchtreffer und andere wechselnde Seiten bleiben
+gesperrt.
+
 ## Eigene Notizen
 
 1. Einen Dateinamen eingeben, zum Beispiel `notizen/backup.md`.

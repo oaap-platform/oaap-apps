@@ -17,6 +17,7 @@ import time
 from concurrent.futures import ThreadPoolExecutor
 from urllib.parse import quote
 
+import appearance
 import apps_source
 import guide_requests
 import index as ix
@@ -67,6 +68,7 @@ class Library:
         self.state_file = os.path.join(data_dir, "fetch.json")
         self.lock = threading.Lock()
         self.list = sl.SourceList(data_dir, lambda: self.env)
+        self.look = appearance.Appearance(data_dir)
         self.requests = guide_requests.Requests(data_dir, env)
         self.link_prefix = ""
         self._touch = {"dirty": False, "running": False, "lock": threading.Lock()}
@@ -94,6 +96,12 @@ class Library:
         names = [n.strip() for n in (self.env.get("OAAP_INSTANCE_NAMES") or "").split(",")]
         first = next((n for n in names if n.startswith(("https://", "http://"))), "")
         return first.rstrip("/")
+
+    @property
+    def searchable(self):
+        """Dürfen Suchmaschinen die öffentlichen Seiten aufnehmen (RFC-0156 D10)?
+        Nur freigegeben UND mit bekannter Adresse: ohne sie gäbe es keine kanonische."""
+        return self.look.get()["search"] and bool(self.public_base)
 
     def link(self, doc, anchor=""):
         """Die Leseseite dieses Dokuments in der Hilfe selbst, auf dem Pfad, auf dem gefragt
@@ -577,15 +585,25 @@ class Library:
         out["other_versions"] = [f"{s}:{d['id']}" for s in d["shadows"]]
         return out
 
-    def topics(self, prefix="", *, roles, product=None):
+    def media_of(self, doc):
+        """{Ziel im Text: quelle/pfad} der Bilder eines gelesenen Dokuments, die es gibt.
+        Für einen Aufrufer der API, der den Text samt Bildern übernimmt (§8.2)."""
+        out = {}
+        for m in ix.IMAGE.finditer(doc["markdown"]):
+            p = ix.image_path(m.group(2), doc["path"])
+            if p and self.index.has_image(doc["source"], p):
+                out[m.group(2)] = quote(doc["source"]) + "/" + quote(p)
+        return out
+
+    def topics(self, prefix="", *, roles, product=None, links=False):
         tree = {}
         for d in self.index.docs(prefix=prefix or ""):
             if product and d["product"] != product:
                 continue
             if ix.visible(d, roles):
                 tree.setdefault(d["source"], []).append(
-                    {"id": d["id"], "title": d["title"], "tags": d["tags"],
-                     "product": d["product"], "kind": d["kind"]})
+                    dict({"id": d["id"], "title": d["title"], "tags": d["tags"],
+                          "product": d["product"], "kind": d["kind"]}, **({"link": self.link(d)} if links else {})))
         return tree
 
     def platform_notice(self, *, admin=False):

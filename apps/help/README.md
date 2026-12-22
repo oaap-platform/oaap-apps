@@ -86,6 +86,22 @@ dann die Liste; ein Abbruch lässt den alten Stand stehen.
 - Einzelne Seiten desselben Abos innerhalb von zehn Minuten sind ein Stand.
 - `multipart.py` ist Byte für Byte die Fassung aus `package-catalog`.
 
+## Aussehen, Suchmaschinen und Webbaukasten (0.14.0, RFC-0156 Stufe 3)
+
+`appearance.py` hält `/data/appearance.json` und `/data/logo.bin`, `admin_look.py` zeigt beides.
+
+- **Aussehen:** Logo und eine Akzentfarbe, nur für `/public/`. Die Farbe wird je Hintergrund bis 4,5:1
+  nachgezogen. Kein SVG als Logo.
+- **Suchmaschinen:** `noindex` (Seite und `X-Robots-Tag`), bis die Verwaltung freigibt; danach nur Seiten
+  mit fester Adresse. Ohne `https`-Namen bleibt es gesperrt. Kein eigenes `robots.txt`: das
+  gehört der Plattform.
+- **Von der Webseite übernehmen:** liest `/info` und `/logo` der Lesetür des Webbaukastens
+  (`/_seite/v1`). Nur Seiten unter der eigenen `https`-Adresse der Webseite; übernommen wird, was
+  angekreuzt ist. Stündlich nachgesehen, nichts von selbst geändert.
+- **Für den Baustein „Hilfeartikel“:** `calls: /public/api/v1` im Manifest (Manifest 0.31), damit
+  `app:<instanz>` nur die öffentliche Tür erreicht. `docs/<id>` nennt `media` (Ziel im Text →
+  `quelle/pfad`), `media/<quelle>/<pfad>` liefert das Bild, `topics` nennt je Dokument `link`.
+
 ## Fehlende Anleitungen anfordern (Stufe 2b, RFC-0078 §15)
 
 Mit `HELP_REQUESTS=on` bekommt die suchende KI das Werkzeug

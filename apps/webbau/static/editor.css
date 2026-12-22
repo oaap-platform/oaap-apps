@@ -132,3 +132,13 @@ border-radius:10px;background:none;font:inherit;color:inherit;cursor:pointer}.wb
 .wb-target label{display:grid;gap:4px;font-weight:600;font-size:13px}
 .wb-target p{margin:0;font-size:12px;word-break:break-all}
 .wb-terr{color:#b91c1c;font-size:12px}
+/* 0.13.0: Auswahl eines Hilfeartikels */
+.wb-hp-box{width:min(820px,100%)}
+.wb-hp-form{display:flex;gap:12px;flex-wrap:wrap}.wb-hp-form[hidden]{display:none}.wb-hp-form label[hidden]{display:none}
+.wb-hp-form label{font-size:13px;font-weight:600;display:block}.wb-hp-q{flex:1;min-width:220px}
+.wb-hp-form select,.wb-hp-form input{display:block;width:100%;margin-top:4px;padding:9px 11px;border:1px solid var(--oaap-border,#cbd5e1);
+border-radius:8px;font:inherit;font-weight:400;background:var(--oaap-surface,#fff);color:inherit}
+.wb-hp-hits{list-style:none;margin:0;padding:0}.wb-hp-hits li{display:flex;gap:12px;align-items:center;justify-content:space-between;flex-wrap:wrap;
+padding:12px 0;border-top:1px solid var(--oaap-border,#e2e8f0)}.wb-hp-hits li>div:first-child{flex:1;min-width:200px}
+.wb-hp-hits small{display:block;color:var(--oaap-muted,#475569)}.wb-hp-parts{flex-basis:100%;display:flex;flex-wrap:wrap;gap:6px}
+.wb-hp-parts[hidden]{display:none}
