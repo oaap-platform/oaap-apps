@@ -1184,8 +1184,8 @@
       "id": "bookstack",
       "name": "Wiki (BookStack)",
       "type": "wrapped",
-      "version": "0.3.1",
-      "released": "2026-12-05",
+      "version": "0.4.0",
+      "released": "2026-12-22",
       "package": {
         "git": "https://github.com/oaap-platform/oaap-apps",
         "path": "apps/bookstack"
@@ -1433,6 +1433,54 @@
           "rel": "docs",
           "url": "https://github.com/oaap-platform/oaap-spec/blob/main/rfcs/RFC-0150-odata-services-as-mcp-tools.md",
           "label": "RFC-0150 — OData-Dienste als MCP-Werkzeuge"
+        }
+      ]
+    },
+    {
+      "id": "personas",
+      "name": "Personas",
+      "type": "native",
+      "version": "0.1.0",
+      "released": "2026-12-22",
+      "package": {
+        "git": "https://github.com/oaap-platform/oaap-apps",
+        "path": "apps/personas"
+      },
+      "roles": [
+        "user",
+        "keyuser",
+        "admin"
+      ],
+      "categories": [
+        "business",
+        "communication"
+      ],
+      "app_class": "frontend",
+      "audience": [
+        "operator"
+      ],
+      "maturity": "alpha",
+      "status": "active",
+      "tags": [
+        "persona",
+        "qr-code",
+        "interview",
+        "experten",
+        "bdt",
+        "veranstaltung",
+        "schulung"
+      ],
+      "summary": "Erfundene Figuren, die man an einem Standort per QR-Code fragen kann: Antworten nur aus gespeicherten Einträgen und Wort für Wort, Unbekanntes wird eine offene Frage für Experten.",
+      "description": "Personas (RFC-0157 Stufe 1): BDT modelliert Steckbrief, Figur und Interview und pflegt sie über die Schnittstelle /sync/v1 (Revision je Objekt, Änderungsliste, Stapel mit Probelauf); die App läuft, ohne dass BDT online ist. Besucher scannen einen QR-Code, melden sich an und fragen. Die gleiche Frage bekommt die gespeicherte Antwort ohne Modell; sonst sucht ein Modell über die Destination ki nur den passenden Eintrag aus und formuliert allein Aussagen des Steckbriefs. Was niemand weiß, wird eine offene Frage mit Standort; benannte Experten beantworten sie, sofort gültig an allen Standorten. Standorte und QR-Codes mit Zeitraum und Sperre, Gespräche nur auf Wunsch gespeichert, ohne Namen und mit Löschfrist, Ausgabe als CSV und JSON. Nur Standardbibliothek, SQLite auf /data.",
+      "links": [
+        {
+          "rel": "source",
+          "url": "https://github.com/oaap-platform/oaap-apps/tree/main/apps/personas"
+        },
+        {
+          "rel": "docs",
+          "url": "https://github.com/oaap-platform/oaap-spec/blob/main/rfcs/RFC-0157-personas-you-can-ask.md",
+          "label": "RFC-0157 — Personas, die man fragen kann"
         }
       ]
     }

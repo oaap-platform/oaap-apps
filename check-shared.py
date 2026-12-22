@@ -39,12 +39,13 @@ SHARED = {
                  "mitarbeiterverwaltung", "projekt", "raci", "ai-gateway", "mcp-gateway",
                  "help", "fleetview", "store-editor", "package-catalog", "marketplace",
                  "ollama-models", "rollen-rechte", "vpn-client", "recherche",
-                 "sortiment", "bestand", "odata-mcp", "webbau", "konversationen"],
+                 "sortiment", "bestand", "odata-mcp", "webbau", "konversationen",
+                 "personas"],
     # Der Rumpf einer Anfrage bleibt bei ihr: jede App, die HTTP/1.1 spricht
     # (lib/test_httpbody.py prüft sie alle).
     "httpbody": ["ai-gateway", "bestand", "mcp-gateway", "mitarbeiterverwaltung", "odata-mcp",
                  "ollama-models", "partnerverwaltung", "projekt", "raci", "rollen-rechte",
-                 "sortiment", "studio", "vpn-client", "webbau", "wegweiser"],
+                 "sortiment", "studio", "vpn-client", "webbau", "wegweiser", "personas"],
     # RFC-0118 P7: die MCP-Tür der Apps, die keine eigene haben.
     "mcpdoor": ["spezialisten", "studio", "wegweiser", "partnerverwaltung",
                 "mitarbeiterverwaltung", "projekt", "raci", "ai-gateway", "fleetview",

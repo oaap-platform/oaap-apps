@@ -1,0 +1,80 @@
+oaap_manifest: "0.30"
+
+app:
+  id: personas
+  name: Personas
+  version: 0.1.0
+  type: native
+  class: frontend
+  description: "Erfundene Figuren, die man an einem Standort per QR-Code fragen kann (RFC-0157 Stufe 1). BDT modelliert Steckbrief, Figur und Interview und pflegt sie über die Schnittstelle /sync/v1; die App läuft, ohne dass BDT online ist. Antworten kommen nur aus gespeicherten Einträgen und erscheinen Wort für Wort; ein Modell sucht nur den passenden Eintrag aus und formuliert allein Aussagen des Steckbriefs. Was niemand weiß, wird eine offene Frage mit Standort. Benannte Experten beantworten sie auf dem Telefon, und die Persona weiß es sofort an allen Standorten. Der QR-Code sagt nur, welche Persona und welcher Standort; wer lesen darf, entscheidet die Anmeldung. Gespräche werden nur auf Wunsch gespeichert, ohne Namen, mit Löschfrist."
+
+care:
+  # Nur Standardbibliothek, beim Bau wird nichts nachgeladen.
+  rebuild: self
+
+services:
+  web:
+    build: .
+    port: 8000
+
+routes:
+  - path: /
+    roles: [admin, keyuser, user]
+
+health:
+  path: /healthz
+
+# RFC-0147 §11: BDT und andere Werkzeuge schreiben hier mit einem Abo-Schlüssel. Eine
+# Person kommt an dieser Tür nie durch, auch kein Administrator.
+apis:
+  - name: sync
+    title: Personas pflegen und abgleichen
+    path: /sync/v1
+    openapi: api/sync-openapi.json
+    writes: true
+
+destinations:
+  - name: ki
+    kind: http
+    purpose: "KI-Gateway (bis /v1), das zur Frage den passenden Eintrag sucht; am besten mit eigenem Schlüssel und Budget je Veranstaltung. Ohne sie antwortet die Persona nur auf gespeicherte Fragen"
+
+config:
+  - key: PERSONAS_MODEL
+    label: "Modell des KI-Gateways"
+    default: "standard"
+  - key: PERSONAS_LIGHT
+    label: "Ampel, die diese Aufrufe verlangen (green, yellow, red; leer: keine)"
+    default: ""
+  - key: PERSONAS_MODEL_EXTRA
+    label: "Weitere Felder für den Modellaufruf als JSON, z. B. {\"reasoning\": {\"effort\": \"none\"}}"
+    default: ""
+  - key: PERSONAS_TIMEOUT
+    label: "Sekunden, die eine Antwort des Modells dauern darf"
+    default: "45"
+  - key: PERSONAS_CONTEXT
+    label: "Zeichen, die das Modell als Quellen bekommt. Passt nicht alles hinein, zählt der Steckbrief und was der Frage am ähnlichsten ist"
+    default: "24000"
+  - key: PERSONAS_CODE_DAY
+    label: "Modellaufrufe je QR-Code und Tag (0: ohne Grenze)"
+    default: "1000"
+  - key: PERSONAS_PERSON_HOUR
+    label: "Fragen je Person und Stunde (0: ohne Grenze)"
+    default: "60"
+  - key: PERSONAS_CONVERSATION_MAX
+    label: "Fragen je Gespräch (0: ohne Grenze)"
+    default: "40"
+  - key: PERSONAS_ORIGINS
+    label: "Webadressen, von denen ein Browser die Schnittstelle aufrufen darf, durch Komma getrennt, z. B. https://bdt.example.org. Leer: keine; * gilt nicht"
+    default: ""
+  - key: PERSONAS_CONVERSATION_CLIENTS
+    label: "Namen der Abos, die gespeicherte Gespräche lesen dürfen, durch Komma getrennt. Leer: keines"
+    default: ""
+
+storage:
+  - name: data
+    mount: /data
+
+docs:
+  - product: personas
+    title: "Personas"
+    path: docs/

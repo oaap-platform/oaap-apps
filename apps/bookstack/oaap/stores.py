@@ -21,6 +21,8 @@ import json
 import re
 import threading
 
+import tomarkdown
+
 KIND = "bookstack"
 PROFILE = "oaap.work.stores/1"
 ABOUT = {
@@ -250,9 +252,21 @@ class Connector:
                "url": (r["page"].get("url") or "")}
         if md or page.get("editor") == "markdown":
             out.update(format="markdown", text=md or "")
-        else:
-            out.update(format="html", text=page.get("html") or page.get("raw_html") or "")
+            return out
+        try:
+            out.update(format="markdown", text=self.back_to_markdown(page), converted=True)
+        except tomarkdown.NotSimple as e:
+            out.update(format="html", text=page.get("html") or page.get("raw_html") or "",
+                       only_read=f"Die Seite enthält {e}.")
         return out
+
+    @staticmethod
+    def back_to_markdown(page):
+        """0.4.0 (RFC-0157 §14 W2): eine Seite aus dem visuellen Editor als Markdown, oder
+        NotSimple. `raw_html` zuerst: in `html` sind Einbindungen {{@..}} schon aufgelöst,
+        ein Schreiben würde sie durch ihren Inhalt ersetzen."""
+        raw = page.get("raw_html")
+        return tomarkdown.convert(raw if raw is not None else page.get("html") or "")
 
     def write(self, who, store, path, text, revision=None, title=None):
         if not isinstance(text, str):
@@ -274,9 +288,12 @@ class Connector:
             if str(revision) != have:
                 raise Refused(f"Die Seite hat sich geändert: gelesen war Revision {revision}, "
                               f"jetzt ist es {have}. Erst neu lesen.")
-            if page.get("editor") not in ("markdown", "", None) and not page.get("markdown"):
-                raise Refused("Diese Seite wird im WYSIWYG-Editor gepflegt; Stufe 1 schreibt nur "
-                              "Markdown-Seiten.")
+            if page.get("editor") != "markdown" and not page.get("markdown"):
+                try:
+                    self.back_to_markdown(page)
+                except tomarkdown.NotSimple as e:
+                    raise Refused("Diese Seite wurde im visuellen Editor bearbeitet und enthält "
+                                  f"{e}. Das ginge beim Schreiben verloren -- bitte im Wiki ändern.")
             body = {"markdown": text}
             if title:
                 body["name"] = str(title)[:255]

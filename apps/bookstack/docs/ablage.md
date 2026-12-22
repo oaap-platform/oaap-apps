@@ -70,8 +70,13 @@ Es gibt keinen technischen Benutzer, der für alle liest.
 
 ## Grenzen in dieser Fassung
 
-- Es wird nur Markdown geschrieben. Seiten im WYSIWYG-Editor lassen sich
-  lesen, aber nicht ändern.
+- Geschrieben wird Markdown. Eine Seite, die jemand im visuellen Editor
+  gespeichert hat, übersetzt die Ablage zurück und kann sie weiter ändern
+  (seit 0.4.0). Das geht nur mit einfachen Inhalten: Überschriften, Absätze,
+  Listen, Links, Zitate, Programmtext, fett und kursiv.
+- Enthält die Seite mehr, etwa eine Tabelle, einen Hinweiskasten, Farben oder
+  eine Zeichnung, bleibt sie über die Ablage nur lesbar. Sonst ginge beim
+  Schreiben Gestaltung verloren. Die Ablehnung nennt den Grund.
 - Bilder und Anhänge zeigt die Ablage nicht.
 - Eine Seite anzulegen verlangt einen Titel, der genau zur Adresse passt
   (`/kapitel/neue-seite` ↔ Titel „Neue Seite“).

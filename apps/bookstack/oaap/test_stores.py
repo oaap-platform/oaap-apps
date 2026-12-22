@@ -190,9 +190,26 @@ class Tests(unittest.TestCase):
         with self.assertRaises(stores.Refused):
             self.c.write(who("sub-anna"), "1", "/willkommen", "neu", revision="3")
 
-    def test_wysiwyg_not_written(self):
-        with self.assertRaises(stores.Refused):
-            self.c.write(who("sub-bert"), "1", "/technik/server", "x", revision="1")
+    def test_wysiwyg_simple_is_written(self):
+        r = self.c.read(who("sub-bert"), "1", "/technik/server")
+        self.assertEqual((r["format"], r["text"], r["converted"]), ("markdown", "x\n", True))
+        with self.assertRaises(stores.Refused):          # die Revision gilt weiter
+            self.c.write(who("sub-bert"), "1", "/technik/server", "y", revision="0")
+        out = self.c.write(who("sub-bert"), "1", "/technik/server", "y", revision="1")
+        self.assertEqual(out["revision"], "2")
+
+    def test_wysiwyg_with_more_stays_html(self):
+        self.w.pages[12]["html"] = "<table><tbody></tbody></table>"
+        r = self.c.read(who("sub-bert"), "1", "/technik/server")
+        self.assertEqual(r["format"], "html")
+        self.assertIn("Tabelle", r["only_read"])
+        with self.assertRaises(stores.Refused) as e:
+            self.c.write(who("sub-bert"), "1", "/technik/server", "y", revision="1")
+        self.assertIn("Tabelle", str(e.exception))
+
+    def test_raw_html_before_resolved_html(self):
+        self.w.pages[12].update(raw_html="<p>{{@10}}</p>", html="<table></table>")
+        self.assertEqual(self.c.read(who("sub-bert"), "1", "/technik/server")["text"], "{{@10}}\n")
 
     def test_create_title_must_match_path(self):
         with self.assertRaises(stores.Refused):

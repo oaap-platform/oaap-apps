@@ -1,0 +1,1801 @@
+{
+ "openapi": "3.1.0",
+ "info": {
+  "title": "Personas pflegen und abgleichen",
+  "version": "0.1.0",
+  "description": "Personas, Figuren, Interview-Einträge, Standorte und QR-Codes. Schreiben braucht If-Match (ändern) oder If-None-Match: * (anlegen); ohne beides 428, veraltet 412 mit dem aktuellen Stand. Nur DELETE löscht. Anmeldung: Authorization: Bearer mit dem Schlüssel des Abos (RFC-0147 §11)."
+ },
+ "security": [
+  {
+   "bearer": []
+  }
+ ],
+ "components": {
+  "securitySchemes": {
+   "bearer": {
+    "type": "http",
+    "scheme": "bearer"
+   }
+  },
+  "schemas": {
+   "Error": {
+    "type": "object",
+    "properties": {
+     "error": {
+      "type": "string"
+     },
+     "current": {
+      "type": "object",
+      "description": "Der aktuelle Stand, bei 412"
+     }
+    }
+   },
+   "Persona": {
+    "type": "object",
+    "required": [
+     "name"
+    ],
+    "properties": {
+     "id": {
+      "type": "string"
+     },
+     "name": {
+      "type": "string"
+     },
+     "description": {
+      "type": "string"
+     },
+     "tags": {
+      "type": "array",
+      "items": {
+       "type": "string"
+      }
+     },
+     "classification": {
+      "type": "string"
+     },
+     "payload": {
+      "type": "object",
+      "description": "Steckbrief wie in BDT, ganz gespeichert, auch unbekannte Felder; ohne interview.entries",
+      "additionalProperties": true
+     },
+     "figures": {
+      "type": "array",
+      "items": {
+       "type": "string"
+      },
+      "readOnly": true
+     },
+     "revision": {
+      "type": "integer",
+      "readOnly": true
+     },
+     "changedAt": {
+      "type": "string",
+      "readOnly": true
+     },
+     "changedBy": {
+      "type": "string",
+      "readOnly": true
+     }
+    }
+   },
+   "Entry": {
+    "type": "object",
+    "additionalProperties": true,
+    "description": "Unbekannte Felder bleiben erhalten.",
+    "properties": {
+     "id": {
+      "type": "string"
+     },
+     "question": {
+      "type": "string",
+      "maxLength": 4000
+     },
+     "answer": {
+      "type": "string",
+      "maxLength": 4000
+     },
+     "aliases": {
+      "type": "array",
+      "items": {
+       "type": "string",
+       "maxLength": 500
+      },
+      "maxItems": 50
+     },
+     "categoryId": {
+      "type": [
+       "string",
+       "null"
+      ]
+     },
+     "parentId": {
+      "type": [
+       "string",
+       "null"
+      ]
+     },
+     "origin": {
+      "type": "string",
+      "enum": [
+       "profile",
+       "ai",
+       "user"
+      ]
+     },
+     "confirmed": {
+      "type": "boolean"
+     },
+     "status": {
+      "type": "string",
+      "enum": [
+       "open",
+       "proposed",
+       "confirmed",
+       "withdrawn"
+      ],
+      "description": "Bestimmt der Server aus answer und confirmed; schreiben lässt sich nur withdrawn und das Aufheben davon."
+     },
+     "creativity": {},
+     "createdAt": {
+      "type": "string"
+     },
+     "updatedAt": {
+      "type": "string"
+     },
+     "serverOrigin": {
+      "type": "string",
+      "readOnly": true,
+      "enum": [
+       "bdt-profile",
+       "bdt-ai",
+       "bdt-user",
+       "page",
+       "expert",
+       "wiki"
+      ]
+     },
+     "author": {
+      "type": "string",
+      "readOnly": true
+     },
+     "place": {
+      "type": [
+       "string",
+       "null"
+      ],
+      "readOnly": true
+     },
+     "askedAfter": {
+      "type": [
+       "string",
+       "null"
+      ],
+      "readOnly": true
+     },
+     "asked": {
+      "type": "object",
+      "readOnly": true
+     },
+     "statusHistory": {
+      "type": "array",
+      "readOnly": true,
+      "items": {
+       "type": "object"
+      }
+     },
+     "revision": {
+      "type": "integer",
+      "readOnly": true
+     },
+     "changedAt": {
+      "type": "string",
+      "readOnly": true
+     },
+     "changedBy": {
+      "type": "string",
+      "readOnly": true
+     }
+    }
+   },
+   "Figure": {
+    "type": "object",
+    "properties": {
+     "emotion": {
+      "type": "string"
+     },
+     "type": {
+      "type": "string"
+     },
+     "bytes": {
+      "type": "integer"
+     },
+     "sha256": {
+      "type": "string"
+     },
+     "revision": {
+      "type": "integer"
+     }
+    }
+   },
+   "Place": {
+    "type": "object",
+    "required": [
+     "label"
+    ],
+    "properties": {
+     "key": {
+      "type": "string"
+     },
+     "label": {
+      "type": "string"
+     },
+     "ref": {
+      "type": [
+       "string",
+       "null"
+      ]
+     },
+     "revision": {
+      "type": "integer",
+      "readOnly": true
+     }
+    }
+   },
+   "Code": {
+    "type": "object",
+    "required": [
+     "persona",
+     "place"
+    ],
+    "properties": {
+     "id": {
+      "type": "string"
+     },
+     "persona": {
+      "type": "string"
+     },
+     "place": {
+      "type": "string"
+     },
+     "kind": {
+      "type": "string",
+      "enum": [
+       "visitor",
+       "expert"
+      ]
+     },
+     "validFrom": {
+      "type": [
+       "string",
+       "null"
+      ]
+     },
+     "validUntil": {
+      "type": [
+       "string",
+       "null"
+      ]
+     },
+     "locked": {
+      "type": "boolean"
+     },
+     "history": {
+      "type": "boolean"
+     },
+     "historyDays": {
+      "type": "integer",
+      "minimum": 1,
+      "maximum": 365
+     },
+     "url": {
+      "type": "string",
+      "readOnly": true
+     },
+     "revision": {
+      "type": "integer",
+      "readOnly": true
+     }
+    }
+   },
+   "Change": {
+    "type": "object",
+    "properties": {
+     "seq": {
+      "type": "integer"
+     },
+     "kind": {
+      "type": "string",
+      "enum": [
+       "persona",
+       "figure",
+       "entry",
+       "place",
+       "code"
+      ]
+     },
+     "id": {
+      "type": "string"
+     },
+     "persona": {
+      "type": "string"
+     },
+     "deleted": {
+      "type": "boolean"
+     },
+     "at": {
+      "type": "string"
+     },
+     "by": {
+      "type": "string"
+     },
+     "object": {
+      "type": "object"
+     }
+    }
+   },
+   "BatchItem": {
+    "type": "object",
+    "required": [
+     "id"
+    ],
+    "properties": {
+     "id": {
+      "type": "string"
+     },
+     "ifMatch": {
+      "type": "string"
+     },
+     "ifNoneMatch": {
+      "type": "string",
+      "enum": [
+       "*"
+      ]
+     },
+     "delete": {
+      "type": "boolean"
+     },
+     "entry": {
+      "$ref": "#/components/schemas/Entry"
+     }
+    }
+   }
+  }
+ },
+ "paths": {
+  "/changes": {
+   "get": {
+    "summary": "Änderungen seit einem Cursor",
+    "description": "Höchstens 200 je Antwort; bei more=true mit dem neuen Cursor weiterlesen. 410: Cursor zu alt oder unbekannt, alles neu lesen.",
+    "parameters": [
+     {
+      "name": "since",
+      "in": "query",
+      "required": false,
+      "description": "Cursor der letzten Antwort; ohne ihn alles",
+      "schema": {
+       "type": "integer"
+      }
+     }
+    ],
+    "responses": {
+     "200": {
+      "description": "In Ordnung",
+      "content": {
+       "application/json": {
+        "schema": {
+         "type": "object",
+         "properties": {
+          "changes": {
+           "type": "array",
+           "items": {
+            "$ref": "#/components/schemas/Change"
+           }
+          },
+          "cursor": {
+           "type": "integer"
+          },
+          "more": {
+           "type": "boolean"
+          }
+         }
+        }
+       }
+      }
+     },
+     "default": {
+      "description": "Fehler mit einem Satz",
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/Error"
+        }
+       }
+      }
+     }
+    }
+   }
+  },
+  "/personas": {
+   "get": {
+    "summary": "Alle Personas in Kurzform",
+    "description": "Alle Personas in Kurzform",
+    "parameters": [],
+    "responses": {
+     "200": {
+      "description": "In Ordnung",
+      "content": {
+       "application/json": {
+        "schema": {
+         "type": "object",
+         "properties": {
+          "personas": {
+           "type": "array",
+           "items": {
+            "$ref": "#/components/schemas/Persona"
+           }
+          }
+         }
+        }
+       }
+      }
+     },
+     "default": {
+      "description": "Fehler mit einem Satz",
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/Error"
+        }
+       }
+      }
+     }
+    }
+   }
+  },
+  "/personas/{persona}": {
+   "get": {
+    "summary": "Eine Persona ohne Einträge",
+    "description": "Eine Persona ohne Einträge",
+    "parameters": [
+     {
+      "name": "persona",
+      "in": "path",
+      "required": true,
+      "description": "Kennung aus BDT, bleibt für immer gleich",
+      "schema": {
+       "type": "string"
+      }
+     }
+    ],
+    "responses": {
+     "200": {
+      "description": "In Ordnung",
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/Persona"
+        }
+       }
+      }
+     },
+     "default": {
+      "description": "Fehler mit einem Satz",
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/Error"
+        }
+       }
+      }
+     }
+    }
+   },
+   "put": {
+    "summary": "Persona anlegen oder ändern",
+    "description": "Angenommen werden id, name, description, tags, classification und payload; alles andere steht in ignored.",
+    "parameters": [
+     {
+      "name": "persona",
+      "in": "path",
+      "required": true,
+      "description": "Kennung aus BDT, bleibt für immer gleich",
+      "schema": {
+       "type": "string"
+      }
+     },
+     {
+      "name": "If-Match",
+      "in": "header",
+      "required": false,
+      "description": "Revision in Anführungszeichen; nötig zum Ändern",
+      "schema": {
+       "type": "string"
+      }
+     },
+     {
+      "name": "If-None-Match",
+      "in": "header",
+      "required": false,
+      "description": "* zum Anlegen",
+      "schema": {
+       "type": "string"
+      }
+     }
+    ],
+    "requestBody": {
+     "required": true,
+     "content": {
+      "application/json": {
+       "schema": {
+        "$ref": "#/components/schemas/Persona"
+       }
+      }
+     }
+    },
+    "responses": {
+     "200": {
+      "description": "Geändert oder unverändert",
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/Persona"
+        }
+       }
+      }
+     },
+     "201": {
+      "description": "Angelegt",
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/Persona"
+        }
+       }
+      }
+     },
+     "412": {
+      "description": "Fehler mit einem Satz",
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/Error"
+        }
+       }
+      }
+     },
+     "422": {
+      "description": "Fehler mit einem Satz",
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/Error"
+        }
+       }
+      }
+     },
+     "428": {
+      "description": "Fehler mit einem Satz",
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/Error"
+        }
+       }
+      }
+     },
+     "default": {
+      "description": "Fehler mit einem Satz",
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/Error"
+        }
+       }
+      }
+     }
+    }
+   },
+   "delete": {
+    "summary": "Persona mit allem darin löschen",
+    "parameters": [
+     {
+      "name": "persona",
+      "in": "path",
+      "required": true,
+      "description": "Kennung aus BDT, bleibt für immer gleich",
+      "schema": {
+       "type": "string"
+      }
+     },
+     {
+      "name": "If-Match",
+      "in": "header",
+      "required": true,
+      "description": "Revision in Anführungszeichen; nötig zum Ändern",
+      "schema": {
+       "type": "string"
+      }
+     }
+    ],
+    "responses": {
+     "204": {
+      "description": "Gelöscht"
+     },
+     "412": {
+      "description": "Fehler mit einem Satz",
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/Error"
+        }
+       }
+      }
+     },
+     "428": {
+      "description": "Fehler mit einem Satz",
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/Error"
+        }
+       }
+      }
+     },
+     "default": {
+      "description": "Fehler mit einem Satz",
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/Error"
+        }
+       }
+      }
+     }
+    }
+   }
+  },
+  "/personas/{persona}/figures/{emotion}": {
+   "get": {
+    "summary": "Figur",
+    "description": "Figur",
+    "parameters": [
+     {
+      "name": "persona",
+      "in": "path",
+      "required": true,
+      "description": "Kennung aus BDT, bleibt für immer gleich",
+      "schema": {
+       "type": "string"
+      }
+     },
+     {
+      "name": "emotion",
+      "in": "path",
+      "required": true,
+      "description": "default oder eine Emotion",
+      "schema": {
+       "type": "string"
+      }
+     }
+    ],
+    "responses": {
+     "200": {
+      "description": "In Ordnung",
+      "content": {
+       "image/svg+xml": {
+        "schema": {
+         "type": "string",
+         "format": "binary"
+        }
+       },
+       "image/png": {
+        "schema": {
+         "type": "string",
+         "format": "binary"
+        }
+       },
+       "image/webp": {
+        "schema": {
+         "type": "string",
+         "format": "binary"
+        }
+       }
+      }
+     },
+     "default": {
+      "description": "Fehler mit einem Satz",
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/Error"
+        }
+       }
+      }
+     }
+    }
+   },
+   "put": {
+    "summary": "Figur anlegen oder ändern",
+    "description": "SVG (höchstens 512 KB, nur Zeichenelemente), PNG oder WebP (höchstens 1 MB). default ist immer nötig.",
+    "parameters": [
+     {
+      "name": "persona",
+      "in": "path",
+      "required": true,
+      "description": "Kennung aus BDT, bleibt für immer gleich",
+      "schema": {
+       "type": "string"
+      }
+     },
+     {
+      "name": "emotion",
+      "in": "path",
+      "required": true,
+      "description": "default oder eine Emotion",
+      "schema": {
+       "type": "string"
+      }
+     },
+     {
+      "name": "If-Match",
+      "in": "header",
+      "required": false,
+      "description": "Revision in Anführungszeichen; nötig zum Ändern",
+      "schema": {
+       "type": "string"
+      }
+     },
+     {
+      "name": "If-None-Match",
+      "in": "header",
+      "required": false,
+      "description": "* zum Anlegen",
+      "schema": {
+       "type": "string"
+      }
+     }
+    ],
+    "requestBody": {
+     "required": true,
+     "content": {
+      "image/svg+xml": {
+       "schema": {
+        "type": "string",
+        "format": "binary"
+       }
+      },
+      "image/png": {
+       "schema": {
+        "type": "string",
+        "format": "binary"
+       }
+      },
+      "image/webp": {
+       "schema": {
+        "type": "string",
+        "format": "binary"
+       }
+      }
+     }
+    },
+    "responses": {
+     "200": {
+      "description": "Geändert oder unverändert",
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/Figure"
+        }
+       }
+      }
+     },
+     "201": {
+      "description": "Angelegt",
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/Figure"
+        }
+       }
+      }
+     },
+     "412": {
+      "description": "Fehler mit einem Satz",
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/Error"
+        }
+       }
+      }
+     },
+     "422": {
+      "description": "Fehler mit einem Satz",
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/Error"
+        }
+       }
+      }
+     },
+     "428": {
+      "description": "Fehler mit einem Satz",
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/Error"
+        }
+       }
+      }
+     },
+     "default": {
+      "description": "Fehler mit einem Satz",
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/Error"
+        }
+       }
+      }
+     }
+    }
+   },
+   "delete": {
+    "summary": "Figur löschen",
+    "parameters": [
+     {
+      "name": "persona",
+      "in": "path",
+      "required": true,
+      "description": "Kennung aus BDT, bleibt für immer gleich",
+      "schema": {
+       "type": "string"
+      }
+     },
+     {
+      "name": "emotion",
+      "in": "path",
+      "required": true,
+      "description": "default oder eine Emotion",
+      "schema": {
+       "type": "string"
+      }
+     },
+     {
+      "name": "If-Match",
+      "in": "header",
+      "required": true,
+      "description": "Revision in Anführungszeichen; nötig zum Ändern",
+      "schema": {
+       "type": "string"
+      }
+     }
+    ],
+    "responses": {
+     "204": {
+      "description": "Gelöscht"
+     },
+     "412": {
+      "description": "Fehler mit einem Satz",
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/Error"
+        }
+       }
+      }
+     },
+     "428": {
+      "description": "Fehler mit einem Satz",
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/Error"
+        }
+       }
+      }
+     },
+     "default": {
+      "description": "Fehler mit einem Satz",
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/Error"
+        }
+       }
+      }
+     }
+    }
+   }
+  },
+  "/personas/{persona}/entries": {
+   "get": {
+    "summary": "Einträge",
+    "description": "Einträge",
+    "parameters": [
+     {
+      "name": "persona",
+      "in": "path",
+      "required": true,
+      "description": "Kennung aus BDT, bleibt für immer gleich",
+      "schema": {
+       "type": "string"
+      }
+     },
+     {
+      "name": "status",
+      "in": "query",
+      "required": false,
+      "description": "nur dieser Stand, z. B. open",
+      "schema": {
+       "type": "string"
+      }
+     }
+    ],
+    "responses": {
+     "200": {
+      "description": "In Ordnung",
+      "content": {
+       "application/json": {
+        "schema": {
+         "type": "object",
+         "properties": {
+          "entries": {
+           "type": "array",
+           "items": {
+            "$ref": "#/components/schemas/Entry"
+           }
+          }
+         }
+        }
+       }
+      }
+     },
+     "default": {
+      "description": "Fehler mit einem Satz",
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/Error"
+        }
+       }
+      }
+     }
+    }
+   }
+  },
+  "/personas/{persona}/entries/{entry}": {
+   "get": {
+    "summary": "Ein Eintrag",
+    "description": "Ein Eintrag",
+    "parameters": [
+     {
+      "name": "persona",
+      "in": "path",
+      "required": true,
+      "description": "Kennung aus BDT, bleibt für immer gleich",
+      "schema": {
+       "type": "string"
+      }
+     },
+     {
+      "name": "entry",
+      "in": "path",
+      "required": true,
+      "description": "Kennung des Eintrags, eindeutig je Persona",
+      "schema": {
+       "type": "string"
+      }
+     }
+    ],
+    "responses": {
+     "200": {
+      "description": "In Ordnung",
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/Entry"
+        }
+       }
+      }
+     },
+     "default": {
+      "description": "Fehler mit einem Satz",
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/Error"
+        }
+       }
+      }
+     }
+    }
+   },
+   "put": {
+    "summary": "Eintrag anlegen oder ändern",
+    "description": "Fehlende Felder bleiben unverändert.",
+    "parameters": [
+     {
+      "name": "persona",
+      "in": "path",
+      "required": true,
+      "description": "Kennung aus BDT, bleibt für immer gleich",
+      "schema": {
+       "type": "string"
+      }
+     },
+     {
+      "name": "entry",
+      "in": "path",
+      "required": true,
+      "description": "Kennung des Eintrags, eindeutig je Persona",
+      "schema": {
+       "type": "string"
+      }
+     },
+     {
+      "name": "If-Match",
+      "in": "header",
+      "required": false,
+      "description": "Revision in Anführungszeichen; nötig zum Ändern",
+      "schema": {
+       "type": "string"
+      }
+     },
+     {
+      "name": "If-None-Match",
+      "in": "header",
+      "required": false,
+      "description": "* zum Anlegen",
+      "schema": {
+       "type": "string"
+      }
+     }
+    ],
+    "requestBody": {
+     "required": true,
+     "content": {
+      "application/json": {
+       "schema": {
+        "$ref": "#/components/schemas/Entry"
+       }
+      }
+     }
+    },
+    "responses": {
+     "200": {
+      "description": "Geändert oder unverändert",
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/Entry"
+        }
+       }
+      }
+     },
+     "201": {
+      "description": "Angelegt",
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/Entry"
+        }
+       }
+      }
+     },
+     "412": {
+      "description": "Fehler mit einem Satz",
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/Error"
+        }
+       }
+      }
+     },
+     "422": {
+      "description": "Fehler mit einem Satz",
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/Error"
+        }
+       }
+      }
+     },
+     "428": {
+      "description": "Fehler mit einem Satz",
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/Error"
+        }
+       }
+      }
+     },
+     "default": {
+      "description": "Fehler mit einem Satz",
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/Error"
+        }
+       }
+      }
+     }
+    }
+   },
+   "delete": {
+    "summary": "Eintrag löschen",
+    "parameters": [
+     {
+      "name": "persona",
+      "in": "path",
+      "required": true,
+      "description": "Kennung aus BDT, bleibt für immer gleich",
+      "schema": {
+       "type": "string"
+      }
+     },
+     {
+      "name": "entry",
+      "in": "path",
+      "required": true,
+      "description": "Kennung des Eintrags, eindeutig je Persona",
+      "schema": {
+       "type": "string"
+      }
+     },
+     {
+      "name": "If-Match",
+      "in": "header",
+      "required": true,
+      "description": "Revision in Anführungszeichen; nötig zum Ändern",
+      "schema": {
+       "type": "string"
+      }
+     }
+    ],
+    "responses": {
+     "204": {
+      "description": "Gelöscht"
+     },
+     "412": {
+      "description": "Fehler mit einem Satz",
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/Error"
+        }
+       }
+      }
+     },
+     "428": {
+      "description": "Fehler mit einem Satz",
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/Error"
+        }
+       }
+      }
+     },
+     "default": {
+      "description": "Fehler mit einem Satz",
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/Error"
+        }
+       }
+      }
+     }
+    }
+   }
+  },
+  "/personas/{persona}/entries:batch": {
+   "post": {
+    "summary": "Bis zu 200 Einträge schreiben",
+    "description": "Je Eintrag ein Ergebnis mit status wie beim einzelnen Aufruf; einer, der nicht geht, hält die anderen nicht auf.",
+    "parameters": [
+     {
+      "name": "persona",
+      "in": "path",
+      "required": true,
+      "description": "Kennung aus BDT, bleibt für immer gleich",
+      "schema": {
+       "type": "string"
+      }
+     },
+     {
+      "name": "dry",
+      "in": "query",
+      "required": false,
+      "description": "true: nur prüfen",
+      "schema": {
+       "type": "string"
+      }
+     }
+    ],
+    "requestBody": {
+     "required": true,
+     "content": {
+      "application/json": {
+       "schema": {
+        "type": "object",
+        "required": [
+         "items"
+        ],
+        "properties": {
+         "items": {
+          "type": "array",
+          "minItems": 1,
+          "maxItems": 200,
+          "items": {
+           "$ref": "#/components/schemas/BatchItem"
+          }
+         }
+        }
+       }
+      }
+     }
+    },
+    "responses": {
+     "200": {
+      "description": "Ergebnisse",
+      "content": {
+       "application/json": {
+        "schema": {
+         "type": "object",
+         "properties": {
+          "dry": {
+           "type": "boolean"
+          },
+          "failed": {
+           "type": "integer"
+          },
+          "results": {
+           "type": "array",
+           "items": {
+            "type": "object"
+           }
+          }
+         }
+        }
+       }
+      }
+     },
+     "default": {
+      "description": "Fehler mit einem Satz",
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/Error"
+        }
+       }
+      }
+     }
+    }
+   }
+  },
+  "/places": {
+   "get": {
+    "summary": "Alle Standorte",
+    "description": "Alle Standorte",
+    "parameters": [],
+    "responses": {
+     "200": {
+      "description": "In Ordnung",
+      "content": {
+       "application/json": {
+        "schema": {
+         "type": "object",
+         "properties": {
+          "places": {
+           "type": "array",
+           "items": {
+            "$ref": "#/components/schemas/Place"
+           }
+          }
+         }
+        }
+       }
+      }
+     },
+     "default": {
+      "description": "Fehler mit einem Satz",
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/Error"
+        }
+       }
+      }
+     }
+    }
+   }
+  },
+  "/places/{key}": {
+   "get": {
+    "summary": "Ein Standort",
+    "description": "Ein Standort",
+    "parameters": [
+     {
+      "name": "key",
+      "in": "path",
+      "required": true,
+      "description": "Schlüssel des Standorts",
+      "schema": {
+       "type": "string"
+      }
+     }
+    ],
+    "responses": {
+     "200": {
+      "description": "In Ordnung",
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/Place"
+        }
+       }
+      }
+     },
+     "default": {
+      "description": "Fehler mit einem Satz",
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/Error"
+        }
+       }
+      }
+     }
+    }
+   },
+   "put": {
+    "summary": "Standort anlegen oder ändern",
+    "description": "Standort anlegen oder ändern",
+    "parameters": [
+     {
+      "name": "key",
+      "in": "path",
+      "required": true,
+      "description": "Schlüssel des Standorts",
+      "schema": {
+       "type": "string"
+      }
+     },
+     {
+      "name": "If-Match",
+      "in": "header",
+      "required": false,
+      "description": "Revision in Anführungszeichen; nötig zum Ändern",
+      "schema": {
+       "type": "string"
+      }
+     },
+     {
+      "name": "If-None-Match",
+      "in": "header",
+      "required": false,
+      "description": "* zum Anlegen",
+      "schema": {
+       "type": "string"
+      }
+     }
+    ],
+    "requestBody": {
+     "required": true,
+     "content": {
+      "application/json": {
+       "schema": {
+        "$ref": "#/components/schemas/Place"
+       }
+      }
+     }
+    },
+    "responses": {
+     "200": {
+      "description": "Geändert oder unverändert",
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/Place"
+        }
+       }
+      }
+     },
+     "201": {
+      "description": "Angelegt",
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/Place"
+        }
+       }
+      }
+     },
+     "412": {
+      "description": "Fehler mit einem Satz",
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/Error"
+        }
+       }
+      }
+     },
+     "422": {
+      "description": "Fehler mit einem Satz",
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/Error"
+        }
+       }
+      }
+     },
+     "428": {
+      "description": "Fehler mit einem Satz",
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/Error"
+        }
+       }
+      }
+     },
+     "default": {
+      "description": "Fehler mit einem Satz",
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/Error"
+        }
+       }
+      }
+     }
+    }
+   }
+  },
+  "/codes": {
+   "get": {
+    "summary": "Alle QR-Codes",
+    "description": "Alle QR-Codes",
+    "parameters": [],
+    "responses": {
+     "200": {
+      "description": "In Ordnung",
+      "content": {
+       "application/json": {
+        "schema": {
+         "type": "object",
+         "properties": {
+          "codes": {
+           "type": "array",
+           "items": {
+            "$ref": "#/components/schemas/Code"
+           }
+          }
+         }
+        }
+       }
+      }
+     },
+     "default": {
+      "description": "Fehler mit einem Satz",
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/Error"
+        }
+       }
+      }
+     }
+    }
+   }
+  },
+  "/codes/{code}": {
+   "get": {
+    "summary": "Ein QR-Code",
+    "description": "Ein QR-Code",
+    "parameters": [
+     {
+      "name": "code",
+      "in": "path",
+      "required": true,
+      "description": "Kennung des Codes",
+      "schema": {
+       "type": "string"
+      }
+     }
+    ],
+    "responses": {
+     "200": {
+      "description": "In Ordnung",
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/Code"
+        }
+       }
+      }
+     },
+     "default": {
+      "description": "Fehler mit einem Satz",
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/Error"
+        }
+       }
+      }
+     }
+    }
+   },
+   "put": {
+    "summary": "QR-Code anlegen oder ändern",
+    "description": "QR-Code anlegen oder ändern",
+    "parameters": [
+     {
+      "name": "code",
+      "in": "path",
+      "required": true,
+      "description": "Kennung des Codes",
+      "schema": {
+       "type": "string"
+      }
+     },
+     {
+      "name": "If-Match",
+      "in": "header",
+      "required": false,
+      "description": "Revision in Anführungszeichen; nötig zum Ändern",
+      "schema": {
+       "type": "string"
+      }
+     },
+     {
+      "name": "If-None-Match",
+      "in": "header",
+      "required": false,
+      "description": "* zum Anlegen",
+      "schema": {
+       "type": "string"
+      }
+     }
+    ],
+    "requestBody": {
+     "required": true,
+     "content": {
+      "application/json": {
+       "schema": {
+        "$ref": "#/components/schemas/Code"
+       }
+      }
+     }
+    },
+    "responses": {
+     "200": {
+      "description": "Geändert oder unverändert",
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/Code"
+        }
+       }
+      }
+     },
+     "201": {
+      "description": "Angelegt",
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/Code"
+        }
+       }
+      }
+     },
+     "412": {
+      "description": "Fehler mit einem Satz",
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/Error"
+        }
+       }
+      }
+     },
+     "422": {
+      "description": "Fehler mit einem Satz",
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/Error"
+        }
+       }
+      }
+     },
+     "428": {
+      "description": "Fehler mit einem Satz",
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/Error"
+        }
+       }
+      }
+     },
+     "default": {
+      "description": "Fehler mit einem Satz",
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/Error"
+        }
+       }
+      }
+     }
+    }
+   }
+  },
+  "/codes/{code}/qr.png": {
+   "get": {
+    "summary": "Bild als PNG",
+    "description": "Bild als PNG",
+    "parameters": [
+     {
+      "name": "code",
+      "in": "path",
+      "required": true,
+      "description": "Kennung des Codes",
+      "schema": {
+       "type": "string"
+      }
+     }
+    ],
+    "responses": {
+     "200": {
+      "description": "In Ordnung",
+      "content": {
+       "image/png": {
+        "schema": {
+         "type": "string",
+         "format": "binary"
+        }
+       }
+      }
+     },
+     "default": {
+      "description": "Fehler mit einem Satz",
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/Error"
+        }
+       }
+      }
+     }
+    }
+   }
+  },
+  "/codes/{code}/qr.svg": {
+   "get": {
+    "summary": "Bild als SVG",
+    "description": "Bild als SVG",
+    "parameters": [
+     {
+      "name": "code",
+      "in": "path",
+      "required": true,
+      "description": "Kennung des Codes",
+      "schema": {
+       "type": "string"
+      }
+     }
+    ],
+    "responses": {
+     "200": {
+      "description": "In Ordnung",
+      "content": {
+       "image/svg+xml": {
+        "schema": {
+         "type": "string",
+         "format": "binary"
+        }
+       }
+      }
+     },
+     "default": {
+      "description": "Fehler mit einem Satz",
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/Error"
+        }
+       }
+      }
+     }
+    }
+   }
+  },
+  "/conversations": {
+   "get": {
+    "summary": "Gespeicherte Gespräche",
+    "description": "Nur für Abos, die der Administrator dafür eingetragen hat; sonst 403.",
+    "parameters": [
+     {
+      "name": "place",
+      "in": "query",
+      "required": false,
+      "description": "Standort",
+      "schema": {
+       "type": "string"
+      }
+     },
+     {
+      "name": "persona",
+      "in": "query",
+      "required": false,
+      "description": "Persona",
+      "schema": {
+       "type": "string"
+      }
+     },
+     {
+      "name": "from",
+      "in": "query",
+      "required": false,
+      "description": "Tag, einschließlich",
+      "schema": {
+       "type": "string"
+      }
+     },
+     {
+      "name": "to",
+      "in": "query",
+      "required": false,
+      "description": "Tag, einschließlich",
+      "schema": {
+       "type": "string"
+      }
+     }
+    ],
+    "responses": {
+     "200": {
+      "description": "In Ordnung",
+      "content": {
+       "application/json": {
+        "schema": {
+         "type": "object",
+         "properties": {
+          "conversations": {
+           "type": "array",
+           "items": {
+            "type": "object"
+           }
+          }
+         }
+        }
+       }
+      }
+     },
+     "default": {
+      "description": "Fehler mit einem Satz",
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/Error"
+        }
+       }
+      }
+     }
+    }
+   }
+  }
+ }
+}

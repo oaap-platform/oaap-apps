@@ -46,10 +46,17 @@ Kapitel = Ordner, Seite = Dokument. Die Rollen der Einrichtungstür bekommen
 Aufruf als die Person ab. Gemessen über die Ablagetür des MCP-Gateways:
 `oaap-lab/arbeitsraum-messung`, 27/27.
 
+## Seiten aus dem visuellen Editor (0.4.0, RFC-0157 §14)
+
+Speichert ein Mensch eine Markdown-Seite im visuellen Editor, bleibt nur HTML.
+`tomarkdown.py` übersetzt einfache Seiten zurück, `stores_read` nennt sie dann
+`markdown` (mit `converted`). Was Markdown nicht trägt, bleibt `html` und nur
+lesbar (`only_read` nennt den Grund); `stores_write` lehnt mit demselben Grund ab.
+
 ## Prüfen
 
 ```sh
-cd oaap && python3 -m unittest test_setup test_stores
+cd oaap && python3 -m unittest test_setup test_stores test_tomarkdown
 ```
 
 ## Hilfe
