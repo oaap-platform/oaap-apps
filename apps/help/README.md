@@ -23,7 +23,7 @@ Alle Türen rufen dieselben Funktionen in `library.py`; die Sichtbarkeit
 | Pfad | Wer | Filter |
 |---|---|---|
 | `/`, `/mcp`, `/api/v1/…`, `/doc/…` | angemeldet (`admin`, `keyuser`, `user`, `support`; `server_admin` und `tenant_admin` über `admin`) | **Zielgruppe**: jede Person sieht die Dokumente, deren `audience` eine ihrer Rollen nennt, und alles mit `public`. Ohne Kopf gilt ein Dokument den Betreiberrollen. |
-| `/public/…` (dieselben Türen) | jeder, ohne Anmeldung | keiner (D8). Antwortet **nur mit `HELP_PUBLIC=on`**, sonst 404. |
+| `/public/…` (dieselben Türen) | jeder, ohne Anmeldung | **nur die Plattform-Doku**, diese ohne Rollenfilter (D8, RFC-0156 §3). Antwortet **nur mit `HELP_PUBLIC=on`**, sonst 404. |
 
 Auf einem Kundenknoten bleibt `HELP_PUBLIC` aus. Eine KI erreicht die
 angemeldete MCP-Tür über das MCP-Gateway des Mandanten als die Person, die
@@ -32,6 +32,13 @@ ein fehlendes (404), nie mit „verboten“.
 
 **Folge für Autoren:** Ein Dokument für Anwender braucht im Kopf
 `audience: [user, …]` oder `public`. Ohne Kopf sieht ein `user` es nicht.
+
+**Ab 0.11.0 zeigt `/public/` weniger als vorher:** Bis 0.10.0 antwortete der
+öffentliche Pfad auch mit der Doku der installierten Apps (samt Texten nur für
+Administratoren) und mit eigenen Notizen. Jetzt liest er einen eigenen Index
+(`/data/public.db`), in dem nur die Plattform-Doku steht. Eine Notiz, die einen
+Plattformtext überdeckt, gilt angemeldet weiter; öffentlich erscheint das
+Original. Welche Quelle öffentlich ist, wird mit RFC-0156 Stufe 1 einstellbar.
 
 ## Fehlende Anleitungen anfordern (Stufe 2b, RFC-0078 §15)
 
@@ -143,7 +150,7 @@ claude mcp add --transport http oaap-help https://<adresse-der-instanz>/public/m
 | `HELP_FETCH_HOURS` | `6` | Abstand der Abrufe |
 | `HELP_REQUESTS` | `off` | `on`: Anfragen nach fehlenden Anleitungen (D12) |
 | `HELP_MAINT_KEY_SHA256` | leer | Digest des Schlüssels der Bearbeitungstür; leer = zu |
-| `HELP_PUBLIC` | `off` | `on` öffnet `/public/` ohne Anmeldung und ohne Filter (nur zentrale Instanz) |
+| `HELP_PUBLIC` | `off` | `on` öffnet `/public/` ohne Anmeldung, nur mit der Plattform-Doku |
 
 ## Noch nicht gebaut
 
@@ -188,6 +195,7 @@ python3 test_help.py
 python3 test_requests.py
 python3 test_apps_docs.py
 python3 test_setup.py
+python3 test_public.py
 ```
 
 Ohne Knoten: eine nachgebaute Destination liefert Archive; geprüft werden

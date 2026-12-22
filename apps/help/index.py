@@ -116,8 +116,8 @@ def title_of(fm, body, path):
 
 # --- Sichtbarkeit -----------------------------------------------------------
 
-# Wer auf dem öffentlichen Pfad fragt (zentrale Instanz, D8), sieht alles:
-# der Inhalt ist die öffentliche Doku. Ausdrücklich zu übergeben -- es gibt
+# Wer auf dem öffentlichen Pfad fragt, sieht alles, was im ÖFFENTLICHEN Index
+# steht (library.PUBLIC_SOURCES, RFC-0156 §3) -- nie der volle Index. Ausdrücklich zu übergeben -- es gibt
 # keine Voreinstellung, damit eine vergessene Angabe nicht „alles“ heißt.
 UNFILTERED = None
 

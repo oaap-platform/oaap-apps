@@ -8,6 +8,7 @@ Seite, API und MCP-Tür rufen DIESELBEN drei Funktionen -- `search`,
 Links zum Original entstehen beim Antworten aus einer Vorlage (§7), nie
 im Index: eine geänderte Vorlage ändert sofort jeden Link.
 """
+import copy
 import datetime
 import json
 import os
@@ -27,6 +28,9 @@ LOCAL_SOURCE = "local"
 # L20: so viele weitere passende Abschnitte nennt ein Treffer höchstens.
 MORE_SECTIONS = 3
 APPS_SOURCE = apps_source.SOURCE
+# RFC-0156 §3 (D4): was ohne Anmeldung antworten darf. Die Doku der Apps und
+# eigene Notizen gehören NICHT dazu, bis eine Quelle es einzeln sagen kann.
+PUBLIC_SOURCES = {ARCHIVE_SOURCE}
 PRIORITY = {ARCHIVE_SOURCE: 50, APPS_SOURCE: apps_source.PRIORITY, LOCAL_SOURCE: 90}
 TRUST = {ARCHIVE_SOURCE: "platform", APPS_SOURCE: apps_source.TRUST, LOCAL_SOURCE: "local"}
 # RFC-0094 §5: die Plattform-Doku ist ein Hilfsprodukt unter anderen. Typ
@@ -60,6 +64,18 @@ class Library:
         self.state_file = os.path.join(data_dir, "fetch.json")
         self.lock = threading.Lock()
         self.requests = guide_requests.Requests(data_dir, env)
+        self.link_prefix = ""
+
+    @property
+    def public(self):
+        """Derselbe Kern über dem EIGENEN Index des öffentlichen Pfads, in dem nur
+        steht, was öffentlich ist (0.11.0). Damit kennen auch Zähler, Pfade,
+        Überdeckungen und Vorschläge nichts anderes -- nicht nur die Türen, an
+        die jemand gedacht hat."""
+        p = copy.copy(self)
+        p.index = ix.Index(os.path.join(self.data_dir, "public.db"))
+        p.link_prefix = "/public"
+        return p
 
     # --- Einstellungen (Konfiguration der Instanz) ---------------------
     @property
@@ -75,11 +91,12 @@ class Library:
         return first.rstrip("/")
 
     def link(self, doc, anchor=""):
-        """Die Leseseite dieses Dokuments in der Hilfe selbst, für eine angemeldete Person."""
+        """Die Leseseite dieses Dokuments in der Hilfe selbst, auf dem Pfad, auf dem gefragt
+        wurde: wer ohne Anmeldung fragt, bekommt keinen Link hinter die Anmeldung."""
         base = self.public_base
         if not base:
             return ""
-        return (f"{base}/doc/{quote(doc['source'])}/{quote(doc['id'])}"
+        return (f"{base}{self.link_prefix}/doc/{quote(doc['source'])}/{quote(doc['id'])}"
                 + (f"#{quote(anchor)}" if anchor else ""))
 
     @property
@@ -161,6 +178,9 @@ class Library:
 
     def _build(self, archive_docs):
         docs, products = self._documents(archive_docs)
+        # Erst der öffentliche: scheitert er, bleibt auch der andere, wie er war.
+        ix.build(self.public.index.path, [d for d in docs if d["source"] in PUBLIC_SOURCES],
+                 [p for p in products if p.get("source") in PUBLIC_SOURCES])
         ix.build(self.index.path, docs, products)
         self._apps_stamp = apps_source.stamp(self.docs_root)
         return docs

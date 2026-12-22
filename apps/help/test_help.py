@@ -384,7 +384,7 @@ try:
        and "Wolkenkuckucksheim" in o["markdown"])
     ok("M5: Suche zeigt nur die antwortende Fassung",
        not lib.search(roles=U, query="Wolkenkuckucksheim") and lib.search(roles=U, query="Zitronenfalter")[0]["source"] == "local")
-    s, b, _ = http("GET", "/public/doc/oaap-docs/szenarien/backup-cli")
+    s, b, _ = http("GET", "/doc/oaap-docs/szenarien/backup-cli", headers={"X-OAAP-Roles": "server_admin"})
     ok("Leseseite des Originals nennt die Überdeckung", "überdeckt von" in b)
     s, b, _ = http("GET", "/admin", headers={"X-OAAP-Roles": "admin"})
     ok("Verwaltungsseite zeigt Quelle und Notiz", s == 200 and "notizen/backup.md" in b and "Jetzt holen" in b)
@@ -574,12 +574,12 @@ try:
     err_, r1 = tool("help_search", {"query": "backup"})
     h1 = r1["hits"][0] if r1.get("hits") else {}
     ok("W5: Treffer tragen link auf die Leseseite der Hilfe (kanonischer Name, Abschnitt als Anker)",
-       h1.get("link", "").startswith("https://hilfe.bec.example/doc/")
+       h1.get("link", "").startswith("https://hilfe.bec.example/public/doc/")
        and (not h1.get("anchor") or h1["link"].endswith("#" + h1["anchor"]))
        and "Markdown-Link" in r1.get("cite", ""), h1)
     err_, r2 = tool("help_read", {"id": h1.get("id", "")})
     ok("W5: help_read trägt link und den Hinweis zum Verlinken",
-       not err_ and r2.get("link", "").startswith("https://hilfe.bec.example/doc/") and r2.get("cite"), r2.get("link"))
+       not err_ and r2.get("link", "").startswith("https://hilfe.bec.example/public/doc/") and r2.get("cite"), r2.get("link"))
     lib.env = env
 
     # --- L20 (0.6.0): ein Treffer je Dokument ------------------------------------

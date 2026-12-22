@@ -35,7 +35,7 @@ löscht die Notiz wieder.
 | `HELP_LAYOUT` | `kacheln` oder `nüchtern` (Liste) |
 | `HELP_OAAP_DOCS` | Plattform-Doku einbeziehen (`on`/`off`) |
 | `HELP_REQUESTS` | Assistenten dürfen fehlende Anleitungen anfragen (`on`/`off`) |
-| `HELP_PUBLIC` | nur für eine zentrale, öffentliche Hilfe: `/public/` ohne Anmeldung |
+| `HELP_PUBLIC` | öffentliche Hilfe: `/public/` ohne Anmeldung, nur mit der Plattform-Doku. Die Hilfe Ihrer Apps und Ihre Notizen erscheinen dort nie |
 
 ## Anfragen nach Anleitungen
 

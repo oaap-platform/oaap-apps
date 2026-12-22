@@ -41,7 +41,7 @@ import apps_source
 from library import APPS_SOURCE, ARCHIVE_SOURCE, LOCAL_SOURCE, Library
 
 APP_ID = "help"
-VERSION = "0.10.0"
+VERSION = "0.11.0"
 PORT = int(os.environ.get("PORT", "8000"))
 DATA_DIR = os.environ.get("HELP_DATA_DIR", "/data")
 LIB = None
@@ -153,7 +153,9 @@ class Handler(BaseHTTPRequestHandler):
 
     @property
     def lib(self):
-        return getattr(self.server, "lib", None) or LIB
+        """Der Kern -- auf dem öffentlichen Pfad der mit dem öffentlichen Index."""
+        lib = getattr(self.server, "lib", None) or LIB
+        return lib.public if getattr(self, "public", False) else lib
 
     def log_message(self, fmt, *args):
         sys.stdout.write("%s %s\n" % (self.command, self.path.split("?")[0]))
@@ -290,7 +292,8 @@ class Handler(BaseHTTPRequestHandler):
                 if not path:
                     # no product of that name (yet): search for it instead of a dead end
                     return self.send(303, "", headers={"Location": self.base + "/?q=" + quote(source)})
-            if not doc_id:
+            if not doc_id or not self.lib.read(f"{source}:{doc_id}", roles=self.view_roles()):
+                # Fehlt oder nicht sichtbar: dieselbe Antwort (0.11.0; vorher verriet 303, dass es das gibt)
                 return self.send(404, self.page("Nicht gefunden", "<p>Dieses Dokument gibt es hier nicht.</p>"))
             return self.send(303, "", headers={"Location": self.href(source, doc_id)})
         if p.startswith("/produkt/"):
@@ -418,6 +421,8 @@ class Handler(BaseHTTPRequestHandler):
     # --- Inhalte
     def status(self):
         st = self.lib.state()
+        # Öffentlich: nichts über die Apps, die Notizen und den Weg der Verwaltung.
+        shown = (ARCHIVE_SOURCE,) if self.public else (ARCHIVE_SOURCE, APPS_SOURCE, LOCAL_SOURCE)
         return {"version": VERSION, "documents": self.lib.index.count(),
                 "fts5": self.lib.index.fts5(), "destination": bool(src.destination_url(self.lib.env)),
                 "public_path": (self.lib.env.get("HELP_PUBLIC") or "").strip().lower() == "on",
@@ -425,8 +430,8 @@ class Handler(BaseHTTPRequestHandler):
                 "requests": {"enabled": self.lib.requests.enabled,
                              "maintainer_key": bool((self.lib.env.get("HELP_MAINT_KEY_SHA256") or "").strip())},
                 "oaap_docs": self.lib.oaap_docs,
-                "notice": self.lib.platform_notice(admin=True),
-                "sources": {k: st.get(k) for k in (ARCHIVE_SOURCE, APPS_SOURCE, LOCAL_SOURCE)
+                "notice": self.lib.platform_notice(admin=not self.public),
+                "sources": {k: st.get(k) for k in shown
                             if st.get(k)},
                 "last_good": st.get("last_good")}
 
@@ -504,9 +509,12 @@ class Handler(BaseHTTPRequestHandler):
         st = self.status()
         layout = (self.lib.env.get("HELP_LAYOUT") or "kacheln").strip().lower()
         products = list(titles.values())
-        parts = [f"<h1>{esc(site_title())}</h1><p>Anleitungen, Funktionsbeschreibungen und FAQ "
-                 "zu den Apps dieses Mandanten. Oben suchen oder ein Thema wählen. "
-                 "Im Chat beantwortet ein Assistent Fragen aus derselben Hilfe.</p>"]
+        intro = ("Anleitungen und Referenz zur Plattform. Oben suchen oder ein Thema wählen."
+                 if self.public else
+                 "Anleitungen, Funktionsbeschreibungen und FAQ zu den Apps dieses Mandanten. "
+                 "Oben suchen oder ein Thema wählen. "
+                 "Im Chat beantwortet ein Assistent Fragen aus derselben Hilfe.")
+        parts = [f"<h1>{esc(site_title())}</h1><p>{intro}</p>"]
         note = self.lib.platform_notice(admin=self.is_admin())
         if note:
             parts.append(f"<div class=box><p class=warn>{esc(note)}</p></div>")
@@ -642,7 +650,7 @@ class Handler(BaseHTTPRequestHandler):
                 + af.card("Quellen", '<div class="oaap-tablewrap"><table class="oaap-table"><thead><tr><th>Quelle</th>'
                           '<th>Art</th><th>Letzter Abruf</th></tr></thead><tbody>' + "".join(rows) + "</tbody></table></div>"
                           f"<p class=meta>{st['documents']} Dokumente · Suche: {'Volltext (FTS5)' if st['fts5'] else 'einfach (ohne FTS5)'}"
-                          f" · Öffentlicher Pfad <code>/public/</code>: {'an' if st['public_path'] else 'aus'}"
+                          f" · Öffentlicher Pfad <code>/public/</code>: {'an -- nur die Plattform-Doku, ' + str(self.lib.public.index.count()) + ' Dokumente; Doku der Apps und eigene Notizen erscheinen dort nicht' if st['public_path'] else 'aus'}"
                           " · angemeldet sieht jede Person die Dokumente für ihre Rollen</p>")
                 + af.card("Anfragen nach Anleitungen",
                           f"<p>{'An' if rq.enabled else 'Aus'} (<code>HELP_REQUESTS</code>) · offen: {rq.counts()['open']}"
@@ -696,8 +704,10 @@ def main():
     global LIB
     os.makedirs(DATA_DIR, exist_ok=True)
     LIB = Library(DATA_DIR)
-    if not LIB.index.count():
-        LIB.rebuild_local()            # lokale Notizen sofort, auch ohne Archiv
+    # Sofort bauen, auch ohne Archiv -- und nach dem Update auf 0.11.0, das den
+    # öffentlichen Index erst anlegt (auch wenn der nächste Abruf scheitert).
+    if not LIB.index.count() or not os.path.exists(LIB.public.index.path):
+        LIB.rebuild_local()
     try:
         hours = float(os.environ.get("HELP_FETCH_HOURS") or 6)
     except ValueError:
