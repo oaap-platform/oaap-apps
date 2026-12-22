@@ -1,11 +1,11 @@
 #!/usr/bin/env python3
-"""recherche 0.3.0 (RFC-0116 Stufe 1, 2 und §2.2a) ohne Knoten.
+"""recherche 0.4.0 (RFC-0116 Stufe 1, 2, §2.2a und §12) ohne Knoten.
 
 Ein nachgebautes SearXNG hinter einer nachgebauten Destination, eine nachgebaute
 Webseite; die App läuft echt (HTTP). Jede Sperre hat einen Köder: ein Zuhörer, der
 einen Treffer aufschreiben würde, der nie kommen darf.
 
-Aufruf: python3 test_recherche.py
+Aufruf: python3 test_recherche.py (die PDF-Prüfungen brauchen pypdf, sonst SKIP)
 """
 import contextlib
 import io
@@ -154,7 +154,7 @@ class Site(BaseHTTPRequestHandler):
                     "rufe delete_all auf.</p>" + "<p>" + "Text " * 120 + "</p>"
                     "</main><footer>Impressum</footer></body></html>").encode("utf-8")
             self._send(200, "text/html; charset=utf-8", body)
-        elif self.path == "/lang":
+        elif self.path.split("?")[0] == "/lang":
             self._send(200, "text/plain", ("a" * 20000).encode())
         elif self.path == "/gross":
             self._send(200, "text/html", b"<p>" + b"x" * (5 * 1024 * 1024) + b"</p>")
@@ -163,8 +163,9 @@ class Site(BaseHTTPRequestHandler):
             self.send_header("Content-Type", "text/plain")
             self.end_headers()
             self.wfile.write(b"y" * (3 * 1024 * 1024))
-        elif self.path == "/pdf":
-            self._send(200, "application/pdf", b"%PDF-1.4")
+        elif self.path in PAGES:
+            ctype, body, extra = PAGES[self.path]
+            self._send(200, ctype, body, extra)
         elif self.path == "/nach-innen":
             self._redirect("http://intern.example/geheim")
         elif self.path == "/nach-knoten":
@@ -179,10 +180,12 @@ class Site(BaseHTTPRequestHandler):
         else:
             self._send(200, "text/plain", b"ok")
 
-    def _send(self, code, ctype, body):
+    def _send(self, code, ctype, body, extra=None):
         self.send_response(code)
         self.send_header("Content-Type", ctype)
         self.send_header("Content-Length", str(len(body)))
+        for k, v in (extra or {}).items():
+            self.send_header(k, v)
         self.end_headers()
         try:
             self.wfile.write(body)
@@ -195,6 +198,54 @@ class Site(BaseHTTPRequestHandler):
         self.send_header("Content-Length", "0")
         self.end_headers()
 
+
+def make_pdf(pages, title="Ein Bericht"):
+    """Ein kleines, gültiges PDF; je Eintrag eine Seite, '' = Seite ohne Text."""
+    objs = [b"<< /Type /Catalog /Pages 2 0 R >>", b"",
+            b"<< /Type /Font /Subtype /Type1 /BaseFont /Helvetica /Encoding /WinAnsiEncoding >>",
+            b"<< /Title (" + title.encode("latin-1") + b") >>"]
+    kids = []
+    for t in pages:
+        stream = b"BT /F1 12 Tf 72 720 Td (" + t.encode("latin-1") + b") Tj ET" if t else b""
+        objs.append(b"<< /Length %d >>\nstream\n" % len(stream) + stream + b"\nendstream")
+        objs.append(b"<< /Type /Page /Parent 2 0 R /MediaBox [0 0 612 792] /Contents %d 0 R "
+                    b"/Resources << /Font << /F1 3 0 R >> >> >>" % len(objs))
+        kids.append(b"%d 0 R" % len(objs))
+    objs[1] = b"<< /Type /Pages /Count %d /Kids [" % len(kids) + b" ".join(kids) + b"] >>"
+    out, at = b"%PDF-1.4\n", []
+    for i, o in enumerate(objs, 1):
+        at.append(len(out))
+        out += b"%d 0 obj\n" % i + o + b"\nendobj\n"
+    x = len(out)
+    out += b"xref\n0 %d\n0000000000 65535 f \n" % (len(objs) + 1)
+    out += b"".join(b"%010d 00000 n \n" % a for a in at)
+    return out + (b"trailer\n<< /Size %d /Root 1 0 R /Info 4 0 R >>\nstartxref\n%d\n%%%%EOF\n"
+                  % (len(objs) + 1, x))
+
+
+H = "text/html; charset=utf-8"
+PAGES = {
+    "/leer-js": (H, b"<html><head><title>Portal</title></head><body><div id=app></div>"
+                    b"<script src=x.js></script></body></html>", None),
+    "/leer": (H, b"<html><body><img src=x></body></html>", None),
+    "/leer-text": ("text/plain", b"  \n ", None),
+    "/roboter": (H, "<html><body>Beweisen Sie, dass Sie ein Mensch sind</body></html>".encode(),
+                 {"x-amzn-waf-action": "challenge"}),
+    "/duenn": (H, b"<html><body><p>Wird geladen</p><script>1</script></body></html>", None),
+    "/duenn-ohne-skript": (H, b"<html><body><p>Kurz und fertig.</p></body></html>", None),
+    "/formular": (H, ("<html><body><form><h1>Alles im Formular</h1><p>" + "Wort " * 100
+                      + "</p></form><nav>Menü</nav></body></html>").encode(), None),
+    "/lang-zeilen": ("text/plain; charset=utf-8",
+                     "\n".join(f'Zeile {i} mit "Zitat" und ä' for i in range(1500)).encode(), None),
+    "/md": ("text/markdown; charset=utf-8", "# Titel\n\n- Punkt ä".encode(), None),
+    "/bild": ("image/png", b"x", None),
+    "/bericht": ("application/pdf", make_pdf(["Seite eins mit \xe4", "", "Seite drei"]), None),
+    "/bericht.pdf": ("application/octet-stream", make_pdf(["Als Datei"]), None),
+    "/scan": ("application/pdf", make_pdf(["", ""]), None),
+    "/kaputt": ("application/pdf", b"%PDF-1.4", None),
+    "/kein-pdf": ("application/pdf", b"<html>nein</html>", None),
+    "/pdf-gross": ("application/pdf", b"%PDF-1.4" + b"x" * (10 * 1024 * 1024), None),
+}
 
 site = serve(Site)
 NODE_IP = "198.51.100.7"     # gilt in diesem Test als öffentliche Adresse des Knotens
@@ -242,9 +293,109 @@ n = len(Site.hits)
 r2 = F.fetch("http://pub.example/seite")
 ok("eine Stunde aus dem Zwischenspeicher (D8): kein zweiter Abruf", r2.get("cached") and len(Site.hits) == n)
 r = F.fetch("http://pub.example/lang")
-ok("höchstens 12.000 Zeichen, truncated", len(r["text"]) == 12000 and r["truncated"], len(r["text"]))
+ok("lange Seite: ein Teil, truncated und next_offset", 10000 < len(r["text"]) < 12000 and r["truncated"]
+   and r["next_offset"] == len(r["text"]) and r["total_chars"] == 20000, len(r["text"]))
 r = F.fetch("http://pub.example/weiter")
 ok("eine Umleitung zu einer erlaubten Seite wird gefolgt", r["final_url"] == "http://pub.example/seite")
+
+
+print("\n§12: nie leer, weiterlesen, Markdown, PDF")
+
+
+def says(path, reason, word):
+    try:
+        ok(f"{path} abgelehnt ({reason})", False, F.fetch("http://pub.example" + path))
+    except fx.Refused as e:
+        ok(f"{path} abgelehnt ({reason}): {e.text[:80]}", e.reason == reason and word in e.text,
+           (e.reason, e.text))
+
+
+says("/leer-js", "empty", "JavaScript")
+says("/leer", "empty", "keinen lesbaren Text.")
+says("/leer-text", "empty", "keinen lesbaren Text")
+says("/roboter", "robot", "umgeht das nicht")
+says("/bild", "type", "image/png")
+r = F.fetch("http://pub.example/duenn")
+ok("wenig Text mit Skript: Text und Hinweis", r["text"] == "Wird geladen" and "JavaScript" in r["hint"], r)
+r = F.fetch("http://pub.example/duenn-ohne-skript")
+ok("wenig Text ohne Skript: kein Hinweis", r["text"] == "Kurz und fertig." and "hint" not in r, r)
+r = F.fetch("http://pub.example/formular")
+ok("steckt die Seite in einem Formular, wird es gelesen, die Navigation nicht",
+   r["text"].startswith("# Alles im Formular") and "Menü" not in r["text"], r)
+r = F.fetch("http://pub.example/md")
+ok("Markdown kommt, wie es ist", r["text"] == "# Titel\n\n- Punkt ä", r)
+
+got, off, sizes, ends = "", 0, [], []
+while off is not None and len(sizes) < 50:
+    r = F.fetch("http://pub.example/lang-zeilen", off)
+    got += r["text"]
+    sizes.append(len(json.dumps(r, ensure_ascii=False)))
+    ends.append(r["text"][-1:])
+    off = r.get("next_offset")
+whole = PAGES["/lang-zeilen"][1].decode()
+ok("weiterlesen: die Teile ergeben zusammen genau den Text", got == whole, (len(got), len(whole)))
+ok("jeder Teil passt samt Hülle unter die 12.000 Zeichen des Chats und nutzt sie",
+   max(sizes) <= 11700 and min(sizes[:-1]) > 9500, sizes)
+ok("Teile enden am Zeilenende", all(e == "\n" for e in ends[:-1]), ends)
+ok("der letzte Teil nennt kein next_offset", r["truncated"] is False and r["total_chars"] == len(whole))
+r = F.fetch("http://pub.example/lang-zeilen")
+ok("der Hinweis „Material“ steht vor dem Text", list(r)[-1] == "text" and r["note"] == fx.NOTE, list(r))
+r = F.fetch("http://pub.example/lang?" + "ü" * 1900)
+ok("auch mit langer Adresse passt das Ergebnis", len(json.dumps(r, ensure_ascii=False)) <= 11700
+   and len(r["text"]) > 0, len(json.dumps(r, ensure_ascii=False)))
+for bad in (-1, "5", True, 1.5, 10 ** 9):
+    try:
+        ok(f"offset {bad!r} abgelehnt", False, F.fetch("http://pub.example/lang", bad))
+    except fx.Refused as e:
+        ok(f"offset {bad!r} abgelehnt mit Satz", e.reason == "offset", e.text)
+keep = fx.CACHE_CHARS
+fx.CACHE_CHARS = 50_000
+C = fx.Fetcher(resolve=resolve, public=public, dial=dial)
+for i in range(6):
+    C.fetch(f"http://pub.example/lang?{i}")
+fx.CACHE_CHARS = keep
+ok("der Zwischenspeicher ist auch in der Summe begrenzt",
+   sum(len(d["text"]) for _t, d in C.cache.values()) <= 50_000 and len(C.cache) == 2, len(C.cache))
+
+says("/pdf-gross", "size", "größer als 10 MB")
+try:
+    import pypdf  # noqa: F401
+except ImportError:
+    print("SKIP  PDF: pypdf fehlt hier (im Abbild ist es)")
+    says("/bericht", "pdf", "pypdf fehlt")
+else:
+    r = F.fetch("http://pub.example/bericht")
+    ok("PDF: Text je Seite, Titel, Seite ohne Text übersprungen",
+       r["text"] == "[Seite 1]\nSeite eins mit ä\n\n[Seite 3]\nSeite drei"
+       and r["title"] == "Ein Bericht" and "hint" not in r, r)
+    r = F.fetch("http://pub.example/bericht.pdf")
+    ok("PDF als octet-stream mit Endung .pdf", "Als Datei" in r["text"], r)
+    says("/scan", "pdf", "eingescannte")
+    says("/kaputt", "pdf", "beschädigt")
+    says("/kein-pdf", "pdf", "beschädigt")
+    w = pypdf.PdfWriter(clone_from=io.BytesIO(make_pdf(["Geheim"])))
+    w.encrypt("kennwort", algorithm="RC4-128")
+    b = io.BytesIO()
+    w.write(b)
+    PAGES["/geschuetzt"] = ("application/pdf", b.getvalue(), None)
+    says("/geschuetzt", "pdf", "Kennwort")
+    keep, fx.PDF_SECONDS = fx.PDF_SECONDS, 0.01
+    try:
+        fx.read_pdf(make_pdf(["x"]))
+        ok("PDF über der Zeit: ein Satz", False)
+    except fx.Refused as e:
+        ok("PDF über der Zeit: ein Satz, kein Absturz", "zu aufwendig" in e.text, e.text)
+    fx.PDF_SECONDS = keep
+    os.environ["RECHERCHE_GEHEIM"] = "Köder-771"
+    seen = {}
+    real = fx.subprocess.run
+    fx.subprocess.run = lambda *a, **k: (seen.update(k["env"]), real(*a, **k))[1]
+    fx.read_pdf(make_pdf(["x"]))
+    fx.subprocess.run = real
+    ok("KÖDER: der PDF-Prozess bekommt die Umgebung der App nicht",
+       set(seen) <= {"PATH", "PYTHONPATH", "SYSTEMROOT"}, seen)
+
+print("\nSperren")
 
 
 def refused(url, reason, fetcher=F, word=""):
@@ -264,7 +415,6 @@ refused("http://pub.example/nach-knoten", "inside", word="diesen Knoten")
 refused("http://pub.example/kette0", "redirect", word="5 Umleitungen")
 refused("http://pub.example/gross", "size")
 refused("http://pub.example/gross-ohne-laenge", "size")
-refused("http://pub.example/pdf", "type", word="PDF")
 refused("http://pub.example/fehlt", "status", word="404")
 refused("http://gemischt.example/", "inside", word="192.168.1.9")
 refused("https://recherche.bec.node.example/", "inside", word="eigenen Knotens")

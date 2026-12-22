@@ -36,6 +36,12 @@ aus dem Katalog.
 
 Schritte 2 bis 4 erledigt auch das Rezept *recherche* (Portal → Mandant → Rezepte).
 
+## Nach dem Update auf 0.4.0
+
+`web_fetch` hat eine neue Beschreibung (Weiterlesen, PDF). Das MCP-Gateway sperrt das Werkzeug
+darum in jeder Sicht, bis Sie die neue Fassung dort freigeben. Bis dahin sucht der Assistent
+nur.
+
 ## Einstellungen
 
 | Einstellung | Bedeutung |

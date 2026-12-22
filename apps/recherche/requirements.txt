@@ -1,0 +1,3 @@
+# PDF-Text für web_fetch (RFC-0116 §12.3). Neue Version: Zahl und Prüfsumme des Wheels
+# (https://pypi.org/project/pypdf/#files) zusammen ändern.
+pypdf==7.4.2 --hash=sha256:50c057d2928b337757944aff50d9da4f72666381f9f94f3684f490f1380bd3f7

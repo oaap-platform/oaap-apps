@@ -1,13 +1,13 @@
 # Recherche
 
 Websuche und Webseiten als **MCP-Quelle** für Assistenten (RFC-0116 Stufe 1).
-Nur Standardbibliothek, keine eigene KI, kein Speicher außer einem
+Standardbibliothek und `pypdf` (PDF-Text), keine eigene KI, kein Speicher außer einem
 Zwischenspeicher im Arbeitsspeicher (eine Stunde, nach dem Hash der Adresse).
 
 | Werkzeug | Was | Wirkung |
 |---|---|---|
 | `web_search` | `query` (≤ 300 Zeichen), `count` 1–10, `language`, `site` → Treffer `{title, url, snippet, source}` | lesend |
-| `web_fetch` | `url` (http/https) → die Seite als Text, höchstens 12.000 Zeichen, `{url, final_url, title, fetched_at}` | lesend |
+| `web_fetch` | `url` (http/https), `offset` → Seite oder PDF als Text in Teilen, `{url, final_url, title, fetched_at, total_chars, next_offset, hint}` | lesend |
 
 ## Einrichten
 
@@ -31,10 +31,20 @@ Schritte 2 und 3 in einem Lauf: das Rezept
   nach der Auflösung, und die Verbindung geht an genau die geprüfte Adresse;
 - die Adressen des eigenen Knotens (aus `OAAP_INSTANCE_NAMES` aufgelöst);
 - jede Umleitung wird gleich geprüft, höchstens fünf;
-- mehr als 2 MB, andere Inhalte als Text, HTML, JSON (PDF später);
+- mehr als 2 MB (PDF: 10 MB), andere Inhalte als Text, HTML, Markdown, JSON und PDF;
+- Seiten ohne lesbaren Text (Inhalt entsteht erst im Browser) und Seiten, die eine
+  Roboterprüfung schicken -- nie ein leerer Erfolg (§12.1);
+- PDF mit Kennwort, ohne Text (eingescannt) oder beschädigt. Gelesen wird ein PDF in einem
+  eigenen Prozess (`pdf_text.py`) mit Grenzen für Speicher und Zeit (§12.3);
 - Domains auf `RECHERCHE_DENY`; mit `RECHERCHE_ALLOW` alle anderen.
 
 Jede Ablehnung ist ein Satz im Ergebnis.
+
+## Update auf 0.4.0
+
+Beschreibung und Angaben von `web_fetch` haben sich geändert. Das MCP-Gateway sperrt das
+Werkzeug darum nach dem nächsten Einlesen in jeder Sicht, bis der Betreiber den neuen Text
+freigibt.
 
 ## Ampel und geschlossene Mandanten
 
@@ -55,5 +65,6 @@ Werkzeug, Ablehnungen nach Grund -- auf der Seite der App und unter
 ## Tests
 
 ```
+pip install --no-deps -r requirements.txt   # sonst entfallen die PDF-Prüfungen (SKIP)
 python3 test_recherche.py
 ```

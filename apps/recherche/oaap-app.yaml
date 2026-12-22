@@ -3,13 +3,13 @@ oaap_manifest: "0.19"
 app:
   id: recherche
   name: Recherche
-  version: 0.3.0
+  version: 0.4.0
   type: native
   class: service
-  description: "Websuche und Webseiten als MCP-Quelle für die Assistenten des Mandanten: web_search fragt den eigenen Suchdienst der Instanz (SearXNG, Dienst search) oder, wenn der Betreiber eine bindet, einen Suchdienst hinter der Destination search, web_fetch liest eine öffentliche Seite als Text. Beides lesend. Adressen im eigenen Netz und des eigenen Knotens werden nie gelesen, auch nach Umleitungen nicht. Kein Suchbegriff, keine Adresse, kein Inhalt im Protokoll. Die Quelle startet im MCP-Gateway rot und wird nie grün: Suchwörter verlassen den Mandanten. In einem geschlossenen Mandanten gibt es nur die Suche."
+  description: "Websuche und Webseiten als MCP-Quelle für die Assistenten des Mandanten: web_search fragt den eigenen Suchdienst der Instanz (SearXNG, Dienst search) oder, wenn der Betreiber eine bindet, einen Suchdienst hinter der Destination search, web_fetch liest eine öffentliche Seite oder PDF-Datei als Text, lange in Teilen. Beides lesend. Adressen im eigenen Netz und des eigenen Knotens werden nie gelesen, auch nach Umleitungen nicht. Kein Suchbegriff, keine Adresse, kein Inhalt im Protokoll. Die Quelle startet im MCP-Gateway rot und wird nie grün: Suchwörter verlassen den Mandanten. In einem geschlossenen Mandanten gibt es nur die Suche."
 
 care:
-  # RFC-0071 §15: web nur Standardbibliothek, search auf Tag und Digest
+  # RFC-0071 §15: web Standardbibliothek und pypdf mit Prüfsumme, search auf Tag und Digest
   # festgenagelt -- beim Bau wird nichts nachgeladen.
   rebuild: self
 

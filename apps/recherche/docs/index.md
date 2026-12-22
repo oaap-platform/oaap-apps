@@ -5,7 +5,7 @@ Recherche gibt den Assistenten im Chat zwei Werkzeuge für das öffentliche Inte
 | Werkzeug | Was es tut |
 | --- | --- |
 | `web_search` | fragt einen Suchdienst und liefert Treffer mit Titel, Adresse und Ausschnitt |
-| `web_fetch` | liest eine öffentliche Webseite als Text (höchstens 12.000 Zeichen) |
+| `web_fetch` | liest eine öffentliche Webseite oder PDF-Datei als Text, lange in Teilen |
 
 Beide Werkzeuge lesen nur. Die App hat keine eigene KI und speichert nichts außer einem
 Zwischenspeicher für eine Stunde.

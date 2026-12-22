@@ -24,7 +24,7 @@ import fetch as fx
 import mcp_door
 import search as sx
 
-VERSION = "0.3.0"
+VERSION = "0.4.0"
 APP_NAME = "Recherche"
 PORT = int(os.environ.get("PORT", "8000"))
 BODY_LIMIT = 256 * 1024
