@@ -152,6 +152,21 @@ S3, Statistikseiten (Stufe 3); Partnerstufen, Kampagnen, Coupons,
 Sicherheitshinweise, Bewertungen, Support, kaskadierende Marketplaces (Folge-RFC
 „Marketplace als Plattform“, §15.8.10).
 
+## Seit 0.6: Einträge und Urheber (RFC-0077 §16)
+
+- **Eintrag** (`type=entry`, `entries.py`, `entries_api.py`): Texte je Sprache, Bilder mit Unterschrift, Dateien.
+  Entwurf und Fassungen; eine Fassung ist ein Release mit `doc` (alles zusammen, unveränderlich). Die Spalten des
+  Assets zeigen die höchste geltende Fassung (`Market.materialise`); ein Entwurf ist kein sichtbares Asset.
+- **Urheber** (`/admin/vendors`): Profil, Benutzer (jeder bei genau einem), „darf selbst veröffentlichen“, „darf
+  Kategorien anlegen“. Ohne das erste wartet jede Fassung und Profiländerung auf den Betreiber (nicht auf einen
+  Prüfer; `MARKET_REVIEW` gilt hier nicht).
+- **Schreiben**: `/api/v1/me|entries|vendors|categories`, beschrieben in `api/pflege-openapi.json`
+  (`GET /api/v1/openapi.json`). **Lesen ohne Anmeldung**: `/api/public/v1/assets|vendors|taxonomy`, jetzt mit
+  Blättern, Sortieren, `facets=1` und CORS (`api/openapi.json`). Höchstens 200 je Seite, Vorgabe 100.
+- **Schalter** „Seiten ohne Anmeldung zeigen“ (Einstellungen): aus = `/` und `/assets/…` führen zur Anmeldung, die
+  Lese-API, `/img` und `/d` bleiben.
+- Der Feed für Paketkataloge und das Einchecken von Paketen sind unverändert.
+
 ## Tests
 
 ```sh
@@ -159,6 +174,7 @@ python3 test_marketplace.py
 python3 test_storefront.py
 python3 test_mvp.py        # §15.8: Sperre, Review, Sprachen, Landschaften, Teilen, Partner
 python3 test_tools.py      # publish.py sync, review.py
+python3 test_entries.py    # 0.6: Einträge, Urheber, Lese-API, Schalter
 python3 test_frame.py      # 0.4: Rahmen, Listenberichte, Objektseiten, MCP-Tür
 ```
 

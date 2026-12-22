@@ -32,6 +32,10 @@ und Kategorien.
 
 Ein neues Asset startet *sichtbar, gesperrt*.
 
+Ein **Eintrag** ist ein Asset ohne Paket, zum Beispiel ein Musterprojekt. Er
+gehört einem Urheber, wird über die Schnittstelle gepflegt und ist nach dem
+Veröffentlichen frei.
+
 ## Die Bereiche
 
 | Bereich | Was dort geschieht |
@@ -48,5 +52,7 @@ Ein neues Asset startet *sichtbar, gesperrt*.
 - [Anfragen beantworten (Anbieter)](anfragen-beantworten.md)
 - [Assets verwalten (Betreiber)](assets-verwalten.md)
 - [Ein Asset einchecken](einchecken.md)
+- [Urheber und Freigabe (Betreiber)](urheber.md)
+- [Einträge pflegen (Schnittstelle)](eintraege-pflegen.md)
 - [Prüfung mit vier Augen](pruefung.md)
 - [Häufige Fragen](faq.md)

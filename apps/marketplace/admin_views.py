@@ -18,6 +18,8 @@ from urllib.parse import parse_qs, quote
 import access
 import appframe as af
 import db
+import entries
+import render
 import views
 
 esc = af.esc
@@ -42,9 +44,9 @@ MODE_BADGE = {"anyone": "ok", "signed-in": "info", "principals": "warn"}
 REQ_STATES = (("open", "offen"), ("granted", "freigeschaltet"), ("rejected", "abgelehnt"))
 REQ_BADGE = {"open": "warn", "granted": "ok", "rejected": "err"}
 REV_STATES = (("escalated", "eskaliert"), ("open", "offen"), ("approved", "freigegeben"),
-              ("rejected", "abgelehnt"))
+              ("rejected", "abgelehnt"), ("superseded", "überholt"))
 REV_BADGE = {"escalated": "err", "open": "warn", "approved": "ok", "rejected": "err", "pending": "warn"}
-TYPE_LABEL = {"oaap-app": "OAAP-App", "oaap-profile": "Aufbau-Vorlage", "file": "Datei"}
+TYPE_LABEL = {"oaap-app": "OAAP-App", "oaap-profile": "Aufbau-Vorlage", "file": "Datei", "entry": "Eintrag"}
 
 
 def _date(ts):
@@ -96,6 +98,7 @@ def frame(ctx, title, body, active, obj=None, obj_title=None):
     M = ctx.M
     open_n = len(M.requests("open"))
     tabs = [("/admin", "Übersicht"), ("/admin/assets", "Assets", len(M.assets())),
+            ("/admin/vendors", "Urheber", sum(1 for v in entries.vendors(M) if v["pending_map"]) or None),
             ("/admin/requests", "Anfragen", open_n or None), ("/admin/rights", "Rechte"),
             ("/admin/reviews", "Prüfungen"), ("/admin/taxonomy", "Landschaften & Kategorien"),
             ("/admin/settings", "Einstellungen")]
@@ -158,6 +161,8 @@ def _current(M, a):
 
 
 def _vis_badge(a):
+    if a["type"] == "entry" and not a["live"]:
+        return af.badge("nicht veröffentlicht")
     mode = access.visibility_of(a)["mode"]
     label = dict(MODES)[mode]
     free = sorted(access.free_channels(a))
@@ -198,6 +203,8 @@ ASSET_TABS = (("texte", "Texte"), ("merkmale", "Merkmale"), ("bilder", "Bilder")
 
 def render_asset(ctx, a, tab="texte", lang="en"):
     M = ctx.M
+    if a["type"] == "entry":
+        return render_entry(ctx, entries.entry(M, a["id"]), tab)
     tab = tab if tab in dict(ASSET_TABS) else "texte"
     base = f"/admin/assets/{quote(a['id'])}"
     title = _title(ctx, a)
@@ -241,6 +248,12 @@ def _asset_texts(a, lang, base):
         '<span class="oaap-muted">Alle Felder leer = diese Sprache entfernen.</span></div></form>'))
 
 
+def _vendor_opts(M, a):
+    cur = a.get("vendor") or ""
+    return "".join(f'<option value="{esc(i)}"{" selected" if i == cur else ""}>{esc(t)}</option>' for i, t in
+                   [("", "– keiner –")] + [(v["id"], entries.vendor_name(M, v["id"], "de")) for v in entries.vendors(M)])
+
+
 def _asset_meta(ctx, a, base):
     M = ctx.M
     links = "\n".join(f'{x["label"]} | {x["url"]}' for x in a["links_list"])
@@ -261,7 +274,8 @@ def _asset_meta(ctx, a, base):
         f'<label style="display:flex;gap:6px"><input type="checkbox" name="featured" value="1"'
         f'{" checked" if a.get("featured") else ""}> Empfohlen (Startseite)</label>'
         f'<label>Schlagworte (kommagetrennt)<input type="text" name="tags" value="{esc(",".join(a["tags_list"]))}"></label>'
-        f'<label>Herausgeber<input type="text" name="publisher" value="{esc(a.get("publisher") or "")}"></label>'
+        f'<label>Urheber<select name="vendor">{_vendor_opts(M, a)}</select></label>'
+        f'<label>Herausgeber (frei; gilt nur ohne Urheber)<input type="text" name="publisher" value="{esc(a.get("publisher") or "")}"></label>'
         f'<label>Lizenz<input type="text" name="license" value="{esc(a.get("license") or "")}"></label>'
         f'<label>Links (je Zeile: Name | https://…)<textarea name="links" style="min-height:4rem">{esc(links)}</textarea></label>'
         '<div><button class="primary">Speichern</button></div></form>'))
@@ -321,6 +335,168 @@ def _asset_access(ctx, a, base):
                                                      "Noch niemand ist für dieses Asset berechtigt.") + grant)
             + af.card("Offene Anfragen", _plain_table(("Wer", "Kanäle", "Nachricht", "Seit"), r_rows,
                                                       "Keine offenen Anfragen.")))
+
+
+# ---------------------------------------------------------------- Einträge ---
+ENTRY_TABS = (("inhalt", "Veröffentlicht"), ("entwurf", "Entwurf"), ("fassungen", "Fassungen"), ("zugang", "Zugang"))
+VER_BADGE = {"approved": "ok", "pending": "warn", "rejected": "err"}
+
+
+def doc_html(M, aid, doc, old=None):
+    """Ein Stand zum Lesen: jede Sprache, Bilder, Dateien, Merkmale. old = was heute gilt;
+    dann trägt jeder Teil, der davon abweicht, eine Marke."""
+    mark = lambda k, sub=None: (" " + af.badge("geändert", "warn")) if old is not None and (      # noqa: E731
+        (doc[k] != old[k]) if sub is None else doc[k].get(sub) != old[k].get(sub)) else ""
+    way = f"/api/v1/entries/{quote(aid)}/blobs/"
+    out = []
+    for lang, t in sorted(doc["texts"].items()):
+        out.append(af.card(f"Texte {lang.upper()}", (
+            f'<p>{mark("texts", lang)}</p><h3>{esc(t.get("title") or "–")}</h3><p><strong>{esc(t.get("summary") or "")}'
+            f'</strong></p><div class="md">{render.to_html(t.get("description") or "")}</div>')))
+    for lang in sorted(set((old or {}).get("texts") or {}) - set(doc["texts"])):
+        out.append(af.card(f"Texte {lang.upper()}", f'<p>{af.badge("entfällt", "err")}</p>'))
+    cap = lambda d: " · ".join(f"{k}: {v}" for k, v in sorted(d.items()))        # noqa: E731
+    figs = "".join(f'<figure><img src="{way}{x["sha256"]}" alt=""><figcaption class="oaap-muted">'
+                   f'{esc(cap(x["caption"]) or "ohne Unterschrift")}</figcaption></figure>' for x in doc["images"])
+    icon = f'<figure><img src="{way}{doc["icon"]}" alt=""><figcaption>Icon</figcaption></figure>' if doc["icon"] else ""
+    out.append(af.card("Bilder", f'<p>{mark("images") or mark("icon")}</p><div class="mk-thumbs">'
+                                 f'{icon + figs or "keine"}</div>'))
+    files = "".join(f'<li><a href="{way}{x["sha256"]}">{esc(x["name"])}</a> {esc(cap(x["label"]))}</li>'
+                    for x in doc["files"])
+    links = "".join(f'<li>{esc(x["label"])}: <code>{esc(x["url"])}</code></li>' for x in doc["links"])
+    out.append(af.card("Dateien und Merkmale", (
+        f'<p>{mark("files")}</p><ul>{files or "<li>keine Dateien</li>"}</ul>'
+        f'<p>Links{mark("links")}</p><ul>{links or "<li>keine</li>"}</ul>'
+        + af.facts([(n + mark(k), esc(", ".join(doc[k]) or "–")) for k, n in (
+            ("categories", "Kategorien"), ("landscapes", "Landschaften"), ("tags", "Schlagworte"))]
+                   + [("Lizenz" + mark("license"), esc(doc["license"] or "–"))]))))
+    return "".join(out)
+
+
+def render_entry(ctx, a, tab):
+    """Ein Eintrag beim Betreiber: lesen, freigeben, zurückziehen. Geschrieben wird er vom Urheber."""
+    M, aid = ctx.M, a["id"]
+    tab = tab if tab in dict(ENTRY_TABS) else "inhalt"
+    base, st, title = f"/admin/assets/{quote(aid)}", entries.status(M, a), _title(ctx, a)
+    head = _objhead(title, [
+        ("Kennung", f"<code>{esc(aid)}</code>"),
+        ("Urheber", f'<a href="/admin/vendors/{quote(a["vendor"])}">'
+                    f'{esc(entries.vendor_name(M, a["vendor"], "de") or a["vendor"])}</a>'),
+        ("Veröffentlicht", esc(st["live"] or "nein")), ("Wartet auf Freigabe", esc(st["pending"] or "–")),
+        ("Entwurf", af.badge("geändert", "warn") if st["changed"] else "wie veröffentlicht")],
+        f'<a class="oaap-btn" href="/my/assets/{quote(aid)}">Detailseite ansehen</a>' if st["live"] else "")
+    nav = af.tabs([(f"{base}?tab={k}", v) for k, v in ENTRY_TABS], f"{base}?tab={tab}")
+    live = entries.live_doc(M, a)
+    if tab == "inhalt":
+        inner = doc_html(M, aid, live) if live else af.card("", af.empty(
+            "Noch nichts veröffentlicht. Unter „Entwurf“ steht, woran der Urheber arbeitet."))
+    elif tab == "entwurf":
+        inner = doc_html(M, aid, a["draft_doc"], live or entries.full({}))
+    elif tab == "fassungen":
+        rows = []
+        for r in M.releases(aid):
+            s = "zurückgezogen" if r["yanked_at"] else dict(REV_STATES).get(r["review"], "wartet")
+            rows.append(f'<tr><td>{esc(r["version"])}</td><td>{_date(r["created_at"])}</td><td>{esc(r["created_by"])}</td>'
+                        f'<td>{af.badge(s, "" if r["yanked_at"] else VER_BADGE.get(r["review"], ""))}</td>'
+                        f'<td>{esc(r.get("yank_reason") or "")}</td></tr>')
+        inner = af.card("Fassungen", _plain_table(("Version", "Am", "Von", "Stand", "Grund"), rows, "Noch keine Fassung."))
+        if st["live"] or st["pending"]:
+            inner += af.card("Zurückziehen", (
+                f'<form class="oaap-form" method="post" action="{base}/withdraw">'
+                '<label>Version (leer = der ganze Eintrag)<input type="text" name="version"></label>'
+                '<label>Grund<input type="text" name="reason" required></label>'
+                '<p class="oaap-muted">Danach gilt die nächstältere freigegebene Fassung, sonst ist der Eintrag weg. '
+                'Zurück kommt er nur mit einer neuen Version.</p>'
+                '<div><button class="danger">Zurückziehen</button></div></form>'))
+    else:
+        inner = af.card("Startseite", (
+            f'<form class="oaap-form" method="post" action="{base}/featured"><label style="display:flex;gap:6px">'
+            f'<input type="checkbox" name="featured" value="1"{" checked" if a.get("featured") else ""}> Empfohlen'
+            '</label><div><button class="primary">Speichern</button></div></form>')) + _asset_access(ctx, a, base)
+    body = af.back("/admin/assets", "Zurück zu den Assets") + _note(ctx) + head + nav + inner
+    return frame(ctx, title, body, "/admin/assets", obj=f"Eintrag:{aid}", obj_title=title)
+
+
+# ----------------------------------------------------------------- Urheber ---
+def _vendor_inputs(texts):
+    out = []
+    for code in ("de", "en"):
+        cur = (texts or {}).get(code) or {}
+        out.append(f'<label>Name {code.upper()}<input type="text" name="title_{code}" value="{esc(cur.get("title") or "")}"></label>'
+                   f'<label>Kurz vorgestellt {code.upper()}<input type="text" name="summary_{code}" maxlength="300" '
+                   f'value="{esc(cur.get("summary") or "")}"></label>')
+    return "".join(out)
+
+
+def render_vendors(ctx):
+    M, assets = ctx.M, ctx.M.assets()
+    rows = [_link_row(f"/admin/vendors/{quote(v['id'])}", [
+        esc(entries.vendor_name(M, v["id"], "de")), f"<code>{esc(v['id'])}</code>",
+        str(sum(1 for a in assets if a.get("vendor") == v["id"])),
+        esc(", ".join(m["principal"] for m in entries.members(M, v["id"])) or "–"),
+        "selbst" if v["may_publish"] else "nach Freigabe",
+        af.badge("Profil wartet", "warn") if v["pending_map"] else ""]) for v in entries.vendors(M)]
+    body = (_note(ctx) + af.pagehead("Urheber")
+            + '<p class="oaap-muted">Wer Einträge anbietet, zum Beispiel BDT oder ein Partner. Ein Benutzer – meist '
+              'der Maschinenbenutzer einer KI – pflegt nur die Einträge seines Urhebers.</p>'
+            + af.card("Urheber", _plain_table(("Name", "Kennung", "Assets", "Pflegt", "Veröffentlicht", ""), rows,
+                                              "Noch kein Urheber."))
+            + af.card("Neuer Urheber", (
+                '<form class="oaap-form" method="post" action="/admin/vendors">'
+                '<label>Kennung (z. B. bdt; so beginnen alle seine Einträge)<input type="text" name="id" required></label>'
+                f'{_vendor_inputs({})}<div><button class="primary">Anlegen</button></div></form>')))
+    return frame(ctx, "Urheber", body, "/admin/vendors")
+
+
+def _profile_html(v, prof):
+    logo = (f'<p><img class="ls-logo" src="/api/v1/vendors/{quote(v["id"])}/logo" alt="Logo"></p>' if prof["logo"] else "")
+    texts = "".join(f'<h3>{esc(t.get("title") or "–")} ({lang})</h3><p>{esc(t.get("summary") or "")}</p>'
+                    f'<div class="md">{render.to_html(t.get("description") or "")}</div>'
+                    for lang, t in sorted(prof["texts"].items()))
+    links = "".join(f'<li>{esc(x["label"])}: <code>{esc(x["url"])}</code></li>' for x in prof["links"])
+    return logo + texts + (f"<ul>{links}</ul>" if links else "")
+
+
+def render_vendor(ctx, v):
+    M, base = ctx.M, f"/admin/vendors/{quote(v['id'])}"
+    title = entries.vendor_name(M, v["id"], "de")
+    mine = [a for a in M.assets() if a.get("vendor") == v["id"]]
+    pend = ""
+    if v["pending_map"]:
+        pend = af.card("Änderung des Profils wartet", (
+            _profile_html(v, v["pending_map"]) + f'<form method="post" action="{base}/profile">'
+            '<button class="primary" name="do" value="accept">Übernehmen</button> '
+            '<button class="danger" name="do" value="reject">Verwerfen</button></form>'))
+    m_rows = [f'<tr><td>{esc(m["principal"])}</td><td><form method="post" action="{base}/member-remove">'
+              f'<input type="hidden" name="name" value="{esc(m["principal"])}"><button class="danger">Entfernen</button>'
+              '</form></td></tr>' for m in entries.members(M, v["id"])]
+    check = lambda k: " checked" if v[k] else ""                       # noqa: E731
+    body = (af.back("/admin/vendors", "Zurück zu den Urhebern") + _note(ctx)
+            + _objhead(title, [("Kennung", f"<code>{esc(v['id'])}</code>"), ("Assets", str(len(mine))),
+                               ("Veröffentlicht", "selbst" if v["may_publish"] else "nach Ihrer Freigabe")])
+            + pend
+            + af.card("Wer pflegt", (
+                _plain_table(("Benutzer", ""), m_rows, "Noch niemand. Ohne Benutzer kann auch keine KI pflegen.")
+                + f'<form class="oaap-form" method="post" action="{base}/member"><label>Benutzername, genau wie im '
+                  'Portal (bei einer KI der Maschinenbenutzer)<input type="text" name="name" required></label>'
+                  '<div><button class="primary">Hinzufügen</button></div></form>'))
+            + af.card("Rechte", (
+                f'<form class="oaap-form" method="post" action="{base}/rights">'
+                f'<label style="display:flex;gap:6px"><input type="checkbox" name="may_publish" value="1"{check("may_publish")}> '
+                'Darf selbst veröffentlichen (sonst wartet jede Fassung unter „Prüfungen“ auf Sie)</label>'
+                f'<label style="display:flex;gap:6px"><input type="checkbox" name="may_categorize" value="1"{check("may_categorize")}> '
+                'Darf neue Kategorien anlegen</label>'
+                '<div><button class="primary">Speichern</button></div></form>'))
+            + af.card("Profil", _profile_html(v, {"texts": v["texts_map"], "links": v["links_list"], "logo": ""})
+                      + f'<form class="oaap-form" method="post" action="{base}/texts">{_vendor_inputs(v["texts_map"])}'
+                        '<div><button class="primary">Texte speichern</button></div></form>')
+            + af.card("Assets", _plain_table(("Titel", "Kennung", "Typ"), [
+                _link_row(f"/admin/assets/{quote(a['id'])}", [esc(_title(ctx, a)), f"<code>{esc(a['id'])}</code>",
+                                                              esc(TYPE_LABEL.get(a["type"], a["type"]))]) for a in mine],
+                "Noch keine."))
+            + ("" if mine else af.card("Löschen", (
+                f'<form method="post" action="{base}/remove"><button class="danger">Urheber löschen</button></form>'))))
+    return frame(ctx, title, body, "/admin/vendors", obj=f"Urheber:{v['id']}", obj_title=title)
 
 
 # ---------------------------------------------------------------- Anfragen ---
@@ -483,6 +659,8 @@ def render_publisher(ctx, r):
 
 # ---------------------------------------------------------------- Prüfungen ---
 def _case_what(r):
+    if r["kind"] == "entry":
+        return f'Eintrag {r["version"]}'
     return f'Release {r["version"]}' if r["kind"] == "release" else f'Texte und Bilder ({r.get("detail") or ""})'
 
 
@@ -533,6 +711,10 @@ def render_reviews(ctx, review_on=False, escalate_h=24):
     return frame(ctx, "Prüfungen", body, "/admin/reviews")
 
 
+def _case_release(ctx, r):
+    return ctx.M.release(r["asset"], r["version"])
+
+
 def render_review(ctx, r):
     a = ctx.M.asset(r["asset"])
     title = f"Fall #{r['id']}"
@@ -547,6 +729,13 @@ def render_review(ctx, r):
                     f'{esc(f["text"])}</li>' for f in r["findings_list"])
     body = (af.back("/admin/reviews", "Zurück zu den Prüfungen") + _note(ctx) + _objhead(title, facts)
             + af.card("Befunde", f"<ul>{finds}</ul>" if finds else af.empty("Keine Befunde.")))
+    if r["kind"] == "entry" and a:
+        rel = _case_release(ctx, r)
+        if rel:
+            notes = " · ".join(f"{k}: {t}" for k, t in sorted(rel["notes_map"].items()))
+            body += (af.card("Was sich ändert", f'<p>{esc(notes or "Ohne Notiz.")}</p>')
+                     + doc_html(ctx.M, a["id"], entries.full(db._loads(rel.get("doc"), {})),
+                                entries.live_doc(ctx.M, a) or entries.full({})))
     if r["effective"] in ("open", "escalated"):
         own = (' <span class="oaap-muted">Eigener Fall – wird so vermerkt.</span>'
                if r["created_by"] == ctx.p["user"] else "")
@@ -663,6 +852,11 @@ def render_settings(ctx):
     body = (_note(ctx) + af.pagehead("Einstellungen")
             + af.card("Schaufenster", (
                 '<form class="oaap-form" method="post" action="/admin/settings">'
+                '<input type="hidden" name="public_pages_shown" value="1">'
+                '<label style="display:flex;gap:6px"><input type="checkbox" name="public_pages" value="1"'
+                f'{"" if s.get("public_pages") == "off" else " checked"}> Seiten ohne Anmeldung zeigen</label>'
+                '<span class="oaap-muted">Aus: Wer eine Seite öffnet, muss sich anmelden. Die öffentliche Lese-API '
+                '(/api/public/v1), ihre Bilder und Dateien bleiben erreichbar.</span>'
                 f'<label>Akzentfarbe der öffentlichen Seiten<input type="color" name="accent" '
                 f'value="{esc(s.get("accent") or "#2563eb")}"></label>'
                 '<label style="display:flex;gap:6px"><input type="checkbox" name="accent_reset" value="1"> '

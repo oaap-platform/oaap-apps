@@ -1,0 +1,604 @@
+{
+ "openapi": "3.1.0",
+ "info": {
+  "title": "Marktplatz, Lese-API",
+  "version": "0.6.0",
+  "description": "Einträge und Assets lesen und durchsuchen, ohne Anmeldung. Zeigt nur Veröffentlichtes. Aus dem Browser jeder Webseite nutzbar (CORS)."
+ },
+ "servers": [
+  {
+   "url": "/api/public/v1"
+  }
+ ],
+ "components": {
+  "schemas": {
+   "Error": {
+    "type": "object",
+    "properties": {
+     "error": {
+      "type": "string"
+     }
+    }
+   },
+   "Text": {
+    "type": "object",
+    "properties": {
+     "title": {
+      "type": "string",
+      "maxLength": 120
+     },
+     "summary": {
+      "type": "string",
+      "maxLength": 300
+     },
+     "description": {
+      "type": "string",
+      "maxLength": 20000,
+      "description": "Markdown; HTML erscheint als Text"
+     }
+    }
+   },
+   "Link": {
+    "type": "object",
+    "properties": {
+     "label": {
+      "type": "string",
+      "maxLength": 80
+     },
+     "url": {
+      "type": "string",
+      "description": "http oder https"
+     }
+    }
+   },
+   "Asset": {
+    "type": "object",
+    "properties": {
+     "id": {
+      "type": "string"
+     },
+     "type": {
+      "type": "string",
+      "enum": [
+       "entry",
+       "oaap-app",
+       "oaap-profile",
+       "file"
+      ]
+     },
+     "title": {
+      "type": "string"
+     },
+     "summary": {
+      "type": "string"
+     },
+     "lang": {
+      "type": "string",
+      "description": "Sprache, die es wurde (Rückfall möglich)"
+     },
+     "languages": {
+      "type": "array",
+      "items": {
+       "type": "string"
+      }
+     },
+     "vendor": {
+      "type": "string",
+      "description": "Kennung des Urhebers"
+     },
+     "publisher": {
+      "type": "string",
+      "description": "Name des Urhebers"
+     },
+     "version": {
+      "type": [
+       "string",
+       "null"
+      ]
+     },
+     "updated": {
+      "type": [
+       "string",
+       "null"
+      ],
+      "format": "date"
+     },
+     "categories": {
+      "type": "array",
+      "items": {
+       "type": "string"
+      }
+     },
+     "landscapes": {
+      "type": "array",
+      "items": {
+       "type": "string"
+      }
+     },
+     "tags": {
+      "type": "array",
+      "items": {
+       "type": "string"
+      }
+     },
+     "links": {
+      "type": "array",
+      "items": {
+       "$ref": "#/components/schemas/Link"
+      }
+     },
+     "license": {
+      "type": "string"
+     },
+     "icon_url": {
+      "type": [
+       "string",
+       "null"
+      ]
+     },
+     "images": {
+      "type": "array",
+      "items": {
+       "type": "object",
+       "properties": {
+        "url": {
+         "type": "string"
+        },
+        "caption": {
+         "type": "object",
+         "description": "Bildunterschrift. Schlüssel ist ein Sprachkürzel (de, en, …).",
+         "additionalProperties": {
+          "type": "string"
+         }
+        }
+       }
+      }
+     },
+     "files": {
+      "type": "array",
+      "items": {
+       "type": "object",
+       "properties": {
+        "url": {
+         "type": "string"
+        },
+        "name": {
+         "type": "string"
+        },
+        "size": {
+         "type": "integer"
+        },
+        "sha256": {
+         "type": "string"
+        },
+        "label": {
+         "type": "object",
+         "description": "Beschriftung. Schlüssel ist ein Sprachkürzel (de, en, …).",
+         "additionalProperties": {
+          "type": "string"
+         }
+        }
+       }
+      },
+      "description": "Nur bei Einträgen"
+     },
+     "state": {
+      "type": "string",
+      "enum": [
+       "obtainable",
+       "locked"
+      ]
+     }
+    }
+   },
+   "AssetDetail": {
+    "allOf": [
+     {
+      "$ref": "#/components/schemas/Asset"
+     },
+     {
+      "type": "object",
+      "properties": {
+       "description": {
+        "type": "string",
+        "description": "Markdown in der gewählten Sprache"
+       },
+       "texts": {
+        "type": "object",
+        "description": "Je Sprache (de, en, …) die Texte. Nur genannte Felder ändern sich; \"\" löscht ein Feld, null die ganze Sprache.",
+        "additionalProperties": {
+         "oneOf": [
+          {
+           "$ref": "#/components/schemas/Text"
+          },
+          {
+           "type": "null"
+          }
+         ]
+        }
+       },
+       "releases": {
+        "type": "array",
+        "items": {
+         "type": "object",
+         "properties": {
+          "version": {
+           "type": "string"
+          },
+          "notes_i18n": {
+           "type": "object",
+           "description": "Notiz. Schlüssel ist ein Sprachkürzel (de, en, …).",
+           "additionalProperties": {
+            "type": "string"
+           }
+          }
+         }
+        }
+       }
+      }
+     }
+    ]
+   },
+   "Vendor": {
+    "type": "object",
+    "properties": {
+     "id": {
+      "type": "string"
+     },
+     "texts": {
+      "type": "object",
+      "description": "Je Sprache (de, en, …) die Texte. Nur genannte Felder ändern sich; \"\" löscht ein Feld, null die ganze Sprache.",
+      "additionalProperties": {
+       "oneOf": [
+        {
+         "$ref": "#/components/schemas/Text"
+        },
+        {
+         "type": "null"
+        }
+       ]
+      }
+     },
+     "links": {
+      "type": "array",
+      "items": {
+       "$ref": "#/components/schemas/Link"
+      }
+     },
+     "logo_url": {
+      "type": [
+       "string",
+       "null"
+      ]
+     }
+    }
+   }
+  }
+ },
+ "paths": {
+  "/assets": {
+   "get": {
+    "summary": "Suchen und auflisten",
+    "description": "Volltext über alle Sprachen, Schlagworte und Urheber (Wortanfang genügt). Filter gelten zusammen.",
+    "responses": {
+     "200": {
+      "description": "OK",
+      "content": {
+       "application/json": {
+        "schema": {
+         "type": "object",
+         "properties": {
+          "count": {
+           "type": "integer"
+          },
+          "total": {
+           "type": "integer"
+          },
+          "limit": {
+           "type": "integer"
+          },
+          "offset": {
+           "type": "integer"
+          },
+          "assets": {
+           "type": "array",
+           "items": {
+            "$ref": "#/components/schemas/Asset"
+           }
+          },
+          "facets": {
+           "type": "object"
+          }
+         }
+        }
+       }
+      }
+     },
+     "400": {
+      "description": "Eingabe ungültig; error nennt Feld und Grenze",
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/Error"
+        }
+       }
+      }
+     }
+    },
+    "parameters": [
+     {
+      "name": "q",
+      "in": "query",
+      "required": false,
+      "description": "Suchwörter",
+      "schema": {
+       "type": "string"
+      }
+     },
+     {
+      "name": "vendor",
+      "in": "query",
+      "required": false,
+      "description": "Kennung eines Urhebers",
+      "schema": {
+       "type": "string"
+      }
+     },
+     {
+      "name": "cat",
+      "in": "query",
+      "required": false,
+      "description": "Kennung einer Kategorie",
+      "schema": {
+       "type": "string"
+      }
+     },
+     {
+      "name": "ls",
+      "in": "query",
+      "required": false,
+      "description": "Kennung einer Landschaft",
+      "schema": {
+       "type": "string"
+      }
+     },
+     {
+      "name": "tag",
+      "in": "query",
+      "required": false,
+      "description": "Schlagwort",
+      "schema": {
+       "type": "string"
+      }
+     },
+     {
+      "name": "content",
+      "in": "query",
+      "required": false,
+      "description": "Inhaltstyp; Einträge sind entry",
+      "schema": {
+       "type": "string",
+       "enum": [
+        "entry",
+        "app",
+        "template",
+        "pdf",
+        "json",
+        "image",
+        "text",
+        "archive",
+        "file"
+       ]
+      }
+     },
+     {
+      "name": "lang",
+      "in": "query",
+      "required": false,
+      "description": "Sprache der Texte, sonst Basissprache",
+      "schema": {
+       "type": "string",
+       "pattern": "^[a-z]{2}$"
+      }
+     },
+     {
+      "name": "sort",
+      "in": "query",
+      "required": false,
+      "description": "Reihenfolge",
+      "schema": {
+       "type": "string",
+       "enum": [
+        "relevance",
+        "new",
+        "title"
+       ],
+       "default": "relevance"
+      }
+     },
+     {
+      "name": "limit",
+      "in": "query",
+      "required": false,
+      "description": "je Seite",
+      "schema": {
+       "type": "integer",
+       "minimum": 1,
+       "maximum": 200,
+       "default": 100
+      }
+     },
+     {
+      "name": "offset",
+      "in": "query",
+      "required": false,
+      "description": "ab dem wievielten",
+      "schema": {
+       "type": "integer",
+       "minimum": 0,
+       "default": 0
+      }
+     },
+     {
+      "name": "facets",
+      "in": "query",
+      "required": false,
+      "description": "1 = Anzahl je Filterwert mitliefern",
+      "schema": {
+       "type": "string",
+       "enum": [
+        "1"
+       ]
+      }
+     }
+    ]
+   }
+  },
+  "/assets/{id}": {
+   "get": {
+    "summary": "Einen Eintrag lesen",
+    "description": "Alle Texte, Bilder, Dateien und Fassungen.",
+    "responses": {
+     "200": {
+      "description": "OK",
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/AssetDetail"
+        }
+       }
+      }
+     },
+     "404": {
+      "description": "gibt es nicht oder gehört Ihnen nicht",
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/Error"
+        }
+       }
+      }
+     }
+    },
+    "parameters": [
+     {
+      "name": "id",
+      "in": "path",
+      "required": true,
+      "description": "Kennung des Eintrags",
+      "schema": {
+       "type": "string"
+      }
+     },
+     {
+      "name": "lang",
+      "in": "query",
+      "required": false,
+      "description": "Sprache der Texte, sonst Basissprache",
+      "schema": {
+       "type": "string",
+       "pattern": "^[a-z]{2}$"
+      }
+     }
+    ]
+   }
+  },
+  "/vendors": {
+   "get": {
+    "summary": "Urheber auflisten",
+    "description": "",
+    "responses": {
+     "200": {
+      "description": "OK",
+      "content": {
+       "application/json": {
+        "schema": {
+         "type": "object",
+         "properties": {
+          "vendors": {
+           "type": "array",
+           "items": {
+            "$ref": "#/components/schemas/Vendor"
+           }
+          }
+         }
+        }
+       }
+      }
+     }
+    }
+   }
+  },
+  "/vendors/{vendor}": {
+   "get": {
+    "summary": "Einen Urheber lesen",
+    "description": "",
+    "responses": {
+     "200": {
+      "description": "OK",
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/Vendor"
+        }
+       }
+      }
+     },
+     "404": {
+      "description": "gibt es nicht oder gehört Ihnen nicht",
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/Error"
+        }
+       }
+      }
+     }
+    },
+    "parameters": [
+     {
+      "name": "vendor",
+      "in": "path",
+      "required": true,
+      "description": "Kennung",
+      "schema": {
+       "type": "string"
+      }
+     }
+    ]
+   }
+  },
+  "/taxonomy": {
+   "get": {
+    "summary": "Landschaften und Kategorien",
+    "description": "Kennungen für ls und cat, Texte je Sprache.",
+    "responses": {
+     "200": {
+      "description": "OK",
+      "content": {
+       "application/json": {
+        "schema": {
+         "type": "object",
+         "properties": {
+          "landscapes": {
+           "type": "array",
+           "items": {
+            "type": "object"
+           }
+          },
+          "categories": {
+           "type": "array",
+           "items": {
+            "type": "object"
+           }
+          }
+         }
+        }
+       }
+      }
+     }
+    }
+   }
+  }
+ }
+}

@@ -1,0 +1,1695 @@
+{
+ "openapi": "3.1.0",
+ "info": {
+  "title": "Marktplatz, Einträge pflegen",
+  "version": "0.6.0",
+  "description": "Einträge eines Urhebers schreiben: Entwurf, Bilder, Dateien, Fassungen. Der Schlüssel gehört einem Maschinenbenutzer, den der Betreiber einem Urheber zugeordnet hat. Fremdes ist 404. Listen werden als Ganzes ersetzt, Texte je Feld."
+ },
+ "servers": [
+  {
+   "url": "/api/v1"
+  }
+ ],
+ "security": [
+  {
+   "bearer": []
+  }
+ ],
+ "components": {
+  "securitySchemes": {
+   "bearer": {
+    "type": "http",
+    "scheme": "bearer"
+   }
+  },
+  "schemas": {
+   "Error": {
+    "type": "object",
+    "properties": {
+     "error": {
+      "type": "string"
+     }
+    }
+   },
+   "Text": {
+    "type": "object",
+    "properties": {
+     "title": {
+      "type": "string",
+      "maxLength": 120
+     },
+     "summary": {
+      "type": "string",
+      "maxLength": 300
+     },
+     "description": {
+      "type": "string",
+      "maxLength": 20000,
+      "description": "Markdown; HTML erscheint als Text"
+     }
+    }
+   },
+   "Link": {
+    "type": "object",
+    "properties": {
+     "label": {
+      "type": "string",
+      "maxLength": 80
+     },
+     "url": {
+      "type": "string",
+      "description": "http oder https"
+     }
+    }
+   },
+   "Draft": {
+    "type": "object",
+    "properties": {
+     "texts": {
+      "type": "object",
+      "description": "Je Sprache (de, en, …) die Texte. Nur genannte Felder ändern sich; \"\" löscht ein Feld, null die ganze Sprache.",
+      "additionalProperties": {
+       "oneOf": [
+        {
+         "$ref": "#/components/schemas/Text"
+        },
+        {
+         "type": "null"
+        }
+       ]
+      }
+     },
+     "categories": {
+      "type": "array",
+      "items": {
+       "type": "string"
+      },
+      "maxItems": 20
+     },
+     "landscapes": {
+      "type": "array",
+      "items": {
+       "type": "string"
+      },
+      "maxItems": 20
+     },
+     "tags": {
+      "type": "array",
+      "items": {
+       "type": "string",
+       "pattern": "^[a-z0-9][a-z0-9-]{0,30}$"
+      },
+      "maxItems": 20
+     },
+     "links": {
+      "type": "array",
+      "items": {
+       "$ref": "#/components/schemas/Link"
+      },
+      "maxItems": 10
+     },
+     "license": {
+      "type": "string",
+      "maxLength": 120
+     },
+     "icon": {
+      "type": "string",
+      "description": "sha256 eines hochgeladenen Bildes, \"\" = keins"
+     },
+     "images": {
+      "type": "array",
+      "items": {
+       "oneOf": [
+        {
+         "type": "string",
+         "description": "nur die Prüfsumme"
+        },
+        {
+         "type": "object",
+         "properties": {
+          "sha256": {
+           "type": "string"
+          },
+          "caption": {
+           "type": "object",
+           "description": "Bildunterschrift, höchstens 200 Zeichen. Schlüssel ist ein Sprachkürzel (de, en, …).",
+           "additionalProperties": {
+            "type": "string"
+           }
+          }
+         }
+        }
+       ]
+      }
+     },
+     "files": {
+      "type": "array",
+      "items": {
+       "oneOf": [
+        {
+         "type": "string",
+         "description": "nur die Prüfsumme"
+        },
+        {
+         "type": "object",
+         "properties": {
+          "sha256": {
+           "type": "string"
+          },
+          "label": {
+           "type": "object",
+           "description": "Beschriftung, höchstens 200 Zeichen. Schlüssel ist ein Sprachkürzel (de, en, …).",
+           "additionalProperties": {
+            "type": "string"
+           }
+          }
+         }
+        }
+       ]
+      }
+     }
+    }
+   },
+   "Version": {
+    "type": "object",
+    "properties": {
+     "version": {
+      "type": "string"
+     },
+     "at": {
+      "type": "string",
+      "format": "date"
+     },
+     "by": {
+      "type": "string"
+     },
+     "state": {
+      "type": "string",
+      "enum": [
+       "approved",
+       "pending",
+       "rejected",
+       "superseded",
+       "withdrawn"
+      ]
+     },
+     "reason": {
+      "type": "string"
+     },
+     "notes": {
+      "type": "object",
+      "description": "Was sich ändert, höchstens 4000 Zeichen. Schlüssel ist ein Sprachkürzel (de, en, …).",
+      "additionalProperties": {
+       "type": "string"
+      }
+     }
+    }
+   },
+   "Entry": {
+    "type": "object",
+    "properties": {
+     "id": {
+      "type": "string"
+     },
+     "vendor": {
+      "type": "string"
+     },
+     "rev": {
+      "type": "integer",
+      "description": "Stand des Entwurfs; bei PUT mitgeben"
+     },
+     "state": {
+      "type": "string",
+      "enum": [
+       "draft",
+       "pending",
+       "live",
+       "offline"
+      ]
+     },
+     "live": {
+      "type": [
+       "string",
+       "null"
+      ],
+      "description": "öffentliche Version"
+     },
+     "pending": {
+      "type": [
+       "string",
+       "null"
+      ],
+      "description": "wartet auf Freigabe"
+     },
+     "changed": {
+      "type": "boolean",
+      "description": "Entwurf weicht von der letzten Fassung ab"
+     },
+     "last_decision": {
+      "type": [
+       "object",
+       "null"
+      ],
+      "properties": {
+       "version": {
+        "type": "string"
+       },
+       "result": {
+        "type": "string",
+        "enum": [
+         "approved",
+         "rejected"
+        ]
+       },
+       "reason": {
+        "type": "string"
+       }
+      }
+     },
+     "draft": {
+      "$ref": "#/components/schemas/Draft"
+     },
+     "hints": {
+      "type": "array",
+      "items": {
+       "type": "string"
+      },
+      "description": "was noch fehlt; verhindert nichts"
+     },
+     "uploads": {
+      "type": "array",
+      "items": {
+       "type": "object"
+      }
+     },
+     "versions": {
+      "type": "array",
+      "items": {
+       "$ref": "#/components/schemas/Version"
+      }
+     }
+    }
+   },
+   "Vendor": {
+    "type": "object",
+    "properties": {
+     "id": {
+      "type": "string"
+     },
+     "texts": {
+      "type": "object",
+      "description": "Je Sprache (de, en, …) die Texte. Nur genannte Felder ändern sich; \"\" löscht ein Feld, null die ganze Sprache.",
+      "additionalProperties": {
+       "oneOf": [
+        {
+         "$ref": "#/components/schemas/Text"
+        },
+        {
+         "type": "null"
+        }
+       ]
+      }
+     },
+     "links": {
+      "type": "array",
+      "items": {
+       "$ref": "#/components/schemas/Link"
+      }
+     },
+     "logo_url": {
+      "type": [
+       "string",
+       "null"
+      ]
+     },
+     "may_publish": {
+      "type": "boolean"
+     },
+     "may_categorize": {
+      "type": "boolean"
+     },
+     "pending": {
+      "type": [
+       "object",
+       "null"
+      ]
+     }
+    }
+   }
+  }
+ },
+ "paths": {
+  "/me": {
+   "get": {
+    "summary": "Wer bin ich, was darf ich",
+    "description": "Urheber, Anfang der Kennungen, Rechte und alle Grenzen. Immer zuerst aufrufen.",
+    "responses": {
+     "200": {
+      "description": "OK",
+      "content": {
+       "application/json": {
+        "schema": {
+         "type": "object",
+         "properties": {
+          "user": {
+           "type": "string"
+          },
+          "vendor": {
+           "$ref": "#/components/schemas/Vendor"
+          },
+          "id_prefix": {
+           "type": "string"
+          },
+          "limits": {
+           "type": "object"
+          }
+         }
+        }
+       }
+      }
+     },
+     "401": {
+      "description": "Schlüssel fehlt",
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/Error"
+        }
+       }
+      }
+     }
+    }
+   }
+  },
+  "/entries": {
+   "get": {
+    "summary": "Eigene Einträge",
+    "description": "",
+    "responses": {
+     "200": {
+      "description": "OK",
+      "content": {
+       "application/json": {
+        "schema": {
+         "type": "object",
+         "properties": {
+          "total": {
+           "type": "integer"
+          },
+          "limit": {
+           "type": "integer"
+          },
+          "offset": {
+           "type": "integer"
+          },
+          "entries": {
+           "type": "array",
+           "items": {
+            "$ref": "#/components/schemas/Entry"
+           }
+          }
+         }
+        }
+       }
+      }
+     },
+     "400": {
+      "description": "Eingabe ungültig; error nennt Feld und Grenze",
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/Error"
+        }
+       }
+      }
+     },
+     "403": {
+      "description": "nicht erlaubt",
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/Error"
+        }
+       }
+      }
+     }
+    },
+    "parameters": [
+     {
+      "name": "state",
+      "in": "query",
+      "required": false,
+      "description": "nur dieser Stand",
+      "schema": {
+       "type": "string",
+       "enum": [
+        "draft",
+        "pending",
+        "live",
+        "offline"
+       ]
+      }
+     },
+     {
+      "name": "limit",
+      "in": "query",
+      "required": false,
+      "description": "je Seite",
+      "schema": {
+       "type": "integer",
+       "default": 100,
+       "maximum": 200
+      }
+     },
+     {
+      "name": "offset",
+      "in": "query",
+      "required": false,
+      "description": "ab dem wievielten",
+      "schema": {
+       "type": "integer",
+       "default": 0
+      }
+     }
+    ]
+   },
+   "post": {
+    "summary": "Entwurf anlegen",
+    "description": "Felder wie Draft, dazu id. Nichts davon ist öffentlich.",
+    "responses": {
+     "201": {
+      "description": "OK",
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/Entry"
+        }
+       }
+      }
+     },
+     "400": {
+      "description": "Eingabe ungültig; error nennt Feld und Grenze",
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/Error"
+        }
+       }
+      }
+     },
+     "403": {
+      "description": "nicht erlaubt",
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/Error"
+        }
+       }
+      }
+     },
+     "409": {
+      "description": "Widerspruch zum Stand",
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/Error"
+        }
+       }
+      }
+     },
+     "422": {
+      "description": "Geheimnis gefunden; error nennt Ort und Regel",
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/Error"
+        }
+       }
+      }
+     }
+    },
+    "requestBody": {
+     "required": true,
+     "content": {
+      "application/json": {
+       "schema": {
+        "allOf": [
+         {
+          "type": "object",
+          "required": [
+           "id"
+          ],
+          "properties": {
+           "id": {
+            "type": "string",
+            "description": "beginnt mit id_prefix aus /me"
+           }
+          }
+         },
+         {
+          "$ref": "#/components/schemas/Draft"
+         }
+        ]
+       }
+      }
+     }
+    }
+   }
+  },
+  "/entries/{id}": {
+   "get": {
+    "summary": "Eintrag mit Entwurf und Fassungen",
+    "description": "",
+    "responses": {
+     "200": {
+      "description": "OK",
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/Entry"
+        }
+       }
+      }
+     },
+     "404": {
+      "description": "gibt es nicht oder gehört Ihnen nicht",
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/Error"
+        }
+       }
+      }
+     }
+    },
+    "parameters": [
+     {
+      "name": "id",
+      "in": "path",
+      "required": true,
+      "description": "Kennung des Eintrags",
+      "schema": {
+       "type": "string"
+      }
+     }
+    ]
+   },
+   "put": {
+    "summary": "Entwurf ändern",
+    "description": "Nur genannte Felder ändern sich. rev verhindert, dass zwei sich überschreiben (409).",
+    "responses": {
+     "200": {
+      "description": "OK",
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/Entry"
+        }
+       }
+      }
+     },
+     "400": {
+      "description": "Eingabe ungültig; error nennt Feld und Grenze",
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/Error"
+        }
+       }
+      }
+     },
+     "403": {
+      "description": "nicht erlaubt",
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/Error"
+        }
+       }
+      }
+     },
+     "404": {
+      "description": "gibt es nicht oder gehört Ihnen nicht",
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/Error"
+        }
+       }
+      }
+     },
+     "409": {
+      "description": "Widerspruch zum Stand",
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/Error"
+        }
+       }
+      }
+     },
+     "422": {
+      "description": "Geheimnis gefunden; error nennt Ort und Regel",
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/Error"
+        }
+       }
+      }
+     }
+    },
+    "parameters": [
+     {
+      "name": "id",
+      "in": "path",
+      "required": true,
+      "description": "Kennung des Eintrags",
+      "schema": {
+       "type": "string"
+      }
+     }
+    ],
+    "requestBody": {
+     "required": true,
+     "content": {
+      "application/json": {
+       "schema": {
+        "allOf": [
+         {
+          "type": "object",
+          "properties": {
+           "rev": {
+            "type": "integer"
+           }
+          }
+         },
+         {
+          "$ref": "#/components/schemas/Draft"
+         }
+        ]
+       }
+      }
+     }
+    }
+   },
+   "delete": {
+    "summary": "Nie veröffentlichten Eintrag löschen",
+    "description": "Hat er schon Fassungen: 409, dann withdraw.",
+    "responses": {
+     "200": {
+      "description": "OK",
+      "content": {
+       "application/json": {
+        "schema": {
+         "type": "object",
+         "properties": {
+          "id": {
+           "type": "string"
+          },
+          "deleted": {
+           "type": "boolean"
+          }
+         }
+        }
+       }
+      }
+     },
+     "404": {
+      "description": "gibt es nicht oder gehört Ihnen nicht",
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/Error"
+        }
+       }
+      }
+     },
+     "409": {
+      "description": "Widerspruch zum Stand",
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/Error"
+        }
+       }
+      }
+     }
+    },
+    "parameters": [
+     {
+      "name": "id",
+      "in": "path",
+      "required": true,
+      "description": "Kennung des Eintrags",
+      "schema": {
+       "type": "string"
+      }
+     }
+    ]
+   }
+  },
+  "/entries/{id}/blobs": {
+   "post": {
+    "summary": "Bild oder Datei hochladen",
+    "description": "Hängt sie zugleich in den Entwurf. Bilder: PNG, JPEG, WebP; Metadaten werden entfernt, deshalb die sha256 aus der Antwort nehmen.",
+    "responses": {
+     "201": {
+      "description": "OK",
+      "content": {
+       "application/json": {
+        "schema": {
+         "type": "object",
+         "properties": {
+          "sha256": {
+           "type": "string"
+          },
+          "size": {
+           "type": "integer"
+          },
+          "role": {
+           "type": "string"
+          },
+          "rev": {
+           "type": "integer"
+          },
+          "draft": {
+           "$ref": "#/components/schemas/Draft"
+          }
+         }
+        }
+       }
+      }
+     },
+     "400": {
+      "description": "Eingabe ungültig; error nennt Feld und Grenze",
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/Error"
+        }
+       }
+      }
+     },
+     "404": {
+      "description": "gibt es nicht oder gehört Ihnen nicht",
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/Error"
+        }
+       }
+      }
+     },
+     "409": {
+      "description": "Widerspruch zum Stand",
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/Error"
+        }
+       }
+      }
+     },
+     "413": {
+      "description": "zu groß",
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/Error"
+        }
+       }
+      }
+     },
+     "422": {
+      "description": "Geheimnis gefunden; error nennt Ort und Regel",
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/Error"
+        }
+       }
+      }
+     }
+    },
+    "parameters": [
+     {
+      "name": "id",
+      "in": "path",
+      "required": true,
+      "description": "Kennung des Eintrags",
+      "schema": {
+       "type": "string"
+      }
+     }
+    ],
+    "requestBody": {
+     "required": true,
+     "content": {
+      "multipart/form-data": {
+       "schema": {
+        "type": "object",
+        "required": [
+         "file"
+        ],
+        "properties": {
+         "file": {
+          "type": "string",
+          "format": "binary"
+         },
+         "role": {
+          "type": "string",
+          "enum": [
+           "image",
+           "icon",
+           "file"
+          ],
+          "default": "image"
+         },
+         "caption": {
+          "type": "string",
+          "description": "JSON {\"de\": \"…\", \"en\": \"…\"}"
+         }
+        }
+       }
+      }
+     }
+    }
+   }
+  },
+  "/entries/{id}/blobs/{sha256}": {
+   "get": {
+    "summary": "Hochgeladenes ansehen",
+    "parameters": [
+     {
+      "name": "id",
+      "in": "path",
+      "required": true,
+      "description": "Kennung des Eintrags",
+      "schema": {
+       "type": "string"
+      }
+     },
+     {
+      "name": "sha256",
+      "in": "path",
+      "required": true,
+      "description": "Prüfsumme",
+      "schema": {
+       "type": "string"
+      }
+     }
+    ],
+    "responses": {
+     "200": {
+      "description": "die Datei"
+     },
+     "404": {
+      "description": "gibt es nicht"
+     }
+    }
+   },
+   "delete": {
+    "summary": "Aus dem Entwurf nehmen",
+    "description": "Gelöscht wird nur, was keine Fassung mehr braucht (deleted).",
+    "responses": {
+     "200": {
+      "description": "OK",
+      "content": {
+       "application/json": {
+        "schema": {
+         "type": "object",
+         "properties": {
+          "sha256": {
+           "type": "string"
+          },
+          "deleted": {
+           "type": "boolean"
+          },
+          "draft": {
+           "$ref": "#/components/schemas/Draft"
+          }
+         }
+        }
+       }
+      }
+     },
+     "404": {
+      "description": "gibt es nicht oder gehört Ihnen nicht",
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/Error"
+        }
+       }
+      }
+     }
+    },
+    "parameters": [
+     {
+      "name": "id",
+      "in": "path",
+      "required": true,
+      "description": "Kennung des Eintrags",
+      "schema": {
+       "type": "string"
+      }
+     },
+     {
+      "name": "sha256",
+      "in": "path",
+      "required": true,
+      "description": "Prüfsumme",
+      "schema": {
+       "type": "string"
+      }
+     }
+    ]
+   }
+  },
+  "/entries/{id}/publish": {
+   "post": {
+    "summary": "Fassung veröffentlichen",
+    "description": "Friert den Entwurf ein. Ohne version wird die letzte Stelle erhöht. 201 = neue Fassung, 200 = unverändert, nichts Neues. Ohne may_publish wartet sie auf den Betreiber (pending).",
+    "responses": {
+     "201": {
+      "description": "OK",
+      "content": {
+       "application/json": {
+        "schema": {
+         "allOf": [
+          {
+           "$ref": "#/components/schemas/Entry"
+          },
+          {
+           "type": "object",
+           "properties": {
+            "created": {
+             "type": "boolean"
+            },
+            "version": {
+             "type": "string"
+            }
+           }
+          }
+         ]
+        }
+       }
+      }
+     },
+     "400": {
+      "description": "Eingabe ungültig; error nennt Feld und Grenze",
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/Error"
+        }
+       }
+      }
+     },
+     "404": {
+      "description": "gibt es nicht oder gehört Ihnen nicht",
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/Error"
+        }
+       }
+      }
+     },
+     "409": {
+      "description": "Widerspruch zum Stand",
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/Error"
+        }
+       }
+      }
+     }
+    },
+    "parameters": [
+     {
+      "name": "id",
+      "in": "path",
+      "required": true,
+      "description": "Kennung des Eintrags",
+      "schema": {
+       "type": "string"
+      }
+     }
+    ],
+    "requestBody": {
+     "required": true,
+     "content": {
+      "application/json": {
+       "schema": {
+        "type": "object",
+        "properties": {
+         "version": {
+          "type": "string",
+          "pattern": "^\\d+\\.\\d+\\.\\d+$"
+         },
+         "notes": {
+          "type": "object",
+          "description": "Was sich ändert, höchstens 4000 Zeichen. Schlüssel ist ein Sprachkürzel (de, en, …).",
+          "additionalProperties": {
+           "type": "string"
+          }
+         }
+        }
+       }
+      }
+     }
+    }
+   }
+  },
+  "/entries/{id}/withdraw": {
+   "post": {
+    "summary": "Von der Seite nehmen",
+    "description": "Eine version oder ohne version den ganzen Eintrag. Gilt sofort. Die Version kommt nicht zurück.",
+    "responses": {
+     "200": {
+      "description": "OK",
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/Entry"
+        }
+       }
+      }
+     },
+     "400": {
+      "description": "Eingabe ungültig; error nennt Feld und Grenze",
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/Error"
+        }
+       }
+      }
+     },
+     "404": {
+      "description": "gibt es nicht oder gehört Ihnen nicht",
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/Error"
+        }
+       }
+      }
+     }
+    },
+    "parameters": [
+     {
+      "name": "id",
+      "in": "path",
+      "required": true,
+      "description": "Kennung des Eintrags",
+      "schema": {
+       "type": "string"
+      }
+     }
+    ],
+    "requestBody": {
+     "required": true,
+     "content": {
+      "application/json": {
+       "schema": {
+        "type": "object",
+        "required": [
+         "reason"
+        ],
+        "properties": {
+         "reason": {
+          "type": "string"
+         },
+         "version": {
+          "type": "string"
+         }
+        }
+       }
+      }
+     }
+    }
+   }
+  },
+  "/entries/{id}/versions": {
+   "get": {
+    "summary": "Fassungen",
+    "description": "",
+    "responses": {
+     "200": {
+      "description": "OK",
+      "content": {
+       "application/json": {
+        "schema": {
+         "type": "object",
+         "properties": {
+          "versions": {
+           "type": "array",
+           "items": {
+            "$ref": "#/components/schemas/Version"
+           }
+          }
+         }
+        }
+       }
+      }
+     },
+     "404": {
+      "description": "gibt es nicht oder gehört Ihnen nicht",
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/Error"
+        }
+       }
+      }
+     }
+    },
+    "parameters": [
+     {
+      "name": "id",
+      "in": "path",
+      "required": true,
+      "description": "Kennung des Eintrags",
+      "schema": {
+       "type": "string"
+      }
+     }
+    ]
+   }
+  },
+  "/entries/{id}/versions/{version}": {
+   "get": {
+    "summary": "Fassung mit Inhalt",
+    "description": "",
+    "responses": {
+     "200": {
+      "description": "OK",
+      "content": {
+       "application/json": {
+        "schema": {
+         "allOf": [
+          {
+           "$ref": "#/components/schemas/Version"
+          },
+          {
+           "type": "object",
+           "properties": {
+            "doc": {
+             "$ref": "#/components/schemas/Draft"
+            }
+           }
+          }
+         ]
+        }
+       }
+      }
+     },
+     "404": {
+      "description": "gibt es nicht oder gehört Ihnen nicht",
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/Error"
+        }
+       }
+      }
+     }
+    },
+    "parameters": [
+     {
+      "name": "id",
+      "in": "path",
+      "required": true,
+      "description": "Kennung des Eintrags",
+      "schema": {
+       "type": "string"
+      }
+     },
+     {
+      "name": "version",
+      "in": "path",
+      "required": true,
+      "description": "z. B. 1.2.0",
+      "schema": {
+       "type": "string"
+      }
+     }
+    ]
+   }
+  },
+  "/entries/{id}/versions/{version}/restore": {
+   "post": {
+    "summary": "Fassung in den Entwurf holen",
+    "description": "Ersetzt den Entwurf. Öffentlich wird sie erst mit publish, als neue Version.",
+    "responses": {
+     "200": {
+      "description": "OK",
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/Entry"
+        }
+       }
+      }
+     },
+     "404": {
+      "description": "gibt es nicht oder gehört Ihnen nicht",
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/Error"
+        }
+       }
+      }
+     }
+    },
+    "parameters": [
+     {
+      "name": "id",
+      "in": "path",
+      "required": true,
+      "description": "Kennung des Eintrags",
+      "schema": {
+       "type": "string"
+      }
+     },
+     {
+      "name": "version",
+      "in": "path",
+      "required": true,
+      "description": "z. B. 1.2.0",
+      "schema": {
+       "type": "string"
+      }
+     }
+    ]
+   }
+  },
+  "/vendors": {
+   "get": {
+    "summary": "Urheber auflisten",
+    "description": "",
+    "responses": {
+     "200": {
+      "description": "OK",
+      "content": {
+       "application/json": {
+        "schema": {
+         "type": "object",
+         "properties": {
+          "vendors": {
+           "type": "array",
+           "items": {
+            "$ref": "#/components/schemas/Vendor"
+           }
+          }
+         }
+        }
+       }
+      }
+     }
+    }
+   }
+  },
+  "/vendors/{vendor}": {
+   "get": {
+    "summary": "Profil lesen",
+    "description": "",
+    "responses": {
+     "200": {
+      "description": "OK",
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/Vendor"
+        }
+       }
+      }
+     },
+     "404": {
+      "description": "gibt es nicht oder gehört Ihnen nicht",
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/Error"
+        }
+       }
+      }
+     }
+    },
+    "parameters": [
+     {
+      "name": "vendor",
+      "in": "path",
+      "required": true,
+      "description": "Kennung des Urhebers",
+      "schema": {
+       "type": "string"
+      }
+     }
+    ]
+   },
+   "put": {
+    "summary": "Eigenes Profil ändern",
+    "description": "Ohne may_publish wartet die Änderung auf den Betreiber (applied false).",
+    "responses": {
+     "200": {
+      "description": "OK",
+      "content": {
+       "application/json": {
+        "schema": {
+         "allOf": [
+          {
+           "$ref": "#/components/schemas/Vendor"
+          },
+          {
+           "type": "object",
+           "properties": {
+            "applied": {
+             "type": "boolean"
+            },
+            "note": {
+             "type": "string"
+            }
+           }
+          }
+         ]
+        }
+       }
+      }
+     },
+     "400": {
+      "description": "Eingabe ungültig; error nennt Feld und Grenze",
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/Error"
+        }
+       }
+      }
+     },
+     "404": {
+      "description": "gibt es nicht oder gehört Ihnen nicht",
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/Error"
+        }
+       }
+      }
+     },
+     "422": {
+      "description": "Geheimnis gefunden; error nennt Ort und Regel",
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/Error"
+        }
+       }
+      }
+     }
+    },
+    "parameters": [
+     {
+      "name": "vendor",
+      "in": "path",
+      "required": true,
+      "description": "Kennung des Urhebers",
+      "schema": {
+       "type": "string"
+      }
+     }
+    ],
+    "requestBody": {
+     "required": true,
+     "content": {
+      "application/json": {
+       "schema": {
+        "type": "object",
+        "properties": {
+         "texts": {
+          "type": "object",
+          "description": "Je Sprache (de, en, …) die Texte. Nur genannte Felder ändern sich; \"\" löscht ein Feld, null die ganze Sprache.",
+          "additionalProperties": {
+           "oneOf": [
+            {
+             "$ref": "#/components/schemas/Text"
+            },
+            {
+             "type": "null"
+            }
+           ]
+          }
+         },
+         "links": {
+          "type": "array",
+          "items": {
+           "$ref": "#/components/schemas/Link"
+          }
+         }
+        }
+       }
+      }
+     }
+    }
+   }
+  },
+  "/vendors/{vendor}/logo": {
+   "post": {
+    "summary": "Logo hochladen",
+    "description": "",
+    "responses": {
+     "200": {
+      "description": "OK",
+      "content": {
+       "application/json": {
+        "schema": {
+         "allOf": [
+          {
+           "$ref": "#/components/schemas/Vendor"
+          },
+          {
+           "type": "object",
+           "properties": {
+            "applied": {
+             "type": "boolean"
+            }
+           }
+          }
+         ]
+        }
+       }
+      }
+     },
+     "400": {
+      "description": "Eingabe ungültig; error nennt Feld und Grenze",
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/Error"
+        }
+       }
+      }
+     },
+     "404": {
+      "description": "gibt es nicht oder gehört Ihnen nicht",
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/Error"
+        }
+       }
+      }
+     }
+    },
+    "parameters": [
+     {
+      "name": "vendor",
+      "in": "path",
+      "required": true,
+      "description": "Kennung des Urhebers",
+      "schema": {
+       "type": "string"
+      }
+     }
+    ],
+    "requestBody": {
+     "required": true,
+     "content": {
+      "multipart/form-data": {
+       "schema": {
+        "type": "object",
+        "required": [
+         "file"
+        ],
+        "properties": {
+         "file": {
+          "type": "string",
+          "format": "binary"
+         }
+        }
+       }
+      }
+     }
+    }
+   }
+  },
+  "/categories": {
+   "get": {
+    "summary": "Kategorien",
+    "description": "",
+    "responses": {
+     "200": {
+      "description": "OK",
+      "content": {
+       "application/json": {
+        "schema": {
+         "type": "object",
+         "properties": {
+          "categories": {
+           "type": "array",
+           "items": {
+            "type": "object",
+            "properties": {
+             "id": {
+              "type": "string"
+             },
+             "landscape": {
+              "type": "string"
+             },
+             "texts": {
+              "type": "object",
+              "description": "Je Sprache (de, en, …) die Texte. Nur genannte Felder ändern sich; \"\" löscht ein Feld, null die ganze Sprache.",
+              "additionalProperties": {
+               "oneOf": [
+                {
+                 "$ref": "#/components/schemas/Text"
+                },
+                {
+                 "type": "null"
+                }
+               ]
+              }
+             }
+            }
+           }
+          }
+         }
+        }
+       }
+      }
+     }
+    }
+   },
+   "post": {
+    "summary": "Kategorie anlegen",
+    "description": "Nur mit may_categorize.",
+    "responses": {
+     "201": {
+      "description": "OK",
+      "content": {
+       "application/json": {
+        "schema": {
+         "type": "object",
+         "properties": {
+          "id": {
+           "type": "string"
+          },
+          "landscape": {
+           "type": "string"
+          },
+          "texts": {
+           "type": "object",
+           "description": "Je Sprache (de, en, …) die Texte. Nur genannte Felder ändern sich; \"\" löscht ein Feld, null die ganze Sprache.",
+           "additionalProperties": {
+            "oneOf": [
+             {
+              "$ref": "#/components/schemas/Text"
+             },
+             {
+              "type": "null"
+             }
+            ]
+           }
+          }
+         }
+        }
+       }
+      }
+     },
+     "400": {
+      "description": "Eingabe ungültig; error nennt Feld und Grenze",
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/Error"
+        }
+       }
+      }
+     },
+     "403": {
+      "description": "nicht erlaubt",
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/Error"
+        }
+       }
+      }
+     },
+     "409": {
+      "description": "Widerspruch zum Stand",
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/Error"
+        }
+       }
+      }
+     }
+    },
+    "requestBody": {
+     "required": true,
+     "content": {
+      "application/json": {
+       "schema": {
+        "type": "object",
+        "required": [
+         "id",
+         "texts"
+        ],
+        "properties": {
+         "id": {
+          "type": "string"
+         },
+         "landscape": {
+          "type": "string",
+          "default": "default"
+         },
+         "texts": {
+          "type": "object",
+          "description": "Je Sprache (de, en, …) die Texte. Nur genannte Felder ändern sich; \"\" löscht ein Feld, null die ganze Sprache.",
+          "additionalProperties": {
+           "oneOf": [
+            {
+             "$ref": "#/components/schemas/Text"
+            },
+            {
+             "type": "null"
+            }
+           ]
+          }
+         }
+        }
+       }
+      }
+     }
+    }
+   }
+  }
+ }
+}

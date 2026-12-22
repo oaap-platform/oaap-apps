@@ -81,6 +81,23 @@ SCHEMA_3 = [
          findings TEXT DEFAULT '[]', detail TEXT DEFAULT '')""",
     "CREATE TABLE reviewer(id INTEGER PRIMARY KEY, principal_kind TEXT, principal TEXT)",
 ]
+# 0.6 (§16): Urheber, Einträge mit Entwurf und Fassungen.
+SCHEMA_4 = [
+    "ALTER TABLE asset ADD COLUMN vendor TEXT DEFAULT ''",
+    "ALTER TABLE asset ADD COLUMN live TEXT DEFAULT ''",
+    "ALTER TABLE asset ADD COLUMN draft TEXT DEFAULT ''",
+    "ALTER TABLE asset ADD COLUMN draft_rev INTEGER DEFAULT 0",
+    "ALTER TABLE asset ADD COLUMN draft_at REAL",
+    "ALTER TABLE asset ADD COLUMN draft_by TEXT DEFAULT ''",
+    "ALTER TABLE release ADD COLUMN doc TEXT DEFAULT ''",
+    """CREATE TABLE vendor(id TEXT PRIMARY KEY, texts TEXT DEFAULT '{}', links TEXT DEFAULT '[]',
+         logo TEXT DEFAULT '', pending TEXT DEFAULT '', may_publish INTEGER DEFAULT 0,
+         may_categorize INTEGER DEFAULT 0, created_at REAL, created_by TEXT)""",
+    """CREATE TABLE vendor_member(principal TEXT PRIMARY KEY, vendor TEXT, added_at REAL,
+         added_by TEXT)""",
+    """CREATE TABLE entry_blob(asset TEXT, sha256 TEXT, kind TEXT, media_type TEXT, size INTEGER,
+         name TEXT, at REAL, by TEXT, PRIMARY KEY(asset, sha256))""",
+]
 OAAP_LANDSCAPE = {
     "en": {"title": "OAAP",
            "description": "Open Application & Automation Platform: apps, setup templates and "
@@ -136,6 +153,10 @@ class Market:
                     con.execute(stmt)
                 self._migrate_3(con)
                 con.execute("PRAGMA user_version=3")
+            if con.execute("PRAGMA user_version").fetchone()[0] < 4:
+                for stmt in SCHEMA_4:
+                    con.execute(stmt)
+                con.execute("PRAGMA user_version=4")
             try:
                 con.execute(FTS)
             except sqlite3.OperationalError as e:
@@ -249,7 +270,89 @@ class Market:
                  ("INSERT INTO asset_fts(id, title, summary, description, tags) VALUES (?,?,?,?,?)",
                   (a["id"], self._all_text(a, "title"), self._all_text(a, "summary"),
                    self._all_text(a, "description"),
-                   " ".join(self._decode(dict(a))["tags_list"])))])
+                   " ".join(self._decode(dict(a))["tags_list"] + [self._vendor_words(a.get("vendor"))])))])
+
+    def _vendor_words(self, vid):
+        """Kennung und Name des Urhebers -- damit die Suche auch ihn findet."""
+        r = self._q("SELECT texts FROM vendor WHERE id=?", (vid,)) if vid else []
+        return " ".join([vid] + [str(t.get("title") or "") for t in _loads(r[0]["texts"], {}).values()]) if r else ""
+
+    # -- §16: was von einem Eintrag gilt ------------------------------------------
+    def show_doc(self, asset_id, doc, live, images=()):
+        """Die Spalten, die das Schaufenster liest, aus einem Stand füllen."""
+        best = resolve(doc.get("texts") or {}, "en")
+        dump = lambda k: json.dumps(doc.get(k) or [], ensure_ascii=False)          # noqa: E731
+        shots = [x["sha256"] for x in doc.get("images") or []]
+        self._x([("UPDATE asset SET title=?, summary=?, description=?, texts=?, tags=?, categories=?, "
+                  "landscapes=?, links=?, license=?, icon=?, screenshots=?, live=? WHERE id=?",
+                  (best.get("title", ""), best.get("summary", ""), best.get("description", ""),
+                   json.dumps(doc.get("texts") or {}, ensure_ascii=False), dump("tags"), dump("categories"),
+                   dump("landscapes"), dump("links"), doc.get("license") or "", doc.get("icon") or "",
+                   json.dumps(shots), live, asset_id)),
+                 ("DELETE FROM image WHERE asset=?", (asset_id,)),
+                 *[("INSERT OR REPLACE INTO image(asset, sha256, media_type, size, role, added_at, added_by) "
+                    "VALUES (?,?,?,?,?,?,?)", (asset_id, b["sha256"], b["media_type"], b["size"],
+                                               "icon" if b["sha256"] == doc.get("icon") else "screenshot",
+                                               b["at"], b["by"])) for b in images]])
+        self._reindex(self.asset(asset_id))
+
+    def materialise(self, asset_id):
+        """Die höchste geltende Fassung sichtbar machen -- oder keine."""
+        cur = self.current(asset_id, self.channels[0])
+        if not cur:
+            a = self.asset(asset_id)
+            return self.show_doc(asset_id, {"texts": _loads(a.get("draft"), {}).get("texts") or {}}, "")
+        doc = _loads(cur.get("doc"), {})
+        cats, lss = {c["id"] for c in self.categories()}, {x["id"] for x in self.landscapes()}
+        doc["categories"] = [c for c in doc.get("categories") or [] if c in cats]
+        doc["landscapes"] = [x for x in doc.get("landscapes") or [] if x in lss]
+        used = {x["sha256"] for x in doc.get("images") or []} | {doc.get("icon")}
+        blobs = [b for b in self._q("SELECT * FROM entry_blob WHERE asset=?", (asset_id,)) if b["sha256"] in used]
+        self.show_doc(asset_id, doc, cur["version"], blobs)
+
+    def set_vendor(self, asset_id, vid, by):
+        """Ein vorhandenes Asset (App, Vorlage, Datei) einem Urheber zuordnen."""
+        a = self.asset(asset_id)
+        if a["type"] == "entry":
+            raise Refused(409, "Ein Eintrag bleibt bei seinem Urheber.")
+        if vid and not self._q("SELECT 1 FROM vendor WHERE id=?", (vid,)):
+            raise Refused(400, f"Den Urheber „{vid}“ gibt es nicht.")
+        self._x([("UPDATE asset SET vendor=? WHERE id=?", (vid, asset_id))])
+        self.event("asset-vendor", asset_id, principal=by, detail=vid)
+        self._reindex(self.asset(asset_id))
+
+    def clean_value(self, k, v):
+        """Schlagworte, Kategorien, Landschaften, Links: geprüft und geordnet."""
+        if k == "links":
+            if not isinstance(v, list):
+                raise Refused(400, "links ist eine Liste von {label, url}.")
+            out = []
+            for x in v[:10]:
+                url = str((x or {}).get("url") or "").strip()
+                if not re.match(r"^https?://[^\s<>\"']+$", url):
+                    raise Refused(400, f"Ein Link braucht eine http(s)-Adresse ({url[:60]}).")
+                out.append({"label": str(x.get("label") or url)[:80], "url": url[:500]})
+            return out
+        if isinstance(v, str):
+            v = [x.strip() for x in v.split(",")]
+        if not isinstance(v, list):
+            raise Refused(400, f"{k} ist eine Liste.")
+        clean = sorted({str(x).strip().lower() for x in v if str(x).strip()})
+        if k == "landscapes":
+            known = {r["id"] for r in self.landscapes()}
+            unknown = [x for x in clean if x not in known]
+            if unknown:
+                raise Refused(400, f"Die Landschaft „{unknown[0]}“ gibt es nicht (der Betreiber legt sie an).")
+            return clean
+        bad = [x for x in clean if not SLUG_RE.match(x)]
+        if bad:
+            raise Refused(400, f"{k}: nur Kleinbuchstaben, Ziffern, Bindestrich ({bad[0]}).")
+        if k == "categories":
+            known = {r["id"] for r in self.categories()}
+            unknown = [x for x in clean if x not in known]
+            if unknown:
+                raise Refused(400, f"Die Kategorie „{unknown[0]}“ gibt es nicht (der Betreiber legt sie an).")
+        return clean[:20]
 
     def images(self, asset_id):
         return self._q("SELECT * FROM image WHERE asset=? ORDER BY added_at", (asset_id,))
@@ -426,17 +529,7 @@ class Market:
             elif k == "featured":
                 v = 1 if v in (True, 1, "1", "on", "true") else 0
             elif k == "landscapes":
-                if isinstance(v, str):
-                    v = [x.strip() for x in v.split(",")]
-                if not isinstance(v, list):
-                    raise Refused(400, "landscapes ist eine Liste.")
-                clean = sorted({str(x).strip().lower() for x in v if str(x).strip()})
-                known = {r["id"] for r in self.landscapes()}
-                unknown = [x for x in clean if x not in known]
-                if unknown:
-                    raise Refused(400, f"Die Landschaft „{unknown[0]}“ gibt es nicht "
-                                       "(der Betreiber legt sie an).")
-                v = json.dumps(clean)
+                v = json.dumps(self.clean_value(k, v))
             elif k == "visibility":
                 if not isinstance(v, dict) or v.get("mode") not in ("anyone", "signed-in", "principals"):
                     raise Refused(400, "visibility.mode ist anyone, signed-in oder principals.")
@@ -450,32 +543,8 @@ class Market:
                 for ch in v:
                     self.check_channel(ch)
                 v = json.dumps(sorted(set(v)))
-            elif k in ("tags", "categories"):
-                if isinstance(v, str):
-                    v = [x.strip() for x in v.split(",")]
-                if not isinstance(v, list):
-                    raise Refused(400, f"{k} ist eine Liste.")
-                clean = sorted({str(x).strip().lower() for x in v if str(x).strip()})
-                bad = [x for x in clean if not SLUG_RE.match(x)]
-                if bad:
-                    raise Refused(400, f"{k}: nur Kleinbuchstaben, Ziffern, Bindestrich ({bad[0]}).")
-                if k == "categories":
-                    known = {r["id"] for r in self.categories()}
-                    unknown = [x for x in clean if x not in known]
-                    if unknown:
-                        raise Refused(400, f"Die Kategorie „{unknown[0]}“ gibt es nicht "
-                                           "(der Betreiber legt sie an).")
-                v = json.dumps(clean[:20])
-            elif k == "links":
-                if not isinstance(v, list):
-                    raise Refused(400, "links ist eine Liste von {label, url}.")
-                out = []
-                for x in v[:10]:
-                    url = str((x or {}).get("url") or "").strip()
-                    if not re.match(r"^https?://[^\s<>\"']+$", url):
-                        raise Refused(400, f"Ein Link braucht eine http(s)-Adresse ({url[:60]}).")
-                    out.append({"label": str(x.get("label") or url)[:80], "url": url[:500]})
-                v = json.dumps(out)
+            elif k in ("tags", "categories", "links"):
+                v = json.dumps(self.clean_value(k, v))
             elif k in ("license", "publisher"):
                 v = str(v).strip()[:120]
             else:
@@ -570,7 +639,9 @@ class Market:
 
     def blob_unreferenced(self, sha):
         return not self._q("SELECT 1 FROM release_file WHERE sha256=? UNION ALL "
-                           "SELECT 1 FROM image WHERE sha256=?", (sha, sha))
+                           "SELECT 1 FROM image WHERE sha256=? UNION ALL "
+                           "SELECT 1 FROM entry_blob WHERE sha256=? UNION ALL "
+                           "SELECT 1 FROM vendor WHERE logo=? OR instr(pending, ?) > 0", (sha,) * 5)
 
     # -- Stufe 2: Freischalt-Anfragen ---------------------------------------------
     def request_access(self, asset_id, principal, channels, note):
@@ -673,9 +744,10 @@ class Market:
         """Ist sha ein Logo (Landschaft, Kategorie, Betreiber)? Logos sind öffentlich."""
         if not sha:
             return False
-        return bool(self._q("SELECT 1 FROM landscape WHERE logo=? UNION ALL SELECT 1 FROM category "
+        return bool(self._q("SELECT 1 FROM vendor WHERE logo=? UNION ALL "
+                            "SELECT 1 FROM landscape WHERE logo=? UNION ALL SELECT 1 FROM category "
                             "WHERE logo=? UNION ALL SELECT 1 FROM setting WHERE key='logo' AND value=?",
-                            (sha, sha, sha)))
+                            (sha,) * 4))
 
     # -- §15.8.6: Einstellungen ----------------------------------------------------
     def settings(self):
@@ -755,6 +827,8 @@ class Market:
             raise Refused(404, "Diesen offenen Fall gibt es nicht.")
         if verdict not in ("approve", "reject", "escalate"):
             raise Refused(400, "verdict ist approve, reject oder escalate.")
+        if as_ == "reviewer" and r["kind"] == "entry":
+            raise Refused(403, "Einträge gibt der Betreiber frei.")
         if as_ == "reviewer" and r["effective"] == "escalated":
             raise Refused(409, "Der Fall ist eskaliert; jetzt entscheidet ein Mensch (Betreiber).")
         if as_ == "admin" and verdict == "escalate":
@@ -770,12 +844,14 @@ class Market:
         stmts = [("UPDATE review SET state=?, decided_by=?, decided_at=?, decided_as=?, summary=?, "
                   "findings=? WHERE id=?", (state, by, time.time(), as_, (summary or "")[:2000],
                                            json.dumps(clean, ensure_ascii=False), r["id"]))]
-        if r["kind"] == "release":
+        if r["kind"] in ("release", "entry"):
             stmts.append(("UPDATE release SET review=? WHERE asset=? AND version=?",
                           ("pending" if state == "escalated" else state, r["asset"], r["version"])))
         self._x(stmts)
         self.event("review-" + verdict, r["asset"], r["version"], principal=by,
                    detail=f"#{r['id']} als {as_}")
+        if r["kind"] == "entry":
+            self.materialise(r["asset"])
         return state
 
     # -- §15.8.6: Zahlen für die Startseite -----------------------------------------

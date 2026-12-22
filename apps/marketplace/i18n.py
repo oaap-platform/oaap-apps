@@ -23,6 +23,7 @@ S = {
     "nothing": ("Nothing found.", "Nichts gefunden."),
     "no_filters": ("No filters.", "Keine Filter."),
     "f_ls": ("Landscape", "Landschaft"),
+    "f_vendor": ("Publisher", "Urheber"),
     "f_cat": ("Category", "Kategorie"),
     "f_content": ("Content", "Inhalt"),
     "f_tag": ("Tag", "Schlagwort"),
@@ -34,6 +35,7 @@ S = {
     "c_image": ("Image", "Bild"),
     "c_text": ("Text", "Text"),
     "c_archive": ("Archive", "Archiv"),
+    "c_entry": ("Entry", "Eintrag"),
     "c_file": ("File", "Datei"),
     "no_release": ("no release yet", "noch kein Release"),
     "b_free": ("free", "frei"),
@@ -55,6 +57,7 @@ S = {
                    "(„Add from clipboard“).",
                    "Scannen oder Link kopieren. Betreiber fügen ihn in ihrem Paketkatalog ein "
                    "(„Aus Zwischenablage hinzufügen“)."),
+    "share_hint_entry": ("Scan or copy the link.", "Scannen oder Link kopieren."),
     "tab_overview": ("Overview", "Übersicht"),
     "tab_versions": ("Versions", "Versionen"),
     "tab_tech": ("Technical details", "Technische Details"),

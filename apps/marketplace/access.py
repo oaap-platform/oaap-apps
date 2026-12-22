@@ -86,6 +86,8 @@ def entitled(p, asset_id, channel, entitlements, now=None):
 
 def can_see(p, asset, entitlements):
     """Gelistet, durchsuchbar, Detailseite. Sonst 404 -- nie 403."""
+    if asset.get("type") == "entry" and not asset.get("live"):
+        return False            # §16: ein Entwurf ist kein Asset -- er hat eigene Wege (entries.py)
     if is_admin(p):
         return True
     v = visibility_of(asset)

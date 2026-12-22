@@ -15,6 +15,7 @@ from urllib.parse import quote, urlencode
 
 import access
 import db
+import entries
 import i18n
 import render
 
@@ -203,6 +204,11 @@ def tx(ctx, a):
     return r
 
 
+def publisher_name(M, a, lang):
+    """Der Urheber, sonst das freie Feld „Herausgeber“."""
+    return entries.vendor_name(M, a.get("vendor"), lang) or a.get("publisher") or ""
+
+
 def label_of(ctx, row):
     r = db.resolve(row.get("texts_map") or {}, ctx.lang)
     return r.get("title") or row["id"], r.get("description") or ""
@@ -215,6 +221,8 @@ def content_of(M, a):
         return "app"
     if a["type"] == "oaap-profile":
         return "template"
+    if a["type"] == "entry":
+        return "entry"
     for r in M.releases(a["id"]):
         f = next((x for x in r["files"] if x["role"] == "primary"), None)
         if f:
@@ -271,12 +279,12 @@ def badges(ctx, v, a=None):
 
 
 # ------------------------------------------------------------------- search --
-FACETS = (("ls", "f_ls"), ("cat", "f_cat"), ("content", "f_content"), ("tag", "f_tag"),
+FACETS = (("ls", "f_ls"), ("vendor", "f_vendor"), ("cat", "f_cat"), ("content", "f_content"), ("tag", "f_tag"),
           ("channel", "f_channel"))
 
 
 def _facet_values(M, a):
-    return {"ls": set(a["landscapes_list"]), "cat": set(a["categories_list"]),
+    return {"ls": set(a["landscapes_list"]), "vendor": {a["vendor"]} if a.get("vendor") else set(), "cat": set(a["categories_list"]),
             "content": {content_of(M, a)}, "tag": set(a["tags_list"]),
             "channel": {ch for ch in M.channels if M.current(a["id"], ch)}}
 
@@ -318,7 +326,8 @@ def card(ctx, a, ents):
     v = view(ctx.M, ctx.p, a, ents)
     t = tx(ctx, a)
     ver = f'v{esc(v["latest"]["version"])}' if v["latest"] else ctx.t("no_release")
-    pub = f' · {esc(a["publisher"])}' if a.get("publisher") else ""
+    pub = publisher_name(ctx.M, a, ctx.lang)
+    pub = f" · {esc(pub)}" if pub else ""
     return (f'<a class="card tilecard" href="{ctx.base}/assets/{quote(a["id"])}">'
             f'{icon_html(a, ctx.base, title=t["title"])}'
             f'<span><h2 style="margin:0 0 .2rem">{esc(t["title"])}</h2>'
@@ -342,6 +351,8 @@ def facet_label(ctx, key, val, ls_map, cat_map):
         return label_of(ctx, cat_map[val])[0]
     if key == "content":
         return ctx.t("c_" + val)
+    if key == "vendor":
+        return entries.vendor_name(ctx.M, val, ctx.lang) or val
     return val
 
 
@@ -384,6 +395,15 @@ def render_list(ctx, q, chosen):
         head = (f'<div class=card style="display:flex;gap:1rem;align-items:center">'
                 f'{ls_logo(ls_map[chosen["ls"]], title)}<div><h1 style="margin:0">{esc(title)}</h1>'
                 f'<p class=muted style="margin:.2rem 0 0">{esc(desc)}</p></div></div>')
+    v = entries.vendor(M, chosen["vendor"]) if chosen.get("vendor") else None
+    if v:
+        title, _d = label_of(ctx, v)
+        r = db.resolve(v["texts_map"], ctx.lang)
+        links = " · ".join(f'<a href="{esc(x["url"], quote=True)}" rel="noopener noreferrer" target=_blank>'
+                           f'{esc(x["label"])}</a>' for x in v["links_list"])
+        head += (f'<div class=card style="display:flex;gap:1rem;align-items:center">{ls_logo(v, title)}<div>'
+                 f'<h1 style="margin:0">{esc(title)}</h1><p class=muted style="margin:.2rem 0 0">'
+                 f'{esc(r.get("summary") or "")}</p><p class=small style="margin:.2rem 0 0">{links}</p></div></div>')
     body = (search_form(ctx, q, dict(chosen, all="1")) + head +
             f'<div class=layout><aside class="card facet">{"".join(side) or "<p class=muted>" + ctx.t("no_filters") + "</p>"}</aside>'
             f'<section><p class="muted small" style="margin-top:0">{count}</p>'
@@ -465,13 +485,13 @@ def qr_svg(url):
     return segno.make(url, error="m").svg_inline(scale=4, border=2, dark="#000", light="#fff")
 
 
-def share_box(ctx, link):
+def share_box(ctx, link, hint="share_hint"):
     return (f'<details class=share><summary class="btn quiet" style="width:100%;text-align:center">'
             f'{ctx.t("share")}</summary><div class=sharebox>{qr_svg(link)}'
             f'<div class=copyrow><input type=text readonly value="{esc(link)}" aria-label="Link">'
             f'<button type=button class=quiet data-copy="{esc(link)}" data-done="{ctx.t("copied")}">'
             f'{ctx.t("copy_link")}</button></div>'
-            f'<p class="muted small" style="margin:.5rem 0 0">{ctx.t("share_hint")}</p></div></details>')
+            f'<p class="muted small" style="margin:.5rem 0 0">{ctx.t(hint)}</p></div></details>')
 
 
 def _linkify(text):
@@ -487,7 +507,16 @@ def render_detail(ctx, a, ents, msg="", ok=True):
     dl = "/d/" if p["anon"] else "/my/d/"
     canonical = f"{ctx.origin}/assets/{quote(a['id'])}"   # ctx.origin achtet auf MARKET_PUBLIC_URL
     actions = []
+    entry_doc = entries.live_doc(M, a)
+    is_entry = entry_doc is not None
     for ch, x in v["per"].items():
+        if is_entry:
+            for f in entry_doc["files"] if x["obtainable"] else []:
+                label = db.resolve({k: {"title": t_} for k, t_ in f["label"].items()}, ctx.lang).get("title")
+                cls = "btn big" if not actions else "btn quiet"
+                actions.append(f'<a class="{cls}" href="{dl}{f["sha256"]}">{ctx.t("download")} · '
+                               f'{esc(label or f["name"])}</a>')
+            continue
         if x["obtainable"]:
             f = next((f for f in x["release"]["files"] if f["role"] == "primary"), None)
             if f:
@@ -530,14 +559,17 @@ def render_detail(ctx, a, ents, msg="", ok=True):
                        f'<button>{ctx.t("req_send")}</button></form></div>')
             if not actions:
                 actions.append(f'<a class="btn big" href="#request">{ctx.t("request")}</a>')
-    actions.append(share_box(ctx, canonical))
+    actions.append(share_box(ctx, canonical, "share_hint_entry" if is_entry else "share_hint"))
     ls_map = {r["id"]: r for r in M.landscapes()}
     cat_map = {r["id"]: r for r in M.categories()}
     chips = "".join(f'<a class=badge href="{base}/?{urlencode({"ls": x, "all": "1"})}">'
                     f'{esc(label_of(ctx, ls_map[x])[0])}</a>' for x in a["landscapes_list"] if x in ls_map)
     chips += "".join(f'<a class="badge ct" href="{base}/?{urlencode({"cat": x, "all": "1"})}">'
                      f'{esc(label_of(ctx, cat_map[x])[0])}</a>' for x in a["categories_list"] if x in cat_map)
-    pub = f'<span class=muted>{esc(a["publisher"])}</span>' if a.get("publisher") else ""
+    pub_name = publisher_name(M, a, ctx.lang)
+    pub = f'<span class=muted>{esc(pub_name)}</span>' if pub_name else ""
+    if pub and a.get("vendor"):
+        pub = f'<a class=muted href="{base}/?{urlencode({"vendor": a["vendor"], "all": "1"})}">{esc(pub_name)}</a>'
     fallback = ""
     if t.get("_lang") and t["_lang"] != ctx.lang and a.get("texts_map"):
         fallback = (f'<p class="muted small" style="margin:.2rem 0">'
@@ -545,7 +577,10 @@ def render_detail(ctx, a, ents, msg="", ok=True):
     pend = pending_of(M, p, a)
     pend_note = "".join(f'<div class=card><p class="small err" style="margin:0">'
                         f'{ctx.t("in_review", v=esc(r["version"]))}</p></div>' for r in pend[:2])
-    shots = "".join(f'<img src="{base}/img/{s}" alt="Screenshot" loading=lazy>' for s in a["screenshots_list"])
+    caps = {x["sha256"]: db.resolve({k: {"title": c} for k, c in x["caption"].items()}, ctx.lang).get("title")
+            for x in (entry_doc or {}).get("images", [])}
+    shots = "".join(f'<img src="{base}/img/{s}" alt="{esc(caps.get(s) or "Screenshot", quote=True)}" '
+                    f'title="{esc(caps.get(s) or "", quote=True)}" loading=lazy>' for s in a["screenshots_list"])
     note = (f'<div class=card><p class="{"ok" if ok else "err"}" style="margin:0">{esc(msg)}</p></div>'
             if msg else "")
     head = (f'<div class="card objhead">{icon_html(a, base, big=True, title=t["title"])}'
@@ -595,8 +630,8 @@ def render_detail(ctx, a, ents, msg="", ok=True):
     # Technische Details
     facts = [(ctx.t("id"), f"<code>{esc(a['id'])}</code>"), (ctx.t("type"), f"<code>{esc(a['type'])}</code>"),
              (ctx.t("f_content"), ctx.t("c_" + content_of(M, a)))]
-    if a.get("publisher"):
-        facts.append((ctx.t("publisher"), esc(a["publisher"])))
+    if pub_name:
+        facts.append((ctx.t("publisher"), esc(pub_name)))
     if a.get("license"):
         facts.append((ctx.t("license"), esc(a["license"])))
     for ch, x in v["per"].items():
@@ -608,7 +643,8 @@ def render_detail(ctx, a, ents, msg="", ok=True):
                           f'<span class="muted small">SHA-256</span> <code>{f["sha256"]}</code>'))
             if x["obtainable"] and a["type"] in ("oaap-profile", "file"):
                 facts.append((ctx.t("dl_link"), f'<code>{esc(ctx.origin + "/d/" + f["sha256"]) if ch in access.free_channels(a) else esc(ctx.origin + dl + f["sha256"])}</code>'))
-    facts.append((ctx.t("share_link"), f"<code>{esc(canonical)}</code>"))
+    if not is_entry:
+        facts.append((ctx.t("share_link"), f"<code>{esc(canonical)}</code>"))
     tech = (f'<section id=tech class=card><h2>{ctx.t("tab_tech")}</h2><dl class=facts>'
             + "".join(f"<dt>{k}</dt><dd>{val}</dd>" for k, val in facts) + "</dl></section>")
     anchors = (f'<nav class=anchors><a href="#overview">{ctx.t("tab_overview")}</a>'

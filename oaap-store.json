@@ -700,7 +700,7 @@
       "id": "marketplace",
       "name": "Marktplatz",
       "type": "native",
-      "version": "0.5.2",
+      "version": "0.6.0",
       "released": "2026-11-22",
       "package": {
         "git": "https://github.com/oaap-platform/oaap-apps",

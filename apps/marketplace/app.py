@@ -34,6 +34,8 @@ import access
 import admin_views
 import blobs
 import db
+import entries
+import entries_api
 import i18n
 import images
 import mcpdoor
@@ -43,7 +45,7 @@ import secretguard
 import views
 import zipinfo
 
-VERSION = "0.5.2"
+VERSION = "0.6.0"
 PORT = 8000
 DATA_DIR = os.environ.get("MARKET_DATA_DIR", "/data")
 APP_NAME = "Marktplatz"          # RFC-0118 §3: derselbe Name wie im Manifest
@@ -71,6 +73,8 @@ except ValueError:
 DEFAULT_LANG = (os.environ.get("MARKET_DEFAULT_LANG") or "en").strip().lower()[:2] or "en"
 MAX_FORM = 64 * 1024
 PUBLIC_PREFIXES = ("/assets", "/d/", "/img/", "/logo/", "/api/public/", "/static/")
+# Die Lese-API kennt keine Identität: jede Webseite darf sie aus dem Browser lesen.
+CORS = {"Access-Control-Allow-Origin": "*"}
 SAFE_INLINE = {"application/pdf", "image/png", "image/jpeg", "text/plain"}
 
 M = None          # db.Market
@@ -88,13 +92,59 @@ def leak(e):
     return db.Refused(422, str(e))
 
 
+def check_file(up):
+    """Eine Datei annehmen dürfen: Endung, Größe, Sperre -> (Name, Medientyp)."""
+    name = os.path.basename((up.get("filename") or "file").replace("\\", "/"))[:120]
+    ext = name.rsplit(".", 1)[-1].lower() if "." in name else ""
+    if ext not in EXTENSIONS:
+        raise db.Refused(400, f"Die Endung „.{ext}“ ist für Dateien nicht erlaubt.")
+    if os.path.getsize(up["path"]) > MAX_BYTES:
+        raise db.Refused(413, f"Größer als {MAX_MB} MB.")
+    try:
+        secretguard.check_name(name)
+        if ext == "zip":
+            try:
+                secretguard.scan_zip(up["path"])
+            except Exception as e:          # noqa: BLE001 -- kein ZIP: Name reicht
+                if isinstance(e, secretguard.Leak):
+                    raise
+        elif ext in TEXT_EXT:
+            with open(up["path"], "rb") as f:
+                data = f.read(MAX_BYTES)
+            if ext == "json":
+                secretguard.scan_json_bytes(data, f"Datei „{name}“")
+            else:
+                secretguard.scan_text(data.decode("utf-8", "replace"), f"Datei „{name}“")
+    except secretguard.Leak as e:
+        raise leak(e)
+    return name, {"pdf": "application/pdf", "png": "image/png", "jpg": "image/jpeg",
+                  "txt": "text/plain", "md": "text/plain",
+                  "json": "application/json"}.get(ext, "application/octet-stream")
+
+
+def paging(q):
+    """limit und offset aus der Adresse: 1 bis 200, sonst 400."""
+    try:
+        lim, off = int(q.get("limit") or 100), int(q.get("offset") or 0)
+    except ValueError:
+        lim = off = -1
+    if not 1 <= lim <= 200 or off < 0:
+        raise db.Refused(400, "limit ist 1 bis 200, offset ab 0.")
+    return lim, off
+
+
+def public_pages():
+    """§16: zeigt der Marktplatz seine Seiten ohne Anmeldung? (Einstellungen)"""
+    return M.settings().get("public_pages") != "off"
+
+
 # ---------------------------------------------------------------- views -----
 def visible_assets(p, q="", chosen=None):
     """Filtern VOR dem Zählen und Ordnen (§5) -- dieselbe Suche wie die Seite."""
     return views.search(M, p, q, chosen)[0]
 
 
-def asset_view(p, a, ents, detail=False, lang=None):
+def asset_view(p, a, ents, detail=False, lang=None, origin=""):
     st = access.state(p, a, ents, M.channels)
     per = {}
     for ch in M.channels:
@@ -109,9 +159,26 @@ def asset_view(p, a, ents, detail=False, lang=None):
          "tags": a.get("tags_list", []), "categories": a.get("categories_list", []),
          "landscapes": a.get("landscapes_list", []), "featured": bool(a.get("featured")),
          "content": views.content_of(M, a),
-         "publisher": a.get("publisher") or "", "license": a.get("license") or "",
+         "publisher": views.publisher_name(M, a, lang or DEFAULT_LANG), "vendor": a.get("vendor") or "",
+         "languages": sorted(a.get("texts_map") or {}), "license": a.get("license") or "",
          "links": a.get("links_list", []), "icon": a.get("icon") or "",
          "screenshots": a.get("screenshots_list", [])}
+    way = origin + ("" if p["anon"] else "/my")
+    v["icon_url"] = f"{way}/img/{v['icon']}" if v["icon"] else None
+    live = entries.live_doc(M, a) or {}
+    caps = {x["sha256"]: x["caption"] for x in live.get("images", [])}
+    v["images"] = [{"url": f"{way}/img/{s}", "caption": caps.get(s, {})} for s in v["screenshots"]]
+    latest = next((M.current(a["id"], ch) for ch in M.channels if ch in per), None)
+    v["version"] = latest["version"] if latest else None
+    v["updated"] = _date(latest["created_at"]) if latest else None
+    if a["type"] == "entry":
+        labels = {x["sha256"]: x["label"] for x in live.get("files", [])}
+        rel = M.release(a["id"], a["live"]) if a.get("live") else None
+        v["files"] = [{"url": f"{way}/d/{x['sha256']}", "name": x["name"], "size": x["size"],
+                       "sha256": x["sha256"], "label": labels.get(x["sha256"], {})}
+                      for x in sorted(rel["files"] if rel else [], key=lambda x: list(labels).index(x["sha256"])
+                                      if x["sha256"] in labels else 99)
+                      ] if any(x["obtainable"] for x in per.values()) else []
     if detail:
         v["description"] = t.get("description") or ""
         v["texts"] = a.get("texts_map") or {}
@@ -175,6 +242,10 @@ def feed_doc(p, channel):
             "apps": apps, "withdrawn": withdrawn}
 
 
+def newest(a):
+    return max([r["created_at"] or 0 for r in (M.current(a["id"], ch) for ch in M.channels) if r], default=0)
+
+
 def _date(ts):
     import datetime
     return datetime.datetime.fromtimestamp(float(ts or 0), datetime.timezone.utc).strftime("%Y-%m-%d")
@@ -199,6 +270,8 @@ def review_case_doc(r, base_url):
         if rel:
             doc["notes"] = rel.get("notes") or ""
             doc["notes_i18n"] = rel["notes_map"]
+            if r["kind"] == "entry":
+                doc["entry"] = entries.full(db._loads(rel.get("doc"), {}))
             doc["files"] = [{"name": f["name"], "size": f["size"], "sha256": f["sha256"],
                              "media_type": f.get("media_type") or "",
                              "url": f"{base_url}/api/v1/reviews/{r['id']}/blob/{f['sha256']}"}
@@ -234,7 +307,13 @@ class Handler(BaseHTTPRequestHandler):
 
     def json(self, status, doc, extra=None):
         self.send(status, json.dumps(doc, ensure_ascii=False, indent=1),
-                  "application/json; charset=utf-8", extra)
+                  "application/json; charset=utf-8",
+                  dict(CORS, **(extra or {})) if self.path.startswith("/api/public/") else extra)
+
+    def entries_api(self):
+        return entries_api.Api(self, M, B, {"leak": leak, "check_file": check_file, "paging": paging,
+                                            "date": _date, "lang": DEFAULT_LANG, "max_bytes": MAX_BYTES,
+                                            "extensions": EXTENSIONS})
 
     def redirect(self, where, msg):
         sep = "&" if "?" in where else "?"
@@ -338,8 +417,18 @@ class Handler(BaseHTTPRequestHandler):
             return self.send(200, views.JS, "text/javascript; charset=utf-8")
         if path == "/mcp":
             return DOOR.serve(self)
+        if path in ("/api/public/v1/openapi.json", "/api/v1/openapi.json"):
+            name = "openapi.json" if "/public/" in path else "pflege-openapi.json"
+            with open(os.path.join(os.path.dirname(os.path.abspath(__file__)), "api", name), "rb") as f:
+                return self.send(200, f.read(), "application/json; charset=utf-8", CORS)
         p = self.who(path)
         try:
+            if (path == "/" or path.startswith("/assets/")) and not public_pages():
+                # Die Seiten gibt es dann nur angemeldet; Lese-API, Bilder und Dateien bleiben.
+                return self.send(303, "", extra={"Location": "/my" + path + (f"?{u.query}" if u.query else "")})
+            if path.startswith("/api/v1/") and not p["anon"] and self.entries_api().serve(
+                    p, "GET", path[len("/api/v1/"):].strip("/").split("/")):
+                return None
             chosen = {k: one(k)[:40] for k, _l in views.FACETS}
             if path in ("/", "/my", "/my/"):
                 base = "" if path == "/" else "/my"
@@ -379,8 +468,25 @@ class Handler(BaseHTTPRequestHandler):
                 return self.admin_page(p, path, u.query, one)
             lang = one("lang") if db.LANG_RE.match(one("lang")) else DEFAULT_LANG
             if path in ("/api/public/v1/assets", "/api/v1/assets"):
-                items = [asset_view(p, a, e, lang=lang) for a, e in visible_assets(p, one("q")[:80], chosen)]
-                return self.json(200, {"count": len(items), "assets": items})
+                hits, facets = views.search(M, p, one("q")[:80], chosen)
+                if one("sort", "relevance") == "new":
+                    hits.sort(key=lambda x: -newest(x[0]))
+                elif one("sort") == "title":
+                    hits.sort(key=lambda x: (db.resolve(x[0]["texts_map"], lang).get("title") or x[0]["id"]).lower())
+                elif one("sort", "relevance") != "relevance":
+                    raise db.Refused(400, "sort ist relevance, new oder title.")
+                lim, off = paging({"limit": one("limit"), "offset": one("offset")})
+                items = [asset_view(p, a, e, lang=lang, origin=self.origin()) for a, e in hits[off:off + lim]]
+                doc = {"count": len(items), "total": len(hits), "limit": lim, "offset": off, "assets": items}
+                if one("facets") == "1":
+                    doc["facets"] = {k: [{"id": v, "count": n} for v, n in vals] for k, vals in facets.items()}
+                return self.json(200, doc)
+            if path == "/api/public/v1/vendors" or path.startswith("/api/public/v1/vendors/"):
+                api, key = self.entries_api(), unquote(path[len("/api/public/v1/vendors"):]).strip("/")
+                if not key:
+                    return self.json(200, {"vendors": [api.vendor_view(v, False) for v in entries.vendors(M)]})
+                v = entries.vendor(M, key)
+                return self.json(200, api.vendor_view(v, False)) if v else self.not_found(api=True)
             if path in ("/api/public/v1/taxonomy", "/api/v1/taxonomy"):
                 return self.json(200, {
                     "landscapes": [{"id": x["id"], "texts": x["texts_map"], "fixed": bool(x["fixed"])}
@@ -394,7 +500,7 @@ class Handler(BaseHTTPRequestHandler):
                     ents = M.entitlements(aid) if a else []
                     if not a or not access.can_see(p, a, ents):
                         return self.not_found(api=True)
-                    return self.json(200, asset_view(p, a, ents, detail=True, lang=lang))
+                    return self.json(200, asset_view(p, a, ents, detail=True, lang=lang, origin=self.origin()))
             if path == "/api/v1/reviews":
                 return self.reviews_list(p, one("state", "open"))
             if path.startswith("/api/v1/reviews/"):
@@ -454,6 +560,11 @@ class Handler(BaseHTTPRequestHandler):
             if not row:
                 return self.not_found()
             return self.send(200, admin_views.render_taxon(c, head[:-1] if head == "landscapes" else "category", row))
+        if head == "vendors":
+            v = entries.vendor(M, key) if key else None
+            if key and not v:
+                return self.not_found()
+            return self.send(200, admin_views.render_vendor(c, v) if key else admin_views.render_vendors(c))
         if head == "settings" and not key:
             return self.send(200, admin_views.render_settings(c))
         return self.not_found()
@@ -602,6 +713,9 @@ class Handler(BaseHTTPRequestHandler):
                 return self.publish(p)
             if path.startswith("/api/v1/reviews/") and method == "POST":
                 return self.review_post(p, path[len("/api/v1/reviews/"):].strip("/"))
+            if path.startswith("/api/v1/") and self.entries_api().serve(
+                    p, method, path[len("/api/v1/"):].strip("/").split("/")):
+                return None
             if path.startswith("/api/v1/assets/"):
                 return self.asset_write(p, method, path[len("/api/v1/assets/"):].strip("/").split("/"))
             if path.startswith("/my/assets/") and path.endswith("/request") and method == "POST":
@@ -614,7 +728,10 @@ class Handler(BaseHTTPRequestHandler):
                 return self.admin_form(p, path)
         except db.Refused as e:
             back = None
-            if path.startswith("/admin/assets/"):
+            if path.startswith("/admin/vendor"):
+                vid = path[len("/admin/vendors/"):].split("/")[0] if path.startswith("/admin/vendors/") else ""
+                back = "/admin/vendors" + (f"/{vid}" if vid else "")
+            elif path.startswith("/admin/assets/"):
                 back = f"/admin/assets/{path[len('/admin/assets/'):].split('/')[0]}"
             elif path.startswith(("/admin/landscape", "/admin/category")):
                 back = "/admin/taxonomy"
@@ -702,29 +819,8 @@ class Handler(BaseHTTPRequestHandler):
                         raise db.Refused(400, "asset fehlt oder ist keine gültige Kennung.")
                     if not db.VERSION_RE.match(version):
                         raise db.Refused(400, "version fehlt oder ist keine Version wie 1.2.3.")
-                    ext = name.rsplit(".", 1)[-1].lower() if "." in name else ""
-                    if ext not in EXTENSIONS:
-                        raise db.Refused(400, f"Die Endung „.{ext}“ ist für Dateien nicht erlaubt.")
-                    if os.path.getsize(up["path"]) > MAX_BYTES:
-                        raise db.Refused(413, f"Größer als {MAX_MB} MB.")
-                    secretguard.check_name(name)
-                    if ext == "zip":
-                        try:
-                            secretguard.scan_zip(up["path"])
-                        except Exception as e:          # noqa: BLE001 -- kein ZIP: Name reicht
-                            if isinstance(e, secretguard.Leak):
-                                raise
-                    elif ext in TEXT_EXT:
-                        with open(up["path"], "rb") as f:
-                            data = f.read(MAX_BYTES)
-                        if ext == "json":
-                            secretguard.scan_json_bytes(data, f"Datei „{name}“")
-                        else:
-                            secretguard.scan_text(data.decode("utf-8", "replace"), f"Datei „{name}“")
+                    name, media = check_file(up)
                     title, summary, desc = (fields.get("title") or aid)[:120], "", ""
-                    media = {"pdf": "application/pdf", "png": "image/png", "jpg": "image/jpeg",
-                             "txt": "text/plain", "md": "text/plain",
-                             "json": "application/json"}.get(ext, "application/octet-stream")
                 secretguard.scan_value([title, summary, desc], "Texte aus dem Paket")
             except secretguard.Leak as e:
                 raise leak(e)
@@ -817,6 +913,8 @@ class Handler(BaseHTTPRequestHandler):
         a = M.asset(aid)
         if not a or not access.can_see(p, a, M.entitlements(aid)):
             return self.not_found(api=True)
+        if a["type"] == "entry":
+            raise db.Refused(409, f"„{aid}“ ist ein Eintrag; er wird unter /api/v1/entries/{aid} gepflegt.")
         pubs = M.publishers()
         if len(parts) >= 2 and parts[1] == "images":
             if not access.can_publish(p, aid, None, pubs):
@@ -927,7 +1025,49 @@ class Handler(BaseHTTPRequestHandler):
         return self.redirect(_back(form, "/my/manage", ("/my/manage",)), msg)
 
     # -- Verwaltung ----------------------------------------------------------------------
+    def vendor_form(self, p, path):
+        """Urheber anlegen, Rechte, Benutzer, Freigabe des Profils (nur der Betreiber)."""
+        parts = [unquote(x) for x in path[len("/admin/vendors"):].strip("/").split("/") if x]
+        form = self.form(512 * 1024)
+        texts = {}
+        for code in ("en", "de"):
+            f = {k: form[f"{k}_{code}"] for k in ("title", "summary", "description") if f"{k}_{code}" in form}
+            if f:
+                texts[code] = f
+        try:
+            secretguard.scan_value(texts, "Urheber")
+        except secretguard.Leak as e:
+            raise leak(e)
+        if not parts:
+            vid = form.get("id", "").strip().lower()
+            entries.add_vendor(M, vid, texts, p["user"])
+            return self.redirect(f"/admin/vendors/{quote(vid)}", "Angelegt. Jetzt fehlt der Benutzer, der pflegt.")
+        vid, act = parts[0], (parts[1] if len(parts) == 2 else "")
+        if not entries.vendor(M, vid):
+            return self.not_found()
+        back, msg = f"/admin/vendors/{quote(vid)}", "Gespeichert."
+        if act == "rights":
+            entries.set_vendor_rights(M, vid, form.get("may_publish"), form.get("may_categorize"), p["user"])
+        elif act == "texts":
+            entries.save_profile(M, vid, {"texts": texts}, p["user"], True)
+        elif act == "member":
+            entries.add_member(M, vid, form.get("name"), p["user"])
+        elif act == "member-remove":
+            entries.remove_member(M, vid, form.get("name"), p["user"])
+            msg = "Entfernt."
+        elif act == "profile":
+            entries.decide_profile(M, vid, form.get("do") == "accept", p["user"])
+            msg = "Übernommen." if form.get("do") == "accept" else "Verworfen."
+        elif act == "remove":
+            entries.delete_vendor(M, vid, p["user"])
+            back, msg = "/admin/vendors", "Gelöscht."
+        else:
+            return self.not_found()
+        return self.redirect(back, msg)
+
     def admin_form(self, p, path):
+        if path == "/admin/vendors" or path.startswith("/admin/vendors/"):
+            return self.vendor_form(p, path)
         if path.startswith("/admin/assets/"):
             return self.admin_asset(p, path)
         for table in ("landscape", "category"):
@@ -987,6 +1127,8 @@ class Handler(BaseHTTPRequestHandler):
             M.delete_category(form.get("id", ""), p["user"])
             msg, back = "Gelöscht.", "/admin/taxonomy"
         elif path == "/admin/settings":
+            if form.get("public_pages_shown"):          # nur, wenn das Formular den Haken auch gezeigt hat
+                M.set_setting("public_pages", "on" if form.get("public_pages") else "off", p["user"])
             if form.get("accent_reset"):
                 M.set_setting("accent", "", p["user"])
             elif views.HEX_RE.match(form.get("accent", "")):
@@ -1015,9 +1157,12 @@ class Handler(BaseHTTPRequestHandler):
     def admin_asset(self, p, path):
         parts = path[len("/admin/assets/"):].split("/")
         aid, action = unquote(parts[0]), (parts[1] if len(parts) > 1 else "")
-        if not M.asset(aid):
+        a = M.asset(aid)
+        if not a:
             return self.not_found()
         lang, tab = "en", "texte"
+        if a["type"] == "entry" and action not in ("withdraw", "featured"):
+            raise db.Refused(409, "Ein Eintrag wird von seinem Urheber gepflegt.")
         if action == "image":
             self.take_image(p, aid)
             msg, tab = "Bild aufgenommen.", "bilder"
@@ -1043,10 +1188,18 @@ class Handler(BaseHTTPRequestHandler):
                                          "publisher": first.get("publisher", ""),
                                          "license": first.get("license", ""),
                                          "links": links}, p["user"])
+                    if "vendor" in first and first["vendor"] != (a.get("vendor") or ""):
+                        M.set_vendor(aid, first["vendor"], p["user"])
                     msg, tab = "Gespeichert.", "merkmale"
                 elif action == "image-remove":
                     self.drop_image(p, aid, first.get("sha", ""))
                     msg, tab = "Bild entfernt.", "bilder"
+                elif action == "withdraw" and a["type"] == "entry":
+                    entries.withdraw(M, aid, first.get("version") or None, first.get("reason", ""), p["user"])
+                    msg, tab = "Zurückgezogen.", "fassungen"
+                elif action == "featured" and a["type"] == "entry":
+                    M.update_asset(aid, {"featured": bool(first.get("featured"))}, p["user"])
+                    msg, tab = "Gespeichert.", "zugang"
                 else:
                     return self.not_found()
             except secretguard.Leak as e:
