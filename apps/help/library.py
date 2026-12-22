@@ -13,6 +13,7 @@ import datetime
 import json
 import os
 import threading
+import time
 from concurrent.futures import ThreadPoolExecutor
 from urllib.parse import quote
 
@@ -21,6 +22,7 @@ import guide_requests
 import index as ix
 import source_list as sl
 import sources as src
+import written
 
 ARCHIVE_SOURCE = "oaap-docs"
 # Die Doku im Paket (RFC-0078 §3 `seed`): antwortet, bis der erste Abruf
@@ -67,6 +69,7 @@ class Library:
         self.list = sl.SourceList(data_dir, lambda: self.env)
         self.requests = guide_requests.Requests(data_dir, env)
         self.link_prefix = ""
+        self._touch = {"dirty": False, "running": False, "lock": threading.Lock()}
 
     @property
     def public(self):
@@ -190,7 +193,7 @@ class Library:
 
     def _git(self, entry):
         """Eine Git-Quelle aus ihrem zuletzt angenommenen Archiv (RFC-0156 §4)."""
-        g, d = entry["git"], entry["defaults"]
+        g = entry["git"]
         path = src.git_archive(self.data_dir, entry["id"])
         try:
             with open(path, "rb") as f:
@@ -201,6 +204,19 @@ class Library:
         except src.Refused as e:         # der Ordner wurde seit dem Abruf geändert
             return [], [], None, {"note": str(e)}
         raw = src.read_files(data, {"help.yaml"}, g["folder"], src.MAX_DOC).get("help.yaml")
+        return self._tree(entry, files, raw, lambda wanted: self._archive_files(path, wanted, g["folder"]))
+
+    def _written(self, entry):
+        """Eine geschriebene Quelle aus ihrem jetzigen Stand (RFC-0156 §5)."""
+        store = written.Store(self.data_dir, entry["id"])
+        pages = store.current()["pages"]
+        got = store.files({p for p in pages if p.endswith(".md") or p == "help.yaml"})
+        raw = got.pop("help.yaml", None)
+        return self._tree(entry, [(p, t.decode("utf-8")) for p, t in sorted(got.items())], raw, store.files)
+
+    def _tree(self, entry, files, raw, reader):
+        """Ein Ordner mit Markdown und vielleicht `help.yaml`, egal woher."""
+        d = entry["defaults"]
         meta, note = sl.help_yaml(raw.decode("utf-8", "replace"), ix.KINDS) if raw else ({"kinds": {}}, "")
         audience = meta.get("audience") or sl.default_audience(entry)
         lang = meta.get("lang") or d["lang"]
@@ -213,7 +229,7 @@ class Library:
                      "color": meta.get("color") or "", "lang": lang, "version": "", "channel": "",
                      "entry": (ix.front_matter(texts[first])[0].get("id") or first[:-3]) if first else "",
                      "app": ""}]
-        return docs, products, lambda wanted: self._archive_files(path, wanted, g["folder"]), {"note": note}
+        return docs, products, reader, {"note": note}
 
     def _documents(self, entries=None):
         """(Dokumente, Hilfsprodukte, {Quelle: Bildleser}, {Quelle: Zustand}) aller
@@ -221,15 +237,16 @@ class Library:
         Quellenliste (RFC-0156 §3), nie aus dem Inhalt."""
         docs, products, files, states = [], [], {}, {}
         taken = set(sl.FIXED_PRODUCTS)
-        readers = {"platform": self._platform, "apps": self._apps, "notes": self._notes, "git": self._git}
+        readers = {"platform": self._platform, "apps": self._apps, "notes": self._notes, "git": self._git,
+                   "written": self._written}
         # Feste Quellen zuerst: ein Hilfsprodukt gehört der App, die es mitbringt.
-        entries = sorted(self.list.all() if entries is None else entries, key=lambda e: e["kind"] == "git")
+        entries = sorted(self.list.all() if entries is None else entries, key=lambda e: e["kind"] in sl.OWN)
         for e in entries:
             sid = e["id"]
             if not e["enabled"]:
                 continue
             found, prods, reader, states[sid] = readers[e["kind"]](e)
-            if e["kind"] == "git" and prods and prods[0]["product"] in taken:
+            if e["kind"] in sl.OWN and prods and prods[0]["product"] in taken:
                 other = f"{prods[0]['product']}-{sid}"
                 states[sid]["note"] = (f"Das Hilfsprodukt {prods[0]['product']} bringt schon eine App mit; "
                                        f"diese Quelle heißt hier {other}.")
@@ -383,6 +400,38 @@ class Library:
             self._after_build(st, self._build())
             self._write_state(st)
 
+    def touch(self):
+        """Neu bauen, bald und im Hintergrund: wer fünfzig Seiten nacheinander
+        schreibt, wartet nicht fünfzigmal auf den ganzen Index."""
+        t = self._touch
+        with t["lock"]:
+            t["dirty"] = True
+            if t["running"]:
+                return
+            t["running"] = True
+        threading.Thread(target=self._settle, daemon=True).start()
+
+    def _settle(self):
+        t, tries = self._touch, 0
+        while True:
+            with t["lock"]:
+                if not t["dirty"]:
+                    t["running"] = False
+                    return
+            time.sleep(0.5)
+            with t["lock"]:
+                t["dirty"] = False
+            try:
+                self.rebuild()
+                tries = 0
+            except Exception as e:              # noqa: BLE001
+                tries += 1
+                print(f"Index nicht gebaut: {e}", flush=True)
+                if tries < 5:
+                    time.sleep(2 * tries)
+                    with t["lock"]:
+                        t["dirty"] = True
+
     # --- Quellenliste (RFC-0156 §2) -----------------------------------------
     def newly_public(self, entry):
         """[(Schlüssel, Titel)] der Dokumente, die mit dieser Änderung OHNE
@@ -400,13 +449,14 @@ class Library:
         return entry
 
     def remove_source(self, sid):
-        """Nimmt eine Git-Quelle heraus: Liste, Index, geholter Stand."""
+        """Nimmt eine eigene Quelle heraus: Liste, Index, geholter Stand oder Ablage."""
         self.list.remove(sid)
         with self.lock:
             try:
                 os.remove(src.git_archive(self.data_dir, sid))
             except FileNotFoundError:
                 pass
+            written.Store(self.data_dir, sid).forget()
             st = self.state()
             (st.get("git") or {}).pop(sid, None)
             self._write_state(st)

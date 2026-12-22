@@ -1,7 +1,8 @@
 """Die Quellenliste von help (RFC-0156 §2, §3): was es gibt und wer es sieht.
 
 Drei Quellen sind fest: die Plattform-Doku (`oaap-docs`), die Doku der Apps
-(`apps`) und eigene Notizen (`local`). Dazu bis zu 20 Git-Repositories. Die
+(`apps`) und eigene Notizen (`local`). Dazu bis zu 20 Git-Repositories und bis
+zu 10 geschriebene Quellen (§5: REST oder ZIP). Die
 Liste steht in /data/sources.json und wird auf der Verwaltungsseite gepflegt.
 
 Eine feste Quelle steht erst in der Datei, wenn jemand sie dort gespeichert
@@ -23,7 +24,7 @@ PLATFORM, APPS, NOTES = "oaap-docs", "apps", "local"
 FIXED = (PLATFORM, APPS, NOTES)
 # Hilfsprodukte, die den festen Quellen gehören (library.OAAP_PRODUCTS).
 FIXED_PRODUCTS = ("oaap", "oaap-cli", "notizen")
-RESERVED = FIXED + ("platform", "notes", "neu")
+RESERVED = FIXED + ("platform", "notes", "neu", "neu-geschrieben")
 KIND_OF = {PLATFORM: "platform", APPS: "apps", NOTES: "notes"}
 TITLES = {PLATFORM: "OAAP-Plattform-Doku", APPS: "Doku der installierten Apps", NOTES: "Eigene Notizen"}
 PRIORITIES = {PLATFORM: 50, APPS: 70, NOTES: 90}
@@ -31,11 +32,15 @@ REACHES = ("signed-in", "public")
 # Rollen, die ein Administrator als Voreinstellung ankreuzen kann. `public`
 # fehlt mit Absicht: dafür gibt es Reichweite und Rollenfilter.
 AUDIENCE = ("user", "keyuser", "support", "admin", "tenant_admin", "server_admin")
+OWN = ("git", "written")             # was ein Administrator anlegt und entfernt
 MAX_GIT = 20
+MAX_WRITTEN = 10
 MAX_LINKS = 8
 # Unter der Plattform-Doku (50): eine neue Quelle überdeckt nie von selbst.
 GIT_PRIORITY = 40
 ID = re.compile(r"^[a-z][a-z0-9-]{1,30}$")
+# Der Name eines Abos im Portal (identity: API_LABEL_RE).
+WRITER = re.compile(r"^[a-z0-9][a-z0-9-]{1,30}$")
 PRODUCT = re.compile(r"^[a-z0-9][a-z0-9-]{0,39}$")
 DEST = re.compile(r"^OAAP_DESTINATION_([A-Z0-9_]+)_URL$")
 PATH = re.compile(r"^/[A-Za-z0-9._~/@+%-]{1,300}$")
@@ -93,7 +98,10 @@ def check(entry):
                       "beginnt mit einem Buchstaben; oaap-docs, apps und local sind vergeben.")
     if entry.get("reach") not in REACHES:
         raise Refused("Reichweite: signed-in oder public.")
-    out = {"id": sid, "kind": KIND_OF.get(sid, "git"),
+    kind = KIND_OF.get(sid) or entry.get("kind") or "git"
+    if not fixed and kind not in OWN:
+        raise Refused("Art der Quelle: git oder written.")
+    out = {"id": sid, "kind": kind,
            "title": TITLES.get(sid) or str(entry.get("title") or "").strip()[:60],
            "enabled": _flag(entry.get("enabled"), "enabled"), "reach": entry["reach"],
            "role_filter": _flag(entry.get("role_filter"), "role_filter"),
@@ -115,6 +123,12 @@ def check(entry):
     aud = d.get("audience") or []
     if not isinstance(aud, list) or any(a not in AUDIENCE for a in aud):
         raise Refused("Leserkreis: nur " + ", ".join(AUDIENCE) + ".")
+    out["defaults"] = {"product": product, "lang": lang, "audience": [a for a in AUDIENCE if a in aud]}
+    out["writer"] = str(entry.get("writer") or "").strip()
+    if out["writer"] and not WRITER.match(out["writer"]):
+        raise Refused("Abo: der Name, den es im Portal hat (Kleinbuchstaben, Ziffern, Bindestrich).")
+    if kind == "written":
+        return out
     dest = str(g.get("destination") or "").strip()
     if not re.match(r"^[a-z0-9][a-z0-9-]{0,62}$", dest):
         raise Refused("Die Destination fehlt.")
@@ -130,7 +144,6 @@ def check(entry):
                 or web.index("{path}") < len("https://") + 1
                 or "/" not in web[len("https://"):web.index("{path}")]):
         raise Refused("Vorlage für Links zum Original: eine https-Adresse mit {path} im Pfad.")
-    out["defaults"] = {"product": product, "lang": lang, "audience": [a for a in AUDIENCE if a in aud]}
     out["git"] = {"destination": dest, "archive_path": path, "folder": folder + "/" if folder else "",
                   "every_hours": _int(g.get("every_hours", 6), 1, 168, "Abstand der Abrufe in Stunden"),
                   "web_template": web}
@@ -193,11 +206,11 @@ class SourceList:
                 "priority": PRIORITIES[sid]}
 
     def all(self):
-        """Jede Quelle: die festen zuerst, dann Git nach Namen."""
+        """Jede Quelle: die festen zuerst, dann die eigenen nach Namen."""
         with self.lock:
-            git = sorted((e for e in self._saved.values() if e["kind"] == "git"),
+            own = sorted((e for e in self._saved.values() if e["kind"] in OWN),
                          key=lambda e: (e["title"].lower(), e["id"]))
-            return copy.deepcopy([self._saved.get(s) or self._fixed(s) for s in FIXED] + git)
+            return copy.deepcopy([self._saved.get(s) or self._fixed(s) for s in FIXED] + own)
 
     def get(self, sid):
         return next((e for e in self.all() if e["id"] == sid), None)
@@ -213,17 +226,26 @@ class SourceList:
     def with_entry(self, entry, new=False):
         """(geprüfter Eintrag, die ganze Liste, wie sie damit wäre)."""
         entry = check(entry)
+        old = self.get(entry["id"])
+        exists = old is not None
         rest = [e for e in self.all() if e["id"] != entry["id"]]
-        exists = len(rest) < len(self.all())
         if new and exists:
             raise Refused(f"Die Kennung {entry['id']} gibt es schon.")
         if not new and not exists:
             raise Refused("Diese Quelle gibt es nicht.")
-        if entry["kind"] == "git":
-            git = [e for e in rest if e["kind"] == "git"]
-            if len(git) >= MAX_GIT:
-                raise Refused(f"Höchstens {MAX_GIT} Git-Quellen.")
-            if any(e["defaults"]["product"] == entry["defaults"]["product"] for e in git):
+        if old and old["kind"] != entry["kind"]:
+            raise Refused("Die Art einer Quelle lässt sich nicht ändern.")
+        if entry["kind"] in OWN:
+            own = [e for e in rest if e["kind"] in OWN]
+            most = {"git": MAX_GIT, "written": MAX_WRITTEN}[entry["kind"]]
+            if sum(1 for e in own if e["kind"] == entry["kind"]) >= most:
+                raise Refused(f"Höchstens {most} " + ("Git-Quellen." if entry["kind"] == "git" else
+                                                      "geschriebene Quellen."))
+            taken = next((e for e in own if entry["writer"] and e["writer"] == entry["writer"]), None)
+            if taken:            # ein Schlüssel, eine Quelle (D5)
+                raise Refused(f"Das Abo {entry['writer']} schreibt schon in „{taken['title']}“. "
+                              "Ein Abo gehört zu genau einer Quelle.")
+            if any(e["defaults"]["product"] == entry["defaults"]["product"] for e in own):
                 raise Refused(f"Das Hilfsprodukt {entry['defaults']['product']} gehört schon einer "
                               "anderen Quelle.")
         return entry, rest + [entry]
@@ -258,7 +280,7 @@ class SourceList:
     def remove(self, sid):
         with self.lock:
             e = self.get(sid)
-            if not e or e["kind"] != "git":
+            if not e or e["kind"] not in OWN:
                 raise Refused("Diese Quelle gibt es nicht." if not e else
                               "Eine feste Quelle lässt sich nur ausschalten.")
             saved = self._frozen()

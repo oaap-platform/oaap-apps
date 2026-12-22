@@ -1,0 +1,555 @@
+{
+ "openapi": "3.1.0",
+ "info": {
+  "title": "OAAP-Hilfe, Seiten schreiben",
+  "version": "0.13.0",
+  "description": "Hilfeseiten einer geschriebenen Quelle anlegen, ändern und löschen, einzeln oder als ZIP; bei einer Git-Quelle den Abruf anstoßen. Ein Abo schreibt in genau eine Quelle: Der Administrator der Hilfe trägt seinen Namen dort ein. Reichweite, Rollenfilter und Priorität lassen sich hier nicht ändern. Änderungen sind nach wenigen Sekunden in Suche und Seiten. Anmeldung: Authorization: Bearer mit dem Schlüssel des Abos (RFC-0147 §11)."
+ },
+ "security": [
+  {
+   "bearer": []
+  }
+ ],
+ "components": {
+  "securitySchemes": {
+   "bearer": {
+    "type": "http",
+    "scheme": "bearer"
+   }
+  },
+  "schemas": {
+   "Error": {
+    "type": "object",
+    "properties": {
+     "error": {
+      "type": "string"
+     }
+    }
+   }
+  }
+ },
+ "paths": {
+  "/source": {
+   "get": {
+    "summary": "Meine Quelle",
+    "description": "Die eine Quelle dieses Abos, ihr Stand und ihre Grenzen.",
+    "responses": {
+     "200": {
+      "description": "Quelle",
+      "content": {
+       "application/json": {
+        "schema": {
+         "type": "object",
+         "properties": {
+          "id": {
+           "type": "string"
+          },
+          "title": {
+           "type": "string"
+          },
+          "kind": {
+           "type": "string"
+          },
+          "writable": {
+           "type": "boolean"
+          },
+          "state": {
+           "type": "integer"
+          },
+          "pages": {
+           "type": "integer"
+          },
+          "limits": {
+           "type": "object"
+          }
+         }
+        }
+       }
+      }
+     },
+     "401": {
+      "description": "kein oder ungültiger Schlüssel"
+     },
+     "403": {
+      "description": "dieses Abo steht an keiner Quelle",
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/Error"
+        }
+       }
+      }
+     },
+     "429": {
+      "description": "Grenze des Abos erreicht"
+     }
+    }
+   }
+  },
+  "/pages": {
+   "get": {
+    "summary": "Alle Seiten",
+    "description": "Pfade mit Prüfsumme und Größe.",
+    "responses": {
+     "200": {
+      "description": "Seiten",
+      "content": {
+       "application/json": {
+        "schema": {
+         "type": "object",
+         "properties": {
+          "state": {
+           "type": "integer"
+          },
+          "pages": {
+           "type": "array"
+          }
+         }
+        }
+       }
+      }
+     },
+     "401": {
+      "description": "kein oder ungültiger Schlüssel"
+     },
+     "403": {
+      "description": "dieses Abo steht an keiner Quelle",
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/Error"
+        }
+       }
+      }
+     },
+     "429": {
+      "description": "Grenze des Abos erreicht"
+     },
+     "409": {
+      "description": "die Quelle kommt aus Git und wird im Repository geändert",
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/Error"
+        }
+       }
+      }
+     }
+    }
+   }
+  },
+  "/pages/{path}": {
+   "get": {
+    "summary": "Eine Seite lesen",
+    "parameters": [
+     {
+      "name": "path",
+      "in": "path",
+      "required": true,
+      "schema": {
+       "type": "string"
+      },
+      "description": "Pfad der Seite, zum Beispiel anleitungen/start.md; Schrägstriche dürfen so bleiben"
+     }
+    ],
+    "responses": {
+     "200": {
+      "description": "Inhalt; die Prüfsumme steht im Kopf ETag"
+     },
+     "401": {
+      "description": "kein oder ungültiger Schlüssel"
+     },
+     "403": {
+      "description": "dieses Abo steht an keiner Quelle",
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/Error"
+        }
+       }
+      }
+     },
+     "429": {
+      "description": "Grenze des Abos erreicht"
+     },
+     "404": {
+      "description": "gibt es nicht",
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/Error"
+        }
+       }
+      }
+     },
+     "409": {
+      "description": "die Quelle kommt aus Git und wird im Repository geändert",
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/Error"
+        }
+       }
+      }
+     }
+    }
+   },
+   "put": {
+    "summary": "Eine Seite oder ein Bild schreiben",
+    "description": "Der Rumpf ist die Datei: Markdown (.md, UTF-8, bis 2 MB), ein Bild (PNG, JPEG, WebP, SVG, bis 5 MB) oder help.yaml. Ohne If-Match gewinnt der letzte Schreiber.",
+    "parameters": [
+     {
+      "name": "path",
+      "in": "path",
+      "required": true,
+      "schema": {
+       "type": "string"
+      },
+      "description": "Pfad der Seite, zum Beispiel anleitungen/start.md; Schrägstriche dürfen so bleiben"
+     },
+     {
+      "name": "If-Match",
+      "in": "header",
+      "schema": {
+       "type": "string"
+      },
+      "description": "Prüfsumme (ETag) der Fassung, die geändert werden soll; hat sie inzwischen jemand geändert: 412"
+     },
+     {
+      "name": "If-None-Match",
+      "in": "header",
+      "schema": {
+       "type": "string"
+      },
+      "description": "* = nur anlegen, nie ersetzen"
+     }
+    ],
+    "requestBody": {
+     "required": true,
+     "content": {
+      "text/markdown": {
+       "schema": {
+        "type": "string"
+       }
+      },
+      "application/octet-stream": {
+       "schema": {
+        "type": "string",
+        "format": "binary"
+       }
+      }
+     }
+    },
+    "responses": {
+     "200": {
+      "description": "ersetzt oder unverändert"
+     },
+     "201": {
+      "description": "angelegt"
+     },
+     "401": {
+      "description": "kein oder ungültiger Schlüssel"
+     },
+     "403": {
+      "description": "dieses Abo steht an keiner Quelle",
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/Error"
+        }
+       }
+      }
+     },
+     "429": {
+      "description": "Grenze des Abos erreicht"
+     },
+     "412": {
+      "description": "inzwischen geändert",
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/Error"
+        }
+       }
+      }
+     },
+     "413": {
+      "description": "zu groß"
+     },
+     "422": {
+      "description": "Pfad oder Inhalt abgelehnt",
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/Error"
+        }
+       }
+      }
+     },
+     "409": {
+      "description": "die Quelle kommt aus Git und wird im Repository geändert",
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/Error"
+        }
+       }
+      }
+     }
+    }
+   },
+   "delete": {
+    "summary": "Eine Seite löschen",
+    "parameters": [
+     {
+      "name": "path",
+      "in": "path",
+      "required": true,
+      "schema": {
+       "type": "string"
+      },
+      "description": "Pfad der Seite, zum Beispiel anleitungen/start.md; Schrägstriche dürfen so bleiben"
+     },
+     {
+      "name": "If-Match",
+      "in": "header",
+      "schema": {
+       "type": "string"
+      },
+      "description": "Prüfsumme (ETag) der Fassung, die geändert werden soll; hat sie inzwischen jemand geändert: 412"
+     }
+    ],
+    "responses": {
+     "200": {
+      "description": "gelöscht"
+     },
+     "401": {
+      "description": "kein oder ungültiger Schlüssel"
+     },
+     "403": {
+      "description": "dieses Abo steht an keiner Quelle",
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/Error"
+        }
+       }
+      }
+     },
+     "429": {
+      "description": "Grenze des Abos erreicht"
+     },
+     "404": {
+      "description": "gibt es nicht",
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/Error"
+        }
+       }
+      }
+     },
+     "412": {
+      "description": "inzwischen geändert",
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/Error"
+        }
+       }
+      }
+     },
+     "409": {
+      "description": "die Quelle kommt aus Git und wird im Repository geändert",
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/Error"
+        }
+       }
+      }
+     }
+    }
+   }
+  },
+  "/package": {
+   "put": {
+    "summary": "Die ganze Quelle ersetzen",
+    "description": "Ein ZIP (bis 50 MB, auch ausgepackt; bis 5000 Dateien). Es wird ganz angenommen oder ganz abgelehnt; was nicht darin ist, fällt weg. Die letzten zehn Stände bleiben zurückholbar.",
+    "parameters": [
+     {
+      "name": "dry",
+      "in": "query",
+      "schema": {
+       "type": "boolean",
+       "default": false
+      },
+      "description": "true = nur prüfen und auflisten, was sich ändern würde"
+     },
+     {
+      "name": "strip",
+      "in": "query",
+      "schema": {
+       "type": "boolean",
+       "default": false
+      },
+      "description": "true = den obersten Ordner weglassen, wenn alles in einem liegt"
+     }
+    ],
+    "requestBody": {
+     "required": true,
+     "content": {
+      "application/zip": {
+       "schema": {
+        "type": "string",
+        "format": "binary"
+       }
+      }
+     }
+    },
+    "responses": {
+     "200": {
+      "description": "Änderungen",
+      "content": {
+       "application/json": {
+        "schema": {
+         "type": "object",
+         "properties": {
+          "added": {
+           "type": "array"
+          },
+          "changed": {
+           "type": "array"
+          },
+          "removed": {
+           "type": "array"
+          },
+          "unchanged": {
+           "type": "integer"
+          },
+          "ignored": {
+           "type": "array"
+          },
+          "dry": {
+           "type": "boolean"
+          },
+          "state": {
+           "type": "integer"
+          }
+         }
+        }
+       }
+      }
+     },
+     "401": {
+      "description": "kein oder ungültiger Schlüssel"
+     },
+     "403": {
+      "description": "dieses Abo steht an keiner Quelle",
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/Error"
+        }
+       }
+      }
+     },
+     "429": {
+      "description": "Grenze des Abos erreicht"
+     },
+     "413": {
+      "description": "zu groß"
+     },
+     "422": {
+      "description": "Paket abgelehnt",
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/Error"
+        }
+       }
+      }
+     },
+     "409": {
+      "description": "die Quelle kommt aus Git und wird im Repository geändert",
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/Error"
+        }
+       }
+      }
+     }
+    }
+   }
+  },
+  "/fetch": {
+   "post": {
+    "summary": "Git-Quelle jetzt holen",
+    "description": "Zum Beispiel als letzter Schritt einer Pipeline.",
+    "responses": {
+     "200": {
+      "description": "geholt",
+      "content": {
+       "application/json": {
+        "schema": {
+         "type": "object",
+         "properties": {
+          "ok": {
+           "type": "boolean"
+          },
+          "at": {
+           "type": "string"
+          },
+          "files": {
+           "type": "integer"
+          },
+          "sha256": {
+           "type": "string"
+          }
+         }
+        }
+       }
+      }
+     },
+     "401": {
+      "description": "kein oder ungültiger Schlüssel"
+     },
+     "403": {
+      "description": "dieses Abo steht an keiner Quelle",
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/Error"
+        }
+       }
+      }
+     },
+     "429": {
+      "description": "Grenze des Abos erreicht"
+     },
+     "409": {
+      "description": "die Quelle wird geschrieben oder ist ausgeschaltet",
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/Error"
+        }
+       }
+      }
+     },
+     "502": {
+      "description": "Abruf gescheitert, der alte Stand antwortet weiter",
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/Error"
+        }
+       }
+      }
+     }
+    }
+   }
+  }
+ }
+}

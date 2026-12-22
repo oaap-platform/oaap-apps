@@ -12,6 +12,7 @@ abgerufen wurde. Ein Klick auf den Namen öffnet die Einstellungen der Quelle.
 | Plattform-Doku | ein Archiv über die Destination `docs-origin`; alle paar Stunden neu geholt |
 | Apps | die Hilfe der installierten Apps, von der Plattform hereingereicht |
 | Git | beliebige Repositories mit Markdown-Seiten, bis zu 20 |
+| Geschrieben | Seiten, die Sie als ZIP hochladen oder ein Programm über REST schreibt, bis zu 10 Quellen |
 | Eigene Notizen | Texte, die Sie hier ablegen |
 
 **Jetzt holen** ruft Plattform-Doku und Git-Quellen sofort ab, statt auf den nächsten Abruf
@@ -62,6 +63,43 @@ docs:
       faq.md: faq
       betrieb/: admin-guide
 ```
+
+## Eine geschriebene Quelle
+
+Für Seiten ohne Repository: In der *Verwaltung* „Geschriebene Quelle anlegen“ wählen, Kennung und
+Name eintragen, *Speichern*. Danach gibt es zwei Wege, und beide dürfen nebeneinander benutzt
+werden.
+
+**Hochladen:** Auf der Seite der Quelle ein ZIP mit Markdown-Seiten und Bildern wählen, *Prüfen …*.
+Die Hilfe zeigt, was dazukommt, sich ändert und wegfällt. Erst *Ja, übernehmen* ersetzt den Inhalt.
+Ein Paket wird ganz angenommen oder ganz abgelehnt.
+
+**Über REST:** für eine Pipeline oder ein anderes Programm.
+
+1. Im Portal ein Abo zum Angebot „Hilfeseiten schreiben“ anlegen und den Schlüssel sicher ablegen.
+2. In der Hilfe auf der Seite der Quelle den **Namen** dieses Abos eintragen, *Speichern*. Ein Abo
+   gehört zu genau einer Quelle. Der Schlüssel selbst wird hier nie eingetragen.
+3. Schreiben, zum Beispiel eine Seite oder alles auf einmal:
+
+```sh
+curl -X PUT -H "Authorization: Bearer $SCHLUESSEL" -H "Content-Type: text/markdown" \
+     --data-binary @start.md https://hilfe.example.org/pflege/v1/pages/start.md
+curl -X PUT -H "Authorization: Bearer $SCHLUESSEL" -H "Content-Type: application/zip" \
+     --data-binary @doku.zip https://hilfe.example.org/pflege/v1/package?dry=true
+```
+
+`dry=true` prüft nur; ohne den Zusatz ersetzt das Paket die Quelle. Nach wenigen Sekunden steht das
+Neue in Suche und Seiten.
+
+Ein Schlüssel ändert Seiten, nie die Einstellungen der Quelle. Ist die Quelle öffentlich, sind es
+aber auch die Seiten, die er schreibt.
+
+**Stände:** Die letzten zehn bleiben aufbewahrt, *Zurück zu diesem Stand …* holt einen zurück.
+Einzelne Seiten desselben Abos innerhalb von zehn Minuten zählen als ein Stand. Wird eine
+geschriebene Quelle entfernt, sind auch ihre Stände weg.
+
+Bei einer Git-Quelle darf das eingetragene Abo nur den Abruf anstoßen (`POST /pflege/v1/fetch`),
+zum Beispiel als letzter Schritt einer Pipeline.
 
 ## Bilder
 

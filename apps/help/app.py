@@ -33,16 +33,20 @@ import admin_sources
 import appframe as af
 import guide_requests
 import maint_door
+import multipart
 import mcp_door
 import render
 import setup_door
+import source_list
 import sources as src
+import write_door
+import written
 import index as ix
 import apps_source
 from library import APPS_SOURCE, ARCHIVE_SOURCE, LOCAL_SOURCE, Library
 
 APP_ID = "help"
-VERSION = "0.12.0"
+VERSION = "0.13.0"
 PORT = int(os.environ.get("PORT", "8000"))
 DATA_DIR = os.environ.get("HELP_DATA_DIR", "/data")
 LIB = None
@@ -264,6 +268,8 @@ class Handler(BaseHTTPRequestHandler):
             return self.maint_get(u.path, q)
         if u.path == setup_door_path():
             return self.setup_call(q=q)
+        if is_write_door(u.path):
+            return write_door.answer(self, "GET", u.path, u.query)
         p = self.route(u.path)
         if p is None:
             return self.send(404, self.page("Nicht gefunden", "<p>Diese Seite gibt es nicht.</p>"))
@@ -319,7 +325,22 @@ class Handler(BaseHTTPRequestHandler):
             return self.home(one("q"), one("product"), one("kind"))
         return self.send(404, self.page("Nicht gefunden", "<p>Diese Seite gibt es nicht.</p>"))
 
+    def do_PUT(self):
+        u = urlparse(self.path)
+        if is_write_door(u.path):
+            return write_door.answer(self, self.command, u.path, u.query)
+        self.json(405, {"error": "method not allowed"})
+        return write_door.discard(self)
+
+    do_DELETE = do_PUT
+
     def do_POST(self):
+        u = urlparse(self.path)
+        if is_write_door(u.path):
+            return write_door.answer(self, "POST", u.path, u.query)
+        if u.path == "/admin/paket":
+            self.route(u.path)          # setzt Pfad und Ansicht für die Antwortseite
+            return self.package_upload()
         body = self.read_body()
         if body is None:
             return self.json(413, {"error": "Rumpf zu groß"})
@@ -360,6 +381,10 @@ class Handler(BaseHTTPRequestHandler):
                     got = [st.get(ARCHIVE_SOURCE) or {}] if sid in (None, ARCHIVE_SOURCE) else []
                     got += [e for k, e in (st.get("git") or {}).items() if sid in (None, k)]
                     m = "geholt" if all(e.get("ok") for e in got) else "fehler"
+                elif p.startswith("/admin/paket/") or p == "/admin/stand":
+                    m, to = self.admin_written_post(p, f)
+                    if m is None:
+                        return None
                 elif p.startswith("/admin/quelle") or p == "/admin/fusszeile":
                     m, to = self.admin_source_post(p, f)
                     if m is None:
@@ -374,6 +399,10 @@ class Handler(BaseHTTPRequestHandler):
                     m = "entfernt"
                 else:
                     return self.send(404, "")
+            except written.Conflict:
+                return self.send(409, self.page("Inzwischen geändert", "<p class=err>Seit dieser Vorschau hat jemand diese "
+                                                "Quelle geändert. Übernommen wurde nichts; bitte noch einmal prüfen.</p>"
+                                                "<p><a href='/admin'>Zurück</a></p>"))
             except src.Refused as e:
                 return self.send(400, self.page("Nicht möglich", f"<p class=err>{esc(e)}</p><p><a href='/admin'>Zurück</a></p>"))
             return self.send(303, "", headers={"Location": to + "?m=" + quote(m)})
@@ -694,14 +723,15 @@ class Handler(BaseHTTPRequestHandler):
         return self.send(200, self.page("Verwaltung", body, active="/admin"))
 
     def admin_sub(self, path, msg=""):
-        """/admin/quelle/neu und /admin/quelle/<id>"""
+        """/admin/quelle/neu, /admin/quelle/neu-geschrieben und /admin/quelle/<id>"""
         if "admin" not in self.roles():
             return self.admin_page("")
         sid = path[len("/admin/quelle/"):] if path.startswith("/admin/quelle/") else ""
-        entry = None if sid == "neu" else self.lib.list.get(sid)
-        if sid != "neu" and not entry:
+        kind = {"neu": "git", "neu-geschrieben": "written"}.get(sid)
+        entry = None if kind else self.lib.list.get(sid)
+        if not kind and not entry:
             return self.send(404, self.page("Nicht gefunden", "<p>Diese Quelle gibt es nicht.</p>", active="/admin"))
-        title, body = admin_sources.form(self.lib, entry)
+        title, body = admin_sources.form(self.lib, entry, kind or "git")
         return self.send(200, self.page(title, (af.msg(f"Erledigt: {msg}") if msg else "") + body, active="/admin",
                                         back=af.back("/admin", "Zur Verwaltung")))
 
@@ -715,7 +745,7 @@ class Handler(BaseHTTPRequestHandler):
             return "Fußzeile gespeichert", "/admin"
         if p == "/admin/quelle/entfernen":
             entry = lib.list.get(sid)
-            if not entry or entry["kind"] != "git":
+            if not entry or entry["kind"] not in source_list.OWN:
                 raise src.Refused("Diese Quelle gibt es nicht.")
             if f.get("confirm") != "ja":
                 return ask("Quelle entfernen?", admin_sources.remove_question(lib, entry))
@@ -736,6 +766,88 @@ class Handler(BaseHTTPRequestHandler):
             return ("Quelle gespeichert und geholt" if got.get("ok") else
                     "Quelle gespeichert; der Abruf scheiterte, der Grund steht unten"), "/admin/quelle/" + entry["id"]
         return "Quelle gespeichert", "/admin/quelle/" + entry["id"]
+
+
+    # --- geschriebene Quellen im Browser (RFC-0156 §5)
+    def written_source(self, sid):
+        e = self.lib.list.get((sid or "").strip())
+        if not e or e["kind"] != "written":
+            raise src.Refused("Diese geschriebene Quelle gibt es nicht.")
+        return e, written.Store(self.lib.data_dir, e["id"])
+
+    def package_upload(self):
+        """Erst wer, dann woher, dann der Rumpf -- und noch nichts übernehmen."""
+        if "admin" not in self.roles() or not self.same_origin():
+            self.send(403, self.page("Abgelehnt", "<p>Hochladen können nur Administratoren, von dieser Seite aus.</p>"))
+            return write_door.discard(self)
+        files = {}
+        try:
+            try:
+                n = int(self.headers.get("Content-Length") or 0)
+            except ValueError:
+                n = 0
+            f, files = multipart.parse(self.rfile, self.headers.get("Content-Type", ""), n,
+                                       write_door.MAX_PACKAGE + (1 << 20))
+            e, store = self.written_source(f.get("id"))
+            up = files.get("file")
+            if not up or not up["bytes"]:
+                raise src.Refused("Es kam keine Datei an.")
+            strip = f.get("strip") == "on"
+            with open(up["path"], "rb") as z:
+                got, ignored = written.read_zip(z, strip=strip)
+            base = store.current()["n"]
+            d = store.diff(store.listing(got))
+            page = admin_sources.package_question(self.lib, e, d, ignored, store.keep_pending(up["path"]), base, strip)
+        except (multipart.MultipartError, src.Refused) as x:
+            self.send(400, self.page("Nicht möglich", f"<p class=err>{esc(x)}</p><p>Übernommen wurde nichts. "
+                                     "<a href='/admin'>Zurück</a></p>", active="/admin"))
+            # Ein zu großes Formular wurde nicht gelesen, ein geprüftes ist schon ganz da.
+            return write_door.discard(self) if n > write_door.MAX_PACKAGE + (1 << 20) else None
+        finally:
+            multipart.cleanup(files)
+        return self.send(200, self.page("Paket übernehmen?", page, active="/admin",
+                                        back=af.back("/admin/quelle/" + quote(e["id"]), f"Zu {e['title']}")))
+
+    def admin_written_post(self, p, f):
+        """(Meldung, Ziel) -- oder (None, Antwort), wenn erst gefragt werden muss."""
+        lib = self.lib
+        e, store = self.written_source(f.get("id"))
+        to, who = "/admin/quelle/" + e["id"], (self.headers.get("X-OAAP-User") or "").strip()[:100] or "Verwaltung"
+        if p == "/admin/paket/nein":
+            store.drop_pending()
+            return "Nichts übernommen", to
+        try:
+            base = int(f.get("base") or "")
+        except ValueError:
+            raise src.Refused("Die Angabe zum Stand fehlt; bitte noch einmal prüfen.")
+        if p == "/admin/paket/ja":
+            if not os.path.exists(store.pending) or written.digest_of(store.pending) != f.get("digest"):
+                raise src.Refused("Dieses Paket liegt nicht mehr hier. Bitte noch einmal hochladen.")
+            with open(store.pending, "rb") as z:
+                got, _ignored = written.read_zip(z, strip=f.get("strip") == "on")
+            d, n = store.replace(got, who, base=base)
+            store.drop_pending()
+            write_door.log(e, who, "paket", d["added"] + d["changed"] + d["removed"])
+            lib.rebuild()
+            return f"Paket übernommen, Stand {n}", to
+        if p == "/admin/stand":
+            old = next((s for s in store.states() if str(s["n"]) == f.get("n")), None)
+            if not old:
+                raise src.Refused("Diesen Stand gibt es nicht mehr.")
+            d = store.diff(old["pages"])
+            if f.get("confirm") != "ja":
+                return None, self.send(200, self.page(f"Zurück zu Stand {old['n']}?", admin_sources.restore_question(
+                    lib, e, d, old["n"], base), active="/admin", back=af.back(to, f"Zu {e['title']}")))
+            n = store.restore(old["n"], who, base)
+            write_door.log(e, who, f"zurück zu {old['n']}", d["added"] + d["changed"] + d["removed"])
+            lib.rebuild()
+            return f"Stand {old['n']} ist wieder da, als Stand {n}", to
+        raise src.Refused("Das gibt es hier nicht.")
+
+
+def is_write_door(path):
+    """Nur ohne Präfix, nie unter /public/."""
+    return path == write_door.PREFIX or path.startswith(write_door.PREFIX + "/")
 
 
 def setup_door_path():

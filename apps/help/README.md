@@ -1,4 +1,4 @@
-# OAAP-Hilfe (`help`) — RFC-0078 Stufen 1, 2 und 2b, RFC-0156 Stufe 1
+# OAAP-Hilfe (`help`) — RFC-0078 Stufen 1, 2 und 2b, RFC-0156 Stufen 1 und 2
 
 Statisches Hilfewissen für jede KI: die OAAP-Dokumentation (`oaap-docs`)
 samt der aus dem Code erzeugten CLI-Referenz (`oaap help --markdown`) als
@@ -14,7 +14,8 @@ die KI, die die Person ohnehin benutzt. **Kein Zustand des Knotens** (D1).
 | API | `/api/v1/search?q=`, `/api/v1/docs/<id>[?section=]`, `/api/v1/topics[?prefix=]`, `/api/v1/status` | dieselben Antworten als JSON |
 | Seite | `/`, `/doc/<quelle>/<id>` | Suche, Leseansicht mit Inhaltsverzeichnis und „Original öffnen“ |
 | Bilder | `/media/<quelle>/<pfad>` | nur, wenn die Person ein Dokument sehen darf, das darauf verweist |
-| Verwaltung | `/admin` (nur `admin`) | Quellenliste, „Jetzt holen“, Fußzeile, eigene Notizen |
+| Schreiben | `/pflege/v1/…` (nur ein Abo, dessen Name an einer Quelle steht) | Seiten und Pakete, `api/pflege-openapi.json` |
+| Verwaltung | `/admin` (nur `admin`) | Quellenliste, ZIP-Upload, Stände, „Jetzt holen“, Fußzeile, eigene Notizen |
 
 Alle Türen rufen dieselben Funktionen in `library.py`; die Sichtbarkeit
 (`index.visible`) steht dort, nicht in den Türen.
@@ -67,6 +68,23 @@ Original.
   200 MB; ein Bild 5 MB, alle Bilder einer Quelle 100 MB.
 - Destinationen: jede zugeordnete außer `docs-origin`
   (`OAAP_DESTINATION_<NAME>_URL`, Familie `docs-source`).
+
+## Schreiben von außen (0.13.0, RFC-0156 Stufe 2)
+
+Eine Quelle der Art `written` liegt in `/data/written/<id>/`: `states.json` (die
+letzten zehn Stände, je Pfad → Prüfsumme) und `blobs/<sha256>`. Erst die Inhalte,
+dann die Liste; ein Abbruch lässt den alten Stand stehen.
+
+- **Wer darf:** nur `X-OAAP-User = api:<instanz>.<abo>`, wenn `<abo>` als `writer`
+  an einer Quelle steht. Ein Abo gehört zu genau einer Quelle. Personen bekommen
+  403. Der Rumpf wird erst danach gelesen.
+- **Der Schlüssel** kommt in `Authorization` bei der App an. Sie liest,
+  speichert und protokolliert ihn nie.
+- **Grenzen:** Seite 2 MB, Bild 5 MB, Paket 50 MB (auch ausgepackt, beim
+  Auspacken gezählt), 5000 Dateien, 200 MB für alle Stände einer Quelle.
+- **Protokoll:** Quelle, Schreiber, Anzahl und Pfade, nie der Text.
+- Einzelne Seiten desselben Abos innerhalb von zehn Minuten sind ein Stand.
+- `multipart.py` ist Byte für Byte die Fassung aus `package-catalog`.
 
 ## Fehlende Anleitungen anfordern (Stufe 2b, RFC-0078 §15)
 
@@ -185,8 +203,8 @@ claude mcp add --transport http oaap-help https://<adresse-der-instanz>/public/m
 
 - Quelle `catalog` (README und `docs/` der Pakete im Paketkatalog): Der
   Paketkatalog hat noch keine Lesetür für andere Apps.
-- Schreiben über REST und ZIP-Upload (RFC-0156 Stufe 2), Webbaukasten und
-  Aussehen der öffentlichen Seiten (Stufe 3).
+- Webbaukasten und Aussehen der öffentlichen Seiten (RFC-0156 Stufe 3).
+- Schreiben über MCP-Werkzeuge (eigene Entscheidung, RFC-0156 §5).
 - Versionsfilter aus der Plattformversion: Eine Instanz erfährt sie nicht
   (O1, gemessen). Der Client kann `version` mitgeben.
 - `marketplace` als Quelle.
@@ -227,6 +245,7 @@ python3 test_apps_docs.py
 python3 test_setup.py
 python3 test_public.py
 python3 test_sources.py
+python3 test_written.py
 ```
 
 Ohne Knoten: eine nachgebaute Destination liefert Archive; geprüft werden
