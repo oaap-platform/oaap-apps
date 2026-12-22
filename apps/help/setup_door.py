@@ -21,7 +21,6 @@ import json
 import os
 import re
 
-import index as ix
 from library import ARCHIVE_SOURCE
 
 KINDS = ["fetch"]
@@ -86,10 +85,10 @@ def fetch_state(lib):
     """(present, note). present: Dokumente aus docs-origin sind im Index --
     der mitgelieferte Stand (seed) zählt nicht."""
     if not lib.oaap_docs:
-        return False, "HELP_OAAP_DOCS=off: die Plattform-Doku ist abgeschaltet, es wird nichts geholt."
+        return False, "Die Plattform-Doku ist abgeschaltet (HELP_OAAP_DOCS=off oder in der Quellenliste), es wird nichts geholt."
     st = lib.state()
     good = st.get("last_good") or {}
-    have = bool(lib.topics(roles=ix.UNFILTERED).get(ARCHIVE_SOURCE))
+    have = any(d["source"] == ARCHIVE_SOURCE for d in lib.index.docs())
     if st.get("answering") == "fetch" and good.get("files") and have:
         return True, f"geholt {good.get('at')}, {good.get('files')} Dateien"
     last = st.get(ARCHIVE_SOURCE) or {}

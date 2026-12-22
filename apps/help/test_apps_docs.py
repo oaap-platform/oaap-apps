@@ -107,7 +107,7 @@ ok("KÖDER: Kopf gewinnt -- 'Erste Schritte' ist howto und nur für admin",
 doc = lib.read("bdt/faq", roles=USER)
 ok("lesen über die id aus Produkt und Pfad", doc and doc["product"] == "bdt" and "Produktivfassung" in doc["markdown"])
 ok("öffentlicher Pfad (ungefiltert) zeigt keine Vorschau", not any(
-    d["channel"] == "test" for d in lib.index.docs() if ix.visible(d, ix.UNFILTERED)))
+    d["channel"] == "test" for d in lib.index.docs() if ix.visible(d, ix.NOBODY)))
 
 print("\n=== MCP ===")
 r = mcp_door.answer(lib, USER, "t", {"jsonrpc": "2.0", "id": 1, "method": "tools/call",

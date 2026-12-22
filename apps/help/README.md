@@ -1,4 +1,4 @@
-# OAAP-Hilfe (`help`) — RFC-0078 Stufen 1, 2 und 2b
+# OAAP-Hilfe (`help`) — RFC-0078 Stufen 1, 2 und 2b, RFC-0156 Stufe 1
 
 Statisches Hilfewissen für jede KI: die OAAP-Dokumentation (`oaap-docs`)
 samt der aus dem Code erzeugten CLI-Referenz (`oaap help --markdown`) als
@@ -13,7 +13,8 @@ die KI, die die Person ohnehin benutzt. **Kein Zustand des Knotens** (D1).
 | MCP | `/mcp` (Streamable HTTP, JSON) | Tools `help_search`, `help_read`, `help_topics`; Resources `help://<quelle>/<id>`; Prompts `guide` (Schritt für Schritt), `cli` (Befehl finden) |
 | API | `/api/v1/search?q=`, `/api/v1/docs/<id>[?section=]`, `/api/v1/topics[?prefix=]`, `/api/v1/status` | dieselben Antworten als JSON |
 | Seite | `/`, `/doc/<quelle>/<id>` | Suche, Leseansicht mit Inhaltsverzeichnis und „Original öffnen“ |
-| Verwaltung | `/admin` (nur `admin`) | Quellen, letzter Abruf, „Jetzt holen“, eigene Notizen |
+| Bilder | `/media/<quelle>/<pfad>` | nur, wenn die Person ein Dokument sehen darf, das darauf verweist |
+| Verwaltung | `/admin` (nur `admin`) | Quellenliste, „Jetzt holen“, Fußzeile, eigene Notizen |
 
 Alle Türen rufen dieselben Funktionen in `library.py`; die Sichtbarkeit
 (`index.visible`) steht dort, nicht in den Türen.
@@ -23,7 +24,7 @@ Alle Türen rufen dieselben Funktionen in `library.py`; die Sichtbarkeit
 | Pfad | Wer | Filter |
 |---|---|---|
 | `/`, `/mcp`, `/api/v1/…`, `/doc/…` | angemeldet (`admin`, `keyuser`, `user`, `support`; `server_admin` und `tenant_admin` über `admin`) | **Zielgruppe**: jede Person sieht die Dokumente, deren `audience` eine ihrer Rollen nennt, und alles mit `public`. Ohne Kopf gilt ein Dokument den Betreiberrollen. |
-| `/public/…` (dieselben Türen) | jeder, ohne Anmeldung | **nur die Plattform-Doku**, diese ohne Rollenfilter (D8, RFC-0156 §3). Antwortet **nur mit `HELP_PUBLIC=on`**, sonst 404. |
+| `/public/…` (dieselben Türen) | jeder, ohne Anmeldung | **nur Quellen, die öffentlich gestellt sind** (RFC-0156 §3); von selbst die Plattform-Doku, ohne Rollenfilter. Antwortet **nur mit `HELP_PUBLIC=on`**, sonst 404. |
 
 Auf einem Kundenknoten bleibt `HELP_PUBLIC` aus. Eine KI erreicht die
 angemeldete MCP-Tür über das MCP-Gateway des Mandanten als die Person, die
@@ -36,9 +37,36 @@ ein fehlendes (404), nie mit „verboten“.
 **Ab 0.11.0 zeigt `/public/` weniger als vorher:** Bis 0.10.0 antwortete der
 öffentliche Pfad auch mit der Doku der installierten Apps (samt Texten nur für
 Administratoren) und mit eigenen Notizen. Jetzt liest er einen eigenen Index
-(`/data/public.db`), in dem nur die Plattform-Doku steht. Eine Notiz, die einen
+(`/data/public.db`), in dem nur steht, was öffentlich ist. Eine Notiz, die einen
 Plattformtext überdeckt, gilt angemeldet weiter; öffentlich erscheint das
-Original. Welche Quelle öffentlich ist, wird mit RFC-0156 Stufe 1 einstellbar.
+Original.
+
+## Quellenliste (0.12.0, RFC-0156 Stufe 1)
+
+`/data/sources.json`, gepflegt auf `/admin`. Drei feste Quellen (`oaap-docs`,
+`apps`, `local`) und bis zu 20 Git-Repositories. Je Quelle zwei Schalter:
+
+| | `role_filter: true` | `role_filter: false` |
+|---|---|---|
+| `reach: signed-in` | angemeldet, nach Rolle (Standard) | alle Angemeldeten |
+| `reach: public` | ohne Anmeldung nur `audience: [public]` | jeder, alles |
+
+- Eine Person ohne Anmeldung ist eine Person **ohne Rollen**. Den alten
+  Sonderwert „sieht alles“ (`UNFILTERED`) gibt es nicht mehr.
+- Eine feste Quelle folgt der Konfiguration (`HELP_PUBLIC`, `HELP_OAAP_DOCS`),
+  bis sie auf `/admin` gespeichert wird. Danach zählt die Liste.
+- **Neu ab 0.12.0:** Ist die Plattform-Doku öffentlich, sehen auch Angemeldete
+  sie ganz. Vorher sah eine angemeldete Person weniger als ein Besucher.
+- Was öffentlich würde, zeigt `/admin` mit Titeln und fragt noch einmal. Eine
+  neue Git-Quelle beginnt immer angemeldet.
+- Ist die Datei unlesbar, ist **nichts** öffentlich.
+- `help.yaml` im Ordner einer Git-Quelle (ein Eintrag von `docs:`): `title`,
+  `color`, `lang`, `entry`, `audience`, `readers`, `kinds`. Reichweite,
+  Rollenfilter, Priorität und Hilfsprodukt stehen nie im Inhalt.
+- Grenzen: je Archiv 50 MB, 5000 Einträge, 500 MB ausgepackt; alle zusammen
+  200 MB; ein Bild 5 MB, alle Bilder einer Quelle 100 MB.
+- Destinationen: jede zugeordnete außer `docs-origin`
+  (`OAAP_DESTINATION_<NAME>_URL`, Familie `docs-source`).
 
 ## Fehlende Anleitungen anfordern (Stufe 2b, RFC-0078 §15)
 
@@ -150,16 +178,18 @@ claude mcp add --transport http oaap-help https://<adresse-der-instanz>/public/m
 | `HELP_FETCH_HOURS` | `6` | Abstand der Abrufe |
 | `HELP_REQUESTS` | `off` | `on`: Anfragen nach fehlenden Anleitungen (D12) |
 | `HELP_MAINT_KEY_SHA256` | leer | Digest des Schlüssels der Bearbeitungstür; leer = zu |
-| `HELP_PUBLIC` | `off` | `on` öffnet `/public/` ohne Anmeldung, nur mit der Plattform-Doku |
+| `HELP_OAAP_DOCS` | `on` | Plattform-Doku; gilt, bis die Quelle auf `/admin` gespeichert ist |
+| `HELP_PUBLIC` | `off` | Hauptschalter für `/public/` ohne Anmeldung |
 
 ## Noch nicht gebaut
 
 - Quelle `catalog` (README und `docs/` der Pakete im Paketkatalog): Der
   Paketkatalog hat noch keine Lesetür für andere Apps.
-- Quellenliste auf der Verwaltungsseite bearbeiten (heute: Konfiguration).
+- Schreiben über REST und ZIP-Upload (RFC-0156 Stufe 2), Webbaukasten und
+  Aussehen der öffentlichen Seiten (Stufe 3).
 - Versionsfilter aus der Plattformversion: Eine Instanz erfährt sie nicht
   (O1, gemessen). Der Client kann `version` mitgeben.
-- `apps`/`marketplace` als Quellen, Bilder aus dem Archiv (Stufe 3).
+- `marketplace` als Quelle.
 
 ## Einrichtungstür (0.7.0, RFC-0104)
 
@@ -196,6 +226,7 @@ python3 test_requests.py
 python3 test_apps_docs.py
 python3 test_setup.py
 python3 test_public.py
+python3 test_sources.py
 ```
 
 Ohne Knoten: eine nachgebaute Destination liefert Archive; geprüft werden

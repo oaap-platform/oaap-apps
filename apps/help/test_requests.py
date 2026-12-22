@@ -199,7 +199,7 @@ try:
     e, res = maint("request_close", {"id": rid, "status": "done", "doc_id": "szenarien/lokalen-dienst-freigeben"})
     ok("M12: done mit dem neuen Dokument", not e and res["status"] == "done"
        and res["doc_id"] == "szenarien/lokalen-dienst-freigeben", res)
-    hits = lib.search(TUNNEL["question"], roles=ix.UNFILTERED)
+    hits = lib.search(TUNNEL["question"], roles=ix.NOBODY)
     ok("M12: die ursprüngliche Frage findet die neue Anleitung zuerst",
        hits and hits[0]["id"] == "szenarien/lokalen-dienst-freigeben", [h["id"] for h in hits[:3]])
     e, res = ask(TUNNEL)
@@ -219,8 +219,8 @@ try:
 
     # --- Lücken (§15.4) -----------------------------------------------------
     for q in ["Wolkenkratzer Tunnel", "Wolkenkratzer Tunnel", "mail an max@example.org 0171234567890"]:
-        lib.search(q, roles=ix.UNFILTERED)
-    lib.search("backup create", roles=ix.UNFILTERED)
+        lib.search(q, roles=ix.NOBODY)
+    lib.search("backup create", roles=ix.NOBODY)
     e, res = maint("gaps_report", {})
     words = {g["words"]: g["n"] for g in res["gaps"]}
     ok("Lücken gezählt (Stämme, sortiert)", words.get("tunnel wolkenkratz") == 2, words)

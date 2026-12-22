@@ -174,7 +174,7 @@ try:
     s, b, _ = http("/api/v1/search?q=Backup", roles="server_admin")
     ok("Link des Treffers ohne /public", "/public/" not in b, b)
     s, b, _ = http("/admin", roles="admin")
-    ok("Verwaltung sagt, was öffentlich erscheint", "nur die Plattform-Doku, 2 Dokumente" in b, b[-800:])
+    ok("Verwaltung sagt, was öffentlich erscheint", "an -- 2 Dokumente ohne Anmeldung aus: OAAP-Plattform-Doku" in b, b[-800:])
 
     print("\n=== Update von 0.10.0, Doku aus ===")
     os.remove(lib.public.index.path)

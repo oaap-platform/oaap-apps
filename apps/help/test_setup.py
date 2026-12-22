@@ -172,7 +172,7 @@ try:
     ok("echt → made, über docs-origin geholt",
        s == 200 and d["results"][0]["result"] == "made" and len(Origin.hits) == 1
        and Origin.hits[0].startswith("/destinations/docs-origin/"), (d, Origin.hits))
-    ok("geholte Doku ist im Index", lib.read(roles=ix.UNFILTERED, ref="szenarien/backup") is not None)
+    ok("geholte Doku ist im Index", lib.read(roles=ix.NOBODY, ref="szenarien/backup") is not None)
     mem = json.load(open(os.path.join(dirs[0], "setup.json"), encoding="utf-8"))
     rec = mem.get("made", {}).get("fetch:docs", {})
     ok("Erinnerung: wer, wann, Digest des Eintrags",
@@ -188,7 +188,7 @@ try:
     # --- remove -------------------------------------------------------------------
     s, d = post(B, {"v": 1, "remove": [FETCH]})
     ok("remove → gone, nichts zu entfernen", s == 200 and d["results"][0]["result"] == "gone", d)
-    ok("nach remove bleibt die Doku", lib.read(roles=ix.UNFILTERED, ref="szenarien/backup") is not None)
+    ok("nach remove bleibt die Doku", lib.read(roles=ix.NOBODY, ref="szenarien/backup") is not None)
 
     # --- nie unter /public/ ----------------------------------------------------------
     s, _ = http(B, "GET", "/public/oaap/setup", headers=AUTH)

@@ -12,9 +12,11 @@ oaap-docs schreibt und tools/check-docs.py prüft.
 """
 import json
 import os
+import posixpath
 import re
 import sqlite3
 from contextlib import closing
+from urllib.parse import unquote
 
 # Ohne Kopf gilt ein Dokument den Betreiberrollen (RFC-0078 §4, D5):
 # ein fehlendes Feld macht den Leserkreis nie größer.
@@ -116,23 +118,28 @@ def title_of(fm, body, path):
 
 # --- Sichtbarkeit -----------------------------------------------------------
 
-# Wer auf dem öffentlichen Pfad fragt, sieht alles, was im ÖFFENTLICHEN Index
-# steht (library.PUBLIC_SOURCES, RFC-0156 §3) -- nie der volle Index. Ausdrücklich zu übergeben -- es gibt
-# keine Voreinstellung, damit eine vergessene Angabe nicht „alles“ heißt.
-UNFILTERED = None
+NOBODY = frozenset()      # ohne Anmeldung: eine Person ohne Rollen
 
 
 def visible(doc, roles):
-    """Die EINE Prüfung hinter jeder Tür (RFC-0078 §6). `roles` ist
-    UNFILTERED (öffentlicher Pfad) oder die Rollen der angemeldeten Person:
-    dann zählt die Schnittmenge mit `audience` -- Relevanz, keine
-    Geheimhaltung (D5). Ohne Rollen bleibt nur, was `public` ist."""
-    if roles is UNFILTERED:
-        return doc.get("channel") != "test"
+    """Die EINE Prüfung hinter jeder Tür (RFC-0078 §6, RFC-0156 §3). `roles`
+    sind die Rollen der Person; ohne Anmeldung ist es eine Person ohne Rollen.
+    `doc["open"]`: die Quelle hat den Rollenfilter aus. Sonst zählt die
+    Schnittmenge mit `audience` -- Relevanz, keine Geheimhaltung (D5).
+    Ob eine Quelle OHNE Anmeldung antwortet, entscheidet nicht diese Funktion,
+    sondern der Index: im öffentlichen steht nur, was öffentlich ist."""
     if doc.get("channel") == "test" and not (set(roles) & PREVIEW_ROLES):
         return False
+    if doc.get("open"):
+        return True
     aud = doc["audience"]
     return "public" in aud or bool(set(aud) & set(roles))
+
+
+def is_public(row):
+    """Gehört das Dokument in den öffentlichen Index? Zwei Schalter: die Quelle
+    ist öffentlich, UND eine Person ohne Rollen dürfte es sehen."""
+    return row.get("reach") == "public" and visible(row, NOBODY)
 
 
 def version_tuple(v):
@@ -203,38 +210,52 @@ CREATE TABLE doc (source TEXT, id TEXT, path TEXT, title TEXT, audience TEXT,
                   checked_on TEXT, lang TEXT, tags TEXT, body TEXT,
                   priority INTEGER, trust TEXT, shadowed_by TEXT,
                   product TEXT, kind TEXT, readers TEXT, app_version TEXT,
-                  channel TEXT,
+                  channel TEXT, open INTEGER,
                   PRIMARY KEY (source, id));
 CREATE TABLE meta (key TEXT PRIMARY KEY, value TEXT);
+CREATE TABLE media (source TEXT, path TEXT, type TEXT, data BLOB, PRIMARY KEY (source, path));
+CREATE TABLE media_ref (source TEXT, path TEXT, doc_id TEXT, PRIMARY KEY (source, path, doc_id));
 """
+# Passt der Index auf der Platte zu diesem Programm? Sonst baut der Start neu.
+SCHEMA_VERSION = "2"
 
 
-def build(path, documents, products=None):
-    """Baut einen Index aus [{source, priority, trust, path, text}] in
-    `path` (über eine Nachbardatei, dann os.replace). Gibt die Zahl der
-    Dokumente zurück.
+IMAGE = re.compile(r"!\[([^\]]*)\]\(\s*<?([^)\s>]+)>?(?:\s+(?:\"[^\"]*\"|'[^']*'))?\s*\)")
+
+
+def image_path(target, doc_path):
+    """Der Pfad eines Bildes in derselben Quelle; None bei fremder Adresse oder
+    einem Pfad, der aus der Quelle hinausführt."""
+    t = unquote(target.split("#", 1)[0].split("?", 1)[0])
+    if not t or t.startswith("/") or re.match(r"^[a-z][a-z0-9+.-]*:", t, re.I) or "\\" in t or "\x00" in t:
+        return None
+    rel = posixpath.normpath(posixpath.join(posixpath.dirname(doc_path), t))
+    return None if rel in (".", "..") or rel.startswith("../") else rel
+
+
+def image_refs(body, doc_path, root=""):
+    """Die Bilder, auf die ein Dokument verweist (nicht in Codeblöcken). `root`:
+    der Ordner, in dem sie liegen müssen -- je App ihr eigener, damit eine App
+    nicht das Bild einer anderen zeigen und so freigeben kann."""
+    out, fence = set(), False
+    for line in body.split("\n"):
+        if FENCE.match(line):
+            fence = not fence
+        elif not fence and "![" in line:
+            for m in IMAGE.finditer(line):
+                p = image_path(m.group(2), doc_path)
+                if p and p.startswith(root):
+                    out.add(p)
+    return out
+
+
+def prepare(documents):
+    """{(Quelle, id): Zeile} aus [{source, priority, trust, path, text}].
 
     RFC-0094: ein Dokument darf Voreinstellungen seiner Quelle tragen
     (`product`, `kind`, `readers`, `audience`, `lang`, `app_version`,
-    `channel`); der Kopf des Dokuments gewinnt. `products` (die
-    Hilfsprodukte mit Titel, Farbe, Einstieg) landen in `meta`."""
-    tmp = path + ".new"
-    if os.path.exists(tmp):
-        os.remove(tmp)
-    con = sqlite3.connect(tmp)
-    fts = fts5_available()
-    con.executescript(SCHEMA)
-    if fts:
-        con.execute("CREATE VIRTUAL TABLE section USING fts5(source UNINDEXED, "
-                    "id UNINDEXED, anchor UNINDEXED, heading, text, "
-                    "tokenize='unicode61 remove_diacritics 2')")
-    else:
-        # O2-Rückfall: ohne FTS5 eine schlichte Tabelle, gesucht wird mit LIKE.
-        con.execute("CREATE TABLE section (source TEXT, id TEXT, anchor TEXT, "
-                    "heading TEXT, text TEXT)")
-    con.execute("INSERT INTO meta VALUES ('fts5', ?)", ("1" if fts else "0",))
-    con.execute("INSERT INTO meta VALUES ('products', ?)",
-                (json.dumps(products or [], ensure_ascii=False),))
+    `channel`); der Kopf des Dokuments gewinnt. RFC-0156: `reach` und `open`
+    kommen NUR von der Quelle, nie aus dem Kopf."""
     rows = {}
     for d in documents:
         fm, body = front_matter(d["text"])
@@ -258,26 +279,65 @@ def build(path, documents, products=None):
             "priority": d["priority"], "trust": d["trust"],
             "product": d.get("product", ""), "kind": kind,
             "readers": [r for r in readers if r in READERS],
-            "app_version": d.get("app_version", ""), "channel": d.get("channel", "")}
+            "app_version": d.get("app_version", ""), "channel": d.get("channel", ""),
+            "reach": d.get("reach") or "signed-in", "open": bool(d.get("open")),
+            "images": image_refs(body, d["path"], d.get("image_root") or "")}
+    return rows
+
+
+def build(path, documents, products=None):
+    """prepare + write in einem Schritt, ohne Bilder."""
+    return write(path, prepare(documents), products)
+
+
+def write(path, rows, products=None, media=None):
+    """Schreibt einen Index nach `path` (über eine Nachbardatei, dann
+    os.replace). `products` landen in `meta`, `media` ist {(Quelle, Pfad):
+    (Typ, Bytes)}; aufgenommen wird nur ein Bild, auf das eine dieser Zeilen
+    verweist. Gibt die Zahl der Dokumente zurück."""
+    tmp = path + ".new"
+    if os.path.exists(tmp):
+        os.remove(tmp)
+    con = sqlite3.connect(tmp)
+    fts = fts5_available()
+    con.executescript(SCHEMA)
+    if fts:
+        con.execute("CREATE VIRTUAL TABLE section USING fts5(source UNINDEXED, "
+                    "id UNINDEXED, anchor UNINDEXED, heading, text, "
+                    "tokenize='unicode61 remove_diacritics 2')")
+    else:
+        # O2-Rückfall: ohne FTS5 eine schlichte Tabelle, gesucht wird mit LIKE.
+        con.execute("CREATE TABLE section (source TEXT, id TEXT, anchor TEXT, "
+                    "heading TEXT, text TEXT)")
+    con.execute("INSERT INTO meta VALUES ('fts5', ?)", ("1" if fts else "0",))
+    con.execute("INSERT INTO meta VALUES ('schema', ?)", (SCHEMA_VERSION,))
+    con.execute("INSERT INTO meta VALUES ('products', ?)",
+                (json.dumps(products or [], ensure_ascii=False),))
     # Überdecken (§3): dieselbe id in mehreren Quellen -- die höchste
     # Priorität antwortet, die anderen bleiben unter Quelle:id lesbar.
-    best = {}
+    best, wanted = {}, set()
     for (src, doc_id), r in rows.items():
         if doc_id not in best or r["priority"] > rows[(best[doc_id], doc_id)]["priority"]:
             best[doc_id] = src
     for (src, doc_id), r in rows.items():
         shadow = "" if best[doc_id] == src else best[doc_id]
-        con.execute("INSERT INTO doc VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)", (
+        con.execute("INSERT INTO doc VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)", (
             src, doc_id, r["path"], r["title"], json.dumps(r["audience"]),
             r["applies_from"], r["applies_until"], r["checked_against"],
             r["checked_on"], r["lang"], json.dumps(r["tags"], ensure_ascii=False),
             r["body"], r["priority"], r["trust"], shadow,
             r["product"], r["kind"], json.dumps(r["readers"]), r["app_version"],
-            r["channel"]))
+            r["channel"], int(r["open"])))
+        con.executemany("INSERT INTO media_ref VALUES (?,?,?)",
+                        [(src, p, doc_id) for p in sorted(r["images"]) if (src, p) in (media or {})])
+        wanted |= {(src, p) for p in r["images"]}
         for anchor, heading, text in sections(r["body"]):
             con.execute("INSERT INTO section (source, id, anchor, heading, text) "
                         "VALUES (?,?,?,?,?)",
                         (src, doc_id, anchor, heading or r["title"], text))
+    for key in sorted(wanted):
+        if key in (media or {}):
+            con.execute("INSERT INTO media VALUES (?,?,?,?)", (*key, *media[key]))
     con.commit()
     con.close()
     os.replace(tmp, path)
@@ -293,6 +353,7 @@ def _doc(row):
     d["readers"] = json.loads(d.get("readers") or "[]")
     for k in ("product", "kind", "app_version", "channel"):
         d[k] = d.get(k) or ""
+    d["open"] = bool(d.get("open"))
     return d
 
 
@@ -313,6 +374,41 @@ class Index:
             return 0
         with closing(con):
             return con.execute("SELECT count(*) FROM doc WHERE shadowed_by=''").fetchone()[0]
+
+    def current(self):
+        """Hat dieses Programm den Index gebaut (Aufbau der Tabellen)?"""
+        con = self._con()
+        if not con:
+            return False
+        with closing(con):
+            try:
+                row = con.execute("SELECT value FROM meta WHERE key='schema'").fetchone()
+            except sqlite3.DatabaseError:
+                return False
+            return bool(row) and row[0] == SCHEMA_VERSION
+
+    def has_image(self, source, path):
+        con = self._con()
+        if not con:
+            return False
+        with closing(con):
+            return con.execute("SELECT 1 FROM media WHERE source=? AND path=?",
+                               (source, path)).fetchone() is not None
+
+    def image(self, source, path, roles):
+        """(Typ, Bytes), wenn die Person ein Dokument sehen darf, das auf das
+        Bild verweist (RFC-0156 §6); sonst None, wie bei einem, das es nicht gibt."""
+        con = self._con()
+        if not con:
+            return None
+        with closing(con):
+            docs = con.execute("SELECT doc.* FROM media_ref r JOIN doc ON doc.source=r.source AND "
+                               "doc.id=r.doc_id WHERE r.source=? AND r.path=?", (source, path))
+            if not any(visible(_doc(d), roles) for d in docs):
+                return None
+            row = con.execute("SELECT type, data FROM media WHERE source=? AND path=?",
+                              (source, path)).fetchone()
+            return (row["type"], bytes(row["data"])) if row else None
 
     def products(self):
         """Die Hilfsprodukte, wie der letzte Bau sie festhielt (RFC-0094)."""

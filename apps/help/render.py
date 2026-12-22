@@ -12,7 +12,7 @@ import posixpath
 import re
 from urllib.parse import quote
 
-from index import slug
+from index import IMAGE, image_path, slug
 
 INLINE_CODE = re.compile(r"`([^`]+)`")
 BOLD = re.compile(r"\*\*(.+?)\*\*")
@@ -42,14 +42,36 @@ def _link(label, target, doc_path, link_for):
     return label
 
 
-def inline(text, doc_path=None, link_for=lambda p: "#"):
+def _image(alt, target, doc_path, image_for):
+    """Ein Bild der eigenen Quelle als <img>. Eine fremde Adresse wird nie
+    geladen (sie erführe, wer liest): dort steht ein Link (RFC-0156 §6)."""
+    t = html.unescape(target).strip("<>")
+    label = f"Bild: {alt}" if alt.strip() else "Bild"
+    if re.match(r"^https?://", t, re.I):
+        return (f'<a href="{html.escape(t, quote=True)}" rel="noopener noreferrer" '
+                f'target="_blank">{label}</a>')
+    path = image_path(t, doc_path) if doc_path is not None else None
+    src = image_for(path) if path and image_for else None
+    if not src:
+        return f"[{label}]"
+    return (f'<img src="{html.escape(src, quote=True)}" '
+            f'alt="{html.escape(html.unescape(alt), quote=True)}" loading="lazy">')
+
+
+def inline(text, doc_path=None, link_for=lambda p: "#", image_for=None):
+    """`image_for(Pfad)` nennt die Adresse eines Bildes, das es gibt, sonst None."""
     codes = []
 
-    def keep(m):
-        codes.append(f"<code>{m.group(1)}</code>")
+    def stash(markup):
+        codes.append(markup)
         return f"\x00{len(codes) - 1}\x00"
 
-    s = INLINE_CODE.sub(keep, html.escape(text, quote=False))
+    def keep(m):
+        return stash(f"<code>{m.group(1)}</code>")
+
+    s = INLINE_CODE.sub(keep, html.escape(text.replace("\x00", ""), quote=False))
+    s = IMAGE.sub(lambda m: stash(_image(re.sub(r"\x00\d+\x00", "", m.group(1)), m.group(2),
+                                         doc_path, image_for)), s)
     s = LINK.sub(lambda m: _link(m.group(1), m.group(2), doc_path, link_for), s)
     s = BOLD.sub(r"<strong>\1</strong>", s)
     s = ITALIC.sub(r"<em>\1</em>", s)
@@ -65,10 +87,10 @@ def _cells(line):
     return [c.strip().replace("\\|", "|") for c in re.split(r"(?<!\\)\|", line)]
 
 
-def to_html(md, doc_path=None, link_for=lambda p: "#"):
+def to_html(md, doc_path=None, link_for=lambda p: "#", image_for=None):
     lines = md.replace("\r\n", "\n").split("\n")
     out, i, para = [], 0, []
-    il = lambda t: inline(t, doc_path, link_for)  # noqa: E731
+    il = lambda t: inline(t, doc_path, link_for, image_for)  # noqa: E731
 
     def flush():
         if para:
@@ -112,7 +134,7 @@ def to_html(md, doc_path=None, link_for=lambda p: "#"):
             while i < len(lines) and lines[i].lstrip().startswith(">"):
                 buf.append(re.sub(r"^\s*>\s?", "", lines[i]))
                 i += 1
-            out.append("<blockquote>" + to_html("\n".join(buf), doc_path, link_for) + "</blockquote>")
+            out.append("<blockquote>" + to_html("\n".join(buf), doc_path, link_for, image_for) + "</blockquote>")
             continue
         if "|" in line and i + 1 < len(lines) and TABLE_SEP.match(lines[i + 1]):
             flush()

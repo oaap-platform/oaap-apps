@@ -9,15 +9,15 @@ Drei Türen auf denselben Kern (library.py):
   /api/v1/...       dieselben Antworten als JSON
   /                 Such- und Leseseite
 Zwei Pfade (O3): ohne Präfix angemeldet, mit Zielgruppenfilter nach den
-Rollen der Person; unter /public/ dieselben Türen öffentlich und
-ungefiltert -- nur mit HELP_PUBLIC=on (zentrale Instanz, D8).
-Dazu /admin (Route nur für admin): Quellen, Abruf „jetzt holen“, eigene
-Notizen ablegen (Quelle `local`). Und /oaap/setup (RFC-0104 §3.1, Route nur
+Rollen der Person; unter /public/ dieselben Türen ohne Anmeldung -- nur mit
+HELP_PUBLIC=on, und nur mit Quellen, die öffentlich gestellt sind (RFC-0156).
+Dazu /admin (Route nur für admin): Quellenliste, Fußzeile, Abruf „jetzt
+holen“, eigene Notizen ablegen (Quelle `local`). Und /oaap/setup (RFC-0104 §3.1, Route nur
 für admin): die Einrichtungstür für den Aufbau aus einem Profil, geprüft nur
 mit OAAP_SETUP_KEY (setup_door.py).
 
 Keine eigene KI (D2). Kein Zustand eines Knotens (D1). Nach außen nur über
-die Destination `docs-origin` (RFC-0068). Nur Standardbibliothek.
+zugeordnete Destinationen (RFC-0068). Nur Standardbibliothek.
 """
 import html
 import json
@@ -29,6 +29,7 @@ import time
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from urllib.parse import parse_qs, quote, unquote, urlparse
 
+import admin_sources
 import appframe as af
 import guide_requests
 import maint_door
@@ -41,7 +42,7 @@ import apps_source
 from library import APPS_SOURCE, ARCHIVE_SOURCE, LOCAL_SOURCE, Library
 
 APP_ID = "help"
-VERSION = "0.11.0"
+VERSION = "0.12.0"
 PORT = int(os.environ.get("PORT", "8000"))
 DATA_DIR = os.environ.get("HELP_DATA_DIR", "/data")
 LIB = None
@@ -82,6 +83,7 @@ ul.plain{list-style:none;padding:0}ul.plain li{padding:3px 0}
 .tile .meta{display:block}.chips{display:flex;flex-wrap:wrap;gap:6px;margin:6px 0 14px}
 .chip{display:inline-block;padding:2px 10px;border:1px solid var(--line);border-radius:14px;font-size:.86em;color:var(--fg);text-decoration:none}
 .chip.on{background:var(--acc);border-color:var(--acc);color:#fff}
+.doc img{max-width:100%;height:auto}.hfoot{border-top:1px solid var(--line);margin-top:32px;padding-top:12px;display:flex;flex-wrap:wrap;gap:6px 18px;font-size:.9em}
 """
 # Was der Hilfe im Rahmen eigen ist -- Farben nur aus dem Kit (var(--oaap-…)).
 FRAME_STYLE = """
@@ -106,6 +108,9 @@ ul.plain{list-style:none;padding:0}ul.plain li{padding:3px 0}
 .chip{display:inline-block;padding:2px 10px;border:1px solid var(--oaap-color-border);border-radius:14px;font-size:.86em;color:var(--oaap-color-text);text-decoration:none}
 .chip.on{background:var(--oaap-color-primary);border-color:var(--oaap-color-primary);color:var(--oaap-color-primary-text)}
 .box{border:1px solid var(--oaap-color-border);background:var(--oaap-color-surface);border-radius:var(--oaap-radius);padding:12px 16px;margin:0 0 20px}
+.doc img{max-width:100%;height:auto}.hfoot{border-top:1px solid var(--oaap-color-border);margin-top:32px;padding-top:12px;display:flex;flex-wrap:wrap;gap:6px 18px;font-size:.9em}
+.pair{display:grid;grid-template-columns:1fr 2fr;gap:8px;margin:0 0 8px}@media(max-width:640px){.pair{grid-template-columns:1fr}}
+.oaap-form label.tick{display:flex;gap:8px;align-items:center;font-weight:400}.oaap-form label.tick input{width:auto}
 """
 LAYOUTS = ("kacheln", "nüchtern")
 
@@ -184,8 +189,8 @@ class Handler(BaseHTTPRequestHandler):
 
     # --- zwei Pfade, ein Paket (RFC-0078 O3, Jörg 11.11.)
     # `/…` ist angemeldet: die Plattform setzt X-OAAP-Roles, und der
-    # Zielgruppenfilter gilt immer. `/public/…` ist öffentlich und
-    # ungefiltert (D8) -- aber nur, wenn HELP_PUBLIC=on gesetzt ist; sonst
+    # Zielgruppenfilter gilt, wo die Quelle ihn hat. `/public/…` fragt den
+    # öffentlichen Index als Person ohne Rollen -- aber nur, wenn HELP_PUBLIC=on gesetzt ist; sonst
     # antwortet er 404, als gäbe es ihn nicht. Auf dem öffentlichen Pfad
     # entfernt das Gateway gefälschte Identitäts-Kopfzeilen; gelesen werden
     # sie dort ohnehin nicht.
@@ -201,7 +206,7 @@ class Handler(BaseHTTPRequestHandler):
         return path
 
     def view_roles(self):
-        return ix.UNFILTERED if self.public else self.roles()
+        return ix.NOBODY if self.public else self.roles()
 
     def is_admin(self):
         """Wer den Weg zur Abhilfe lesen soll (L9) -- nie auf /public/."""
@@ -213,6 +218,7 @@ class Handler(BaseHTTPRequestHandler):
     def page(self, title, body, q="", active="/", back=""):
         """Öffentlich das eigene Aussehen; angemeldet der Rahmen der Plattform
         mit der Suche oben und den Reitern Übersicht · Verwaltung (nur admin)."""
+        body += self.footer()
         if self.public:
             return page(title, body, q, self.base)
         search = (f'<form class="hsearch" action="/" method="get" role="search">'
@@ -221,6 +227,13 @@ class Handler(BaseHTTPRequestHandler):
         tabs = [("/", "Übersicht")] + ([("/admin", "Verwaltung")] if "admin" in self.roles() else [])
         return af.page(title, back + search + body, app=site_title(), version=VERSION, product=APP_ID,
                        tabs=tabs, active=active, style=FRAME_STYLE)
+
+    def footer(self):
+        """Die Links des Administrators, auf jeder Seite (RFC-0156 §7)."""
+        links = self.lib.footer(roles=self.view_roles())
+        return ('<nav class="hfoot" aria-label="Fußzeile">' + "".join(
+            f'<a href="{esc(a)}"' + (' rel="noopener noreferrer"' if out else "") + f">{esc(t)}</a>"
+            for t, a, out in links) + "</nav>") if links else ""
 
     def same_origin(self):
         origin = self.headers.get("Origin", "")
@@ -276,6 +289,10 @@ class Handler(BaseHTTPRequestHandler):
             return self.json(200, self.status())
         if p == "/admin" or p == "/admin/":
             return self.admin_page(one("m"))
+        if p.startswith("/admin/"):
+            return self.admin_sub(unquote(p), one("m"))
+        if p.startswith("/media/"):
+            return self.image(unquote(p[len("/media/"):]))
         if p.startswith("/doc/"):
             return self.doc_page(unquote(p[len("/doc/"):]))
         if p.startswith("/p/"):
@@ -335,10 +352,18 @@ class Handler(BaseHTTPRequestHandler):
             if not self.same_origin():
                 return self.send(403, self.page("Abgelehnt", "<p>Dieses Formular kam nicht von dieser Seite.</p>"))
             f = {k: v[0] for k, v in parse_qs(body.decode("utf-8", "replace"), keep_blank_values=True).items()}
+            to = "/admin"
             try:
                 if p == "/admin/fetch":
-                    st = self.lib.refresh()
-                    m = "geholt" if st[ARCHIVE_SOURCE]["ok"] else "fehler"
+                    sid = f.get("id") or None
+                    st = self.lib.refresh(sid)
+                    got = [st.get(ARCHIVE_SOURCE) or {}] if sid in (None, ARCHIVE_SOURCE) else []
+                    got += [e for k, e in (st.get("git") or {}).items() if sid in (None, k)]
+                    m = "geholt" if all(e.get("ok") for e in got) else "fehler"
+                elif p.startswith("/admin/quelle") or p == "/admin/fusszeile":
+                    m, to = self.admin_source_post(p, f)
+                    if m is None:
+                        return None
                 elif p == "/admin/local":
                     name = src.save_local(self.lib.data_dir, f.get("name"), f.get("text", ""))
                     self.lib.rebuild_local()
@@ -351,7 +376,7 @@ class Handler(BaseHTTPRequestHandler):
                     return self.send(404, "")
             except src.Refused as e:
                 return self.send(400, self.page("Nicht möglich", f"<p class=err>{esc(e)}</p><p><a href='/admin'>Zurück</a></p>"))
-            return self.send(303, "", headers={"Location": "/admin?m=" + quote(m)})
+            return self.send(303, "", headers={"Location": to + "?m=" + quote(m)})
         return self.send(404, "")
 
     # --- die Einrichtungstür (RFC-0104 §3.1): nur OAAP_SETUP_KEY, nie Identität
@@ -421,8 +446,17 @@ class Handler(BaseHTTPRequestHandler):
     # --- Inhalte
     def status(self):
         st = self.lib.state()
-        # Öffentlich: nichts über die Apps, die Notizen und den Weg der Verwaltung.
-        shown = (ARCHIVE_SOURCE,) if self.public else (ARCHIVE_SOURCE, APPS_SOURCE, LOCAL_SOURCE)
+        entries = self.lib.list.all()
+        sources = {k: st.get(k) for k in (ARCHIVE_SOURCE, APPS_SOURCE, LOCAL_SOURCE) if st.get(k)}
+        sources.update({k: v for k, v in (st.get("git") or {}).items()})
+        if self.public:
+            # Öffentlich: nur die öffentlichen Quellen, und von ihnen nur der Stand --
+            # kein Fehlertext, kein Ordner, nicht dass es andere gibt.
+            pub = {e["id"] for e in entries if e["enabled"] and e["reach"] == "public"}
+            sources = {k: {f: v[f] for f in ("at", "ok", "files") if f in v}
+                       for k, v in sources.items() if k in pub}
+            if ARCHIVE_SOURCE not in pub:
+                st = {}
         return {"version": VERSION, "documents": self.lib.index.count(),
                 "fts5": self.lib.index.fts5(), "destination": bool(src.destination_url(self.lib.env)),
                 "public_path": (self.lib.env.get("HELP_PUBLIC") or "").strip().lower() == "on",
@@ -431,8 +465,7 @@ class Handler(BaseHTTPRequestHandler):
                              "maintainer_key": bool((self.lib.env.get("HELP_MAINT_KEY_SHA256") or "").strip())},
                 "oaap_docs": self.lib.oaap_docs,
                 "notice": self.lib.platform_notice(admin=not self.public),
-                "sources": {k: st.get(k) for k in shown
-                            if st.get(k)},
+                "sources": sources,
                 "last_good": st.get("last_good")}
 
     def product_titles(self):
@@ -509,7 +542,8 @@ class Handler(BaseHTTPRequestHandler):
         st = self.status()
         layout = (self.lib.env.get("HELP_LAYOUT") or "kacheln").strip().lower()
         products = list(titles.values())
-        intro = ("Anleitungen und Referenz zur Plattform. Oben suchen oder ein Thema wählen."
+        intro = (("Anleitungen und Referenz zur Plattform." if set(p["source"] for p in products) <= {ARCHIVE_SOURCE}
+                  else "Anleitungen und Referenz.") + " Oben suchen oder ein Thema wählen."
                  if self.public else
                  "Anleitungen, Funktionsbeschreibungen und FAQ zu den Apps dieses Mandanten. "
                  "Oben suchen oder ein Thema wählen. "
@@ -588,6 +622,10 @@ class Handler(BaseHTTPRequestHandler):
         def link_for(rel_path):
             return self.base + "/p/" + quote(source) + "/" + quote(rel_path)
 
+        def image_for(rel_path):
+            return (self.base + "/media/" + quote(source) + "/" + quote(rel_path)
+                    if self.lib.index.has_image(source, rel_path) else None)
+
         titles = self.product_titles()
         pt = (titles.get(doc.get("product")) or {}).get("title") or doc.get("product") or doc["source"]
         info = [f"<a class=badge href=\"{esc(self.base + '/produkt/' + quote(doc.get('product') or ''))}\">{esc(pt)}</a>"
@@ -610,60 +648,94 @@ class Handler(BaseHTTPRequestHandler):
             toc = "<div class=box><div class=toc>" + "".join(
                 f"<div><a href=\"#{esc(s['anchor'])}\">{esc(s['heading'])}</a></div>" for s in doc["sections"]) + "</div></div>"
         body = (f"<div class=meta>{' · '.join(info)}</div>" + toc
-                + "<div class=doc>" + render.to_html(doc["markdown"], doc["path"], link_for) + "</div>")
+                + "<div class=doc>" + render.to_html(doc["markdown"], doc["path"], link_for, image_for) + "</div>")
         back = "" if self.public or not doc.get("product") else af.back(
             "/produkt/" + quote(doc["product"]), f"Zu {pt}")
         return self.send(200, self.page(doc["title"], body, back=back))
 
+    # --- Bilder (RFC-0156 §6)
+    def image(self, ref):
+        source, _, path = ref.partition("/")
+        found = self.lib.index.image(source, path, self.view_roles()) if path else None
+        if not found:
+            return self.send(404, self.page("Nicht gefunden", "<p>Dieses Bild gibt es hier nicht.</p>"))
+        # Direkt geöffnet darf ein SVG nichts ausführen und nichts nachladen.
+        return self.send(200, found[1], found[0], {
+            "Content-Security-Policy": "sandbox; default-src 'none'; style-src 'unsafe-inline'",
+            "Cross-Origin-Resource-Policy": "same-origin"})
+
+    # --- Verwaltung
     def admin_page(self, msg):
         if "admin" not in self.roles():
             return self.send(403, self.page("Nur für Administratoren",
                                             "<p>Diese Verwaltung ist nur für Administratoren.</p>"))
         st = self.status()
-        a = st["sources"].get(ARCHIVE_SOURCE) or {}
-        good = st.get("last_good") or {}
-        note = af.msg(f"Erledigt: {msg}") if msg else ""
-        rows = [
-            f"<tr><td>{ARCHIVE_SOURCE}</td><td>archive über Destination <code>docs-origin</code> "
-            f"({'zugeordnet' if st['destination'] else '<span class=err>nicht zugeordnet</span>'}), Pfad <code>{esc(self.lib.archive_path)}</code></td>"
-            f"<td>{esc(a.get('at'))} {'ok' if a.get('ok') else ('<span class=err>' + esc(a.get('error')) + '</span>' if a else '–')}"
-            + (f"<br><span class=meta>antwortet: Stand {esc(good.get('at'))}, {good.get('files')} Dateien, {esc((good.get('sha256') or '')[:12])}</span>" if good else "")
-            + "</td></tr>"]
-        ap = st["sources"].get(APPS_SOURCE) or {}
-        rows.append(f"<tr><td>{APPS_SOURCE}</td><td>Doku der installierten Apps des Mandanten "
-                    f"(<code>{esc(self.lib.docs_root)}</code>, vom Knoten eingehängt)</td>"
-                    f"<td>{ap.get('products', 0)} Produkte, {ap.get('files', 0)} Dateien"
-                    + (f"<br><span class=meta>{esc(ap.get('error'))}</span>" if ap.get("error") else "")
-                    + "</td></tr>")
-        if not self.lib.oaap_docs:
-            rows[0] = (f"<tr><td>{ARCHIVE_SOURCE}</td><td colspan=2>ausgeschaltet "
-                       "(<code>HELP_OAAP_DOCS=off</code>) -- die Destination docs-origin wird nicht gebraucht</td></tr>")
+        body = (af.pagehead("Verwaltung", '<form method=post action="/admin/fetch"><button class="primary">Jetzt holen</button></form>')
+                + (af.msg(f"Erledigt: {msg}") if msg else "")
+                + admin_sources.overview(self.lib, st)
+                + admin_sources.footer_card(self.lib))
         local = src.read_local(self.lib.data_dir)
-        rows.append(f"<tr><td>{LOCAL_SOURCE}</td><td>eigene Notizen, Priorität über der Plattform-Doku</td><td>{len(local)} Dateien</td></tr>")
         files = "".join(
             f"<li><code>{esc(n)}</code> <form method=post action=\"/admin/local/delete\" style=\"display:inline\">"
             f"<input type=hidden name=name value=\"{esc(n)}\"><button class=danger>entfernen</button></form></li>"
             for n, _t in local) or "<li class=meta>keine</li>"
         rq = self.lib.requests
-        body = (af.pagehead("Verwaltung", '<form method=post action="/admin/fetch"><button class="primary">Jetzt holen</button></form>')
-                + note
-                + af.card("Quellen", '<div class="oaap-tablewrap"><table class="oaap-table"><thead><tr><th>Quelle</th>'
-                          '<th>Art</th><th>Letzter Abruf</th></tr></thead><tbody>' + "".join(rows) + "</tbody></table></div>"
-                          f"<p class=meta>{st['documents']} Dokumente · Suche: {'Volltext (FTS5)' if st['fts5'] else 'einfach (ohne FTS5)'}"
-                          f" · Öffentlicher Pfad <code>/public/</code>: {'an -- nur die Plattform-Doku, ' + str(self.lib.public.index.count()) + ' Dokumente; Doku der Apps und eigene Notizen erscheinen dort nicht' if st['public_path'] else 'aus'}"
-                          " · angemeldet sieht jede Person die Dokumente für ihre Rollen</p>")
-                + af.card("Anfragen nach Anleitungen",
-                          f"<p>{'An' if rq.enabled else 'Aus'} (<code>HELP_REQUESTS</code>) · offen: {rq.counts()['open']}"
-                          f" · Bearbeitungstür <code>/maint/mcp</code>: "
-                          f"{'Schlüssel gesetzt' if st['requests']['maintainer_key'] else 'kein Schlüssel (HELP_MAINT_KEY_SHA256)'}</p>")
-                + af.card("Eigene Notizen", "<p>Eine Notiz mit derselben <code>id</code> wie ein Plattformtext überdeckt "
-                          "ihn auf diesem Server; das Original bleibt lesbar.</p>"
-                          f"<ul class=plain>{files}</ul>"
-                          '<form method=post action="/admin/local" class="oaap-form" style="max-width:none">'
-                          '<label>Dateiname<input type=text name=name placeholder="dateiname.md (a-z, 0-9, / _ . -)" required></label>'
-                          '<label>Text (Markdown)<textarea name=text rows=12 placeholder="---&#10;id: szenarien/server-aufsetzen&#10;---&#10;# …"></textarea></label>'
-                          '<p><button class="primary">Speichern</button></p></form>'))
+        body += (af.card("Anfragen nach Anleitungen",
+                         f"<p>{'An' if rq.enabled else 'Aus'} (<code>HELP_REQUESTS</code>) · offen: {rq.counts()['open']}"
+                         f" · Bearbeitungstür <code>/maint/mcp</code>: "
+                         f"{'Schlüssel gesetzt' if st['requests']['maintainer_key'] else 'kein Schlüssel (HELP_MAINT_KEY_SHA256)'}</p>")
+                 + af.card("Eigene Notizen", "<p>Eine Notiz mit derselben <code>id</code> wie ein Plattformtext überdeckt "
+                           "ihn auf diesem Server; das Original bleibt lesbar.</p>"
+                           f"<ul class=plain>{files}</ul>"
+                           '<form method=post action="/admin/local" class="oaap-form" style="max-width:none">'
+                           '<label>Dateiname<input type=text name=name placeholder="dateiname.md (a-z, 0-9, / _ . -)" required></label>'
+                           '<label>Text (Markdown)<textarea name=text rows=12 placeholder="---&#10;id: szenarien/server-aufsetzen&#10;---&#10;# …"></textarea></label>'
+                           '<p><button class="primary">Speichern</button></p></form>'))
         return self.send(200, self.page("Verwaltung", body, active="/admin"))
+
+    def admin_sub(self, path, msg=""):
+        """/admin/quelle/neu und /admin/quelle/<id>"""
+        if "admin" not in self.roles():
+            return self.admin_page("")
+        sid = path[len("/admin/quelle/"):] if path.startswith("/admin/quelle/") else ""
+        entry = None if sid == "neu" else self.lib.list.get(sid)
+        if sid != "neu" and not entry:
+            return self.send(404, self.page("Nicht gefunden", "<p>Diese Quelle gibt es nicht.</p>", active="/admin"))
+        title, body = admin_sources.form(self.lib, entry)
+        return self.send(200, self.page(title, (af.msg(f"Erledigt: {msg}") if msg else "") + body, active="/admin",
+                                        back=af.back("/admin", "Zur Verwaltung")))
+
+    def admin_source_post(self, p, f):
+        """(Meldung, Ziel) nach dem Speichern -- oder eine fertige Antwort, wenn
+        die Änderung noch einmal bestätigt werden muss."""
+        ask = lambda t, b: (None, self.send(200, self.page(t, b, active="/admin", back=af.back("/admin", "Zur Verwaltung"))))  # noqa: E731
+        lib, sid = self.lib, f.get("id", "").strip()
+        if p == "/admin/fusszeile":
+            lib.list.save_links(admin_sources.links_from(f, lib))
+            return "Fußzeile gespeichert", "/admin"
+        if p == "/admin/quelle/entfernen":
+            entry = lib.list.get(sid)
+            if not entry or entry["kind"] != "git":
+                raise src.Refused("Diese Quelle gibt es nicht.")
+            if f.get("confirm") != "ja":
+                return ask("Quelle entfernen?", admin_sources.remove_question(lib, entry))
+            lib.remove_source(sid)
+            return f"Quelle {entry['title']} entfernt", "/admin"
+        new = f.get("new") == "1"
+        old = None if new else lib.list.get(sid)
+        if not new and not old:
+            raise src.Refused("Diese Quelle gibt es nicht.")
+        entry = admin_sources.entry_from(f, old)
+        if not new:
+            gained = lib.newly_public(entry)
+            if gained and f.get("confirm") != admin_sources.digest(gained):
+                return ask("Ohne Anmeldung zeigen?", admin_sources.public_question(lib, entry, gained, f))
+        entry = lib.save_source(entry, new)
+        if entry["kind"] == "git" and entry["enabled"] and (new or old["git"] != entry["git"] or not old["enabled"]):
+            got = (lib.refresh(entry["id"]).get("git") or {}).get(entry["id"]) or {}
+            return ("Quelle gespeichert und geholt" if got.get("ok") else
+                    "Quelle gespeichert; der Abruf scheiterte, der Grund steht unten"), "/admin/quelle/" + entry["id"]
+        return "Quelle gespeichert", "/admin/quelle/" + entry["id"]
 
 
 def setup_door_path():
@@ -686,28 +758,38 @@ def watch_loop(lib, seconds=30):
             print(f"App-Doku nicht gelesen: {e}", flush=True)
 
 
-def fetch_loop(lib, hours):
-    """Beim Start holen, danach alle `hours` Stunden (§3.1)."""
+def report(st, sid):
+    e = (st.get(sid) if sid == ARCHIVE_SOURCE else (st.get("git") or {}).get(sid)) or {}
+    print(f"Abruf {sid}: {'ok, ' + str(e.get('files')) + ' Dateien' if e.get('ok') else e.get('error')}", flush=True)
+
+
+def fetch_loop(lib, hours, seconds=60):
+    """Beim Start alles holen, danach jede Quelle in ihrem Abstand (§3.1, RFC-0156 §4)."""
     time.sleep(2)
+    first = True
     while True:
-        st = lib.refresh()
-        e = st.get(ARCHIVE_SOURCE, {})
-        print(f"Abruf {ARCHIVE_SOURCE}: {'ok, ' + str(e.get('files')) + ' Dateien' if e.get('ok') else e.get('error')}",
-              flush=True)
-        note = lib.platform_notice(admin=True)
-        if note:
-            print(f"Hinweis: {note}", flush=True)
-        time.sleep(max(0.1, hours) * 3600)
+        try:
+            for sid in [None] if first else lib.due(hours):
+                st = lib.refresh(sid)
+                for k in ([ARCHIVE_SOURCE] if lib.oaap_docs else []) + list(st.get("git") or {}) if first else [sid]:
+                    report(st, k)
+            note = lib.platform_notice(admin=True) if first else None
+            if note:
+                print(f"Hinweis: {note}", flush=True)
+            first = False
+        except Exception as e:                  # noqa: BLE001
+            print(f"Abruf gescheitert: {e}", flush=True)
+        time.sleep(seconds)
 
 
 def main():
     global LIB
     os.makedirs(DATA_DIR, exist_ok=True)
     LIB = Library(DATA_DIR)
-    # Sofort bauen, auch ohne Archiv -- und nach dem Update auf 0.11.0, das den
-    # öffentlichen Index erst anlegt (auch wenn der nächste Abruf scheitert).
-    if not LIB.index.count() or not os.path.exists(LIB.public.index.path):
-        LIB.rebuild_local()
+    # Sofort bauen, auch ohne Archiv, und nach jedem Update, das den Aufbau
+    # des Index ändert (auch wenn der nächste Abruf scheitert).
+    if not LIB.index.current() or not LIB.public.index.current() or not LIB.index.count():
+        LIB.rebuild()
     try:
         hours = float(os.environ.get("HELP_FETCH_HOURS") or 6)
     except ValueError:

@@ -29,7 +29,7 @@ import index as ix  # noqa: E402
 import make_seed  # noqa: E402
 from library import Library  # noqa: E402
 
-U = ix.UNFILTERED
+U = set(ix.OPERATOR_ROLES)      # der volle Index, als Betreiber gelesen
 
 fails = 0
 
@@ -412,6 +412,9 @@ try:
         return json.loads(body)
 
     # Köder: das Betreiber-Dokument szenarien/backup-cli (audience server_admin, support)
+    # Der Rollenfilter gilt, wo die Quelle ihn hat: geschlossene Hilfe (HELP_PUBLIC=off).
+    lib.env["HELP_PUBLIC"] = "off"
+    lib.rebuild()
     s, b, _ = api("/api/v1/search?q=backup", "user")
     ok("M9 API search: user bekommt das Betreiber-Dokument nicht",
        s == 200 and all(h["id"] != "szenarien/backup-cli" for h in json.loads(b)["hits"]), b[:300])
@@ -443,6 +446,10 @@ try:
     ok("ohne Kopf: tenant_admin sieht es (Betreiberrolle)", s == 200)
     s, b, _ = api("/api/v1/docs/szenarien/server-aufsetzen", "admin")
     ok("ohne Kopf: Mandanten-admin nicht (keine Betreiberrolle)", s == 404)
+    lib.env["HELP_PUBLIC"] = "on"
+    lib.rebuild()
+    s, b, _ = api("/api/v1/docs/szenarien/backup-cli", "user")
+    ok("RFC-0156 §3: was öffentlich ohne Rollenfilter ist, sieht auch jede angemeldete Person", s == 200)
     s, b, _ = http("GET", "/public/api/v1/docs/szenarien/backup-cli", headers={"X-OAAP-Roles": "user"})
     ok("/public/ bleibt ungefiltert, auch mit Kopfzeile", s == 200)
 
@@ -533,7 +540,7 @@ try:
                         "params": {"name": "help_products", "arguments": {}}})
     res = json.loads(r["result"]["content"][0]["text"])
     ok("L9: help_products auch, für tenant_admin mit dem Weg", "Destinationen" in res.get("notice", ""), res)
-    r = mcp_door.answer(lib2, None, "t", {"jsonrpc": "2.0", "id": 3, "method": "tools/call",
+    r = mcp_door.answer(lib2, set(), "t", {"jsonrpc": "2.0", "id": 3, "method": "tools/call",
                         "params": {"name": "help_products", "arguments": {}}})
     res = json.loads(r["result"]["content"][0]["text"])
     ok("L9: öffentlich (/public) nur der kurze Satz", "Destinationen" not in res.get("notice", "x"), res)

@@ -215,7 +215,7 @@ def answer(lib, roles, version, msg):
         elif name == "help_request_guide":
             # Ausgeschaltet: nicht gelistet, und ein direkter Aufruf wird abgelehnt (M13).
             try:
-                result = lib.requests.submit(args, lib.covered_by)
+                result = lib.requests.submit(args, lambda t: lib.covered_by(t, roles=roles))
             except guide_requests.Refused as e:
                 return ok({"content": [{"type": "text", "text": str(e)}], "isError": True})
         else:
@@ -223,7 +223,7 @@ def answer(lib, roles, version, msg):
         if name in ("help_search", "help_products") and isinstance(result, dict):
             # L9 (0.6.0): die KI soll sagen können, warum die Plattform-Doku fehlt,
             # statt „dazu gibt es nichts“ zu antworten.
-            note = lib.platform_notice(admin=bool({"admin", "tenant_admin"} & set(roles or ())))
+            note = lib.platform_notice(admin=bool({"admin", "tenant_admin"} & set(roles)))
             if note:
                 result["notice"] = note
         if name in ("help_search", "help_read") and isinstance(result, dict):

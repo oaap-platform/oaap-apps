@@ -107,6 +107,7 @@ def read(root):
         for rel, text in files:
             docs.append({"source": SOURCE, "priority": PRIORITY, "trust": TRUST,
                          "path": f"{pid}/{rel}", "text": text, "product": pid,
+                         "image_root": f"{pid}/", "image_base": base,
                          "kind": _kind(rel, p.get("kinds")) or "unspecified",
                          "readers": list(p.get("readers") or []),
                          "audience": list(p.get("audience") or ["admin"]),

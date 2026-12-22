@@ -18,12 +18,18 @@ import io
 import os
 import re
 import tarfile
+import zlib
 import urllib.error
 import urllib.request
 
 MAX_BYTES = 50 * 1024 * 1024
 MAX_FILES = 5000
 MAX_DOC = 2 * 1024 * 1024
+# RFC-0156 §4: ausgepackt je Archiv (gezählt beim Lesen), und alle Archive zusammen.
+MAX_UNPACKED = 500 * 1024 * 1024
+MAX_ALL = 200 * 1024 * 1024
+MAX_IMAGE = 5 * 1024 * 1024
+MAX_IMAGES = 100 * 1024 * 1024
 SKIP_FILES = {"AGENTS.md", "CLAUDE.md"}
 LOCAL_NAME = re.compile(r"^[a-z0-9][a-z0-9/_.-]{0,150}\.md$")
 
@@ -36,12 +42,12 @@ def destination_url(env=os.environ):
     return (env.get("OAAP_DESTINATION_DOCS_ORIGIN_URL") or "").strip()
 
 
-def fetch(base, path, max_bytes=MAX_BYTES, timeout=60):
+def fetch(base, path, max_bytes=MAX_BYTES, timeout=60, missing=None):
     """Die Bytes des Archivs, nur über die Destination. Eine Weiterleitung
     wird NICHT verfolgt: sie führte an der Destination vorbei, und ein
     geschlossener Abfluss (RFC-0068) ließe sie ohnehin nicht durch."""
     if not base:
-        raise Refused("Keine Destination docs-origin zugeordnet (Portal: Seite der Instanz, "
+        raise Refused(missing or "Keine Destination docs-origin zugeordnet (Portal: Seite der Instanz, "
                       "Reiter Netz & Adressen, Destinationen, „Zuordnen“; Kommandozeile: "
                       "oaap destination bind <instanz> <destination> --as docs-origin).")
     url = base.rstrip("/") + "/" + path.lstrip("/")
@@ -72,16 +78,38 @@ def fetch(base, path, max_bytes=MAX_BYTES, timeout=60):
         raise Refused(f"Abruf scheiterte: {getattr(e, 'reason', e)}.")
 
 
-def read_archive(data, max_files=MAX_FILES):
-    """[(Pfad, Text)] der Markdown-Dateien, ohne den ersten Ordner. Jede
-    Unregelmäßigkeit lehnt das GANZE Archiv ab."""
+def _members(data, max_files, max_unpacked):
+    """(tar, Einträge). Zählt beim Lesen und hört an der Grenze auf: ein kleines
+    Archiv, das sich riesig auspackt, kostet nicht erst alles."""
     try:
         tf = tarfile.open(fileobj=io.BytesIO(data), mode="r:gz")
-        members = tf.getmembers()
-    except (tarfile.TarError, EOFError, OSError, ValueError) as e:
+        members, total = [], 0
+        for m in tf:
+            members.append(m)
+            total += m.size
+            if len(members) > max_files:
+                raise Refused(f"Mehr als {max_files} Einträge im Archiv.")
+            if total > max_unpacked:
+                raise Refused(f"Ausgepackt größer als {max_unpacked // (1024 * 1024)} MB.")
+    except (tarfile.TarError, EOFError, OSError, ValueError, zlib.error) as e:
         raise Refused(f"Kein lesbares tar.gz ({type(e).__name__}: {e}).")
-    if len(members) > max_files:
-        raise Refused(f"Mehr als {max_files} Einträge im Archiv.")
+    return tf, members
+
+
+def _inside(name, folder):
+    """Der Pfad ohne den ersten Ordner des Archivs und ohne `folder`; None, wenn
+    die Datei nicht darunter liegt."""
+    parts = name.split("/", 1)
+    if len(parts) < 2 or not parts[1].startswith(folder):
+        return None
+    return parts[1][len(folder):] or None
+
+
+def read_archive(data, max_files=MAX_FILES, folder="", max_unpacked=MAX_UNPACKED):
+    """[(Pfad, Text)] der Markdown-Dateien, ohne den ersten Ordner (und ohne
+    `folder`, wenn eine Quelle nur einen Teil des Repositorys nimmt). Jede
+    Unregelmäßigkeit lehnt das GANZE Archiv ab."""
+    tf, members = _members(data, max_files, max_unpacked)
     out = []
     for m in members:
         name = m.name
@@ -96,23 +124,81 @@ def read_archive(data, max_files=MAX_FILES):
         # Arbeitsanweisungen für Agenten im Repository sind keine Hilfe.
         if name.rsplit("/", 1)[-1] in SKIP_FILES:
             continue
-        parts = name.split("/", 1)
-        if len(parts) < 2 or not parts[1]:
+        rel = _inside(name, folder)
+        if not rel:
             continue
         if m.size > MAX_DOC:
             raise Refused(f"Dokument größer als {MAX_DOC // (1024 * 1024)} MB: {name!r}.")
         try:
             raw = tf.extractfile(m).read()
-        except (tarfile.TarError, EOFError, OSError) as e:
+        except (tarfile.TarError, EOFError, OSError, zlib.error) as e:
             raise Refused(f"Archiv abgeschnitten oder beschädigt bei {name!r} ({e}).")
         try:
             text = raw.decode("utf-8")
         except UnicodeDecodeError:
             raise Refused(f"Kein UTF-8: {name!r}.")
-        out.append((parts[1], text))
+        out.append((rel, text))
     if not out:
-        raise Refused("Das Archiv enthält kein einziges Markdown-Dokument.")
+        raise Refused("Das Archiv enthält kein einziges Markdown-Dokument"
+                      + (f" im Ordner {folder}" if folder else "") + ".")
     return out
+
+
+def read_files(data, wanted, folder="", max_size=MAX_IMAGE):
+    """{Pfad: Bytes} einzelner Dateien des Archivs (Bilder, help.yaml). Was fehlt,
+    ein Link ist oder zu groß, fehlt in der Antwort."""
+    if not wanted:
+        return {}
+    tf, members = _members(data, MAX_FILES, MAX_UNPACKED)
+    out, total = {}, 0
+    for m in members:
+        rel = _inside(m.name, folder)
+        if rel in wanted and rel not in out and m.isfile() and m.size <= max_size:
+            total += m.size
+            if total > MAX_IMAGES:
+                break
+            try:
+                out[rel] = tf.extractfile(m).read()
+            except (tarfile.TarError, EOFError, OSError, zlib.error):
+                continue
+    return out
+
+
+def read_below(root, wanted, max_size=MAX_IMAGE):
+    """Dasselbe aus einem Ordner: kein Link auf dem Weg, nichts außerhalb."""
+    out, total, base = {}, 0, os.path.realpath(root)
+    for rel in sorted(wanted):
+        p = os.path.join(base, *rel.split("/"))
+        if os.path.realpath(p) != p or not os.path.isfile(p) or os.path.getsize(p) > max_size:
+            continue
+        total += os.path.getsize(p)
+        if total > MAX_IMAGES:
+            break
+        with open(p, "rb") as f:
+            out[rel] = f.read()
+    return out
+
+
+def image_type(raw):
+    """Der Bildtyp aus dem INHALT (RFC-0156 §6), nie aus der Endung; '' = kein Bild."""
+    if raw.startswith(b"\x89PNG\r\n\x1a\n"):
+        return "image/png"
+    if raw.startswith(b"\xff\xd8\xff"):
+        return "image/jpeg"
+    if raw[:4] == b"RIFF" and raw[8:12] == b"WEBP":
+        return "image/webp"
+    try:
+        text = raw[:65536].decode("utf-8-sig", "strict" if len(raw) <= 65536 else "ignore")
+    except UnicodeDecodeError:
+        return ""
+    text = re.sub(r"^\s*(<\?xml[^>]*\?>|<!--.*?-->|<!DOCTYPE\s+svg[^>\[]*>|\s+)*", "", text, flags=re.S | re.I)
+    return "image/svg+xml" if re.match(r"<svg[\s>]", text) else ""
+
+
+# --- geholte Stände der Git-Quellen -----------------------------------------
+
+def git_archive(data_dir, sid):
+    return os.path.join(data_dir, "git", sid + ".tar.gz")
 
 
 def sha256(data):
