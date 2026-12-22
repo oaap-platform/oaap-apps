@@ -52,7 +52,7 @@ Bereichen**, wie weit alle sind.
   Absender. Seine Antwort geht von selbst an den Bereich zurück. Wissen Sie die Antwort,
   wählen Sie **Selbst beantworten**.
 - **Ergebnis.** Ist ein Bereich fertig, setzt er seinen Vorgang auf „beantwortet“ und
-  schreibt das Ergebnis dazu. Sind alle fertig, schreibt der Agent den Entwurf der Antwort.
+  schreibt das Ergebnis dazu. Sind alle fertig, entsteht der Entwurf der Antwort.
 
 Die Bereiche schreiben nie selbst an den Absender. Sortieren Sie um, bekommt der neue
 Bereich einen Vorgang, und der alte einen Hinweis, dass seiner vielleicht nicht mehr
@@ -67,13 +67,12 @@ Kopie kommt in den Ordner „Gesendet“, und der Vorgang bekommt einen Eintrag.
 schließen** beendet den Vorgang danach; das geht, sobald kein Bereich mehr daran arbeitet.
 Schreibt der Absender später noch einmal, ist der Vorgang wieder offen.
 
-Lesen Sie einen Entwurf des Agenten, bevor Sie ihn senden, und vergleichen Sie ihn mit
-den Angaben unter **In den Bereichen**: der Agent kann sich irren. Ein Hinweis unter dem
-Text meldet Zahlen, die weder in der Mail noch in einem Ergebnis vorkommen, und Zahlen
-aus einem Ergebnis, die im Entwurf fehlen. Einen falschen Satz mit richtigen Zahlen
-findet er nicht.
-Ihren eigenen Entwurf überschreibt der Agent nie; mit **Vom Agenten neu schreiben
-lassen** verwerfen Sie den Text und bekommen einen neuen.
+Der Entwurf aus den Bereichen besteht aus festen Sätzen (Anrede, Dank, Grußformel) und den
+Texten der Bereiche **im Wortlaut**; kein KI-Modell formuliert daran mit. Lesen Sie ihn vor
+dem Senden und glätten Sie, was für den Absender zu knapp ist. Haben mehrere Bereiche
+geantwortet, steht vor jedem Text die Kategorie. Steht eine interne Vorgangsnummer im Text,
+warnt ein Hinweis. Ihren eigenen Entwurf überschreibt die App nie; mit **Entwurf neu
+erstellen** verwerfen Sie ihn und bekommen wieder den aus den Bereichen.
 
 Ohne einen Menschen geht nichts hinaus – außer, wenn eingeschaltet, eine kurze
 Eingangsbestätigung mit der Vorgangsnummer. Sie geht nie auf automatische Mails

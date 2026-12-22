@@ -15,9 +15,11 @@ den Faden nachgetragen (RFC-0153 §15 Befund 2).
 Seit 0.3.0 (Stufe 3, braucht Vorgänge ≥ 0.36.0) bekommt jede Kategorie mit `queue` dort
 einen Kind-Vorgang (`op: child`) mit Kurzfassung, den Angaben aus `fields` und dem
 Originaltext. Alle 30 s (`KONV_FOLLOW_SECONDS`) holt `Worker.follow` den Stand: Rückfragen
-und Ergebnisse werden Entwürfe des Agenten, gesendet wird nur von einem Menschen. Den
-Entwurf eines Menschen überschreibt der Agent nie; über einen Modellaufruf wird keine
-Sperre gehalten. Ohne Modell gibt es Vorlagen.
+und Ergebnisse werden Entwürfe, gesendet wird nur von einem Menschen. Den Entwurf eines
+Menschen überschreibt die App nie; über einen Modellaufruf wird keine Sperre gehalten.
+Seit 0.4.0 stehen die Texte der Bereiche wörtlich im Entwurf, das Modell schreibt nur noch
+die Kurzfassung für den Bereich (RFC-0153 §18: 7 von 20 frei formulierten Entwürfen waren
+falsch oder irreführend).
 
 | Datei | Inhalt |
 |---|---|

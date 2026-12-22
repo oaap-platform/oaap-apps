@@ -56,7 +56,6 @@ class Config:
 
 class Worker:
     MAX_SORT_TRIES = 3
-    MAX_DRAFT_TRIES = 3
 
     def __init__(self, store, imap, smtp, cases, cfg, agent=None):
         self.store, self.imap, self.smtp, self.cases, self.cfg = store, imap, smtp, cases, cfg
@@ -379,7 +378,8 @@ class Worker:
                 lines.append("**Anhänge** (nicht geöffnet): " + ", ".join(
                     f"{a['name']} ({a['type']}, {a['size']} Bytes)" for a in m["attachments"])[:500])
         lines += ["", "Bitte nicht selbst an den Absender schreiben: Rückfrage und Ergebnis gehen über den "
-                      "Status dieses Vorgangs zurück."]
+                      "Status dieses Vorgangs zurück. **Ihr Text dazu steht wörtlich in der Mail an den Absender**; "
+                      "schreiben Sie ihn in ganzen Sätzen."]
         return "\n".join(lines)
 
     def poll(self, conv):
@@ -414,12 +414,12 @@ class Worker:
                 self.store.update(cid, done=1)   # im Vorgang selbst geschlossen
             if self.store.questions(cid, "offen"):
                 if new_question:
-                    self.store.update(cid, draft_due="frage", draft_tries=0)
+                    self.store.update(cid, draft_due="frage")
                 return
             self.drop_stale_question(cid)
             sig = self.results_sig(cid)
             if sig and sig != conv["result_sig"]:
-                self.store.update(cid, draft_due="antwort", draft_tries=0, result_sig=sig)
+                self.store.update(cid, draft_due="antwort", result_sig=sig)
 
     def results(self, cid):
         """Die Ergebnisse, wenn alle Kinder fertig sind (umsortierte zählen nicht)."""
@@ -431,9 +431,9 @@ class Worker:
         return hashlib.sha256(repr([(k["number"], k["outcome"], k["result"]) for k in ks]).encode()).hexdigest() if ks else ""
 
     def drop_stale_question(self, cid):
-        """Ein Rückfrage-Entwurf des Agenten, dessen Fragen erledigt sind, darf nicht mehr hinaus."""
+        """Ein Rückfrage-Entwurf der App, dessen Fragen erledigt sind, darf nicht mehr hinaus."""
         d = self.store.draft(cid)
-        if d and d["kind"] == "frage" and d["source"] == "agent" and not self.store.questions(cid, "offen"):
+        if d and d["kind"] == "frage" and d["source"] != "person" and not self.store.questions(cid, "offen"):
             self.store.drop_draft(cid)
         if self.store.conversation(cid)["draft_due"] == "frage":
             self.store.update(cid, draft_due="")
@@ -443,7 +443,7 @@ class Worker:
         cid, due = conv["id"], conv["draft_due"]
         d = self.store.draft(cid)
         what = "eine Rückfrage" if due == "frage" else "alle Ergebnisse"
-        if d and d["source"] != "agent" and (d["text"] or "").strip():
+        if d and d["source"] == "person" and (d["text"] or "").strip():
             self.store.update(cid, draft_due="", draft_hint=f"Es gibt {what} aus den Bereichen; Ihr Entwurf blieb unverändert.")
             return
         msgs = self.store.messages(cid)
@@ -458,42 +458,24 @@ class Worker:
             self.store.update(cid, draft_due="")
             return
         name, sign = conv["partner_name"] or "", self.cfg.from_name
-        text, hint = "", ""
-        if self.agent and self.agent.configured():
-            try:
-                text = (answering.question_mail(self.agent.ask, msgs, qs, name, sign) if due == "frage"
-                        else answering.answer_mail(self.agent.ask, msgs, res, name, sign))
-                hint = "" if text else "Das Modell gab keinen brauchbaren Text; dies ist die Vorlage."
-            except sorting.Unreachable as e:
-                if conv["draft_tries"] + 1 < self.MAX_DRAFT_TRIES:
-                    self.store.update(cid, draft_tries=conv["draft_tries"] + 1)
-                    return
-                hint = f"Das Modell war nicht erreichbar ({e}); dies ist die Vorlage."
-        else:
-            hint = "Kein Modell gebunden; dies ist die Vorlage."
-        if not text:
-            text = (answering.question_template(name, qs, sign) if due == "frage"
-                    else answering.answer_template(name, res, sign))
-        kids = [k["number"] for k in self.store.children(cid)]
-        warn = answering.check(text, [conv["subject"] or "", name, sign] + [m["text"] or "" for m in msgs]
-                               + qs + [r["text"] for r in res], kids,
-                               needed=qs if due == "frage" else [r["text"] for r in res])
+        text = answering.question_mail(qs, name, sign) if due == "frage" else answering.answer_mail(res, name, sign)
+        hint = answering.check(text, conv["number"])
         with self.lock:
             now, d2 = self.store.conversation(cid), self.store.draft(cid)
             if now["draft_due"] != due or (d2 or {}).get("at") != (d or {}).get("at"):
                 return   # inzwischen gesendet, beantwortet oder von Hand geschrieben
-            self.store.save_draft(cid, text, "Agent", kind=due, source="agent")
-            self.store.update(cid, draft_due="", draft_tries=0, draft_hint=" ".join(x for x in (hint, warn) if x))
+            self.store.save_draft(cid, text, "Konversationen", kind=due, source="app")
+            self.store.update(cid, draft_due="", draft_hint=hint)
         print(f"Entwurf ({due}) zu {conv['number']}", flush=True)
 
     def redraft(self, cid):
-        """Eine Person verwirft den Entwurf und lässt ihn neu schreiben."""
+        """Eine Person verwirft den Entwurf und lässt ihn neu aus den Texten der Bereiche bauen."""
         with self.lock:
             due = "frage" if self.store.questions(cid, "offen") else "antwort" if self.results(cid) else ""
             if not due:
                 raise ValueError("Es gibt noch keine Rückfrage und kein Ergebnis aus den Bereichen.")
             self.store.drop_draft(cid)
-            self.store.update(cid, draft_due=due, draft_tries=0, draft_hint="")
+            self.store.update(cid, draft_due=due, draft_hint="")
 
     def reply_to_questions(self, conv, m):
         """§4 Schritt 6: die Antwort des Absenders gehört auch den Kindern, die fragten."""
@@ -591,7 +573,7 @@ class Worker:
                     if q["id"] in question_ids:
                         self.store.set_question(q["id"], state="gesendet")
                 if self.store.questions(cid, "offen"):   # kam dazu, während die Seite offen war
-                    self.store.update(cid, draft_due="frage", draft_tries=0)
+                    self.store.update(cid, draft_due="frage")
             hint = self.close_case(conv, by_name) if close and not asks else ""
         return mid, copy, hint
 

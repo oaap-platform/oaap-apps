@@ -14,8 +14,8 @@ Kategorien; unter der Schwelle entscheidet ein Mensch. Jede Entscheidung ist ein
 Eintrag im Vorgang, ein Mensch kann umsortieren.
 
 Seit 0.3.0 (Stufe 3) bekommt jede Kategorie mit einem Bereich dort einen Kind-Vorgang.
-Fragt der Bereich zurück oder ist er fertig, schreibt der Agent den Entwurf an den
-Absender; ein Mensch sendet ihn. Nur diese App spricht mit dem Absender.
+Fragt der Bereich zurück oder ist er fertig, entsteht ein Entwurf an den Absender, seit
+0.4.0 mit dem Text des Bereichs im Wortlaut; ein Mensch sendet ihn. Nur diese App spricht mit dem Absender.
 
 Gebaut wie jede Referenz-App: kein eigener Login, ein HTTP-Port, Daten nur
 unter /data, Logs nach stdout, nur Standardbibliothek.
@@ -39,7 +39,7 @@ import sorting  # noqa: E402
 import store as store_mod  # noqa: E402
 import worker as worker_mod  # noqa: E402
 
-VERSION = "0.3.0"
+VERSION = "0.4.0"
 APP = "Konversationen"
 esc = html.escape
 BODY_LIMIT = 64 * 1024
@@ -293,21 +293,23 @@ class Handler(BaseHTTPRequestHandler):
         greet = c["partner_name"] or ""
         text = d["text"] if d else f"Guten Tag{' ' + greet if greet else ''},\n\n\n\nFreundliche Grüße\n"
         subj = esc(worker_mod.mail.reply_subject(c["subject"], c["number"]))
-        saved = (f"<div class=muted>Entwurf {'geschrieben vom Agenten' if d['source'] == 'agent' else 'gespeichert von ' + esc(d['by_name'])}"
+        saved = (f"<div class=muted>Entwurf {'aus den Texten der Bereiche' if d['source'] == 'app' else 'geschrieben vom Agenten (vor 0.4.0)' if d['source'] == 'agent' else 'gespeichert von ' + esc(d['by_name'])}"
                  f", {fmt_time(d['at'])}</div>" if d else "")
         kids, open_qs = self.store.children(cid), self.store.questions(cid, "offen")
         asks = bool(d) and d["kind"] == "frage"
+        if d and d["source"] == "app":
+            saved += "<p class=muted>Die Texte der Bereiche stehen hier im Wortlaut. Vor dem Senden lesen und glätten.</p>"
         if d and d["source"] == "agent":
-            saved += ("<p class=muted>Vor dem Senden lesen und mit den Angaben unter „In den Bereichen“ vergleichen: "
-                      "der Agent kann sich irren.</p>")
+            saved += ("<p class=muted>Ein Modell hat diesen Entwurf formuliert, er kann falsche Sätze enthalten. "
+                      "Besser „Entwurf neu erstellen“ wählen.</p>")
         if c["draft_hint"]:
             saved += af.msg(c["draft_hint"], error=True)
         if c["draft_due"]:
-            saved += "<p class=muted>Der Agent schreibt gerade einen Entwurf; Seite in etwa einer Minute neu laden.</p>"
+            saved += "<p class=muted>Der Entwurf wird gerade erstellt; Seite gleich neu laden.</p>"
         hidden = f"<input type=hidden name=kind value='{'frage' if asks else 'antwort'}'>" + "".join(
             f"<input type=hidden name=q value={q['id']}>" for q in open_qs if asks)
         may_close = c["number"] and not c["done"] and not asks and not self.worker.open_children(cid)
-        redraft = ("<button name=do value=redraft>Vom Agenten neu schreiben lassen</button>"
+        redraft = ("<button name=do value=redraft>Entwurf neu erstellen</button>"
                    if open_qs or self.worker.results(cid) else "")
         draft = (
             "<form class=k-draft method=post action='" + esc(cid) + "/entwurf'>"
@@ -423,7 +425,7 @@ class Handler(BaseHTTPRequestHandler):
                     self.worker.redraft(cid)
                 except ValueError as e:
                     return self.conv_page(cid, {}, error=str(e))
-                return self.conv_page(cid, {}, notice="Der Agent schreibt einen neuen Entwurf.")
+                return self.conv_page(cid, {}, notice="Der Entwurf wird neu aus den Texten der Bereiche erstellt.")
             kind = "frage" if (form.get("kind") or [""])[0] == "frage" else "antwort"
             self.store.save_draft(cid, text, who["name"], kind=kind)
             if do not in ("send", "sendclose"):

@@ -42,7 +42,6 @@ COLUMNS = [("conversations", "category", "TEXT DEFAULT ''"),
            # Entwurf ('', frage, antwort), Ergebnisse des letzten Entwurfs, abgeschlossen
            ("conversations", "child_state", "TEXT DEFAULT ''"),
            ("conversations", "draft_due", "TEXT DEFAULT ''"),
-           ("conversations", "draft_tries", "INTEGER DEFAULT 0"),
            ("conversations", "draft_hint", "TEXT DEFAULT ''"),
            ("conversations", "result_sig", "TEXT DEFAULT ''"),
            ("conversations", "done", "INTEGER DEFAULT 0"),

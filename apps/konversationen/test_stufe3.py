@@ -1,4 +1,4 @@
-"""Konversationen 0.3 (RFC-0153 Stufe 3): Kind-Vorgänge, Rückfragen, Ergebnisse, Antwortentwurf.
+"""Konversationen 0.4 (RFC-0153 Stufe 3): Kind-Vorgänge, Rückfragen, Ergebnisse, Antwortentwurf.
 
     py -3 -W ignore apps/konversationen/test_stufe3.py
 """
@@ -49,7 +49,6 @@ class Agent:
 
     def __init__(self):
         self.seen, self.down, self.during = [], 0, None
-        self.answer = "Guten Tag Max Kunde,\n\nIhre Bestellung ist unter der Nummer 90001 angelegt, Lieferung am 23.12.\n\nMit freundlichen Grüßen\nIhr Team"
 
     def configured(self):
         return True
@@ -74,9 +73,7 @@ class Agent:
                  "fields": {"Artikel": "4711", "Menge": 20, "Kundennummer": "K-999", "Rabatt": "50 %"}},
                 {"category": "Geschäftsleitung", "summary": "x"},
                 {"category": "Reklamation", "summary": "Ventil undicht."}]})
-        if sys_ == answering.QUESTION:
-            return json.dumps({"text": "Guten Tag Max Kunde,\n\nwohin sollen wir liefern?"})
-        return json.dumps({"text": self.answer})
+        raise AssertionError("das Modell wird nur für die Kurzfassung gefragt")
 
 
 def setup(agent=None, queues=("vertrieb", "service"), **cfg):
@@ -113,17 +110,16 @@ ok("kaputte Antworten des Modells schaden nicht",
    all(answering.brief(lambda m, a=a: a, msg, cats) == {} for a in ("", "kein JSON", "[]", '{"parts": 5}', '{"parts": [7, null]}')))
 t = answering._closing("Guten Tag,\n\nText.\n\nMit freundlichen Grüßen\nErfundener Name", "Betrieb")
 ok("eigene Grußformel ersetzt die des Modells", "Erfundener" not in t and t.endswith("Text.\n\nFreundliche Grüße\nBetrieb\n"), t)
-ok("Prüfung: erfundene Zahl und interne Nummer gemeldet",
-   "14" in answering.check("in 14 Tagen, 20 Stück, V-2026-0002", ["20 Stück"], ["V-2026-0002"])
-   and "V-2026-0002" in answering.check("siehe V-2026-0002", [], ["V-2026-0002"])
-   and answering.check("20 Stück am 22.12.", ["20 Stück, 22.12."]) == "")
-
-ok("Prüfung: verlorene Zahl aus dem Ergebnis gemeldet",
-   answering.check("Lieferung am 19.01.", ["Auftrag 90418, 19.01."], needed=["Auftrag 90418, 19.01."])
-   == "Im Ergebnis, aber nicht im Entwurf: 90418.")
-t = answering.answer_mail(lambda m: '{"text": "Sehr geehrter Herr Messung,\\n\\ndie Lieferung kommt."}', msg,
-                          [{"category": "B", "outcome": "answered", "text": "x"}], "Kim Messung", "Betrieb")
-ok("feste Anrede ohne geratenes „Herr“", t.startswith("Guten Tag Kim Messung,\n\nDie Lieferung kommt.\n"), t)
+ok("Prüfung: fremde interne Nummer gemeldet, die eigene nicht",
+   answering.check("siehe V-2026-0002 zu V-2026-0001", "V-2026-0001") == "Interne Vorgangsnummer im Text: V-2026-0002.")
+two = [{"category": "Bestellung", "outcome": "rejected", "text": "V-10 ist nicht mehr lieferbar"},
+       {"category": "Reklamation", "outcome": "closed", "text": ""}]
+t = answering.answer_mail(two, "Kim Messung", "Betrieb")
+ok("Antwort: feste Sätze, Ablehnung genannt, Punkt ergänzt, leeres Ergebnis nicht leer",
+   t == "Guten Tag Kim Messung,\n\nvielen Dank für Ihre Nachricht.\n\nBestellung: Leider ist das nicht möglich. "
+        "V-10 ist nicht mehr lieferbar.\n\nReklamation: Ihr Anliegen ist erledigt.\n\nFreundliche Grüße\nBetrieb\n", t)
+t = answering.question_mail(["Farbe?", "Größe?"], "", "Betrieb")
+ok("mehrere Rückfragen als Liste", "Guten Tag,\n\n" in t and "- Farbe?\n- Größe?" in t, t)
 
 # ------------------------------------------------------------------ Leitfall: Bestellung mit Ergebnis
 st, w, smtp, cases, wk = setup()
@@ -143,10 +139,11 @@ ok("solange der Bereich arbeitet, kein Entwurf", st.draft(c["id"]) is None)
 cases.finish(kid, "Auftrag 90001 angelegt, Lieferung am 23.12.")
 wk.follow()
 d = st.draft(c["id"])
-ok("Ergebnis → Entwurf des Agenten, nichts gesendet", d and d["source"] == "agent" and d["kind"] == "antwort"
+ok("Ergebnis → Entwurf der App, nichts gesendet", d and d["source"] == "app" and d["kind"] == "antwort"
    and "90001" in d["text"] and d["text"].endswith("Freundliche Grüße\nBetrieb Test\n") and smtp.out == [], d)
-ok("das Modell sah Mail und Ergebnis, keine Werkzeuge", "Lieferung am 23.12." in wk.agent.seen[-1][1]["content"]
-   and "Bitte 20 Stück" in wk.agent.seen[-1][1]["content"])
+ok("der Text des Bereichs im Wortlaut, ohne Modell", "\n\nAuftrag 90001 angelegt, Lieferung am 23.12.\n\n" in d["text"]
+   and len(wk.agent.seen) == n_seen, d["text"])
+ok("der Bereich weiß, dass sein Text hinausgeht", "steht wörtlich in der Mail an den Absender" in body)
 ok("Entwurf ohne Warnung", st.conversation(c["id"])["draft_hint"] == "", st.conversation(c["id"])["draft_hint"])
 wk.follow()
 ok("kein zweiter Entwurf für dasselbe Ergebnis", st.draft(c["id"])["at"] == d["at"])
@@ -171,7 +168,7 @@ cid, kids = c["id"], kids_of(cases, c["number"])
 ok("zwei Anliegen → zwei Kind-Vorgänge, jeder kennt nur seines", set(kids) == {"vertrieb", "service"}
    and "hier geht es nur um „Bestellung“ (anderswo: Reklamation)" in cases.cases[kids["vertrieb"]]["body"]
    and "Ventil undicht." not in cases.cases[kids["vertrieb"]]["body"], kids)
-cases.ask(kids["vertrieb"], "Welche Lieferadresse?")
+cases.ask(kids["vertrieb"], "Wohin sollen wir liefern?")
 cases.finish(kids["service"], "Ersatz geht heute raus.")
 wk.follow()
 d = st.draft(cid)
@@ -202,11 +199,10 @@ ok("und im Eltern-Vorgang nachgetragen", sum("Hafenstraße 1" in t for n, t, _ i
 cases.finish(kids["vertrieb"], "Wir liefern nicht dorthin.", "rejected")
 wk.follow()
 ok("alle fertig → ein Entwurf mit beiden Ergebnissen, Ablehnung genannt", st.draft(cid)["kind"] == "antwort"
-   and "Ersatz geht heute raus." in wk.agent.seen[-1][1]["content"]
-   and "Bestellung (abgelehnt): Wir liefern nicht dorthin." in wk.agent.seen[-1][1]["content"])
-ok("erfundene Nummer gemeldet", "90001" in st.conversation(cid)["draft_hint"], st.conversation(cid)["draft_hint"])
+   and "\n\nReklamation: Ersatz geht heute raus.\n\n" in st.draft(cid)["text"]
+   and "\n\nBestellung: Leider ist das nicht möglich. Wir liefern nicht dorthin.\n\n" in st.draft(cid)["text"], st.draft(cid)["text"])
 
-# ------------------------------------------------------------------ Mensch vor Agent
+# ------------------------------------------------------------------ Mensch vor App
 st, w, smtp, cases, wk = setup()
 w.deliver(incoming("Bestellung", "x"))
 run(wk)
@@ -218,12 +214,10 @@ wk.follow()
 ok("Entwurf eines Menschen bleibt, mit Hinweis", st.draft(c["id"])["text"] == "Mein eigener Text"
    and "blieb unverändert" in st.conversation(c["id"])["draft_hint"])
 wk.redraft(c["id"])
-wk.agent.during = lambda: st.save_draft(c["id"], "Während das Modell schrieb", "Jörg")
 wk.follow()
-ok("schreibt ein Mensch während des Modellaufrufs, gilt der Mensch",
-   st.draft(c["id"])["text"] == "Während das Modell schrieb")
+ok("neu erstellen: aus dem Text des Bereichs", "\n\nFertig.\n\n" in st.draft(c["id"])["text"]
+   and st.draft(c["id"])["source"] == "app" and st.conversation(c["id"])["draft_hint"] == "")
 free = []
-wk.redraft(c["id"])
 
 
 def probe():
@@ -232,9 +226,11 @@ def probe():
     t.join()
 
 
+w.deliver(incoming("Bestellung", "y", mid="<zweite@kunde.test>"))
+wk.cycle()
 wk.agent.during = probe
 wk.follow()
-ok("während des Modellaufrufs ist die Sperre zum Senden frei", free == [True])
+ok("während der Kurzfassung durch das Modell ist die Sperre zum Senden frei", free == [True])
 
 # ------------------------------------------------------------------ Rückfrage erledigt sich oder ein Mensch antwortet
 st, w, smtp, cases, wk = setup()
@@ -280,7 +276,7 @@ cases.finish(k["service"], "Ersatz kommt.")
 wk.follow()
 wk.redraft(cid)
 wk.follow()
-seen_last = wk.agent.seen[-1][1]["content"]
+seen_last = st.draft(cid)["text"]
 ok("umsortiert nach dem Ergebnis: das Ergebnis der alten Kategorie zählt nicht mehr",
    "Ersatz kommt." in seen_last and "Auftrag 90001." not in seen_last, seen_last)
 st, w, smtp, cases, wk = setup()
@@ -303,10 +299,9 @@ ok("Bereich angelegt: das Kind kommt nach, ohne neuen Modellaufruf", kids_of(cas
    and len(wk.agent.seen) == n_seen and st.children(c["id"])[0]["error"] == "")
 wk.agent.down = 9
 cases.finish(kids_of(cases, c["number"])["vertrieb"], "Auftrag 90001.")
-for _ in range(3):
-    wk.follow()
-ok("Modell weg: nach drei Versuchen die Vorlage mit Hinweis", "Auftrag 90001." in st.draft(c["id"])["text"]
-   and "Vorlage" in st.conversation(c["id"])["draft_hint"])
+wk.follow()
+ok("Modell weg: der Entwurf entsteht trotzdem sofort", "Auftrag 90001." in st.draft(c["id"])["text"]
+   and st.conversation(c["id"])["draft_hint"] == "")
 st, w, smtp, cases, wk = setup()
 cases.read = lambda number: (200, {"number": number, "status": "new"})
 w.deliver(incoming("Bestellung", "x"))
@@ -376,8 +371,8 @@ for q in kids.values():
     cases.finish(q, "Fertig.")
 wk.follow()
 s, h = call(f"/k/{cid}")
-ok("Entwurf des Agenten: Hinweis, ihn zu prüfen", "der Agent kann sich irren" in h)
-ok("alle fertig: Senden und Vorgang schließen", "Senden und Vorgang schließen" in h and "Vom Agenten neu schreiben" in h)
+ok("Entwurf der App: Herkunft und Bitte zu lesen", "aus den Texten der Bereiche" in h and "im Wortlaut" in h)
+ok("alle fertig: Senden und Vorgang schließen", "Senden und Vorgang schließen" in h and "Entwurf neu erstellen" in h)
 s, h = call(f"/k/{cid}/entwurf", {"text": "Alles erledigt.", "do": "sendclose", "kind": "antwort"}, HO)
 ok("gesendet und geschlossen", "Der Vorgang ist geschlossen" in h and cases.cases[c["number"]]["status"] == "closed"
    and "abgeschlossen" in call("/")[1], h[-1500:])
