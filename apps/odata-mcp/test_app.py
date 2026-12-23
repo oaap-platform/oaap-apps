@@ -204,6 +204,31 @@ ok("GET /mcp → 405", st == 405)
 st, _ = req("POST", "/mcp", ANNA, b"x", "text/plain")
 ok("MCP nur JSON", st == 415)
 
+print("\n-- Umleitung (0.1.3, CS 1302)")
+import threading as _t  # noqa: E402
+from http.server import BaseHTTPRequestHandler as _B, ThreadingHTTPServer as _S  # noqa: E402
+import oaap_adapter  # noqa: E402
+CAME = []
+
+
+class _Um(_B):
+    def log_message(self, *a):
+        pass
+
+    def do_GET(self):
+        CAME.append(self.path)
+        self.send_response(302 if self.path == "/x" else 200)
+        self.send_header("Location", f"http://localhost:{um.server_port}/fremd")
+        self.send_header("Content-Length", "0")
+        self.end_headers()
+
+
+um = _S(("127.0.0.1", 0), _Um)
+_t.Thread(target=um.serve_forever, daemon=True).start()
+r_ = oaap_adapter.DestinationBackend(f"http://127.0.0.1:{um.server_port}").request({"credential": "ANNA"}, "GET", "/x")
+ok("die Zusicherung der Person folgt keiner Umleitung", r_.status == 302 and CAME == ["/x"], (r_.status, CAME))
+um.shutdown()
+
 srv.shutdown()
 dest.shutdown()
 print(f"\n{ok_n} bestanden, {fail_n} fehlgeschlagen")

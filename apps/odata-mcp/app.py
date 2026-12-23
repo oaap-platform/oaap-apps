@@ -25,7 +25,7 @@ from odata_mcp import curation, fetch, mcp, tools
 
 APP_NAME = "OData als MCP-Werkzeuge"
 APP_ID = "odata-mcp"
-VERSION = "0.1.2"
+VERSION = "0.1.3"
 PORT = int(os.environ.get("PORT", "8000"))
 DATA = os.environ.get("ODATA_DATA_DIR", "/data")
 BODY_LIMIT = 4 * 1024 * 1024

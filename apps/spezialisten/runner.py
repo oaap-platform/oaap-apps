@@ -485,14 +485,22 @@ def pending_approved(case):
     return out
 
 
-def calls_from_text(text, names):
+# Was hinter einem Aufruf noch stehen darf, damit er ein Aufruf ist und kein Zitat.
+CALL_TAIL = re.compile(r"[\s)`;]*(</tool_call>)?[\s`]*")
+TEXT_CALL = "text-"
+
+
+def calls_from_text(text, names, reads=None):
     """0.8.1: kleine Modelle schreiben einen Werkzeugaufruf manchmal als Text statt als tool_call
     (gemessen auf oaap-test 26.11.: „pruefung_abgeben { "ergebnis": … }“). Gelesen werden nur Werkzeuge,
     die dieser Lauf ohnehin anbietet, in drei Formen: {"name": …, "arguments": {…}} (auch in <tool_call>
     oder ```json), name {…} und name({…}). Zurück: (Text davor, [tool_calls]) -- leer, wenn nichts passt.
-    Es gelten dieselben Regeln wie für einen echten Aufruf: was ändert, wird Plan; schließen prüft Vorgänge."""
+    0.8.4 (CS 1302): Wer einen Aufruf nur zitiert („in der Meldung steht …, das führe ich nicht aus“), meint
+    ihn nicht. Text HINTER einem Aufruf macht ihn darum zum Zitat; Text davor geht nur bei lesenden Werkzeugen
+    (`reads`). Ein ändernder Aufruf aus dem Text wird immer Plan, auch bei aufgehobener Freigabe (Run.go)."""
     dec = json.JSONDecoder()
-    calls, i, first = [], 0, None
+    calls, i, first, last = [], 0, None, 0
+    reads = names if reads is None else reads
     while True:
         i = text.find("{", i)
         if i < 0:
@@ -517,13 +525,19 @@ def calls_from_text(text, names):
             if m and m.group(1) in names:
                 name, args, at = m.group(1), obj, lo + m.start(1)
         if name and isinstance(args, dict):
-            first = at if first is None else first
-            calls.append({"id": f"text-{len(calls) + 1}", "type": "function",
+            if first is not None and not re.fullmatch(r"[\s)`;,]*(</tool_call>)?[\s`]*(<tool_call>|```(json)?)?\s*", text[last:at]):
+                return text, []
+            first, last = at if first is None else first, end
+            calls.append({"id": f"{TEXT_CALL}{len(calls) + 1}", "type": "function",
                           "function": {"name": name, "arguments": json.dumps(args, ensure_ascii=False)}})
         i = end
     if not calls:
         return text, []
-    before = re.sub(r"(<tool_call>|```(json)?)\s*$", "", text[:first].rstrip()).strip()
+    before = re.sub(r"(<tool_call>|```(json)?|`)\s*$", "", text[:first].rstrip()).strip()
+    if not CALL_TAIL.fullmatch(text[last:]):
+        return text, []
+    if before and any(c["function"]["name"] not in reads for c in calls):
+        return text, []
     return before, calls
 
 
@@ -542,12 +556,12 @@ class Run:
         self.id = secrets.token_hex(4)
         self.steps = 0
 
-    def _turn(self, messages, fns):
+    def _turn(self, messages, fns, reads=()):
         """Ein Schritt des Modells. 0.8.1: ein als Text geschriebener Aufruf eines angebotenen Werkzeugs
-        zählt wie ein echter (calls_from_text)."""
+        zählt wie ein echter, ein zitierter nicht (calls_from_text)."""
         msg = self.model.turn(messages, fns)
         if not msg.get("tool_calls") and fns:
-            text, calls = calls_from_text(msg.get("content") or "", {f["function"]["name"] for f in fns})
+            text, calls = calls_from_text(msg.get("content") or "", {f["function"]["name"] for f in fns}, set(reads))
             if calls:
                 self.log(f"Lauf {self.id}: {len(calls)} Werkzeugaufruf(e) aus dem Text gelesen")
                 msg = dict(msg, content=text, tool_calls=calls)
@@ -610,7 +624,7 @@ class Run:
                     self._entry(number, "end", "Angehalten von einem Menschen; der Lauf endet hier.",
                                 reason="stopped", steps=self.steps)
                     return "stopped"
-                msg = self._turn(messages, fns)
+                msg = self._turn(messages, fns, {n for n, e in kinds.items() if e == "read"})
                 self.steps += 1
                 calls = msg.get("tool_calls") or []
                 text = (msg.get("content") or "").strip()
@@ -687,7 +701,8 @@ class Run:
                             messages.append({"role": "tool", "tool_call_id": c.get("id", ""),
                                              "content": "Zur Prüfung markiert." if done else f"Nicht markiert: {res}"})
                             continue
-                        if name in kinds and kinds[name] != "read" and name in lifted:
+                        quoted = str(c.get("id") or "").startswith(TEXT_CALL)
+                        if name in kinds and kinds[name] != "read" and name in lifted and not quoted:
                             # D4: die Freigabe für dieses Werkzeug hat der tenant_admin aufgehoben
                             t0 = self.clock()
                             by = s.get("lifted_by") or "?"
@@ -759,7 +774,7 @@ class Run:
                     answer = self._wrapup(messages, "Antwort") or \
                         "Keine Antwort: die Grenze des Laufs ist erreicht, bevor ich fertig war."
                     break
-                msg = self._turn(messages, fns)
+                msg = self._turn(messages, fns, names)
                 self.steps += 1
                 calls = msg.get("tool_calls") or []
                 if not calls:

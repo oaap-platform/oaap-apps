@@ -23,7 +23,7 @@ import sqlite3
 import threading
 import time
 import uuid
-from urllib.parse import unquote
+from urllib.parse import unquote, urlsplit
 
 import einheiten
 import prozess
@@ -83,6 +83,15 @@ REVIEW_REASON = {"lead": "vom Leiter", "person": "von Hand", "no_write": "geschl
 REVIEW_RESULT = {"ok": "in Ordnung", "rework": "Nacharbeit"}
 # D8 (b): Anteil der vom Leiter geschlossenen Vorgänge, die als Stichprobe zur Prüfung gehen (je Bereich)
 REVIEW_SHARE = 10
+
+
+def _server(url):
+    """Schema, Name und Port: wem ein Schlüssel gilt (CS 1302). Der Pfad zählt nicht."""
+    try:
+        u = urlsplit((url or "").strip())
+        return u.scheme.lower(), (u.hostname or "").lower(), u.port or {"http": 80, "https": 443}.get(u.scheme.lower())
+    except ValueError:
+        return url
 
 
 def _with_substatus(nxt):
@@ -1665,7 +1674,11 @@ class Store:
                 raise Refused("Dieser Prinzipal gehört schon zu einem anderen Partner.")
             old = self.db.execute("SELECT * FROM partners WHERE id=?", (pid,)).fetchone()
             if old:
-                # ein leeres Schluesselfeld heisst "behalten", nie "loeschen"
+                # ein leeres Schluesselfeld heisst "behalten", nie "loeschen" -- aber nur
+                # fuer den Server, fuer den der Schluessel eingetragen wurde (CS 1302)
+                if old["out_key"] and not out_key and _server(old["url"]) != _server(url):
+                    raise Refused("Die Adresse zeigt auf einen anderen Server. Bitte den Schlüssel dazu neu "
+                                  "eintragen; der gespeicherte gilt nur für den bisherigen.")
                 self.db.execute(
                     "UPDATE partners SET name=?, url=?, out_key=?, in_principal=?, "
                     "in_queue=?, active=1 WHERE id=?",

@@ -70,7 +70,7 @@ import ollamaprobe
 import parallel
 import points
 
-VERSION = "0.20.5"
+VERSION = "0.20.6"
 PORT = 8000
 
 DATA_DIR = os.environ.get("AIGW_DATA_DIR", "/data")
@@ -1021,7 +1021,7 @@ def supplier_page(user, roles, name, notice="", tests=None):
     <input type="hidden" name="name" value="{esc(name)}">
     <div><label>Adresse</label><input name="url" type="text" value="{esc(url)}"></div>
     {light_radios(light, name)}
-    <div><label>Neue Zugangsdaten (leer = unverändert)</label>
+    <div><label>Neue Zugangsdaten (leer = unverändert; bei einem anderen Server neu eintragen)</label>
       <input name="credential" type="password" autocomplete="new-password"></div>
     <div><fieldset><legend>Zugangsdaten</legend><label>
       <input type="checkbox" name="drop_credential" value="1"> entfernen</label></fieldset></div>

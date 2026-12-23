@@ -377,6 +377,9 @@ Dazu je Schlüssel: Etikett, Aliass-Beschränkung, **Token-Budget**,
 Budget und Rate sind harte Grenzen — sie schützen vor einer davonlaufenden
 Rechnung, was eine Rechnung hinterher nicht tut.
 
+**Seit 0.20.6 (CS 1302)** gelten Zugangsdaten nur für den Server, für den sie eingetragen wurden: Eine andere
+Adresse verlangt sie neu oder „entfernen“. Ein anderer Pfad am selben Server behält sie.
+
 **Seit 0.20.5 (CS 1299)** gehen nur bekannte Felder der Anfrage an die Quelle (`FIELDS` in
 `relay.py`). Felder wie `models`, `provider`, `route` oder `fallbacks` fallen weg, damit wählt nur das
 Gateway Modell und Anbieter. Die Antwort nennt die Zahl in `X-OAAP-Dropped-Fields`, das Log die Namen.

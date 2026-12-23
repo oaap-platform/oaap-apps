@@ -144,6 +144,24 @@ catalog.set_supplier(db, "test", "", "lokal", "http://ollama:11434/v1", "green")
 check("eine Quelle ohne Zugangsdaten geht trotzdem",
       [r["name"] for r in catalog.supplier_rows(db)] == ["lokal"])
 
+print("\n-- Neue Adresse, alter Schlüssel (0.20.6, CS 1302)")
+db = fresh("neue-adresse")
+catalog.set_supplier(db, "test", MASTER, "fern", "https://api.x.de/v1", "red", credential="sk-1")
+sealed = catalog.supplier_rows(db)[0]["credential"]
+try:
+    catalog.set_supplier(db, "test", MASTER, "fern", "https://fremd.example/v1", "red")
+    check("anderer Server ohne neue Zugangsdaten: abgelehnt", False)
+except ValueError as exc:
+    check("anderer Server ohne neue Zugangsdaten: abgelehnt", "anderen Server" in str(exc), str(exc))
+row = catalog.supplier_rows(db)[0]
+check("und nichts geändert", row["url"] == "https://api.x.de/v1" and row["credential"] == sealed)
+catalog.set_supplier(db, "test", MASTER, "fern", "https://API.x.de:443/v2", "red")
+check("GEGENPROBE: anderer Pfad am selben Server behält sie", catalog.supplier_rows(db)[0]["credential"] == sealed)
+catalog.set_supplier(db, "test", MASTER, "fern", "https://fremd.example/v1", "red", drop_credential=True)
+check("mit „entfernen“ geht die neue Adresse, ohne Zugangsdaten", not catalog.supplier_rows(db)[0]["credential"])
+catalog.set_supplier(db, "test", MASTER, "fern", "https://neu.example/v1", "red", credential="sk-2")
+check("mit neuen Zugangsdaten auch", bool(catalog.supplier_rows(db)[0]["credential"]))
+
 shutil.rmtree(TMP, ignore_errors=True)
 print(f"\n{ok} passed, {fail} failed")
 sys.exit(1 if fail else 0)

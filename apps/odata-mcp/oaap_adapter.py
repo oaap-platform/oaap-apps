@@ -33,6 +33,16 @@ def is_admin(who):
     return bool(set(who.get("roles") or []) & ADMIN_ROLES)
 
 
+class _NoRedirect(urllib.request.HTTPRedirectHandler):
+    """No redirect (CS 1302): urllib would carry the person's assertion to the new address."""
+
+    def redirect_request(self, *args, **kwargs):
+        return None
+
+
+_OPENER = urllib.request.build_opener(_NoRedirect)
+
+
 class DestinationBackend:
     def __init__(self, base_url=None, timeout=30):
         self.base = (base_url if base_url is not None
@@ -49,7 +59,7 @@ class DestinationBackend:
             h[ASSERTION] = cred
         req = urllib.request.Request(self.base + path, headers=h, method=method)
         try:
-            with urllib.request.urlopen(req, timeout=self.timeout) as r:
+            with _OPENER.open(req, timeout=self.timeout) as r:
                 return Response(r.status, dict(r.headers), r.read(16 * 1024 * 1024))
         except urllib.error.HTTPError as e:
             return Response(e.code, dict(e.headers or {}), e.read(256 * 1024))

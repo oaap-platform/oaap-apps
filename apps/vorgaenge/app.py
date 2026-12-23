@@ -74,7 +74,7 @@ from store import (ACCEPT_DAYS, BUTTON_KINDS, DEFAULT_QUEUE, ENDED, KIND_LABEL, 
                    MARK_LABEL, NEXT, OPEN, QUEUE_ID, RETENTION_MONTHS, REVIEW_REASON, REVIEW_RESULT,
                    STATUS_LABEL, SUBSTATUS, TASKS_MAX, Refused, Store, canonical)
 
-VERSION = "0.37.1"
+VERSION = "0.37.2"
 APP_ID = "vorgaenge"
 PORT = 8000
 DATA_DIR = os.environ.get("VORGAENGE_DATA_DIR", "/data")
@@ -145,19 +145,31 @@ OUTBOX_KICK = threading.Event()
 OUTBOX_SECONDS = 30
 
 
+class _NoRedirect(urllib.request.HTTPRedirectHandler):
+    """Keine Umleitung (CS 1302): urllib nähme den Schlüssel zum neuen Ziel mit."""
+
+    def redirect_request(self, *args, **kwargs):
+        return None
+
+
+_OPENER = urllib.request.build_opener(_NoRedirect)
+
+
 def send_doc(url, key, raw):
-    """(ok, Fehlertext). ok nur bei einer JSON-Antwort mit ok: true --
+    """(ok, Fehlertext). Umleitungen folgt sie nicht. ok nur bei einer JSON-Antwort mit ok: true --
     eine Umleitung zur Anmeldeseite ist auch ein 200, aber kein Empfang."""
     req = urllib.request.Request(
         url.rstrip("/") + "/handover", data=raw.encode("utf-8"), method="POST",
         headers={"Authorization": "Bearer " + key, "Content-Type": "application/json",
                  "Accept": "application/json"})
     try:
-        with urllib.request.urlopen(req, timeout=15) as r:
+        with _OPENER.open(req, timeout=15) as r:
             d = json.loads(r.read() or b"{}")
             ok = r.status in (200, 201) and d.get("ok") is True
             return ok, ("" if ok else "Antwort ohne ok")
     except urllib.error.HTTPError as e:
+        if 300 <= e.code < 400:
+            return False, f"HTTP {e.code}: die Adresse leitet um; bitte die endgültige Adresse des Partners eintragen"
         try:
             detail = json.loads(e.read() or b"{}").get("error", "")
         except ValueError:
@@ -195,7 +207,7 @@ def publish_event(raw):
         headers={"Authorization": "Bearer " + EVENTS_KEY,
                  "Content-Type": "application/cloudevents+json"})
     try:
-        with urllib.request.urlopen(req, timeout=15) as r:
+        with _OPENER.open(req, timeout=15) as r:
             return ("sent", "") if r.status == 202 else ("retry", f"HTTP {r.status}")
     except urllib.error.HTTPError as e:
         try:
@@ -1715,7 +1727,7 @@ den Schlüssel, und tragen Sie den Namen des Zugangs hier als <i>eingehenden Zug
  <label for=n>Name</label><input type=text id=n name=name maxlength=80>
  <label for=u>Adresse seiner Vorgänge-App (leer: er übergibt nur an uns)</label>
  <input type=text id=u name=url placeholder='https://vorgaenge.dev.example.org'>
- <label for=k>Schlüssel, den er uns ausgestellt hat (leer lassen = unverändert)</label>
+ <label for=k>Schlüssel, den er uns ausgestellt hat (leer lassen = unverändert; bei einem anderen Server neu eintragen)</label>
  <input type=password id=k name=out_key autocomplete=off>
  <label for=p>Eingehender Zugang (Name des Maschinenzugangs)</label>
  <input type=text id=p name=in_principal>

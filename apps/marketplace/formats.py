@@ -81,7 +81,10 @@ def check_text(name, data):
                 pass
         except yaml.YAMLError as e:
             m = getattr(e, "problem_mark", None)
-            where = f" in Zeile {m.line + 1}, Spalte {m.column + 1}" if m else ""
+            # bricht der Text mitten im Ausdruck ab, nennt der Leser die Zeile hinter der letzten
+            last = len(text.rstrip().splitlines()) or 1
+            where = "" if not m else f" in Zeile {last}, am Ende der Datei" if m.line + 1 > last \
+                else f" in Zeile {m.line + 1}, Spalte {m.column + 1}"
             raise Bad(f"Kein gültiges YAML{where}: {getattr(e, 'problem', None) or 'nicht lesbar'}")
         except RecursionError:
             raise Bad("Das YAML ist zu tief verschachtelt.")

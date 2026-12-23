@@ -22,6 +22,7 @@ import relay
 import store
 import supply
 import vault
+from gwcore import target
 
 NAME = re.compile(r"^[A-Za-z0-9_.-]{1,40}$")
 NAME_RULE = "Buchstaben, Ziffern, _ . -, höchstens 40 Zeichen"
@@ -157,6 +158,10 @@ def set_supplier(db, actor, master, name, url, light, credential="", drop_creden
     what = "unverändert" if sealed else "keine"
     if drop_credential:
         sealed, what = "", "entfernt"
+    elif sealed and not credential and target.moved(row["url"], url):
+        raise ValueError("Die Adresse zeigt auf einen anderen Server. Bitte die Zugangsdaten dazu neu eintragen "
+                         "oder „entfernen“ ankreuzen; die gespeicherten gelten nur für den bisherigen. "
+                         "Nichts gespeichert.")
     elif credential:
         if not vault.usable(master):
             raise ValueError("Zugangsdaten werden nur verschlüsselt gespeichert, und dafür fehlt "

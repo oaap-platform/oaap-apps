@@ -184,6 +184,15 @@ check("Zugriff: gekürzte IP, Referer-Host, Sprache, kein User-Agent-Text",
       acc[-1]["ip"] == "203.0.113.0/24" and acc[-1]["referer"] == "mail.example.com"
       and acc[-1]["lang"] == "de-de" and acc[-1]["ua"] is None, acc[-1])
 s, h, b = call("GET", f"/api/v1/links/{L1['id']}/accesses?format=csv", USER)
+import csv as _csv, io as _io                                                     # noqa: E401,E402
+import app as _app                                                                # noqa: E402
+_got = []
+_app.Handler.send_accesses(type("H", (), {"query": {"format": "csv"}, "send_bytes": lambda self, *a: _got.append(a[1])})(),
+                           [dict(dict.fromkeys("ts area link_id result ip ua_class browser os lang referer ua".split(), ""),
+                                 link_id=7, lang="=hyperlink(", referer="-1+1", ua='=HYPERLINK("http://boese.test";"hier")')], "x")
+_row = list(_csv.reader(_io.StringIO(_got[0].decode("utf-8-sig")), delimiter=";"))[1]
+check("CSV: was ein Besucher schickt, ist nie eine Formel (0.10.4)", _row[2] == "7" and _row[8:] == [
+    "'=hyperlink(", "'-1+1", "'=HYPERLINK(\"http://boese.test\";\"hier\")"], _row)
 check("CSV-Export", s == 200 and "text/csv" in h.get("Content-Type", "") and b"redirected" in b)
 s, h, b = call("GET", f"/api/v1/links/{L1['id']}", OTHER)
 check("fremder Benutzer sieht den Link nicht", s == 404)

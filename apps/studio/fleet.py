@@ -149,6 +149,16 @@ def host_of(url):
     return urlparse((url or "").strip()).netloc.lower()
 
 
+class _NoRedirect(urllib.request.HTTPRedirectHandler):
+    """Keine Umleitung (CS 1302): urllib nähme den Schlüssel zum neuen Ziel mit."""
+
+    def redirect_request(self, *args, **kwargs):
+        return None
+
+
+_OPENER = urllib.request.build_opener(_NoRedirect)
+
+
 def _fetch(base, key, timeout=TIMEOUT):
     """Ein Status-Dokument abholen. Liefert (dokument, grund).
 
@@ -161,7 +171,7 @@ def _fetch(base, key, timeout=TIMEOUT):
         headers={"Authorization": f"Bearer {key}",
                  "User-Agent": "oaap-studio"})
     try:
-        with urllib.request.urlopen(req, timeout=timeout) as resp:
+        with _OPENER.open(req, timeout=timeout) as resp:
             raw = resp.read(1024 * 1024)
     except urllib.error.HTTPError as e:
         if e.code == 403:
@@ -170,6 +180,9 @@ def _fetch(base, key, timeout=TIMEOUT):
         if e.code == 404:
             return None, ("Der Knoten kennt /fleet/status nicht — "
                           "Plattform älter als 0.1.41")
+        if 300 <= e.code < 400:
+            return None, ("Der Knoten leitet um; das Studio folgt nicht, weil der "
+                          "Schlüssel mitginge. Bitte die endgültige Adresse eintragen")
         if e.code == 429:
             return None, "Gebremst (429) — zu viele Fehlversuche"
         return None, f"HTTP {e.code}"

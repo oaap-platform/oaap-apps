@@ -26,6 +26,7 @@ Eine Meldung nennt den Pfad eines Arguments, nie seinen Wert (Spec §10).
 import copy
 import json
 import re
+from urllib.parse import unquote
 
 import argcheck
 
@@ -308,8 +309,23 @@ def template_supported(template):
     return "{" not in rest and "}" not in rest
 
 
+def climbs(uri):
+    """Steht irgendwo ein Stück `..`, auch verschlüsselt (`%2e%2e`, `..%2F`, mehrfach) oder mit `\\`?"""
+    for _ in range(5):
+        if any(p.split(";", 1)[0] == ".." for p in re.split(r"[/\\?#]", uri)):
+            return True
+        plain = unquote(uri)
+        if plain == uri:
+            return False
+        uri = plain
+    return True                     # so tief verschlüsselt schreibt niemand eine echte Adresse
+
+
 def template_match(template, uri):
-    """Passt `uri` zur Vorlage? `{x}` = ein Stück ohne `/`, `{+x}` = beliebig, je mindestens ein Zeichen."""
+    """Passt `uri` zur Vorlage? `{x}` = ein Stück ohne `/`, `{+x}` = beliebig, je mindestens ein Zeichen.
+    Eine Adresse mit `..` passt nie (CS 1302): der Server dahinter löste sie außerhalb der Freigabe auf."""
+    if climbs(uri):
+        return False
     parts, pos = [], 0
     for m in _VAR.finditer(template):
         parts.append(("lit", template[pos:m.start()]))

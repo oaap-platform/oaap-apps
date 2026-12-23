@@ -42,6 +42,16 @@ class DeployError(Exception):
     """Der Hook war nicht erreichbar oder antwortete unbrauchbar."""
 
 
+class _NoRedirect(urllib.request.HTTPRedirectHandler):
+    """Keine Umleitung (CS 1302): urllib nähme den Schlüssel zum neuen Ziel mit."""
+
+    def redirect_request(self, *args, **kwargs):
+        return None
+
+
+_OPENER = urllib.request.build_opener(_NoRedirect)
+
+
 def _request(method, url, headers, body, timeout, length=None):
     """Eine Anfrage. Rückgabe: (status, dict). Wirft `DeployError` nur,
     wenn gar keine Antwort zustande kam — eine Ablehnung ist Antwort."""
@@ -52,7 +62,7 @@ def _request(method, url, headers, body, timeout, length=None):
     if length is not None:
         req.add_header("Content-Length", str(length))
     try:
-        with urllib.request.urlopen(req, timeout=timeout) as res:
+        with _OPENER.open(req, timeout=timeout) as res:
             raw, status = res.read(1 << 20), res.status
     except urllib.error.HTTPError as e:          # 4xx/5xx = Antwort
         raw, status = e.read(1 << 20), e.code
@@ -149,6 +159,10 @@ def explain(status_code, data):
                 "nur für einen Namen, den es noch NICHT gibt, einmal und für "
                 "eine halbe Stunde. Die Plattform sagt bewusst nicht, ob es "
                 "die Instanz gibt.")
+    if 300 <= status_code < 400:
+        return ("Die Hook-Adresse leitet um. Das Studio folgt nicht, weil der Token "
+                "sonst an eine andere Adresse ginge. Bitte die endgültige Adresse "
+                "eintragen (meist https:// statt http://).")
     if status_code == 429:
         return ("Zu viele Versuche in kurzer Zeit — der Hook drosselt. Eine "
                 "Minute warten.")

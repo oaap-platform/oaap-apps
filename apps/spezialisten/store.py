@@ -10,10 +10,13 @@ import re
 import sqlite3
 import threading
 import time
+from urllib.parse import urlsplit
 
 NAME = re.compile(r"^[A-Za-zÄÖÜäöüß0-9][A-Za-zÄÖÜäöüß0-9 ._()-]{0,59}$")
 ASSISTANT = re.compile(r"^[a-z0-9][a-z0-9-]{0,47}@[0-9]{1,6}$")
 SECRETS = ("agent_key", "mcp_key", "ai_key")
+KEY_OF = {"agent_key": ("vorgaenge_url", "Vorgänge"), "mcp_key": ("mcp_url", "Sicht im MCP-Gateway"),
+          "ai_key": ("ai_url", "KI-Gateway")}
 TOOL = re.compile(r"^[A-Za-z0-9_.-]{1,64}$")
 URL = re.compile(r"^https?://[A-Za-z0-9.-]+(:[0-9]{1,5})?(/[^\s]*)?$")
 TASKS_MAX = 8           # RFC-0134 D4; Vorgänge kann je Mandant weniger sagen
@@ -21,6 +24,15 @@ TASKS_MAX = 8           # RFC-0134 D4; Vorgänge kann je Mandant weniger sagen
 
 class Refused(Exception):
     pass
+
+
+def _server(url):
+    """Schema, Name und Port: wem ein Schlüssel gilt (CS 1302). Der Pfad zählt nicht."""
+    try:
+        u = urlsplit((url or "").strip())
+        return u.scheme.lower(), (u.hostname or "").lower(), u.port or {"http": 80, "https": 443}.get(u.scheme.lower())
+    except ValueError:
+        return url
 
 
 def now():
@@ -154,7 +166,10 @@ class Store:
                 old = self.db.execute("SELECT * FROM specialists WHERE id=?", (sid,)).fetchone()
                 if not old:
                     raise Refused("Diesen Spezialisten gibt es nicht.")
-                for k in SECRETS:
+                for k, (u, word) in KEY_OF.items():
+                    if not sec[k] and old[k] and _server(old[u]) != _server(urls[u]):
+                        raise Refused(f"Die Adresse „{word}“ zeigt auf einen anderen Server. Bitte den Schlüssel "
+                                      "dazu neu eintragen; der gespeicherte gilt nur für den bisherigen.")
                     sec[k] = sec[k] or old[k]
                 lifted_by = old["lifted_by"]
                 if no_approval != old["no_approval"]:

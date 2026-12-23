@@ -443,7 +443,7 @@ def project_tabs(p, active):
                    base + active)
 
 
-VERSION = "0.9.2"
+VERSION = "0.9.3"
 
 # Seit 0.7 (RFC-0118) lädt jede Seite Kit und Rahmenskript der Plattform
 # (/platform/theme.css, /platform/app.js) -- beide vom eigenen Namen der

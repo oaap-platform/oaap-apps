@@ -95,6 +95,11 @@ def complete_until(now=None):
     return stamp(now - timedelta(seconds=SETTLE_SECONDS))
 
 
+def csv_cell(v):
+    """Eine Tabellenkalkulation führt =, +, - und @ am Anfang als Formel aus (CS 1302)."""
+    return "'" + v if isinstance(v, str) and v[:1] in tuple("=+-@\t\r\n") and v else v
+
+
 class Report:
     """Die Abfrage eines Gateways.
 
@@ -193,7 +198,7 @@ class Report:
         writer = csv.writer(out)
         writer.writerow(doc["group_by"] + list(self.metrics))
         for g in doc["groups"]:
-            writer.writerow([g[d] for d in doc["group_by"]] + [g[m] for m in self.metrics])
+            writer.writerow([csv_cell(g[d]) for d in doc["group_by"]] + [g[m] for m in self.metrics])
         return out.getvalue()
 
     def values_of(self, db, dim, frm=None, to=None):

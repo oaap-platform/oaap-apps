@@ -27,7 +27,7 @@ import re
 import sqlite3
 from datetime import datetime, timedelta, timezone
 
-from gwcore import context, ledger
+from gwcore import context, ledger, target
 from gwcore.context import CONTEXT_FIELDS, labels_text  # noqa: F401
 from gwcore.ledger import (RateLimiter, audit, find, keys, log, now,  # noqa: F401
                            revoke, update_context)
@@ -829,6 +829,15 @@ def set_untrusted(db, actor, name, flag):
     return True
 
 
+def _credential_goes_to(auth_kind, address, exchange_json):
+    """An welchen Server geht der gespeicherte Zugang? (CS 1302)"""
+    if auth_kind == "propagate":
+        return "plattform"              # der Ausweis eines Agenten: nur an die eigene Plattform
+    if auth_kind == "exchange":
+        return target.server_of(json.loads(exchange_json or "{}").get("token_url"))
+    return target.server_of(address)
+
+
 def save_server(db, actor, name, address, auth_kind, light, limits, sealed_credential=None,
                 drop_credential=False, exchange=None, personal=None, agent_key=False):
     """Legt an oder ändert. `sealed_credential` ist schon verschlüsselt; None = unverändert.
@@ -906,6 +915,22 @@ def save_server(db, actor, name, address, auth_kind, light, limits, sealed_crede
         credential = ""                         # Quellen-Schlüssel bzw. Zertifikat kommt von der Plattform
     elif auth_kind != "none" and not credential:
         raise ValueError(f"Zugang {auth_kind} braucht Zugangsdaten.")
+    if old and credential and sealed_credential is None and \
+            _credential_goes_to(old["auth_kind"], old["address"], old["exchange"]) != \
+            _credential_goes_to(auth_kind, address, exchange_json):
+        raise ValueError("Adresse oder Zugangsart zeigen auf einen anderen Server. Bitte die Zugangsdaten dazu neu "
+                         "eintragen oder „Zugangsdaten entfernen“ ankreuzen; die gespeicherten gelten nur für "
+                         "den bisherigen. Nichts gespeichert.")
+    people = db.execute("SELECT COUNT(*) AS n FROM personal_credentials WHERE server=?", (name,)).fetchone()["n"]
+    if old and people and target.moved(old["address"], address):
+        # Verfahren U: jede Person gab ihren Zugang für den bisherigen Server her.
+        if not drop_credential:
+            raise ValueError(f"Die Adresse zeigt auf einen anderen Server, und {people} Person(en) haben für den "
+                             "bisherigen einen eigenen Zugang hinterlegt. Mit „Zugangsdaten entfernen“ wird die "
+                             "Adresse geändert und diese Zugänge gelöscht; jede Person trägt ihren dann neu ein. "
+                             "Nichts gespeichert.")
+        db.execute("DELETE FROM personal_credentials WHERE server=?", (name,))
+        log(db, actor, "personal.delete", name, f"neue Adresse: {people} persönliche Zugänge entfernt")
     stamp = now()
     db.execute("INSERT INTO servers (name,address,auth_kind,credential,light,limits,exchange,created,"
                "updated) VALUES (?,?,?,?,?,?,?,?,?) ON CONFLICT(name) DO UPDATE SET "

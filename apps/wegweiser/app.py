@@ -46,7 +46,7 @@ import qr
 import store
 import ui
 
-VERSION = "0.10.3"
+VERSION = "0.10.4"
 PORT = 8000
 
 DATA_DIR = os.environ.get("WEGWEISER_DATA_DIR", "/data")
@@ -520,6 +520,11 @@ class ApiError(Exception):
 
 
 # ----------------------------------------------------------------- Server
+
+def csv_cell(v):
+    """Eine Tabellenkalkulation führt =, +, - und @ am Anfang als Formel aus (CS 1302)."""
+    return "'" + v if isinstance(v, str) and v[:1] in tuple("=+-@\t\r\n") and v else v
+
 
 class Handler(OriginGuard, BodyGuard, BaseHTTPRequestHandler):
     protocol_version = "HTTP/1.1"
@@ -1279,8 +1284,8 @@ class Handler(OriginGuard, BodyGuard, BaseHTTPRequestHandler):
             w = csv.writer(buf, delimiter=";")
             w.writerow(["ts", "area", "link_id", "result", "ip", "ua_class", "browser", "os", "lang", "referer", "ua"])
             for r in rows:
-                w.writerow([r["ts"], r["area"], r["link_id"] or "", r["result"], r["ip"] or "", r["ua_class"] or "",
-                            r["browser"] or "", r["os"] or "", r["lang"] or "", r["referer"] or "", r["ua"] or ""])
+                w.writerow([csv_cell(v) for v in (r["ts"], r["area"], r["link_id"] or "", r["result"], r["ip"] or "", r["ua_class"] or "",
+                            r["browser"] or "", r["os"] or "", r["lang"] or "", r["referer"] or "", r["ua"] or "")])
             self.send_bytes(200, ("﻿" + buf.getvalue()).encode("utf-8"), "text/csv; charset=utf-8",
                             [("Content-Disposition", f'attachment; filename="{name}.csv"'), ("Cache-Control", "no-store")])
             return

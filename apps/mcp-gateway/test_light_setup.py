@@ -74,9 +74,14 @@ rc, out, err = cli("server", "set", "hilfe", "--light", "gelb")
 ok("V26: --light versteht auch deutsche Farben",
    rc == 0 and books.server_row(app.DB, "hilfe")["light"] == "yellow", (rc, out, err))
 
+# 0.58.3 (CS 1302): der gespeicherte Zugang geht nicht still an einen anderen Server
 rc, out, err = cli("server", "set", "hilfe", "--address", "https://mcp2.example.com/mcp")
+ok("V26: nur --address auf einen anderen Server: abgelehnt, der Satz nennt die Zugangsdaten",
+   rc == 1 and "Zugangsdaten" in err and books.server_row(app.DB, "hilfe")["address"] == ADDR, (rc, out, err))
+rc, out, err = cli("server", "set", "hilfe", "--address", "https://mcp2.example.com/mcp",
+                   "--credential-stdin", "ja", stdin="neu\n")
 row = books.server_row(app.DB, "hilfe")
-ok("V26: nur --address ändert die Adresse; Anmeldeart und Ampel bleiben",
+ok("V26: --address mit neuen Zugangsdaten ändert die Adresse; Anmeldeart und Ampel bleiben",
    rc == 0 and row["address"] == "https://mcp2.example.com/mcp"
    and row["auth_kind"] == "header:X-Api-Key" and row["light"] == "yellow", (rc, out, err))
 

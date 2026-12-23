@@ -95,6 +95,39 @@ ok("Einrichtung, Server zuerst: conflict, beides bleibt", got[0] == "conflict" a
 got = [app.setup_remove({"kind": k, "id": i}, "t")[0] for k, i in (("store", "neu-ablage"), ("server", "neu"))]
 ok("Einrichtung rückwärts: beides entfernt", got == ["removed", "removed"], got)
 
+# Neue Adresse, alter Zugang (0.58.3, CS 1302)
+def save(address, kind="bearer", **k):
+    try:
+        books.save_server(DB, "t", "z", address, kind, "green", {}, **k)
+    except ValueError as exc:
+        return str(exc)
+    return ""
+
+
+cred = lambda: books.server_row(DB, "z")["credential"]                              # noqa: E731
+X = {"token_url": "https://idp.de/token", "client_id": "c", "audience": "a"}
+ok("angelegt", save("https://api.de/mcp", sealed_credential="S1") == "" and cred() == "S1")
+said = save("https://fremd.example/mcp")
+ok("anderer Server ohne neue Zugangsdaten: abgelehnt, nichts geändert", "anderen Server" in said
+   and books.server_row(DB, "z")["address"] == "https://api.de/mcp", said)
+ok("auch auf dem Umweg über „ohne Zugang“", "anderen Server" in save("https://fremd.example/mcp", "none"))
+ok("GEGENPROBE: anderer Pfad behält sie", save("https://api.de/mcp2") == "" and cred() == "S1")
+ok("Token-Tausch: das Geheimnis ginge an den Anmeldedienst", "anderen Server" in save("https://api.de/mcp2", "exchange", exchange=X))
+ok("... mit neuem Geheimnis geht es", save("https://api.de/mcp2", "exchange", exchange=X, sealed_credential="S2") == "")
+ok("... die Adresse des Servers ist dann frei, das Geheimnis geht nicht dorthin",
+   save("https://neu.de/mcp", "exchange", exchange=X) == "" and cred() == "S2")
+ok("... ein anderer Token-Endpunkt nicht", "anderen Server" in save("https://neu.de/mcp", "exchange",
+                                                                    exchange=dict(X, token_url="https://fremd.example/t")))
+ok("mit „entfernen“ geht jede Adresse", save("https://fremd.example/mcp", "none", drop_credential=True) == "" and not cred())
+P = {"send": "bearer", "prefix": "", "hint": "", "link": ""}
+ok("Verfahren U angelegt", save("https://wiki.de/mcp", "personal", personal=P) == "")
+books.personal_store(DB, "platform", "anna", "z", "ANNA")
+said = save("https://fremd.example/mcp", "personal", personal=P)
+ok("Verfahren U: fremder Server mit hinterlegten Zugängen abgelehnt", "1 Person" in said
+   and books.personal_row(DB, "platform", "anna", "z") is not None, said)
+ok("... mit „entfernen“ sind sie weg", save("https://fremd.example/mcp", "personal", personal=P, drop_credential=True) == ""
+   and books.personal_row(DB, "platform", "anna", "z") is None)
+
 print("")
 print(f"{passes} passed, {fails} failed")
 sys.stdout.flush()

@@ -1,5 +1,9 @@
 # MCP-Gateway
 
+**0.58.3 (CS 1302):** Zeigt die Adresse eines Servers (beim Token-Tausch: der Token-Endpunkt) auf einen anderen
+Server, müssen die Zugangsdaten neu eingetragen oder entfernt werden; persönliche Zugänge (Verfahren U) fallen dabei
+nur mit „Zugangsdaten entfernen“ weg. Eine Adresse mit `..` passt nie zu einer Vorlage.
+
 **0.58.2:** Ein Server, über den noch eine Ablage läuft, lässt sich nicht mehr löschen; die Meldung nennt
 die Ablage (CS 1291, `test_delete_server.py`). Vorher zeigte sie danach ins Leere, und ein späterer Server
 gleichen Namens hätte sie übernommen.

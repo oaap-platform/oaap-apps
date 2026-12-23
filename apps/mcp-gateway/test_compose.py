@@ -110,6 +110,12 @@ check("{x} nicht leer", not compose.template_match("sap://class/{name}", "sap://
 check("{+x} über /", compose.template_match("file:///{+path}", "file:///a/b/c"))
 check("zwei Variablen", compose.template_match("db://{schema}/{table}", "db://s/t"))
 check("anderer Anfang passt nicht", not compose.template_match("sap://class/{name}", "sap://prog/X"))
+for uri in ("file:///doku/../geheim", "file:///doku/..", "file:///doku/%2e%2e/geheim", "file:///doku/..%2Fgeheim",
+            "file:///doku/%252e%252e/geheim", "file:///doku/..\\\\geheim", "file:///doku/..;a=1/geheim"):
+    check(f"`..` verlässt die Freigabe nicht: {uri}", not compose.template_match("file:///doku/{+p}", uri))
+check("auch nicht in {x}", not compose.template_match("akte://kunden/{id}/akte", "akte://kunden/../akte"))
+for uri in ("file:///doku/a..b/v1..v2.txt", "file:///doku/.config", "file:///doku/%C3%9Cbersicht 100%"):
+    check(f"GEGENPROBE: Punkte im Namen gehen: {uri}", compose.template_match("file:///doku/{+p}", uri))
 check("Operatoren außer + nicht freigebbar", not compose.template_supported("x://{?q}")
       and not compose.template_supported("x://{a,b}") and compose.template_supported("x://{+a}/{b}"))
 

@@ -69,7 +69,7 @@ from gwcore import report as greport
 from gwcore.vault import Vault, VaultError
 from authz_client import Authz
 
-VERSION = "0.58.2"
+VERSION = "0.58.3"
 PORT = 8000
 
 DATA_DIR = os.environ.get("MCPGW_DATA_DIR", "/data")
@@ -2456,7 +2456,7 @@ def server_form(s=None):
     limit_inputs = "".join(
         f'<div><label>{esc(guard.LABELS[n])}</label><input type="number" name="lim_{n}" '
         f'value="{lim[n]}"></div>' for n in guard.DEFAULTS)
-    cred_note = ("gesetzt — leer lassen heißt unverändert" if s and s["credential"]
+    cred_note = ("gesetzt — leer lassen heißt unverändert; bei einem anderen Server neu eintragen" if s and s["credential"]
                  else "nicht gesetzt")
     return f'''<form class="grid" method="post" action="server-save">
 <div><label>Name</label><input type="text" name="name" value="{esc(s["name"] if s else "")}"

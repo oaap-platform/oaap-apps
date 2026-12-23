@@ -291,6 +291,46 @@ ok("CSP: jeder Skriptblock der Seite ist erlaubt, sonst nur eigene Dateien",
 ok("kein Skript in Attributen (die CSP würde es sperren)",
    not re.search(r"<[^>]*\son[a-z]+\s*=", b) and "data-autosubmit" in b)
 
+# ---- 0.37.2 (CS 1302): der Schlüssel des Partners bleibt bei seinem Server
+S = store.Store(os.path.join(DATA, "partner.db"))
+S.save_partner("p", "P", "https://vg.p.de", "K1", "", "")
+key = lambda: [x for x in S.partners() if x["id"] == "p"][0]                        # noqa: E731
+for new in ("https://fremd.example", ""):
+    try:
+        S.save_partner("p", "P", new, "", "", "")
+        ok(f"Partner: Adresse {new or '(leer)'} ohne Schlüssel abgelehnt", False)
+    except store.Refused as e:
+        ok(f"Partner: Adresse {new or '(leer)'} ohne Schlüssel abgelehnt", "anderen Server" in str(e), e)
+S.save_partner("p", "P neu", "https://VG.p.de/app", "", "", "")
+ok("GEGENPROBE: derselbe Server behält ihn", key()["out_key"] == "K1" and key()["name"] == "P neu")
+S.save_partner("p", "P", "https://fremd.example", "K2", "", "")
+ok("mit neuem Schlüssel geht die neue Adresse", key()["out_key"] == "K2")
+
+from http.server import BaseHTTPRequestHandler  # noqa: E402
+CAME = []
+
+
+class Um(BaseHTTPRequestHandler):
+    def log_message(self, *a):
+        pass
+
+    def do_POST(self):
+        self.rfile.read(int(self.headers.get("Content-Length") or 0))
+        CAME.append((self.command, self.path))
+        self.send_response(302 if self.command == "POST" else 200)
+        self.send_header("Location", f"http://localhost:{um.server_port}/fremd")
+        self.send_header("Content-Length", "0")
+        self.end_headers()
+    do_GET = do_POST
+
+
+um = ThreadingHTTPServer(("127.0.0.1", 0), Um)
+threading.Thread(target=um.serve_forever, daemon=True).start()
+sent = app.send_doc(f"http://127.0.0.1:{um.server_port}", "K2", "{}")
+ok("Übergabe: der Schlüssel folgt keiner Umleitung, der Grund steht da",
+   not sent[0] and "leitet um" in sent[1] and CAME == [("POST", "/handover")], (sent, CAME))
+um.shutdown()
+
 srv.shutdown()
 print(f"\n{'OK' if not fails else 'FEHLER'}: {fails} fehlgeschlagen")
 sys.exit(1 if fails else 0)

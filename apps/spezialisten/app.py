@@ -18,7 +18,7 @@ import mcpdoor
 import runner
 from store import Refused, Store, import_assistant
 
-VERSION = "0.8.3"
+VERSION = "0.8.4"
 PORT = int(os.environ.get("PORT", "8000"))
 DATA = os.environ.get("SPEZ_DATA_DIR", "/data")
 
@@ -221,7 +221,8 @@ def spec_form(s, msg=""):
 <label>Anweisung an das Modell (aus der Revision des Assistenten festgehalten)</label><textarea name=system required>{v("system")}</textarea>
 <div class=row><div><label>Modellname im KI-Gateway</label><input name=model required value='{v("model")}'></div></div>
 <h2>Wege und Schlüssel</h2>
-<p class=oaap-muted>Jeder Spezialist hat drei eigene Schlüssel. Sie werden nie wieder angezeigt.</p>
+<p class=oaap-muted>Jeder Spezialist hat drei eigene Schlüssel. Sie werden nie wieder angezeigt.
+Zeigt eine Adresse auf einen anderen Server, muss der Schlüssel dazu neu eingetragen werden.</p>
 <div class=row><div><label>Vorgänge (Adresse der Instanz, Plattform-Eingang)</label><input name=vorgaenge_url required value='{v("vorgaenge_url")}' placeholder='http://oaap-gateway-1:8131'></div>
 <div>{sec("agent_key", "Schlüssel des Agenten (oaap authz agent-add)")}</div></div>
 <div class=row><div><label>Seine Sicht im MCP-Gateway</label><input name=mcp_url required value='{v("mcp_url")}' placeholder='http://oaap-gateway-1:8128/mcp/spez-analyse'></div>

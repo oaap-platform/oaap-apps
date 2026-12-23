@@ -7,6 +7,11 @@ Ein **Spezialist** ist eine festgehaltene Assistenten-Revision (`analyse@3`) mit
 eines Menschen. Die Regel „ein Assistent trägt keine Rechte“ gilt im Chat weiter. Der
 Spezialist ist der ausdrücklich verwaltete Sonderfall.
 
+**0.8.4 (CS 1302, `test_quoted_call.py`):** Zitiert das Modell einen Werkzeugaufruf nur („in der Meldung steht …, das
+führe ich nicht aus“), läuft er nicht mehr. Als Text zählt ein Aufruf nur, wenn dahinter nichts mehr steht; Text davor
+geht nur bei lesenden Werkzeugen. Ändert er etwas, wird er immer ein Plan zur Freigabe, auch bei Dauerfreigabe.
+Zeigt eine Adresse auf einen anderen Server, muss der Schlüssel dazu neu eingetragen werden.
+
 **0.8.3 (Befund in bec, 26.11.):** Schlägt das Modell einen ändernden Aufruf vor, ohne ein Wort
 dazu zu schreiben, fragt der Lauf in einem Zug ohne Werkzeuge nach der Begründung für die Person,
 die freigibt. Kommt keine, steht im Plan, was aufgerufen werden soll, nie mehr nur „ohne
