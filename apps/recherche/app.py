@@ -22,9 +22,10 @@ from urllib.parse import parse_qs, urlparse
 import appframe as af
 import fetch as fx
 import mcp_door
+from sameorigin import OriginGuard
 import search as sx
 
-VERSION = "0.4.0"
+VERSION = "0.4.1"
 APP_NAME = "Recherche"
 PORT = int(os.environ.get("PORT", "8000"))
 BODY_LIMIT = 256 * 1024
@@ -89,7 +90,7 @@ class State:
 STATE = None
 
 
-class Handler(BaseHTTPRequestHandler):
+class Handler(OriginGuard, BaseHTTPRequestHandler):
     server_version = f"oaap-recherche/{VERSION}"
 
     @property

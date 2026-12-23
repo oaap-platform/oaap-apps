@@ -206,7 +206,10 @@ Antwort wie für eine wirklich fehlende Datei, damit private
 Repositories nicht erratbar sind. Forgejo/Gitea nehmen das Token
 dagegen direkt auf dem Rohdatei-Pfad an.
 
-**Ein Schlüssel geht nur an den Anbieter, für den er eingetragen ist.**
+**Ein Schlüssel geht nur an den Server, für den er eingetragen ist.**
+Den Server trägt seit 0.4.1 ein, wer auch den Schlüssel einträgt
+(`STORE_EDITOR_TOKEN_1_HOST` bis `_3_HOST`; leer heißt github.com). Einer
+Umleitung auf einen anderen Server folgt der Editor nicht.
 Sonst könnte eine Liste allein dadurch, dass ein Eintrag auf ein
 fremdes Repository zeigt, ein Token dorthin schicken lassen. Bei einer
 unbekannten Adressform wird er **gar nicht** mitgeschickt statt blind
@@ -221,7 +224,8 @@ Quellenverwaltung, wo ein `keyuser` sie pflegt. Mehrere Listen je
 Instanz ist RFC-0013 Entscheidung 3.
 
 `STORE_EDITOR_TOKEN_1` bis `_3` — Lesetoken für private Listen, `secret`
-(siehe oben).
+(siehe oben). `STORE_EDITOR_TOKEN_1_HOST` bis `_3_HOST` — der Server dazu,
+z. B. `git.example.org`; leer heißt `github.com`.
 
 Der deklarierte Speicher `entwuerfe` (Mount `/data`) hält die
 Arbeitskopien. Er überlebt Neustart, Redeploy und Update wie die Daten

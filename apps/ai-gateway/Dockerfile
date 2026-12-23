@@ -29,6 +29,7 @@ COPY templates/ /srv/templates/
 COPY gwcore/ /srv/gwcore/
 # Rahmen und MCP-Tür der Plattform-Apps (RFC-0118). Kopien aus oaap-apps/lib.
 COPY httpbody/ /srv/httpbody/
+COPY sameorigin/ /srv/sameorigin/
 COPY appframe/ /srv/appframe/
 COPY mcpdoor/ /srv/mcpdoor/
 

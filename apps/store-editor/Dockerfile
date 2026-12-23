@@ -29,6 +29,7 @@ RUN useradd --uid 10001 --create-home --shell /usr/sbin/nologin editor
 WORKDIR /srv
 COPY app.py checker.py editor.py helpdocs.py /srv/
 # RFC-0118: Rahmen, MCP-Tür und die Hilfe (eine Quelle mit docs: im Manifest).
+COPY sameorigin/ /srv/sameorigin/
 COPY appframe/ /srv/appframe/
 COPY mcpdoor/ /srv/mcpdoor/
 COPY docs/ /srv/docs/

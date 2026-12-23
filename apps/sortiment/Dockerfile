@@ -13,6 +13,7 @@ WORKDIR /srv
 # ACHTUNG: Jedes neue Modul muss hier stehen.
 COPY app.py articles.py twinv1.py /srv/
 COPY httpbody/ /srv/httpbody/
+COPY sameorigin/ /srv/sameorigin/
 COPY appframe/ /srv/appframe/
 COPY mcpdoor/ /srv/mcpdoor/
 

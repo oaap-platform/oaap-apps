@@ -23,12 +23,13 @@ from urllib.parse import parse_qs, unquote_plus, urlparse
 import appframe as af
 import articles as ar
 from httpbody import BodyGuard
+from sameorigin import OriginGuard
 import mcpdoor
 import twinv1 as tw
 
 APP_NAME = "Sortiment"
 APP_ID = "sortiment"
-VERSION = "0.2.2"
+VERSION = "0.2.3"
 PORT = 8000
 DATA_DIR = os.environ.get("SORTIMENT_DATA_DIR", "/data")
 STORE = os.path.join(DATA_DIR, "sortiment.json")
@@ -317,7 +318,7 @@ door.prompt("sortiment_ueberblick", "Was kann bestellt werden?",
 
 
 # ------------------------------------------------------------------ HTTP
-class Handler(BodyGuard, BaseHTTPRequestHandler):
+class Handler(OriginGuard, BodyGuard, BaseHTTPRequestHandler):
     protocol_version = "HTTP/1.1"
     server_version = "oaap-sortiment/" + VERSION
 

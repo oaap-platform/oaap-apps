@@ -3,7 +3,7 @@ oaap_manifest: "0.18"
 app:
   id: store-editor
   name: Store-Editor
-  version: 0.4.0
+  version: 0.4.1
   type: native
   # Der Editor hat eine Oberfläche — das ist der Normalfall und stünde
   # auch ohne diese Zeile so da. Sie steht trotzdem hier, weil eine App,
@@ -76,12 +76,20 @@ config:
   - key: STORE_EDITOR_TOKEN_1
     label: "Lesetoken, Platz 1 (nur bei einem privaten Repository nötig)"
     secret: true
+  # 0.4.1: Der Server steht neben dem Schlüssel, damit ihn einträgt, wer den
+  # Schlüssel kennt -- nicht, wer im Editor eine Liste aufnimmt.
+  - key: STORE_EDITOR_TOKEN_1_HOST
+    label: "Server, für den Platz 1 gilt (z. B. git.example.org; leer = github.com)"
   - key: STORE_EDITOR_TOKEN_2
     label: "Lesetoken, Platz 2"
     secret: true
+  - key: STORE_EDITOR_TOKEN_2_HOST
+    label: "Server, für den Platz 2 gilt (z. B. git.example.org; leer = github.com)"
   - key: STORE_EDITOR_TOKEN_3
     label: "Lesetoken, Platz 3"
     secret: true
+  - key: STORE_EDITOR_TOKEN_3_HOST
+    label: "Server, für den Platz 3 gilt (z. B. git.example.org; leer = github.com)"
 
 docs:
   # RFC-0094/RFC-0118 §9: die Anwenderhilfe geht an die Hilfe des Mandanten

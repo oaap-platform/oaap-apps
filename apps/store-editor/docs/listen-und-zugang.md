@@ -29,6 +29,8 @@ Serververwalter im Portal ein, in der Konfiguration dieser Instanz
 (`STORE_EDITOR_TOKEN_1` bis `_3`). Dort sind sie geheim: eintragbar, nie
 zurücklesbar – auch nicht von dieser App.
 
-Ein Schlüssel geht nur an den Anbieter, für den er eingetragen ist. Eine
+Ein Schlüssel geht nur an den Server, für den er eingetragen ist. Den Server
+trägt der Serververwalter neben dem Schlüssel ein; ohne Eintrag gilt er für
+github.com. Eine
 Liste kann nicht dadurch, dass sie auf ein fremdes Repository zeigt, dorthin
 einen Schlüssel schicken lassen.

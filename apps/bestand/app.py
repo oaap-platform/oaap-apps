@@ -45,13 +45,14 @@ from urllib.parse import parse_qs, unquote_plus, urlparse
 
 import appframe as af
 from httpbody import BodyGuard
+from sameorigin import OriginGuard
 import mcpdoor
 import stock as st
 import twinv1 as tw
 
 APP_NAME = "Bestand"
 APP_ID = "bestand"
-VERSION = "0.3.2"
+VERSION = "0.3.3"
 PORT = 8000
 DATA_DIR = os.environ.get("BESTAND_DATA_DIR", "/data")
 STORE = os.path.join(DATA_DIR, "bestand.json")
@@ -908,7 +909,7 @@ door.prompt("bestand_ueberblick", "Überblick über meinen Bestand",
 
 
 # ------------------------------------------------------------------ HTTP
-class Handler(BodyGuard, BaseHTTPRequestHandler):
+class Handler(OriginGuard, BodyGuard, BaseHTTPRequestHandler):
     protocol_version = "HTTP/1.1"
     server_version = "oaap-bestand/" + VERSION
 

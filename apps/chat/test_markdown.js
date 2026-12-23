@@ -52,15 +52,27 @@ const bad = [
   ["```mermaid\n\"><img src=x onerror=alert(1)>\n```", "Ausbruch aus data-src"],
   ["> <iframe src=https://evil.example>", "iframe im Zitat"],
   ["`</code><script>x</script>`", "Ausbruch aus Inline-Code"],
+  ["[Unterlagen](https://a.example/(https://onmouseover=alert`1`//)", "Adresse in der Adresse eines Links"],
+  ["[Unterlagen](https://a.example/(https://onmouseover=alert(1)//)", "dasselbe mit Klammern"],
+  ["[a (https://onfocus=x//](https://b.example/c)", "Adresse im Text eines Links"],
+  ["[a](mailto:x(https://onclick=x//)", "Adresse in einer mailto-Adresse"],
+  ["[a](https://b.example/\u00000\u0000) https://c.example/", "Platzhalter im Text"],
 ];
 for (const [src, name] of bad) {
   const out = r(src);
   // Attributwerte in "…" entfernen; was dann in einem Tag nach on…= aussieht, wäre ein Attribut.
   const tagsOnly = out.replace(/"[^"]*"/g, '""');
-  const evil = /<(script|img|svg|iframe)\b/i.test(out) || /<[^>]*\son\w+\s*=/i.test(tagsOnly)
+  // Jedes Tag muss für sich wohlgeformt sein: nur bekannte Attribute, alle in Anführungszeichen.
+  const broken = (out.match(/<a\b[^>]*>/g) || []).some(t =>
+    !/^<a href="(https?:|mailto:)[^"<>]*" target="_blank" rel="noopener noreferrer">$/.test(t));
+  const evil = broken || /<(script|img|svg|iframe)\b/i.test(out) || /<[^>]*\son\w+\s*=/i.test(tagsOnly)
     || /href="(?!https?:|mailto:)/i.test(out);
   check("sicher: " + name, !evil, out);
 }
+check("Auszeichnung greift nicht in die Adresse", r("[x](https://a.example/__b__/*c*) *d*") ===
+      '<p><a href="https://a.example/__b__/*c*" target="_blank" rel="noopener noreferrer">x</a> <em>d</em></p>', r("[x](https://a.example/__b__/*c*) *d*"));
+check("fetter Link und fetter Linktext", r("**[a](https://b.example/)** [**c**](https://d.example/)") ===
+      '<p><strong><a href="https://b.example/" target="_blank" rel="noopener noreferrer">a</a></strong> <a href="https://d.example/" target="_blank" rel="noopener noreferrer"><strong>c</strong></a></p>');
 check("javascript-Link bleibt Text", !r("[klick](javascript:alert(1))").includes("<a "));
 
 console.log(`\n${pass} passed, ${fail} failed`);

@@ -16,6 +16,7 @@ RUN pip install --no-cache-dir --no-deps --require-hashes -r /srv/requirements.t
 
 # ACHTUNG: Jedes neue Modul muss hier stehen (einzeln, nicht COPY .).
 COPY app.py fetch.py search.py mcp_door.py pdf_text.py /srv/
+COPY sameorigin/ /srv/sameorigin/
 COPY appframe/ /srv/appframe/
 
 USER 10001

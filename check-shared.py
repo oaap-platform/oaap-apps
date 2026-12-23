@@ -46,6 +46,12 @@ SHARED = {
     "httpbody": ["ai-gateway", "bestand", "mcp-gateway", "mitarbeiterverwaltung", "odata-mcp",
                  "ollama-models", "partnerverwaltung", "projekt", "raci", "rollen-rechte",
                  "sortiment", "studio", "vpn-client", "webbau", "wegweiser", "personas"],
+    # Eine fremde Seite schickt hier kein Formular ab (CS 1275). help, konversationen,
+    # marketplace, odata-mcp, package-catalog, rollen-rechte, spezialisten und vorgaenge
+    # prüfen das an ihren Wegen selbst. lib/test_sameorigin.py prüft jede App hier.
+    "sameorigin": ["ai-gateway", "bestand", "chat", "fleetview", "mitarbeiterverwaltung",
+                   "ollama-models", "partnerverwaltung", "projekt", "raci", "recherche",
+                   "sortiment", "store-editor", "vpn-client", "webbau", "wegweiser"],
     # RFC-0118 P7: die MCP-Tür der Apps, die keine eigene haben.
     "mcpdoor": ["spezialisten", "studio", "wegweiser", "partnerverwaltung",
                 "mitarbeiterverwaltung", "projekt", "raci", "ai-gateway", "fleetview",

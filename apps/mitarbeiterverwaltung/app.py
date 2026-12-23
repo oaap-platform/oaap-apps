@@ -25,12 +25,13 @@ from urllib.parse import parse_qs, unquote_plus, urlparse
 
 import appframe as af
 from httpbody import BodyGuard
+from sameorigin import OriginGuard
 import mcpdoor
 import twin
 
 APP_NAME = "Mitarbeiterverwaltung"
 APP_ID = "mitarbeiterverwaltung"
-VERSION = "0.3.3"
+VERSION = "0.3.4"
 PORT = 8000
 
 DATA_DIR = os.environ.get("MITARBEITERVERWALTUNG_DATA_DIR", "/data")
@@ -251,7 +252,7 @@ door.prompt("mitarbeiterverwaltung_kontakt", "Kontaktdaten eines Mitarbeiters",
 
 # --------------------------------------------------------------- HTTP
 
-class Handler(BodyGuard, BaseHTTPRequestHandler):
+class Handler(OriginGuard, BodyGuard, BaseHTTPRequestHandler):
     protocol_version = "HTTP/1.1"
     server_version = "oaap-mitarbeiterverwaltung/" + VERSION
 

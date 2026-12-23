@@ -29,6 +29,8 @@ MCP-Gateways, ein Modell über das KI-Gateway, der Verlauf als Datei.
 
 Nur Standardbibliothek.
 """
+import base64
+import hashlib
 import json
 import os
 import re
@@ -50,8 +52,9 @@ import qr
 import reader
 import store
 import workspace
+from sameorigin import OriginGuard
 
-VERSION = "0.36.1"
+VERSION = "0.36.2"
 PORT = int(os.environ.get("PORT", "8000"))
 DATA = os.environ.get("CHAT_DATA_DIR", "/data")
 CLIENT_KEY = (os.environ.get("OAAP_MCP_CLIENT_KEY") or "").strip()
@@ -953,6 +956,16 @@ def page_html():
         return f.read().replace("__TITLE__", html_escape(TITLE))
 
 
+def page_csp():
+    """0.36.2: Auf der Chatseite laufen nur ihre eigenen Skripte -- die Dateien dieser
+    Herkunft und der eine Block in page.html, erkannt an seiner Prüfsumme. Ein Skript,
+    das je über einen angezeigten Text hineinkäme, startet der Browser nicht. Die Seite
+    enthält außer dem Titel keinen fremden Text, die Prüfsumme gilt also nur für uns."""
+    sums = " ".join("'sha256-" + base64.b64encode(hashlib.sha256(s.encode()).digest()).decode() + "'"
+                    for s in re.findall(r"<script>(.*?)</script>", page_html(), re.S))
+    return f"script-src 'self' {sums}; object-src 'none'; base-uri 'none'"
+
+
 def html_escape(t):
     return (t.replace("&", "&amp;").replace("<", "&lt;").replace(">", "&gt;")
             .replace('"', "&quot;").replace("'", "&#39;"))
@@ -1726,7 +1739,7 @@ def view_of(conv):
             "answered": any(final_answer(m) for m in conv["messages"])}
 
 
-class Handler(BaseHTTPRequestHandler):
+class Handler(OriginGuard, BaseHTTPRequestHandler):
     def log_message(self, fmt, *args):
         # Eine Zeile je Anfrage, nie Kopfzeilen (darin stünde die Zusicherung).
         sys.stderr.write("%s %s %s\n" % (self.command, self.path.split("?")[0], args[1]
@@ -1775,7 +1788,8 @@ class Handler(BaseHTTPRequestHandler):
         if path == "/healthz":
             return self.send(200, "text/plain", "ok")
         if path == "/":
-            return self.send(200, "text/html; charset=utf-8", page_html())
+            return self.send(200, "text/html; charset=utf-8", page_html(),
+                             [("Content-Security-Policy", page_csp())])
         if path == "/manifest.webmanifest":
             return self.send(200, "application/manifest+json; charset=utf-8",
                              json.dumps(web_manifest(), ensure_ascii=False))

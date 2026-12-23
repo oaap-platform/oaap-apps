@@ -34,8 +34,9 @@ from urllib.parse import parse_qs, unquote
 import appframe as af
 import fleet
 import mcpdoor
+from sameorigin import OriginGuard
 
-VERSION = "1.2.4"
+VERSION = "1.2.5"
 APP_NAME = "Flotte"
 PORT = 8000
 
@@ -482,7 +483,7 @@ DOOR.prompt("fleetview_where", "Wo läuft eine App?",
 
 # ------------------------------------------------------------- server
 
-class Handler(BaseHTTPRequestHandler):
+class Handler(OriginGuard, BaseHTTPRequestHandler):
     server_version = "oaap-fleetview"
 
     def _send(self, code, body, ctype="text/html; charset=utf-8", extra=None):

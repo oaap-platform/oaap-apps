@@ -104,6 +104,7 @@ class Fake(app.Handler):
 
 
 TMP = tempfile.mkdtemp(prefix="store-editor-test-")
+ECHT = app.fetch
 app.fetch = fake_fetch
 app.LISTS = [LIST_URL]
 app.DATA_DIR = TMP
@@ -383,6 +384,65 @@ try:
        app.token_of(app.load_sources()[-1]) == "ghp_geheim")
     ok("für eine öffentliche Quelle nicht",
        app.token_of(app.load_sources()[0]) == "")
+
+    print("\n=== ein Schlüssel geht nur an seinen Server (0.4.1) ===")
+    FREMD = "https://fremd.example/a/b/raw/branch/main/l.json"
+    gesehen = []
+    app.fetch = lambda url, headers=None: gesehen.append((url, headers or {})) or "{}"
+    h = Rolle({"keyuser"}, {"url": [FREMD], "token": ["1"]})
+    vorher = len(app.load_sources())
+    h.add_source("klicktest", "keyuser")
+    ok("Platz 1 mit fremdem Server wird nicht aufgenommen",
+       len(app.load_sources()) == vorher and gesehen == [], gesehen)
+    alt = {"url": FREMD, "name": "", "token": 1}
+    app.fetch_published(alt["url"], app.token_of(alt))
+    ok("eine früher so eingetragene Quelle bekommt den Schlüssel nicht mehr",
+       app.token_of(alt) == "" and "Authorization" not in gesehen[-1][1], gesehen)
+    app.save_sources(app.load_sources() + [alt])
+    body = Rolle({"keyuser"}).sources_page("klicktest", "keyuser")
+    ok("und die Seite sagt es", "Platz 1 gilt nicht" in body)
+    app.save_sources(app.load_sources()[:-1])
+    alte_hosts, app.TOKEN_HOSTS = app.TOKEN_HOSTS, ["fremd.example", "github.com", "github.com"]
+    ok("nennt der Betreiber den Server am Platz, gilt er dort", app.token_of(alt) == "ghp_geheim")
+    ok("und dann nicht mehr für GitHub", app.token_of(app.load_sources()[-1]) == "")
+    ok("ein Name davor hilft nicht", app.token_of(
+        {"url": "https://fremd.example@boese.example/a/b/raw/branch/main/l", "token": 1}) == "")
+    app.TOKEN_HOSTS = alte_hosts
+    ok("leer heißt github.com, eine ganze Adresse meint ihren Server",
+       (app.ed.slot_host(""), app.ed.slot_host("https://Git.Example/x")) == ("github.com", "git.example"))
+
+    import threading
+    from http.server import BaseHTTPRequestHandler, HTTPServer
+    bekommen = []
+
+    class Ziel(BaseHTTPRequestHandler):
+        def do_GET(self):
+            bekommen.append((self.path, self.headers.get("Authorization")))
+            if self.path != "/ende":
+                self.send_response(302)
+                self.send_header("Location", "/ende" if self.path == "/hier" else
+                                 f"http://localhost:{self.server.server_port}/ende")
+            else:
+                self.send_response(200)
+            self.end_headers()
+
+        def log_message(self, *a):
+            pass
+
+    srv = HTTPServer(("127.0.0.1", 0), Ziel)
+    threading.Thread(target=srv.serve_forever, daemon=True).start()
+    basis = f"http://127.0.0.1:{srv.server_port}"
+    try:
+        ECHT(basis + "/weg", {"Authorization": "token x"})
+        grund = ""
+    except OSError as e:
+        grund = app.http_reason(e)
+    ok("einer Umleitung auf einen anderen Server folgt er nicht",
+       "andere Adresse" in grund and [p for p, _a in bekommen] == ["/weg"], (grund, bekommen))
+    ECHT(basis + "/hier", {"Authorization": "token x"})
+    ok("auf demselben Server schon", bekommen[-1] == ("/ende", "token x"), bekommen)
+    srv.shutdown()
+    app.fetch = fake_fetch
 
     h = Rolle({"keyuser"}, {"i": ["1"]})
     h.remove_source("klicktest", "keyuser")

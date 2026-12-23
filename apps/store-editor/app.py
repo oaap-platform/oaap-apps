@@ -53,8 +53,9 @@ import checker as ck
 import editor as ed
 import helpdocs
 import mcpdoor
+from sameorigin import OriginGuard
 
-VERSION = "0.4.0"
+VERSION = "0.4.1"
 PORT = 8000
 FETCH_TIMEOUT = 15
 
@@ -78,6 +79,12 @@ LISTS = [u.strip() for u in
 # statt sie vorher zu erraten.
 TOKENS = [os.environ.get(f"STORE_EDITOR_TOKEN_{i}", "").strip()
           for i in range(1, ed.TOKEN_SLOTS + 1)]
+# 0.4.1: Zu jedem Platz gehört EIN Server, eingetragen von dem, der auch den
+# Schlüssel einträgt. Bis 0.4.0 wählte ein `keyuser` Adresse und Platz frei
+# und konnte so einen Schlüssel an einen beliebigen Server schicken lassen.
+# Leer heißt github.com -- nie „egal".
+TOKEN_HOSTS = [ed.slot_host(os.environ.get(f"STORE_EDITOR_TOKEN_{i}_HOST", ""))
+               for i in range(1, ed.TOKEN_SLOTS + 1)]
 
 # Deklarierter Speicher (Manifest `storage`, Mount /data). Die
 # Umgebungsvariable ist bewusst NICHT im Manifest deklariert: Sie ist
@@ -278,16 +285,26 @@ def save_sources(items):
     os.replace(tmp, path)
 
 
-def token_of(src):
-    """Der Schlüssel für diese Quelle — '' wenn keiner eingetragen ist."""
-    if not isinstance(src, dict):
-        return ""
-    slot = src.get("token") or 0
+def slot_of(src):
+    """Der Platz einer Quelle, 0 wenn sie keinen gültigen nennt."""
     try:
-        slot = int(slot)
-    except (TypeError, ValueError):
-        return ""
-    return TOKENS[slot - 1] if 1 <= slot <= len(TOKENS) else ""
+        slot = int(src.get("token") or 0)
+    except (AttributeError, TypeError, ValueError):
+        return 0
+    return slot if 1 <= slot <= len(TOKENS) else 0
+
+
+def slot_fits(slot, url):
+    """Gilt der Schlüssel dieses Platzes für den Server dieser Adresse?"""
+    return ck.forge_of(url) == ck.forge_of("https://" + TOKEN_HOSTS[slot - 1])
+
+
+def token_of(src):
+    """Der Schlüssel für diese Quelle — '' wenn keiner eingetragen ist oder
+    der Platz für einen anderen Server gilt. Hier und nicht nur beim
+    Aufnehmen: Auch eine früher eingetragene Quelle bekommt sonst einen."""
+    slot = slot_of(src)
+    return TOKENS[slot - 1] if slot and slot_fits(slot, src.get("url")) else ""
 
 
 def may_configure(roles):
@@ -317,12 +334,27 @@ def set_overrides(work, app_id, fields):
 
 # ------------------------------------------------------------------ Abrufen
 
+class SameHost(urllib.request.HTTPRedirectHandler):
+    """Einer Umleitung nur auf demselben Server folgen. urllib nähme sonst
+    alle Kopfzeilen mit, auch den Zugangsschlüssel."""
+
+    def redirect_request(self, req, fp, code, msg, headers, newurl):
+        old, new = urlparse(req.full_url), urlparse(newurl)
+        if (old.scheme, old.netloc.lower()) != (new.scheme, new.netloc.lower()):
+            raise urllib.error.URLError(
+                f"der Server leitet auf eine andere Adresse um ({new.netloc})")
+        return super().redirect_request(req, fp, code, msg, headers, newurl)
+
+
+OPENER = urllib.request.build_opener(SameHost)
+
+
 def fetch(url, headers=None):
     """Eine Datei holen. Bewusst ohne Umleitung auf andere Hosts."""
     head = {"User-Agent": f"oaap-store-editor/{VERSION}"}
     head.update(headers or {})
     req = urllib.request.Request(url, headers=head)
-    with urllib.request.urlopen(req, timeout=FETCH_TIMEOUT) as r:
+    with OPENER.open(req, timeout=FETCH_TIMEOUT) as r:
         return r.read().decode("utf-8", "replace")
 
 
@@ -460,7 +492,7 @@ def select(name, vocab, labels, chosen, empty="— nicht gesetzt —"):
 
 # --------------------------------------------------------------------- HTTP
 
-class Handler(BaseHTTPRequestHandler):
+class Handler(OriginGuard, BaseHTTPRequestHandler):
     server_version = f"store-editor/{VERSION}"
 
     def log_message(self, fmt, *args):
@@ -1293,6 +1325,9 @@ class Handler(BaseHTTPRequestHandler):
             elif token_of(src):
                 zugang = (f'<span class="oaap-badge ok">Platz {slot}</span><br>'
                           f'<span class="muted">Schlüssel ist hinterlegt</span>')
+            elif slot_of(src) and not slot_fits(slot, src["url"]):
+                zugang = (f'<span class="oaap-badge err">Platz {slot} gilt nicht</span><br>'
+                          f'<span class="muted">nur für {esc(TOKEN_HOSTS[slot - 1])}</span>')
             else:
                 zugang = (f'<span class="oaap-badge err">Platz {slot} leer</span><br>'
                           f'<span class="muted">im Portal eintragen</span>')
@@ -1304,7 +1339,7 @@ class Handler(BaseHTTPRequestHandler):
 
         slots = "".join(
             f'<option value="{n}"{" selected" if str(v.get("token")) == str(n) else ""}>'
-            f'Platz {n} — {"Schlüssel hinterlegt" if TOKENS[n - 1] else "noch leer"}'
+            f'Platz {n} für {esc(TOKEN_HOSTS[n - 1])} — {"Schlüssel hinterlegt" if TOKENS[n - 1] else "noch leer"}'
             f'</option>' for n in range(1, len(TOKENS) + 1))
         form = "" if not darf else f'''<div class="oaap-card">
   <h2>Liste aufnehmen</h2>
@@ -1352,8 +1387,9 @@ class Handler(BaseHTTPRequestHandler):
      und zwar schwächer geschützt. Die feste Zahl an Plätzen ist der Preis
      dafür — sichtbar statt versteckt: Braucht es einen vierten, ist genau das
      der Beleg, dass die Plattform eine allgemeine Lösung bekommen sollte.</p>
-  <p class="muted">Ein Schlüssel geht <strong>nur an den Anbieter, für den er
-     eingetragen ist</strong>. Eine Liste kann nicht dadurch, dass sie auf ein
+  <p class="muted">Ein Schlüssel geht <strong>nur an den Server, für den er
+     eingetragen ist</strong> (<code>STORE_EDITOR_TOKEN_1_HOST</code> bis
+     <code>_3_HOST</code>, sonst github.com). Eine Liste kann nicht dadurch, dass sie auf ein
      fremdes Repository zeigt, dorthin ein Token schicken lassen.</p>
 </div>'''
         return page("Listen und Zugangsdaten", body, user, roles, "sources", flash)
@@ -1376,6 +1412,10 @@ class Handler(BaseHTTPRequestHandler):
             slot = 0
         if not problem and not 0 <= slot <= len(TOKENS):
             problem = "Diesen Zugangsdaten-Platz gibt es nicht."
+        if not problem and slot and not slot_fits(slot, url):
+            problem = (f"Platz {slot} gilt nur für {TOKEN_HOSTS[slot - 1]}. Für einen "
+                       "anderen Server trägt ein server_admin im Portal an dieser "
+                       f"Instanz STORE_EDITOR_TOKEN_{slot}_HOST ein.")
         if problem:
             self.send_html(self.sources_page(user, roles, error=problem,
                                              values=values))

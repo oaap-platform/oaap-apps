@@ -24,6 +24,7 @@ WORKDIR /srv
 # nicht (die Dateien werden einzeln aufgezählt, nicht per COPY . kopiert).
 COPY app.py store.py ui.py qr.py /srv/
 COPY httpbody/ /srv/httpbody/
+COPY sameorigin/ /srv/sameorigin/
 COPY appframe/ /srv/appframe/
 COPY mcpdoor/ /srv/mcpdoor/
 

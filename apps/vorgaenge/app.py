@@ -46,6 +46,7 @@ sie kann kommentieren und eine Antwort schliessen.
 Gebaut wie jede Referenz-App: kein eigener Login, ein HTTP-Port, Daten nur
 unter /data, Logs nach stdout, nur Standardbibliothek.
 """
+import base64
 import hashlib
 import html
 import json
@@ -73,7 +74,7 @@ from store import (ACCEPT_DAYS, BUTTON_KINDS, DEFAULT_QUEUE, ENDED, KIND_LABEL, 
                    MARK_LABEL, NEXT, OPEN, QUEUE_ID, RETENTION_MONTHS, REVIEW_REASON, REVIEW_RESULT,
                    STATUS_LABEL, SUBSTATUS, TASKS_MAX, Refused, Store, canonical)
 
-VERSION = "0.37.0"
+VERSION = "0.37.1"
 APP_ID = "vorgaenge"
 PORT = 8000
 DATA_DIR = os.environ.get("VORGAENGE_DATA_DIR", "/data")
@@ -544,8 +545,17 @@ addEventListener("DOMContentLoaded", function () {
   document.querySelectorAll("[data-md-mode]").forEach(function (b) {
     b.onclick = function () { OAAPView.mode(b.getAttribute("data-md-mode")); };
   });
+  document.querySelectorAll("select[data-autosubmit]").forEach(function (s) {
+    s.onchange = function () { s.form.submit(); };
+  });
 });
 </script>"""
+# 0.37.1: Es laufen nur die eigenen Skripte -- die Dateien dieser Herkunft und der eine
+# Block oben, erkannt an seiner Prüfsumme. Ein Skript, das je über den Text eines
+# Vorgangs in die Seite käme, startet der Browser nicht.
+CSP = ("script-src 'self' 'sha256-"
+       + base64.b64encode(hashlib.sha256(SCRIPTS[len("<script>"):-len("</script>")].encode()).digest()).decode()
+       + "'; object-src 'none'; base-uri 'none'")
 
 
 def rights_summary(who, store):
@@ -740,6 +750,8 @@ class Handler(BaseHTTPRequestHandler):
         self.send_header("Content-Type", ctype)
         self.send_header("Content-Length", str(len(data)))
         self.send_header("Cache-Control", "no-store")
+        if ctype.startswith("text/html"):
+            self.send_header("Content-Security-Policy", CSP)
         for k, v in (headers or {}).items():
             self.send_header(k, v)
         self.end_headers()
@@ -1887,7 +1899,7 @@ Betreff und Text.</p>
                                      and not (k == "sort" and v == "-updated")})
 
         def sel(name, cur, opts):
-            return (f"<select name={name} onchange='this.form.submit()'>" + "".join(
+            return (f"<select name={name} data-autosubmit>" + "".join(
                 f"<option value='{esc(v)}'{' selected' if v == cur else ''}>{esc(t)}</option>"
                 for v, t in opts) + "</select>")
         # RFC-0118 §7: die Filterleiste des Kits -- Suche zuerst, dann drei Auswahlen

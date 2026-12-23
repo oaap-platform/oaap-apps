@@ -882,6 +882,15 @@ try:
         st, sbx = r_.status, r_.read().decode()
 except urllib.error.HTTPError as e:
     st = e.code
+with urllib.request.urlopen(BASE + "/", timeout=10) as r_:
+    csp_, page_ = r_.headers.get("Content-Security-Policy", ""), r_.read().decode()
+import base64 as b64_, hashlib as hl_, re as re_  # noqa: E401,E402
+blocks_ = re_.findall(r"<script>(.*?)</script>", page_, re_.S)
+check("0.36.2: Chatseite erlaubt nur eigene Skripte, der Block passt zur Prüfsumme",
+      len(blocks_) == 1 and "unsafe" not in csp_
+      and b64_.b64encode(hl_.sha256(blocks_[0].encode()).digest()).decode() in csp_, csp_)
+check("0.36.2: kein Skript in Attributen der Chatseite",
+      not re_.search(r"<[a-z][^>]*\son[a-z]+\s*=\s*[\"']", page_.replace(blocks_[0], "")))
 check("0.4.0: /ui-sandbox wird ohne Person ausgeliefert, mit den eigenen Adressen als erlaubten Eltern",
       st == 200 and '["https://chat.example.org", "https://chat.vuebung.node.example"]' in sbx
       and "__HOSTS__" not in sbx and "allow-same-origin" not in sbx.split("inner.setAttribute(\"sandbox\"")[1][:60], st)

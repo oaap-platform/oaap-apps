@@ -42,10 +42,11 @@ from urllib.parse import parse_qs, unquote_plus, urlencode
 
 import appframe as af
 from httpbody import BodyGuard
+from sameorigin import OriginGuard
 import mcpdoor
 import ollama
 
-VERSION = "0.2.1"
+VERSION = "0.2.2"
 PORT = 8000
 
 OLLAMA_URL = os.environ.get("OLLAMA_URL", "http://oaap-app-ollama:11434").rstrip("/")
@@ -493,7 +494,7 @@ door.prompt("ollama_wartezeit_erklaeren", "Wartezeit erklären",
 
 # --------------------------------------------------------------- HTTP
 
-class Handler(BodyGuard, BaseHTTPRequestHandler):
+class Handler(OriginGuard, BodyGuard, BaseHTTPRequestHandler):
     protocol_version = "HTTP/1.1"
     server_version = "oaap-ollama-models/" + VERSION
 

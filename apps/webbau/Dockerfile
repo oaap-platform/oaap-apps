@@ -15,6 +15,7 @@ COPY app.py door.py /srv/
 COPY httpbody/ /srv/httpbody/
 COPY mcpdoor/ /srv/mcpdoor/
 COPY webbau/ /srv/webbau/
+COPY sameorigin/ /srv/sameorigin/
 COPY appframe/ /srv/appframe/
 COPY static/ /srv/static/
 

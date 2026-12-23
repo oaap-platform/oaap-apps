@@ -19,27 +19,38 @@
       .replace(/"/g, "&quot;").replace(/'/g, "&#39;");
   }
 
+  function emph(s) {
+    return s.replace(/\*\*([^*\n]+)\*\*/g, "<strong>$1</strong>")
+      .replace(/__([^_\n]+)__/g, "<strong>$1</strong>")
+      .replace(/(^|[^*\w])\*([^*\n]+)\*(?!\w)/g, "$1<em>$2</em>")
+      .replace(/(^|[^_\w])_([^_\n]+)_(?!\w)/g, "$1<em>$2</em>")
+      .replace(/~~([^~\n]+)~~/g, "<del>$1</del>");
+  }
+
   // Inline: Code-Spannen zuerst herauslösen, den Rest escapen, dann auszeichnen.
+  // Ein fertiger Link liegt bis zum Schluss beiseite (NUL Nummer NUL): Keine
+  // weitere Regel darf in fertiges HTML greifen, sonst setzt sie ein
+  // Anführungszeichen mitten in ein href.
   function inline(text) {
-    var out = "", parts = String(text).split(/(`[^`\n]+`)/);
+    var out = "", parts = String(text).replace(/\u0000/g, "").split(/(`[^`\n]+`)/);
+    var done = [];
+    function link(u, t) {
+      done.push('<a href="' + u + '" target="_blank" rel="noopener noreferrer">' + t + "</a>");
+      return "\u0000" + (done.length - 1) + "\u0000";
+    }
     for (var i = 0; i < parts.length; i++) {
       var p = parts[i];
       if (i % 2 === 1) { out += "<code>" + esc(p.slice(1, -1)) + "</code>"; continue; }
       var s = esc(p);
       // Links [Text](url) -- url schon escaped, also ohne " und <
       s = s.replace(/\[([^\]\n]+)\]\(((?:https?:\/\/|mailto:)[^\s)]+)\)/g, function (_, t, u) {
-        return '<a href="' + u + '" target="_blank" rel="noopener noreferrer">' + t + "</a>";
+        return link(u, emph(t));
       });
       // nackte https-Adressen, die nicht schon in einem Link stehen
-      s = s.replace(/(^|[\s(])(https?:\/\/[^\s<)]+[^\s<).,;:!?])/g, function (m, pre, u) {
-        return pre + '<a href="' + u + '" target="_blank" rel="noopener noreferrer">' + u + "</a>";
+      s = s.replace(/(^|[\s(])(https?:\/\/[^\s<)\u0000]+[^\s<).,;:!?\u0000])/g, function (m, pre, u) {
+        return pre + link(u, u);
       });
-      s = s.replace(/\*\*([^*\n]+)\*\*/g, "<strong>$1</strong>")
-        .replace(/__([^_\n]+)__/g, "<strong>$1</strong>")
-        .replace(/(^|[^*\w])\*([^*\n]+)\*(?!\w)/g, "$1<em>$2</em>")
-        .replace(/(^|[^_\w])_([^_\n]+)_(?!\w)/g, "$1<em>$2</em>")
-        .replace(/~~([^~\n]+)~~/g, "<del>$1</del>");
-      out += s;
+      out += emph(s).replace(/\u0000(\d+)\u0000/g, function (_, n) { return done[+n]; });
     }
     return out;
   }

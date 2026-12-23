@@ -378,6 +378,14 @@ def count_kinds(changes):
 TOKEN_SLOTS = 3
 
 
+def slot_host(value):
+    """Der Server, für den ein Platz gilt; leer heißt github.com. Wer eine
+    ganze Adresse einträgt, meint ihren Server."""
+    host = str(value or "").strip().lower()
+    return re.sub(r"^https?://", "", host).split("/")[0] or "github.com"
+
+
+
 def normalise_source(url):
     """Was ein Mensch einfügt, in die Adresse, die abgerufen wird.
 

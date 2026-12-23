@@ -279,6 +279,18 @@ ok("Erna: „Wartet auf: die Leitung des Vorgangs“, kein Formular, Hinweis „
 st, b, _ = call("GET", f"/v/{n5}", HANNA)
 ok("Hanna (verantwortlich): die Entscheidung ist ihre Aufgabe", "Ihre Aufgabe jetzt" in b, st)
 
+# 0.37.1: Skripte nur von uns -- der Block in der Seite passt zur Prüfsumme im Kopf
+import base64, hashlib  # noqa: E401,E402
+rq = urllib.request.Request(f"http://127.0.0.1:{srv.server_port}/", headers=HANNA)
+with urllib.request.urlopen(rq, timeout=10) as r:
+    csp, b = r.headers.get("Content-Security-Policy", ""), r.read().decode()
+blocks = re.findall(r"<script>(.*?)</script>", b, re.S)
+ok("CSP: jeder Skriptblock der Seite ist erlaubt, sonst nur eigene Dateien",
+   len(blocks) == 1 and "unsafe" not in csp and csp.startswith("script-src 'self' 'sha256-")
+   and base64.b64encode(hashlib.sha256(blocks[0].encode()).digest()).decode() in csp, csp)
+ok("kein Skript in Attributen (die CSP würde es sperren)",
+   not re.search(r"<[^>]*\son[a-z]+\s*=", b) and "data-autosubmit" in b)
+
 srv.shutdown()
 print(f"\n{'OK' if not fails else 'FEHLER'}: {fails} fehlgeschlagen")
 sys.exit(1 if fails else 0)

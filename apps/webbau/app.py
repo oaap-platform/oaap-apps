@@ -43,12 +43,13 @@ from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from urllib.parse import parse_qs, quote, unquote, urlparse
 
 from httpbody import BodyGuard
+from sameorigin import OriginGuard
 import appframe as af
 from webbau import feeds, forms, helpdoc, indexnow, model, office, outlet, render, templates, undo
 
 APP_NAME = "Webbaukasten"
 APP_ID = "webbau"
-VERSION = "0.13.2"
+VERSION = "0.13.3"
 PORT = int(os.environ.get("PORT", "8000"))
 DATA = os.environ.get("WEBBAU_DATA_DIR", "/data")
 HERE = os.path.dirname(os.path.abspath(__file__))
@@ -672,7 +673,7 @@ CTYPES = {".html": "text/html; charset=utf-8", ".xml": "application/xml; charset
           ".webp": "image/webp", ".jpg": "image/jpeg", ".png": "image/png"}
 
 
-class Handler(BodyGuard, BaseHTTPRequestHandler):
+class Handler(OriginGuard, BodyGuard, BaseHTTPRequestHandler):
     server_version = "webbau"
     sys_version = ""          # keine Python-Version im Server-Kopf (RFC-0140 D8)
     protocol_version = "HTTP/1.1"
