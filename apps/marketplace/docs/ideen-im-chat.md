@@ -24,7 +24,7 @@ Tippst du `/ideen` und ein Thema, geht die Frage fertig formuliert an den Assist
 
 1. Öffne im Portal **Assistenten** und dort die Karte **Ideen finden**.
 2. Wähle den Marktplatz mit den Ideen, die Ampel und ein Modell, das Werkzeuge aufrufen kann.
-3. Für die Karten: Öffne im Chat unter **Assistenten** den neuen Assistenten und setze den Haken
-   **Ansichten der Werkzeuge zeigen (MCP Apps)**. Eine Vorlage darf das nicht selbst.
+3. Setze unter **Ansichten der App im Chat** den Haken **Karten mit Bild zeigen**, wenn du die Karten willst.
+   Später änderst du das im Chat unter **Assistenten**: **Ansichten der Werkzeuge zeigen (MCP Apps)**.
 4. Hat sich der Marktplatz seit dem letzten Einlesen geändert, sperrt das MCP-Gateway geänderte
    Werkzeuge. Bestätige `marketplace_search` dort einmal.

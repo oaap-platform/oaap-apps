@@ -1,7 +1,7 @@
 {
   "recipe": "oaap.tenant-recipe/1",
   "id": "marketplace-ideen",
-  "version": "1.0.0",
+  "version": "1.1.0",
   "offers": "assistant",
   "card": {
     "title": "Ideen finden",
@@ -10,7 +10,7 @@
     "icon": "search"
   },
   "title": "Ideen finden im Chat",
-  "description": "RFC-0158 Stufe 2, Vorlage der App Marktplatz. Der Chat bekommt einen Assistenten, der Ideen, Entwürfe und Einträge im Marktplatz findet und mit Reifegrad und Link nennt. Karten mit Bild erscheinen, sobald du im Chat am Assistenten „Ansichten“ einschaltest; eine Vorlage darf das nicht selbst (RFC-0119). Er sieht nur, was die fragende Person dort sehen darf, und schreibt nichts. Legt im MCP-Gateway die Sicht 'ideen' mit den lesenden Werkzeugen der App, ein eigenes Zugangsprofil des Chats für diese Sicht und den Assistenten an. Gibt es mehrere Marktplätze, wählst du den Showroom. Überschreibt nichts, was ein Mensch angelegt hat. Voraussetzung: Marktplatz ab 0.9.0, Chat ab 0.38.0 (sonst Karten ohne Bild), mcp-gateway ab 0.42.0, ein Modellname, der für den Chat freigegeben ist und Werkzeuge aufrufen kann.",
+  "description": "RFC-0158 Stufe 2, Vorlage der App Marktplatz. Der Chat bekommt einen Assistenten, der Ideen, Entwürfe und Einträge im Marktplatz findet und mit Reifegrad und Link nennt. Ob er dazu Karten mit Bild zeigt, fragt die Einrichtung. Er sieht nur, was die fragende Person dort sehen darf, und schreibt nichts. Legt im MCP-Gateway die Sicht 'ideen' mit den lesenden Werkzeugen der App, ein eigenes Zugangsprofil des Chats für diese Sicht und den Assistenten an. Gibt es mehrere Marktplätze, wählst du den Showroom. Überschreibt nichts, was ein Mensch angelegt hat. Voraussetzung: Marktplatz ab 0.9.0, Chat ab 0.38.0 (sonst Karten ohne Bild), mcp-gateway ab 0.42.0, ein Modellname, der für den Chat freigegeben ist und Werkzeuge aufrufen kann.",
   "needs": {
     "source": {
       "app": "marketplace",
@@ -76,6 +76,10 @@
       "from": "model",
       "default": "green",
       "label": "Höchste Ampel für den Chat in dieser Sicht (vorgeschlagen: die Ampel des Modells)"
+    },
+    "karten": {
+      "kind": "bool",
+      "label": "Karten mit Bild zeigen"
     }
   },
   "steps": [
@@ -127,7 +131,8 @@
           "greeting": "{greeting}",
           "system": "{system}",
           "visibility": "tenant",
-          "commands": true
+          "commands": true,
+          "views": "{karten}"
         }
       ]
     }
