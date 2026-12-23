@@ -614,3 +614,10 @@ Ansicht konnte sich selbst auf eine fremde Adresse setzen (in Chrome gemessen, `
 **0.37.0:** Will eine Ansicht eine Webadresse öffnen (`ui/open-link`), fragt der Chat vorher: Ziel und ganze
 Adresse stehen da, „Öffnen“ geht nach 0,7 Sekunden, Esc und „Abbrechen“ heißen Nein. Adressen mit Namen oder
 Passwort vor dem `@` lehnt er ab. Vorher ging die Seite nach einem Klick in der Ansicht sofort auf.
+
+**0.37.1:** Eine Ansicht kommt nicht mehr über WebRTC nach draußen. Eine CSP sperrt WebRTC nicht, und auch nicht
+`preconnect` und `dns-prefetch`; gemessen in Chrome 159 und Firefox 162 (RFC-0158 §2a). Darum gibt es in einer Ansicht
+kein WebRTC mehr und nichts, was ein frisches Fenster mitbringt: keine `<iframe>`, `<object>`, `<embed>`, `<link>`, kein
+`document.write`, keine `javascript:`-Adresse. `static/sandbox.html` nimmt sie aus dem Text und sperrt sie für Skripte
+(Trusted Types). Ein Browser ohne Trusted Types zeigt statt der Ansicht einen Satz. Wer Ansichten baut: alles in eine
+Datei, Stil als `<style>`.

@@ -907,7 +907,18 @@ check("0.36.3: /ui-sandbox sendet seine Regel als Kopfzeile, dieselbe wie in der
       "frame-src 'none'" in sbx_csp and "connect-src 'none'" in sbx_csp
       and sbx_csp == "; ".join(re_.findall(r'"([^"]+)"', _js)), sbx_csp)
 check("0.36.3: die Regel steht vor dem ersten Zeichen der Ansicht, niemand sucht ein <head>",
-      "exec(html)" not in sbx and "strictCsp() + '\">' + html;" in sbx)
+      "exec(html)" not in sbx and sbx.index("strictCsp() + TT_CSP") < sbx.index('"<script>(" + lock') < sbx.index("+ noFrames(html)"))
+_lock = sbx.split("function lock() {")[-1].split("function noFrames(")[0]
+_nf = re_.search(r"html\.replace\(/(.+?)/gi, \"(.+?)\"\)", sbx)
+check("0.37.1: kein Rahmen und kein <link> bleibt im Text der Ansicht, egal wie geschrieben",
+      _nf and [re_.sub(_nf.group(1).replace("\\/", "/"), "<x-", t_, flags=re_.I) for t_ in
+               ("<IFrame srcdoc=x>", "<frame src=x>", "<object>", "<embed>", "<link rel=preconnect>")]
+      == ["<x- srcdoc=x>", "<x- src=x>", "<x->", "<x->", "<x- rel=preconnect>"], _nf and _nf.groups())
+check("0.37.1: WebRTC ist weg, HTML aus Skripten geht durch die Regel default, kein document.write",
+      "require-trusted-types-for 'script'" in sbx and "?RTC|" in _lock and 'createPolicy("default"' in _lock
+      and '"createElementNS"' in _lock and '"write", "writeln", "open"' in _lock and "/stream/i" in _lock)
+check("0.37.1: ohne Trusted Types keine Ansicht statt einer offenen",
+      sbx.index("if (!window.trustedTypes)") < sbx.index('inner = document.createElement("iframe")'))
 _, cv = req("POST", "/api/conv", {"assistant": "mitansicht"})
 n_model = len(MODEL)
 st, r = req("POST", f"/api/conv/{cv['id']}/send", {"text": "Karte?"})
