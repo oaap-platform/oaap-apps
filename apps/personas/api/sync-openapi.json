@@ -2,7 +2,7 @@
  "openapi": "3.1.0",
  "info": {
   "title": "Personas pflegen und abgleichen",
-  "version": "0.1.0",
+  "version": "0.2.0",
   "description": "Personas, Figuren, Interview-Einträge, Standorte und QR-Codes. Schreiben braucht If-Match (ändern) oder If-None-Match: * (anlegen); ohne beides 428, veraltet 412 mit dem aktuellen Stand. Nur DELETE löscht. Anmeldung: Authorization: Bearer mit dem Schlüssel des Abos (RFC-0147 §11)."
  },
  "security": [
@@ -166,6 +166,25 @@
        "null"
       ],
       "readOnly": true
+     },
+     "wiki": {
+      "type": [
+       "object",
+       "null"
+      ],
+      "readOnly": true,
+      "description": "Wiki-Seite, aus der eine Person diesen Eintrag übernommen hat, mit der damals gelesenen Fassung",
+      "properties": {
+       "title": {
+        "type": "string"
+       },
+       "url": {
+        "type": "string"
+       },
+       "revision": {
+        "type": "string"
+       }
+      }
      },
      "askedAfter": {
       "type": [

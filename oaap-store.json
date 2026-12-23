@@ -1440,8 +1440,8 @@
       "id": "personas",
       "name": "Personas",
       "type": "native",
-      "version": "0.1.0",
-      "released": "2026-12-22",
+      "version": "0.2.0",
+      "released": "2026-12-23",
       "package": {
         "git": "https://github.com/oaap-platform/oaap-apps",
         "path": "apps/personas"
@@ -1471,7 +1471,7 @@
         "schulung"
       ],
       "summary": "Erfundene Figuren, die man an einem Standort per QR-Code fragen kann: Antworten nur aus gespeicherten Einträgen und Wort für Wort, Unbekanntes wird eine offene Frage für Experten.",
-      "description": "Personas (RFC-0157 Stufe 1): BDT modelliert Steckbrief, Figur und Interview und pflegt sie über die Schnittstelle /sync/v1 (Revision je Objekt, Änderungsliste, Stapel mit Probelauf); die App läuft, ohne dass BDT online ist. Besucher scannen einen QR-Code, melden sich an und fragen. Die gleiche Frage bekommt die gespeicherte Antwort ohne Modell; sonst sucht ein Modell über die Destination ki nur den passenden Eintrag aus und formuliert allein Aussagen des Steckbriefs. Was niemand weiß, wird eine offene Frage mit Standort; benannte Experten beantworten sie, sofort gültig an allen Standorten. Standorte und QR-Codes mit Zeitraum und Sperre, Gespräche nur auf Wunsch gespeichert, ohne Namen und mit Löschfrist, Ausgabe als CSV und JSON. Nur Standardbibliothek, SQLite auf /data.",
+      "description": "Personas (RFC-0157 Stufen 1 und 2): BDT modelliert Steckbrief, Figur und Interview und pflegt sie über die Schnittstelle /sync/v1 (Revision je Objekt, Änderungsliste, Stapel mit Probelauf); die App läuft, ohne dass BDT online ist. Besucher scannen einen QR-Code, melden sich an und fragen. Die gleiche Frage bekommt die gespeicherte Antwort ohne Modell; sonst sucht ein Modell über die Destination ki nur den passenden Eintrag aus und formuliert allein Aussagen des Steckbriefs. Was niemand weiß, wird eine offene Frage mit Standort; benannte Experten beantworten sie, sofort gültig an allen Standorten. Wiki-Seiten lassen sich als Quelle freigeben und werden wörtlich mit Link zitiert; bestätigte Einträge gehen je Kategorie als Seite ins Wiki, Änderungen dort kommen als Vorschlag zurück, alles mit den Wiki-Rechten der Person über das MCP-Gateway. Standorte und QR-Codes mit Zeitraum und Sperre, Gespräche nur auf Wunsch gespeichert, ohne Namen und mit Löschfrist, Ausgabe als CSV und JSON. Nur Standardbibliothek, SQLite auf /data.",
       "links": [
         {
           "rel": "source",

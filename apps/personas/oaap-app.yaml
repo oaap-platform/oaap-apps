@@ -3,10 +3,10 @@ oaap_manifest: "0.30"
 app:
   id: personas
   name: Personas
-  version: 0.1.0
+  version: 0.2.0
   type: native
   class: frontend
-  description: "Erfundene Figuren, die man an einem Standort per QR-Code fragen kann (RFC-0157 Stufe 1). BDT modelliert Steckbrief, Figur und Interview und pflegt sie über die Schnittstelle /sync/v1; die App läuft, ohne dass BDT online ist. Antworten kommen nur aus gespeicherten Einträgen und erscheinen Wort für Wort; ein Modell sucht nur den passenden Eintrag aus und formuliert allein Aussagen des Steckbriefs. Was niemand weiß, wird eine offene Frage mit Standort. Benannte Experten beantworten sie auf dem Telefon, und die Persona weiß es sofort an allen Standorten. Der QR-Code sagt nur, welche Persona und welcher Standort; wer lesen darf, entscheidet die Anmeldung. Gespräche werden nur auf Wunsch gespeichert, ohne Namen, mit Löschfrist."
+  description: "Erfundene Figuren, die man an einem Standort per QR-Code fragen kann (RFC-0157 Stufen 1 und 2). BDT modelliert Steckbrief, Figur und Interview und pflegt sie über die Schnittstelle /sync/v1; die App läuft, ohne dass BDT online ist. Antworten kommen nur aus gespeicherten Einträgen und erscheinen Wort für Wort; ein Modell sucht nur den passenden Eintrag aus und formuliert allein Aussagen des Steckbriefs. Was niemand weiß, wird eine offene Frage mit Standort. Benannte Experten beantworten sie auf dem Telefon, und die Persona weiß es sofort an allen Standorten. Der QR-Code sagt nur, welche Persona und welcher Standort; wer lesen darf, entscheidet die Anmeldung. Wiki-Seiten lassen sich als Quelle freigeben; die Persona zitiert daraus wörtlich und nennt die Seite. Umgekehrt schreibt ein Gastgeber die bestätigten Einträge ins Wiki, und Änderungen dort kommen als Vorschlag zurück; beides läuft mit den Wiki-Rechten der Person. Gespräche werden nur auf Wunsch gespeichert, ohne Namen, mit Löschfrist."
 
 care:
   # Nur Standardbibliothek, beim Bau wird nichts nachgeladen.
@@ -38,6 +38,11 @@ destinations:
     kind: http
     purpose: "KI-Gateway (bis /v1), das zur Frage den passenden Eintrag sucht; am besten mit eigenem Schlüssel und Budget je Veranstaltung. Ohne sie antwortet die Persona nur auf gespeicherte Fragen"
 
+# RFC-0157 Stufe 2: das Wiki, über das MCP-Gateway des Mandanten und immer als die Person,
+# die gerade klickt. Der Schlüssel öffnet allein nichts.
+mcp_client:
+  use: true
+
 config:
   - key: PERSONAS_MODEL
     label: "Modell des KI-Gateways"
@@ -54,6 +59,12 @@ config:
   - key: PERSONAS_CONTEXT
     label: "Zeichen, die das Modell als Quellen bekommt. Passt nicht alles hinein, zählt der Steckbrief und was der Frage am ähnlichsten ist"
     default: "24000"
+  - key: PERSONAS_MCP_VIEW
+    label: "Sicht im MCP-Gateway, über die diese App ins Wiki geht (Hilfe: „Wiki anschließen“)"
+    default: "personas"
+  - key: PERSONAS_MCP_GATEWAY
+    label: "Name des MCP-Gateways; nur nötig, wenn der Mandant mehrere hat"
+    default: ""
   - key: PERSONAS_CODE_DAY
     label: "Modellaufrufe je QR-Code und Tag (0: ohne Grenze)"
     default: "1000"

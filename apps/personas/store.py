@@ -26,7 +26,7 @@ TO_BDT = {"bdt-profile": "profile", "bdt-ai": "ai", "bdt-user": "user", "expert"
 FROM_BDT = {"profile": "bdt-profile", "ai": "bdt-ai", "user": "bdt-user"}
 # Was der Client an einem Eintrag bestimmt; alles, was der Server führt, wird übergangen und genannt.
 ENTRY_SERVER = ("serverOrigin", "author", "place", "revision", "changedAt", "changedBy", "statusHistory", "asked",
-                "askedAfter")
+                "askedAfter", "wiki")
 ENTRY_KNOWN = ("id", "question", "answer", "aliases", "categoryId", "parentId", "origin", "confirmed", "status",
                "creativity", "createdAt", "updatedAt")
 # Umschlag von BDT: eigene Buchführung, womöglich Namen echter Personen (E3)
@@ -61,6 +61,19 @@ CREATE TABLE IF NOT EXISTS turns(conv TEXT, n INTEGER, at TEXT, question TEXT, a
 CREATE TABLE IF NOT EXISTS stats(day TEXT, code TEXT, persona TEXT, place TEXT, kind TEXT, n INTEGER,
   PRIMARY KEY(day, code, persona, place, kind));
 CREATE TABLE IF NOT EXISTS audit(at TEXT, who TEXT, what TEXT);
+CREATE TABLE IF NOT EXISTS wiki_links(id INTEGER PRIMARY KEY AUTOINCREMENT, persona TEXT, system TEXT, store TEXT,
+  book TEXT, path TEXT, title TEXT, uid TEXT, at TEXT, note TEXT);
+CREATE TABLE IF NOT EXISTS wiki_pages(link INTEGER, path TEXT, title TEXT, url TEXT, revision TEXT, at TEXT,
+  PRIMARY KEY(link, path));
+CREATE TABLE IF NOT EXISTS wiki_passages(id INTEGER PRIMARY KEY AUTOINCREMENT, link INTEGER, path TEXT, head TEXT,
+  text TEXT);
+CREATE INDEX IF NOT EXISTS passages_page ON wiki_passages(link, path);
+CREATE TABLE IF NOT EXISTS wiki_target(persona TEXT PRIMARY KEY, system TEXT, store TEXT, book TEXT, uid TEXT, at TEXT,
+  open INTEGER);
+CREATE TABLE IF NOT EXISTS wiki_out(persona TEXT, category TEXT, path TEXT, title TEXT, revision TEXT, entries TEXT,
+  at TEXT, PRIMARY KEY(persona, category));
+CREATE TABLE IF NOT EXISTS wiki_proposals(id INTEGER PRIMARY KEY AUTOINCREMENT, persona TEXT, category TEXT, kind TEXT,
+  entry TEXT, parent TEXT, question TEXT, answer TEXT, who TEXT, url TEXT, at TEXT, state TEXT, key TEXT);
 """
 
 
@@ -146,6 +159,9 @@ class Store:
         self.db.row_factory = sqlite3.Row
         self.db.execute("PRAGMA journal_mode=WAL")
         self.db.executescript(SCHEMA)
+        # 0.2.0: aus welcher Wiki-Seite ein Eintrag stammt (JSON: system, store, path, title, url, revision)
+        if "wiki" not in {c["name"] for c in self.db.execute("PRAGMA table_info(entries)")}:
+            self.db.execute("ALTER TABLE entries ADD COLUMN wiki TEXT NOT NULL DEFAULT ''")
         self.depth = 0
 
     @contextlib.contextmanager
@@ -243,7 +259,10 @@ class Store:
             for c in self.rows("SELECT id FROM codes WHERE persona=?", pid):
                 self.bump("code", "", c["id"], who, True)
             self.db.execute("DELETE FROM turns WHERE conv IN (SELECT id FROM conversations WHERE persona=?)", (pid,))
-            for t in ("conversations", "codes", "experts", "asked", "status_history", "entries", "figures", "stats"):
+            for t in ("wiki_pages", "wiki_passages"):
+                self.db.execute(f"DELETE FROM {t} WHERE link IN (SELECT id FROM wiki_links WHERE persona=?)", (pid,))
+            for t in ("conversations", "codes", "experts", "asked", "status_history", "entries", "figures", "stats",
+                      "wiki_links", "wiki_target", "wiki_out", "wiki_proposals"):
                 self.db.execute(f"DELETE FROM {t} WHERE persona=?", (pid,))
             # Die Marke der Persona steht für alles darin.
             self.db.execute("DELETE FROM changes WHERE persona=?", (pid,))
@@ -311,7 +330,9 @@ class Store:
                   "creativity": json.loads(r["creativity"]), "createdAt": r["created"], "updatedAt": r["updated"],
                   "status": r["status"], "serverOrigin": r["origin"], "author": self.author_name(r["author"]),
                   "place": r["place"] or None, "askedAfter": r["after"] or None, "revision": r["rev"],
-                  "changedAt": r["changed_at"], "changedBy": self.author_name(r["changed_by"])})
+                  "changedAt": r["changed_at"], "changedBy": self.author_name(r["changed_by"]),
+                  "wiki": {k: x for k, x in json.loads(r["wiki"]).items() if k in ("title", "url", "revision")}
+                  if r["wiki"] else None})
         if full:
             d["statusHistory"] = [{"at": h["at"], "status": h["status"], "by": self.author_name(h["who"])}
                                   for h in self.rows("SELECT * FROM status_history WHERE persona=? AND entry=? "
@@ -338,11 +359,11 @@ class Store:
         old = self.entry_row(pid, eid)
         base = {"question": "", "answer": "", "aliases": "[]", "category": "", "parent": "", "status": "open",
                 "origin": "page", "creativity": "null", "author": who, "place": "", "after": "", "created": now(),
-                "updated": now(), "extra": "{}"}
+                "updated": now(), "extra": "{}", "wiki": ""}
         r = {**(old or base), **f}
         r["norm"] = norm(r["question"])
         cols = ("question", "norm", "answer", "aliases", "category", "parent", "status", "origin", "creativity",
-                "author", "place", "after", "created", "updated", "extra")
+                "author", "place", "after", "created", "updated", "extra", "wiki")
         if old and all(old[c] == r[c] for c in cols):
             return
         if not old and self.one("SELECT COUNT(*) n FROM entries WHERE persona=?", pid)["n"] >= MAX_ENTRIES:
@@ -614,6 +635,8 @@ class Store:
         with self.tx():
             self.db.execute("DELETE FROM experts WHERE uid=?", (uid,))
             self.db.execute("DELETE FROM people WHERE uid=?", (uid,))
+            for t in ("wiki_links", "wiki_target"):
+                self.db.execute(f"UPDATE {t} SET uid='' WHERE uid=?", (uid,))
 
     def visible_author(self, r):
         """Der Name für Besucher: nur, wenn der Experte zugestimmt hat."""

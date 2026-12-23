@@ -8,7 +8,7 @@ gespeichert ist**. Was sie nicht weiß, wird eine offene Frage, die ein Experte 
 
 1. QR-Code mit der Kamera scannen und anmelden.
 2. Frage eintippen, oder unter **Das wurde schon gefragt** eine antippen.
-3. Unter jeder Antwort steht, worauf sie beruht: eine gespeicherte Antwort oder der Steckbrief.
+3. Unter jeder Antwort steht, worauf sie beruht: eine gespeicherte Antwort, eine Wiki-Seite oder der Steckbrief.
 
 Weiß die Persona etwas nicht, sagt sie das und notiert die Frage. Bitte keine Namen echter Personen
 eingeben. Ob ein Gespräch gespeichert wird und wie lange, steht direkt unter dem Eingabefeld.
@@ -24,6 +24,8 @@ Experten sind je Persona eingetragen. Sie öffnen die Persona über einen Expert
 - Eigene Antworten können Sie ändern und zurückziehen.
 - Ihren Namen sehen Besucher nur, wenn Sie **Namen zeigen** wählen. Gastgeber und andere Experten sehen ihn immer.
 
+- Wiki-Seiten können Sie als Quelle freigeben: siehe [Persona und Wiki](wiki.md).
+
 ## Als Gastgeber einrichten
 
 Gastgeber sind Personen mit der Rolle **keyuser** oder **admin**.
@@ -34,6 +36,8 @@ Gastgeber sind Personen mit der Rolle **keyuser** oder **admin**.
 3. **Experten**: auf der Seite der Persona. Benutzernamen eintragen, auch eine ganze Teilnehmerliste auf
    einmal. Wer sich über einen Experten-Code meldet, wartet dort auf die Freigabe.
 4. **Vorschläge** bestätigen: Antworten, die eine KI in BDT erfunden hat, sehen Besucher erst danach.
+
+5. **Wiki**: Einträge ins Wiki schreiben und Vorschläge von dort übernehmen: siehe [Persona und Wiki](wiki.md).
 
 Der QR-Code ist kein Schlüssel. Er sagt nur, welche Persona und welcher Standort. Wer ihn fotografiert,
 muss sich trotzdem anmelden.

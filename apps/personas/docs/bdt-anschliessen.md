@@ -39,7 +39,8 @@ Einträge folgen einzeln oder mit `POST /personas/<id>/entries:batch`, bis zu 20
 | `confirmed` | es gibt eine Antwort, `confirmed` ist `true`; nur diese sehen Besucher |
 | `withdrawn` | zurückgezogen; bleibt so, bis `status: confirmed` geschickt wird |
 
-`author`, `place`, `asked` (wie oft und wo gefragt), `statusHistory` und `serverOrigin` führt der Server.
+`author`, `place`, `asked` (wie oft und wo gefragt), `statusHistory`, `serverOrigin` und `wiki` (Seite, aus der
+der Eintrag stammt) führt der Server.
 Die Zähler unter `asked` ändern die Revision nicht.
 
 ## Gespräche

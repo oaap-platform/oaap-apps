@@ -12,7 +12,7 @@ RUN useradd --uid 10001 --create-home --shell /usr/sbin/nologin personas
 
 WORKDIR /srv
 # ACHTUNG: Jedes neue Modul muss hier stehen.
-COPY answer.py app.py export.py qr.py store.py svgcheck.py sync.py views.py /srv/
+COPY answer.py app.py export.py knowledge.py qr.py store.py svgcheck.py sync.py views.py views_wiki.py wiki.py wikitext.py /srv/
 COPY appframe/ /srv/appframe/
 COPY httpbody/ /srv/httpbody/
 

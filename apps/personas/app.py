@@ -1,8 +1,9 @@
 #!/usr/bin/env python3
-"""Personas (RFC-0157 Stufe 1): erfundene Figuren, die man per QR-Code fragen kann.
+"""Personas (RFC-0157 Stufen 1 und 2): erfundene Figuren, die man per QR-Code fragen kann.
 
     /c/<code>      Besucher: Figur, Steckbrief, Gespräch
     /  /p/<id>     Experten und Gastgeber (Rolle keyuser oder admin)
+    /p/<id>/wiki   Wissen aus dem Wiki und ins Wiki, als die Person (knowledge.py, wiki.py)
     /sync/v1       die Schnittstelle für BDT (sync.py), nur mit Abo-Schlüssel
 
 Nur Standardbibliothek; Daten in SQLite auf /data.
@@ -22,12 +23,15 @@ from urllib.parse import parse_qs, unquote, urlparse
 import answer as ans
 import appframe as af
 import export
+import knowledge as kn
 import sync
 import views as v
+import views_wiki as vw
 from httpbody import BodyGuard
 from store import Problem, Store, new_code_id, now
+from wiki import Way, WikiError
 
-VERSION = "0.1.0"
+VERSION = "0.2.0"
 APP = "Personas"
 MAX_FORM = 200 * 1024
 CSP = ("default-src 'self'; img-src 'self' data:; style-src 'self' 'unsafe-inline'; object-src 'none'; "
@@ -35,6 +39,9 @@ CSP = ("default-src 'self'; img-src 'self' data:; style-src 'self' 'unsafe-inlin
 # Eine Figur ist auch direkt aufgerufen nur ein Bild.
 IMAGE_CSP = "sandbox; default-src 'none'; style-src 'unsafe-inline'"
 SCRIPT = """(function(){
+document.querySelectorAll('form.p-slow').forEach(function(x){x.addEventListener('submit',function(){
+var k=x.querySelector('button');setTimeout(function(){k.disabled=true;k.textContent='einen Moment …';},0);});});
+window.addEventListener('pageshow',function(e){if(e.persisted&&document.querySelector('form.p-slow'))location.reload();});
 var f=document.getElementById('frage'),turns=document.querySelectorAll('.p-turn');
 if(turns.length)turns[turns.length-1].scrollIntoView({block:'start'});
 if(!f)return;
@@ -82,6 +89,12 @@ def model_from_env():
         extra = {}
     return ans.Model(env("OAAP_DESTINATION_KI_URL"), env("PERSONAS_MODEL", "standard"), env("PERSONAS_LIGHT"), extra,
                      timeout=number("PERSONAS_TIMEOUT", 45) or 45)
+
+
+def way_from_env():
+    """Der Weg zum MCP-Gateway; Adresse und Schlüssel gibt die Plattform (mcp_client im Manifest)."""
+    return Way(env("OAAP_MCP_CLIENT_URL"), env("OAAP_MCP_CLIENT_KEY"), env("PERSONAS_MCP_VIEW", "personas"),
+               env("PERSONAS_MCP_GATEWAY"))
 
 
 class Talks:
@@ -221,6 +234,8 @@ class Handler(BodyGuard, BaseHTTPRequestHandler):
             return self.post(seg, {k: x[0].strip() for k, x in parse_qs(body.decode("utf-8", "replace")).items()})
         except Problem as e:
             return self.sorry(e.code, "Das ging nicht", e.text)
+        except WikiError as e:
+            return self.sorry(502, "Das Wiki geht gerade nicht", str(e))
         except (BrokenPipeError, ConnectionError, TimeoutError):
             self.close_connection = True
         except sqlite3.Error as e:
@@ -273,7 +288,7 @@ class Handler(BodyGuard, BaseHTTPRequestHandler):
 
     def mine(self, pid, eid):
         r = self.store.entry_row(pid, eid)
-        return bool(r) and r["origin"] == "expert" and r["author"] == "person:" + self.who["uid"]
+        return bool(r) and r["origin"] in ("expert", "wiki") and r["author"] == "person:" + self.who["uid"]
 
     def code(self, cid):
         """Ein Code, der gerade gilt, mit Persona und Standort."""
@@ -321,18 +336,22 @@ class Handler(BodyGuard, BaseHTTPRequestHandler):
             talk = self.talks.get(token, who["uid"], c["id"])
             note = {"viele": "Sie haben in der letzten Stunde sehr viele Fragen gestellt. Bitte später weiter.",
                     "lang": "Dieses Gespräch ist zu lang geworden. Bitte beginnen Sie ein neues."}.get(q.get("m"), "")
-            return self.page(p["name"], v.visit(s, p, c, place, talk, token if talk else "", note))
+            return self.page(p["name"], v.visit(s, p, c, place, talk, token if talk else "", note,
+                                                bool(talk) and p["id"] in s.expert_of(who)))
         if seg[0] == "p" and len(seg) >= 2:
             p, expert = self.persona(seg[1])
             if len(seg) == 2:
                 return self.page(p["name"], v.persona_page(s, p, who, expert, ort, q.get("ok", "")[:200]), active="/")
             if seg[2:] == ["neu"]:
                 self.persona(seg[1], True)
-                return self.page("Neuer Eintrag", v.new_entry(p, ort), active="/")
+                return self.page("Neuer Eintrag", v.new_entry(p, ort, self.passage(p["id"], q.get("aus")),
+                                                              q.get("frage", "")[:500]), active="/")
+            if seg[2] == "wiki":
+                return self.wiki_get(p, seg[3:], q)
             if seg[2:] == ["loeschen"] and who["admin"]:
                 return self.page("Löschen", af.back(f"/p/{v.u(p['id'])}", p["name"]) + af.pagehead(f"{p['name']} löschen?")
                                  + "<p>Gelöscht werden Steckbrief, Figuren, alle Einträge, QR-Codes, Experten und "
-                                 "Gespräche dieser Persona. Das lässt sich nicht rückgängig machen. In BDT bleibt sie "
+                                 "Gespräche dieser Persona. Seiten im Wiki bleiben dort stehen. Das lässt sich nicht rückgängig machen. In BDT bleibt sie "
                                  "erhalten.</p>" + v.button(f"/p/{v.u(p['id'])}/loeschen", "Endgültig löschen", "danger"),
                                  active="/")
             if seg[2] == "e" and len(seg) == 4:
@@ -398,11 +417,17 @@ class Handler(BodyGuard, BaseHTTPRequestHandler):
             if seg[2:] == ["neu"]:
                 self.persona(pid, True)
                 question, answer = self.both(f)
+                src = self.passage(pid, f.get("aus"))
                 eid = "x-" + secrets.token_hex(8)
                 with s.tx():
                     s.write_entry(pid, eid, {"question": question, "answer": answer, "status": "confirmed",
-                                             "origin": "expert", "author": me, "place": ort}, me)
+                                             "origin": "wiki" if src else "expert", "author": me, "place": ort,
+                                             "wiki": json.dumps({k: src[k] for k in (
+                                                 "system", "store", "path", "title", "url", "revision")},
+                                                 ensure_ascii=False) if src else ""}, me)
                 return self.redirect(f"{base}/e/{eid}{tail}")
+            if seg[2] == "wiki":
+                return self.wiki_post(p, seg[3:], do, f, me, base + "/wiki")
             if seg[2] == "e" and len(seg) == 4:
                 return self.edit(p, expert, seg[3], do, f, me, base, tail)
         if seg == ["standorte"]:
@@ -461,7 +486,8 @@ class Handler(BodyGuard, BaseHTTPRequestHandler):
         if do == "antwort" and expert and (e["status"] == "open" or mine or str(e["revision"]) != rev):
             question, answer = self.both(f)
             try:
-                s.edit(pid, eid, rev, me, question=question, answer=answer, status="confirmed", origin="expert", author=me)
+                s.edit(pid, eid, rev, me, question=question, answer=answer, status="confirmed", author=me,
+                       origin="wiki" if e["serverOrigin"] == "wiki" else "expert")
             except Problem as x:
                 if x.code != 412:
                     raise
@@ -495,6 +521,108 @@ class Handler(BodyGuard, BaseHTTPRequestHandler):
             raise Problem(403, "Das dürfen Sie an diesem Eintrag nicht.")
         return self.redirect(f"{base}/e/{v.u(eid)}{tail}")
 
+    # --------------------------------------------------------------- Wiki
+    def passage(self, pid, n):
+        """Der Ausschnitt, aus dem ein Eintrag werden soll, oder None."""
+        if not n:
+            return None
+        x = next((x for x in kn.passages(self.store, pid) if str(x["id"]) == n), None)
+        if not x:
+            raise Problem(404, "Diesen Ausschnitt gibt es nicht mehr. Die Quelle wurde inzwischen neu gelesen oder entfernt.")
+        return x
+
+    def wiki_way(self):
+        """→ (Weg, Zusicherung der Person dieser Anfrage). Sie lebt nur so lange wie die Anfrage."""
+        return self.server.way, (self.headers.get("X-OAAP-User-Assertion") or "").strip()
+
+    def wiki_base(self):
+        base = self.base_url()
+        if not base:
+            raise Problem(400, "Die eigene Adresse dieser App ist unbekannt.")
+        return base
+
+    def wiki_get(self, p, seg, q):
+        s, who = self.store, self.who
+        way, me = self.wiki_way()
+        if not seg:
+            return self.page("Wiki", vw.overview(s, p, who, way.ready(), q.get("ok", "")[:300]), active="/")
+        if seg[0] == "quelle" and len(seg) == 2:
+            return self.page("Quelle", vw.source(s, p, who, kn.link(s, p["id"], seg[1]),
+                                                 p["id"] in s.expert_of(who), q.get("ok", "")[:300]), active="/")
+        if seg in (["neu"], ["ziel"]):
+            aim = seg[0]
+            if aim == "ziel":
+                self.need_host()
+            systems = way.systems(me)
+            system = q.get("system") or (systems[0][0] if len(systems) == 1 else "")
+            if system not in dict(systems):
+                return self.page("Wiki wählen", vw.pick_system(p, aim, systems), active="/")
+            store = q.get("store", "")
+            if aim == "ziel" or not store:
+                n = q.get("offset", "")
+                books, more = way.books(me, system, int(n) if re.fullmatch(r"\d{1,6}", n) else 0)
+                return self.page("Buch wählen", vw.pick_book(p, aim, system, books, more), active="/")
+            with way.open(me, system, store) as b:
+                if q.get("path"):
+                    return self.page("Freigeben", vw.consent(p, system, store, q.get("book", "")[:200], q["path"],
+                                                             b.pages(q["path"])), active="/")
+                return self.page("Seiten wählen", vw.pick_page(p, system, store, q.get("book", "")[:200], b.items(),
+                                                               q.get("kapitel", ""), b.items("/" + q["kapitel"])
+                                                               if q.get("kapitel") else None), active="/")
+        raise Problem(404, "Diese Seite gibt es nicht.")
+
+    def wiki_post(self, p, seg, do, f, me, here):
+        s, who, pid = self.store, self.who, p["id"]
+        way, act = self.wiki_way()
+        if seg == ["neu"]:
+            if f.get("ja") != "1":
+                raise Problem(422, "Ohne Ihre Zustimmung wird nichts freigegeben.")
+            lid = kn.add_link(s, way, act, pid, f.get("system", ""), f.get("store", ""), f.get("book", ""),
+                              f.get("path") or "/", who["uid"], self.wiki_base())
+            s.log(me, f"Wiki-Quelle freigegeben: {kn.link(s, pid, lid)['title']} für {p['name']}")
+            return self.redirect(f"{here}/quelle/{lid}")
+        if len(seg) == 2 and seg[0] == "quelle":
+            x = kn.link(s, pid, seg[1])
+            if do == "neu" and x["uid"] == who["uid"]:
+                said = kn.refresh(s, way, act, pid, x["id"], self.wiki_base())
+                return self.redirect(f"{here}/quelle/{x['id']}?ok={v.u(said)}")
+            if do == "weg" and (who["host"] or x["uid"] == who["uid"]):
+                kn.drop_link(s, pid, x["id"])
+                s.log(me, f"Wiki-Quelle entfernt: {x['title']} bei {p['name']}")
+                return self.redirect(here)
+            raise Problem(403, "Neu lesen kann nur, wer die Quelle verknüpft hat; entfernen auch ein Gastgeber.")
+        self.need_host()
+        if seg == ["ziel"]:
+            if do == "weg":
+                kn.drop_target(s, pid)
+            elif do == "offen":
+                t = kn.target(s, pid)
+                if t:
+                    kn.set_target(s, pid, t["system"], t["store"], t["book"], t["uid"], f.get("open") == "1")
+            else:
+                system, store, book = f.get("system", ""), f.get("store", ""), f.get("book", "")
+                if do == "neu":
+                    title = f.get("title", "")[:100]
+                    if not title:
+                        raise Problem(422, "Wie soll das Buch heißen?")
+                    store, book = way.new_book(act, system, title)
+                kn.set_target(s, pid, system, store, book, who["uid"], False)
+            return self.redirect(here)
+        if seg == ["abgleich"]:
+            plan = kn.reconcile(s, way, act, p, self.wiki_base())
+            return self.page("Abgleich", vw.plan_page(s, p, plan), active="/")
+        if seg == ["schreiben"]:
+            chosen = {k[2:]: f.get("r:" + k[2:], "") for k, x in f.items() if k.startswith("s:") and x == "1"}
+            done = kn.write_pages(s, way, act, p, self.wiki_base(), chosen)
+            n = sum(not why for _, why in done)
+            if n:
+                s.log(me, f"Ins Wiki geschrieben: {n} Seiten von {p['name']}")
+            return self.page("Geschrieben", vw.written(p, done), active="/")
+        if len(seg) == 2 and seg[0] == "vorschlag" and do in ("ok", "nein"):
+            kn.decide(s, pid, seg[1], do == "ok", f.get("rev", ""), me)
+            return self.redirect(here + "#vorschlaege")
+        raise Problem(404, "Diese Seite gibt es nicht.")
+
     # ------------------------------------------------------------- Fragen
     def ask(self, c, p, f):
         """Eine Frage eines Besuchers (§4), dann zurück zur Seite mit dem Gespräch."""
@@ -512,6 +640,7 @@ class Handler(BodyGuard, BaseHTTPRequestHandler):
         if not talk:
             token, talk = self.talks.new(uid, c["id"])
         rows = s.rows("SELECT * FROM entries WHERE persona=? ORDER BY rowid", p["id"])
+        page = None
         chosen = next((r for r in rows if r["id"] == f.get("e") and r["status"] == "confirmed"), None)
         try:
             if chosen:
@@ -523,7 +652,8 @@ class Handler(BodyGuard, BaseHTTPRequestHandler):
                 free = not self.cfg.code_day or s.counted_today(c, "model") < self.cfg.code_day
                 a = ans.answer(p, rows, text, talk["last"], [(t["q"], t["a"]) for t in talk["turns"]
                                                              if t["kind"] != "away"],
-                               self.server.model if free else None, self.cfg.context)
+                               self.server.model if free else None, self.cfg.context,
+                               kn.passages(s, p["id"]))
         except ans.Unreachable as e:
             print(f"Modell nicht nutzbar: {e}", flush=True)
             a = {"kind": "away", "entry": None, "basis": "", "model": False,
@@ -539,13 +669,15 @@ class Handler(BodyGuard, BaseHTTPRequestHandler):
             s.open_question(p["id"], text, c["place"], talk["last"])
         elif a["kind"] == "entry":
             author = s.visible_author(a["entry"])
+        elif a["kind"] == "wiki":
+            page = {k: a["passage"][k] for k in ("id", "url", "at")}
         reply = v.UNKNOWN if kind == "unknown" else a["answer"]
         s.count(c, kind)
         talk["last"] = a["entry"]["id"] if kind == "entry" else ""
         talk["at"] = time.time()
-        talk["turns"].append({"q": text, "a": reply, "kind": kind, "basis": a["basis"], "author": author})
+        talk["turns"].append({"q": text, "a": reply, "kind": kind, "basis": a["basis"], "author": author, "wiki": page})
         if c["history"]:
-            s.turn(talk["mark"], c, text, reply, kind, a["basis"] if kind in ("entry", "profile") else "")
+            s.turn(talk["mark"], c, text, reply, kind, a["basis"] if kind in ("entry", "wiki", "profile") else "")
         return self.redirect(f"{here}?g={token}")
 
 
@@ -554,10 +686,10 @@ class Server(ThreadingHTTPServer):
     request_queue_size = 128
 
 
-def make_server(path, port, cfg=None, model=None, host="0.0.0.0"):
+def make_server(path, port, cfg=None, model=None, host="0.0.0.0", way=None):
     srv = Server((host, port), Handler)
     srv.store, srv.cfg, srv.talks = Store(path), cfg or Config(), Talks()
-    srv.model = model or model_from_env()
+    srv.model, srv.way = model or model_from_env(), way or way_from_env()
     return srv
 
 
@@ -575,7 +707,8 @@ def cleaner(store):
 def main():
     srv = make_server(os.path.join(env("PERSONAS_DATA_DIR", "/data"), "personas.db"), int(env("PORT", "8000")))
     threading.Thread(target=cleaner, args=(srv.store,), daemon=True, name="loeschlauf").start()
-    print(f"{APP} {VERSION}: Modell {'ja' if srv.model.url else 'nein'}, erlaubte Herkünfte {len(srv.cfg.origins)}",
+    print(f"{APP} {VERSION}: Modell {'ja' if srv.model.url else 'nein'}, erlaubte Herkünfte {len(srv.cfg.origins)}, "
+          f"MCP-Gateway {'ja' if srv.way.ready() else 'nein'}",
           flush=True)
     srv.serve_forever()
 

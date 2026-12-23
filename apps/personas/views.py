@@ -3,6 +3,7 @@
 Alles, was von BDT, Besuchern, Experten oder dem Modell kommt, ist fremder Text und geht nur
 maskiert auf die Seite.
 """
+import json
 from datetime import datetime, timezone
 from html import escape as esc
 from urllib.parse import quote
@@ -10,6 +11,7 @@ from zoneinfo import ZoneInfo, ZoneInfoNotFoundError
 
 import answer as ans
 import appframe as af
+import knowledge as kn
 
 try:
     TZ = ZoneInfo("Europe/Berlin")
@@ -45,6 +47,9 @@ STYLE = """
 .p-row form{margin:0}a.oaap-btn{display:inline-flex;align-items:center}.p-form textarea{min-height:7rem;font:inherit}
 .p-qr{width:16rem;max-width:100%;height:auto;background:#fff}
 .p-text{white-space:pre-line;overflow-wrap:anywhere}
+.oaap-form .p-tick{display:flex;flex-direction:row;align-items:center;gap:8px}.oaap-form .p-tick input{width:auto;flex:none;margin:0}
+.p-diff{margin-bottom:8px}.p-diff div{padding:2px 8px;overflow-wrap:anywhere}.p-diff .weg{text-decoration:line-through;
+color:var(--oaap-color-text-muted)}.p-diff .neu{background:var(--oaap-color-accent-soft)}
 """
 
 
@@ -148,7 +153,7 @@ def known_html(p, code, rows, token):
     return af.card("Das wurde schon gefragt", f'<div class="p-known">{"".join(out)}</div>')
 
 
-def visit(store, p, code, place, talk, token, error=""):
+def visit(store, p, code, place, talk, token, error="", is_expert=False):
     turns = talk["turns"] if talk else []
     out = []
     for t in turns:
@@ -156,6 +161,12 @@ def visit(store, p, code, place, talk, token, error=""):
         if t["kind"] == "entry":
             by = f" · {esc(t['author'])}" if t.get("author") else ""
             basis = f"<small>Gespeicherte Antwort auf: „{esc(t['basis'])}“{by}</small>"
+        elif t["kind"] == "wiki":
+            w = t["wiki"]
+            page = f'<a href="{esc(w["url"])}">{esc(t["basis"])}</a>' if w["url"] else esc(t["basis"])
+            take = (f' · <a href="/p/{u(p["id"])}/neu?aus={w["id"]}&amp;frage={u(t["q"])}&amp;ort={u(place["key"])}">Als '
+                    "Eintrag übernehmen</a>") if is_expert else ""
+            basis = f"<small>Aus dem Wiki: {page}, Abschrift vom {when(w['at'], True)}{take}</small>"
         elif t["kind"] == "profile":
             basis = f"<small>Aus dem Steckbrief ({esc(t['basis'])}), von einer KI formuliert.</small>"
         elif t["kind"] == "unknown":
@@ -219,7 +230,9 @@ def persona_page(store, p, who, is_expert, ort, message=""):
     opened = sorted(by("open"), key=lambda e: -(e.get("asked") or {"count": 0})["count"])
     new = f'<a class="oaap-btn" href="/p/{u(p["id"])}/neu{q}">Neuer Eintrag</a>' if is_expert else ""
     admin = f'<a class="oaap-btn danger" href="/p/{u(p["id"])}/loeschen">Löschen</a>' if who["admin"] else ""
-    out = [af.back("/"), af.pagehead(p["name"], f'<div class="p-row">{new}{admin}</div>'), af.msg(message)]
+    n = store.one("SELECT COUNT(*) n FROM wiki_proposals WHERE persona=? AND state='open'", p["id"])["n"]
+    wiki = f'<a class="oaap-btn" href="/p/{u(p["id"])}/wiki">Wiki{f" ({n} {'Vorschlag' if n == 1 else 'Vorschläge'})" if n else ""}</a>'
+    out = [af.back("/"), af.pagehead(p["name"], f'<div class="p-row">{new}{wiki}{admin}</div>'), af.msg(message)]
     if ort in places:
         out.append(f'<p class="p-note">Sie antworten vom Standort {esc(places[ort])}.</p>')
     if not is_expert:
@@ -273,10 +286,23 @@ def entry_form(action, question, answer, rev="", label="Speichern", extra=""):
             "</button></div></form>")
 
 
-def new_entry(p, ort):
+def new_entry(p, ort, passage=None, question=""):
     back = f"/p/{u(p['id'])}" + (f"?ort={u(ort)}" if ort else "")
+    note, d = "", ("", "")
+    if passage:
+        d = question or passage["head"].split(" › ")[-1] or passage["title"], passage["text"]
+        note = (f'<p class="p-note">Aus dem Wiki: {esc(passage["label"])}. Der Eintrag merkt sich Seite und Fassung. '
+                "Danach gehört der Text der Persona; Änderungen im Wiki ändern ihn nicht.</p>")
     return af.back(back, p["name"]) + af.pagehead("Neuer Eintrag") + af.card(
-        "", entry_form(f"/p/{u(p['id'])}/neu", "", "", extra=hidden(ort=ort)))
+        "", note + entry_form(f"/p/{u(p['id'])}/neu", *d, extra=hidden(ort=ort, aus=passage["id"] if passage else "")))
+
+
+def wiki_ref(store, p, e):
+    if not e["wiki"]:
+        return ""
+    ref = json.loads(store.entry_row(p["id"], e["id"])["wiki"])
+    name = f'<a href="{esc(ref["url"])}">{esc(ref["title"])}</a>' if ref["url"] else esc(ref["title"])
+    return name + (" " + af.badge("Seite hat sich seither geändert", "warn") if kn.moved_on(store, p["id"], ref) else "")
 
 
 def entry_page(store, p, e, who, is_expert, mine, ort, error="", draft=None):
@@ -287,7 +313,7 @@ def entry_page(store, p, e, who, is_expert, mine, ort, error="", draft=None):
     after = store.entry(p["id"], e["askedAfter"]) if e["askedAfter"] else None
     a = e.get("asked")
     facts = [("Stand", badge(e["status"])), ("Herkunft", esc(ORIGIN[e["serverOrigin"]])),
-             ("Verfasser", esc(e["author"])), ("Standort", esc(places.get(e["place"], e["place"] or ""))),
+             ("Aus der Wiki-Seite", wiki_ref(store, p, e)), ("Verfasser", esc(e["author"])), ("Standort", esc(places.get(e["place"], e["place"] or ""))),
              ("Folgefrage zu", esc(parent["question"]) if parent else ""),
              ("Gestellt nach", esc(after["question"]) if after else ""),
              ("Gefragt", f'{a["count"]} ×, zuletzt {when(a["last"])}: '
@@ -412,7 +438,7 @@ def report(store, f):
             continue
         k = n.setdefault((r["persona"], r["place"]), {})
         k[r["kind"]] = k.get(r["kind"], 0) + r["n"]
-    kinds = ("entry", "profile", "unknown", "away", "model")
+    kinds = ("entry", "wiki", "profile", "unknown", "away", "model")
     rows = [f"<tr><td>{esc(ps.get(p, p))}</td><td>{esc(pl.get(o, o))}</td>" + "".join(f"<td>{k.get(x, 0)}</td>" for x in kinds)
             + "</tr>" for (p, o), k in sorted(n.items())]
     talks = store.conversations(f["place"], f["from"], f["to"], f["persona"])
@@ -432,7 +458,7 @@ def report(store, f):
     log = "".join(f'<li>{when(a["at"])}: {esc(a["what"])} ({esc(store.author_name(a["who"]))})</li>'
                   for a in store.rows("SELECT * FROM audit ORDER BY rowid DESC LIMIT 20"))
     return (af.pagehead("Auswertung") + bar + af.card("Fragen", af.table(
-        "<th>Persona</th><th>Standort</th><th>Aus dem Interview</th><th>Aus dem Steckbrief</th><th>Unbekannt</th>"
+        "<th>Persona</th><th>Standort</th><th>Aus dem Interview</th><th>Aus dem Wiki</th><th>Aus dem Steckbrief</th><th>Unbekannt</th>"
         "<th>Ohne Modell nicht möglich</th><th>Aufrufe des Modells</th>", rows, "Noch keine Frage."))
         + af.card(f"Gespräche ({len(talks)})", ("<p class=\"p-note\">Die letzten 50. Alle stehen in der Ausgabe.</p>"
                                                 if len(talks) > 50 else "")

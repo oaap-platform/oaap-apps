@@ -1,12 +1,15 @@
 # Personas
 
-Erfundene Figuren, die man per QR-Code fragen kann (RFC-0157, Stufe 1). Version 0.1.0.
+Erfundene Figuren, die man per QR-Code fragen kann (RFC-0157, Stufen 1 und 2). Version 0.2.0.
 
 - **BDT modelliert**, die App hält eine eigene Fassung und läuft ohne BDT weiter: Schnittstelle `/sync/v1`
   (Revision je Objekt, Änderungsliste mit Zähler, Stapel mit Probelauf), beschrieben in `api/sync-openapi.json`.
 - **Strenge Antworten** (`answer.py`): gleiche Frage → gespeicherte Antwort ohne Modell; sonst sucht ein Modell
   über die Destination `ki` nur die Nummer des passenden Eintrags. Einträge erscheinen immer wörtlich.
 - **Offene Fragen** mit Standort, gezählt statt wiederholt; benannte Experten beantworten sie, sofort gültig überall.
+- **Wiki in beide Richtungen**, immer mit den Rechten der Person, die klickt: Seiten als Quelle freigeben (Abschrift mit
+  Fassung und Datum, wörtlicher Ausschnitt mit Link); Einträge je Kategorie als Seite schreiben, Änderungen dort kommen
+  als Vorschlag zurück.
 - **Standorte, QR-Codes** (Zeitraum, Sperre, Verlauf ja/nein), Auswertung, Ausgabe als CSV und JSON.
 
 | Datei | Zweck |
@@ -15,14 +18,17 @@ Erfundene Figuren, die man per QR-Code fragen kann (RFC-0157, Stufe 1). Version 
 | `sync.py` | `/sync/v1` |
 | `answer.py` | Auswahl der Antwort, Modellaufruf, Prüfung |
 | `svgcheck.py` | Erlaubnisliste für Figuren |
+| `wiki.py` | Weg über das MCP-Gateway ins Wiki |
+| `wikitext.py` | Markdown und HTML als Text, Interview-Seiten schreiben und zurücklesen |
+| `knowledge.py`, `views_wiki.py` | Quellen, Abgleich, Vorschläge und ihre Seiten |
 | `views.py`, `app.py` | Seiten und Webserver |
 | `export.py` | CSV und JSON |
 | `qr.py` | Kopie aus `apps/wegweiser` (der Test vergleicht beide) |
 
 Rollen: `user` fragt; benannte Experten antworten; `keyuser` und `admin` sind Gastgeber; nur `admin` löscht eine Persona.
 
-Nicht enthalten: Wiki (Stufe 2), Zwilling (Stufe 3), Experten-Interview (Stufe 4), Gerät ohne Anmeldung
+Nicht enthalten: Zwilling (Stufe 3), Experten-Interview (Stufe 4), Gerät ohne Anmeldung
 (Stufe 5). Eine App kann die Gruppen der Plattform nicht lesen; eine ganze Gruppe trägt man als Liste von
 Benutzernamen ein.
 
-Test: `py -3 test_personas.py`
+Test: `py -3 test_personas.py` und `py -3 test_wiki.py`
