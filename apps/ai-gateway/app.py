@@ -70,7 +70,7 @@ import ollamaprobe
 import parallel
 import points
 
-VERSION = "0.20.6"
+VERSION = "0.20.7"
 PORT = 8000
 
 DATA_DIR = os.environ.get("AIGW_DATA_DIR", "/data")

@@ -287,5 +287,46 @@ ok("Übergebenes wird nicht storniert", _raises(lambda: st.cancel(doc, admin, "A
 ok("Protokoll: jede Handlung mit wer und wann", len(doc["log"]["A"]) >= 8
    and all({"at", "by", "what"} <= set(x) for x in doc["log"]["A"]))
 
+print("\n=== Ein stornierter Ansprechpartner hat keinen Zugang mehr (CS 1304) ===")
+import tempfile          # noqa: E402
+os.environ["DATA_DIR"] = tempfile.mkdtemp()
+sys.path.insert(0, HERE)     # vor sortiment, das auch ein app.py hat
+import app               # noqa: E402
+
+doc = fresh()
+doc["nodes"]["c1"].update(user_id="u9")
+doc["people"]["u9"] = {"account": "A", "node": "c1"}
+asked = []
+app.tw.obj = lambda oid: asked.append(oid) or {"groups": {"bestand.contact": {"relations": [
+    {"key": "stockResponsibleFor", "target": "ra", "annotations": {"stockRole": "account_admin"}}]}}}
+app.tw.status = lambda *a: None
+app.save, app.load = lambda d: None, lambda: doc
+H = {"X-OAAP-User": "erika", "X-OAAP-User-Id": "u9", "X-OAAP-Roles": "partner"}
+W = {"user": "erika", "user_id": "u9", "roles": ["partner"]}
+
+
+def mcp_refused():
+    try:
+        app._mcp_read({}, W)
+        return False
+    except app.mcpdoor.Refused:
+        return True
+
+
+ok("Köder: vorher Kontoverwaltung, im Browser und am MCP",
+   st.is_account_admin(doc, app.who_from(H, doc), "A") and not mcp_refused())
+doc["nodes"]["c1"]["status"] = "in_work"
+st.cancel(doc, st.Who("max", "u1", {"partner"}, "A", "x", [("ra", "account_admin")]), "A", "c1", "", "x")
+st.decide_cancel(doc, prov, "A", "c1", True, "x")
+asked.clear()
+w = app.who_from(H, doc)
+ok("nach dem Storno: kein Konto, keine Rechte, der Zwilling wird nicht gefragt",
+   doc["nodes"]["c1"]["status"] == "cancelled" and w.account is None and not st.rights_at(doc, w, "ra")
+   and not st.visible_roots(doc, w, "A") and not asked, (w.account, asked))
+ok("nach dem Storno: auch die MCP-Tür lehnt ab", mcp_refused())
+doc["nodes"]["c8"] = dict(doc["nodes"]["c1"], status="handed_over")
+ok("steht die Person noch an einem anderen Knoten, gilt dieser", app.who_from(H, doc).node == "c8")
+ok("ohne Kennung nie ein Treffer", st.contact_of(doc, "") is None and st.contact_of(doc, None) is None)
+
 print(f"\n{'OK' if not fails else 'FEHLER'}: {fails} Fehlschläge")
 sys.exit(1 if fails else 0)

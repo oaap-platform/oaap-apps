@@ -53,5 +53,7 @@ fertig ist, auf **übergeben** (mit Datum).
 - **Stornieren** geht sofort, solange eine Position konfiguriert oder
   angeboten ist; was darunter noch nicht übergeben ist, wird mit storniert.
 - Ab **beauftragt** bitten Sie um Storno, und der Dienstleister entscheidet.
+- Wird ein **Ansprechpartner** storniert, verliert die Person sofort den Zugang
+  zu diesem Konto.
 - Übergebenes wird nicht storniert, sondern später mit einem Rückbau-Artikel
   beendet.

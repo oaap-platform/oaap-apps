@@ -17,8 +17,10 @@ Prüfen Sie Adresse und Port des Ziels und ob der Dienst dort läuft. Ein Ziel m
 einem Namen statt einer IP-Adresse bekommt keine eigene Route.
 
 **Warum werden Zeilen aus meiner .ovpn-Datei verworfen?**
-Die Gegenseite soll nicht in den Server hineinregieren: Routen, DNS, Skripte und
-die Fernsteuerung von OpenVPN werden entfernt. Die Seite nennt, was verworfen wurde.
+Die Gegenseite soll nicht in den Server hineinregieren. Übernommen werden nur
+bekannte Zeilen für Adresse, Verschlüsselung und Verbindung; Routen, DNS, Skripte
+und alles Unbekannte fallen weg. Die Seite nennt, was verworfen wurde. Braucht Ihre
+Gegenstelle eine dieser Zeilen, melden Sie sich beim Betreiber des Servers.
 
 **Kann ich WireGuard benutzen?**
 Diese Version kennt nur OpenVPN.

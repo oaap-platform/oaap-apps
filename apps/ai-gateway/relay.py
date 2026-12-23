@@ -78,10 +78,44 @@ FIELDS = frozenset("""
     """.split())
 
 
+# Werkzeuge, die der AUFRUFER ausführt. Jede andere Art läuft beim Anbieter: eine Websuche, ein
+# fremder MCP-Server, ein Dateispeicher. Damit gingen Inhalte an Dritte, die weder in der Freigabe
+# noch in der Ampel der Quelle vorkommen (CS 1304).
+CALLER_TOOLS = ("function", "custom")
+
+
+def _tool_kind(tool):
+    """Die Art eines Werkzeugs; ohne `type` zählt, ob es eine Funktion beschreibt."""
+    if not isinstance(tool, dict):
+        return "?"
+    if "type" in tool:
+        return tool["type"] if isinstance(tool["type"], str) else "?"
+    return "function" if isinstance(tool.get("function"), dict) else "?"
+
+
 def known_fields(payload):
     """(was weitergeht, Namen dessen, was wegfällt)"""
-    return ({k: v for k, v in payload.items() if k in FIELDS},
-            sorted(k for k in payload if k not in FIELDS))
+    out = {k: v for k, v in payload.items() if k in FIELDS}
+    gone = sorted(k for k in payload if k not in FIELDS)
+    if out.get("tools"):
+        given = out["tools"] if isinstance(out["tools"], list) else [None]
+        mine = [t for t in given if _tool_kind(t) in CALLER_TOOLS]
+        gone += ["tools:" + _tool_kind(t) for t in given if _tool_kind(t) not in CALLER_TOOLS]
+        if mine:
+            out["tools"] = mine
+        else:                          # eine Wahl ohne Werkzeuge lehnen Quellen ab
+            for k in ("tools", "tool_choice", "parallel_tool_calls"):
+                out.pop(k, None)
+    choice = out.get("tool_choice")
+    if isinstance(choice, dict) and choice.get("type") == "allowed_tools":
+        listed = choice.get("allowed_tools") if isinstance(choice.get("allowed_tools"), dict) else choice
+        bad = [t for t in listed.get("tools") or [] if _tool_kind(t) not in CALLER_TOOLS]
+    else:
+        bad = isinstance(choice, dict) and _tool_kind(choice) not in CALLER_TOOLS
+    if bad:
+        del out["tool_choice"]
+        gone.append("tool_choice")
+    return out, gone
 
 
 class _Stay(urllib.request.HTTPRedirectHandler):

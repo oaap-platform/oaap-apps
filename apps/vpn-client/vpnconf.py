@@ -23,27 +23,45 @@ import urllib.parse
 
 NAME_RE = re.compile(r"[a-z0-9][a-z0-9-]{0,38}[a-z0-9]")
 
-# Direktiven einer fremden .ovpn-Datei, die wir NICHT uebernehmen:
+# Direktiven einer fremden .ovpn-Datei, die wir uebernehmen. Eine Liste des
+# ERLAUBTEN, keine des Verbotenen (0.4.0): OpenVPN kennt hunderte Direktiven
+# und versteht dieselbe in mehreren Schreibweisen (`"route"` ist `route`);
+# was hier nicht steht, faellt weg und wird benannt. Nicht erlaubt sind damit
 #   - alles, was Routen, Gateway oder DNS setzt (die Gegenseite bestimmt
 #     nicht, wohin unser Container sonst noch spricht);
-#   - alles, was Programme startet (up/down/... laufen als root im Container);
-#   - alles, was Verwaltung, Protokoll oder Dienstbetrieb umlenkt, weil
-#     das unsere eigene Steuerung ist.
-DROPPED = {
-    "route", "route-ipv6", "redirect-gateway", "redirect-private",
-    "dhcp-option", "block-outside-dns", "route-gateway", "route-metric",
-    "route-delay", "route-up", "route-pre-down", "ifconfig-ipv6",
-    "up", "down", "ipchange", "client-connect", "client-disconnect",
-    "learn-address", "tls-verify", "auth-user-pass-verify", "script-security",
-    "plugin", "management", "management-client", "management-hold",
-    "management-query-passwords", "log", "log-append", "status", "daemon",
-    "writepid", "cd", "chroot", "setenv", "setenv-safe", "pull-filter",
-    "route-nopull", "auth-user-pass", "askpass", "config", "keepalive",
-    "ping", "ping-restart", "ping-exit",
-}
+#   - alles, was Programme startet oder Bibliotheken laedt;
+#   - alles, was Verwaltung, Protokoll oder Dienstbetrieb umlenkt;
+#   - der Name des Tunnelgeraets: der Paketfilter haengt an ihm.
+ALLOWED = set("""
+    client tls-client pull proto remote remote-random remote-random-hostname
+    port rport lport nobind float resolv-retry connect-retry connect-retry-max
+    connect-timeout server-poll-timeout persist-key persist-tun
+    ca cert key pkcs12 extra-certs crl-verify tls-auth tls-crypt tls-crypt-v2
+    secret key-direction cipher ncp-ciphers ncp-disable data-ciphers
+    data-ciphers-fallback auth tls-cipher tls-ciphersuites tls-groups ecdh-curve
+    tls-version-min tls-version-max tls-cert-profile remote-cert-tls
+    remote-cert-eku remote-cert-ku ns-cert-type verify-x509-name
+    x509-username-field verify-hash peer-fingerprint
+    reneg-sec reneg-bytes reneg-pkts hand-window tran-window tls-timeout tls-exit
+    comp-lzo comp-noadapt compress allow-compression
+    tun-mtu tun-mtu-extra link-mtu mssfix fragment mtu-disc mtu-test
+    sndbuf rcvbuf txqueuelen fast-io verb mute mute-replay-warnings replay-window
+    explicit-exit-notify auth-nocache auth-retry inactive
+    topology ifconfig ifconfig-nowarn push-peer-info disable-dco
+""".split())
 
-# Inline-Bloecke (<ca> ... </ca>) werden unveraendert uebernommen.
+# Inline-Bloecke (<ca> ... </ca>): Schluessel und Zertifikate, wortgleich.
+# <connection> enthaelt Direktiven und geht deshalb durch dieselbe Liste.
+BLOCKS = {"ca", "cert", "key", "pkcs12", "extra-certs", "crl-verify", "tls-auth",
+          "tls-crypt", "tls-crypt-v2", "secret", "peer-fingerprint", "verify-hash",
+          "auth-user-pass"}
+
+# Der Name unseres Tunnelgeraets. Nur wir bestimmen ihn; app.py filtert `tun+`.
+DEVICE = "tun0"
+
 _BLOCK_OPEN = re.compile(r"^<([a-z0-9-]+)>$")
+_WORD = re.compile(r"(?:--)?([a-z0-9][a-z0-9-]*)")
+LINE_MAX = 240          # OpenVPN liest hoechstens 255 Zeichen je Zeile
 
 
 class ConfigError(ValueError):
@@ -107,39 +125,70 @@ def decode_config(value):
     return text
 
 
+def _shown(word):
+    """Der Name einer verworfenen Direktive fuer die Seite: kurz und druckbar."""
+    word = re.sub(r"[^a-z0-9-]", "", word.lower()).lstrip("-")
+    return word[:40] or "?"
+
+
 def sanitize_config(text, targets, auth_file=""):
     """(neue Datei, [verworfene Direktiven]).
 
-    Kommentare und Leerzeilen fallen weg, Inline-Bloecke bleiben wortgleich,
-    jede Direktive aus DROPPED wird verworfen und benannt. Angehaengt
-    werden unsere Regeln: keine geschobenen Routen und kein DNS, keine
-    Skripte, und genau eine Route je Ziel-Adresse in den Tunnel.
+    Kommentare und Leerzeilen fallen weg, Schluessel-Bloecke bleiben wortgleich,
+    jede Direktive ausserhalb von ALLOWED wird verworfen und benannt. Angehaengt
+    werden unsere Regeln: unser Geraetename, keine geschobenen Routen und kein
+    DNS, keine Skripte, und genau eine Route je Ziel-Adresse in den Tunnel.
     """
     keep, dropped = [], []
-    block = None
+    block, copy, layer = None, True, "tun"
     for raw in (text or "").splitlines():
         line = raw.strip()
         if block:
-            keep.append(raw.rstrip())
-            if line == f"</{block}>":
+            # OpenVPN beendet einen Block schon am ANFANG der Zeile </ca>, auch
+            # wenn etwas folgt -- wir muessen dasselbe Ende sehen wie OpenVPN.
+            if line.startswith(f"</{block}>"):
+                if copy:
+                    keep.append(f"</{block}>")
                 block = None
+            elif "</" in line:
+                raise ConfigError(f"Block <{block}>: unerwartetes Ende-Zeichen in einer Zeile")
+            elif copy:
+                keep.append(raw.rstrip())
+            continue
+        if not line or line[0] in "#;":
+            continue
+        if line in ("<connection>", "</connection>"):
+            keep.append(line)
             continue
         m = _BLOCK_OPEN.match(line)
         if m:
             block = m.group(1)
-            keep.append(line)
+            copy = block in BLOCKS and not (block == "auth-user-pass" and auth_file)
+            if copy:
+                keep.append(line)
+            else:
+                dropped.append(block)
             continue
-        if not line or line[0] in "#;":
+        words = line.split()
+        m = _WORD.fullmatch(words[0].lower())
+        word = m.group(1) if m else ""
+        if word in ("dev", "dev-type"):
+            # Den Namen vergeben wir; uebernommen wird nur, ob es tun oder tap ist.
+            if len(words) > 1 and words[1].strip("\"'").lower().startswith("tap"):
+                layer = "tap"
             continue
-        word = line.split()[0].lower().lstrip("-")
-        if word in DROPPED:
-            dropped.append(word)
+        if word not in ALLOWED or len(line.encode("utf-8")) > LINE_MAX:
+            dropped.append(_shown(words[0]))
             continue
         keep.append(line)
     if block:
         raise ConfigError(f"Block <{block}> wird nicht geschlossen")
+    if keep.count("<connection>") != keep.count("</connection>"):
+        raise ConfigError("Block <connection> wird nicht geschlossen")
     keep += [
         "# --- vpn-client (RFC-0060): die Gegenseite regiert hier nicht",
+        f"dev {DEVICE}",
+        f"dev-type {layer}",
         "route-nopull",
         'pull-filter ignore "redirect-gateway"',
         'pull-filter ignore "dhcp-option"',

@@ -12,12 +12,26 @@
 # `sub`). Der Server nennt seine Fassung selbst unter
 # `/admin/serverinfo`, und genau das macht diese Zeile prüfbar statt
 # nur aufgeschrieben.
-FROM quay.io/keycloak/keycloak:26.7.4
+FROM quay.io/keycloak/keycloak:26.7.4 AS keycloak
+
+# Die Kontosperre nach Fehlversuchen (loginguard/): eine kleine
+# Erweiterung, gebaut gegen genau die Bibliotheken dieser Fassung --
+# passt sie einmal nicht mehr, bricht der Bau und nicht der Schutz.
+FROM eclipse-temurin:21-jdk AS loginguard
+COPY --from=keycloak /opt/keycloak/lib/lib /kc
+COPY loginguard /src
+RUN mkdir /out \
+    && javac -Xlint:-options --release 21 -cp "/kc/main/*:/kc/boot/*" -d /out /src/LoginGuard.java \
+    && cp -r /src/META-INF /out/ \
+    && jar --create --file /oaap-loginguard.jar -C /out .
+
+FROM keycloak
 
 # Der Bau-Schritt, den `start --optimized` voraussetzt. Hier statt beim
 # Containerstart, weil er sonst bei jedem Neustart erneut liefe und die
 # Instanz eine halbe Minute später antwortete.
 USER root
+COPY --from=loginguard /oaap-loginguard.jar /opt/keycloak/providers/oaap-loginguard.jar
 RUN /opt/keycloak/bin/kc.sh build --db=postgres
 
 COPY entrypoint.sh /entrypoint.sh

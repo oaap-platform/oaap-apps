@@ -98,6 +98,36 @@ ok("unsere Regeln stehen am Ende",
 ok("genau eine Route je Ziel-IP, keine fuer einen Namen",
    "route 10.8.0.5 255.255.255.255" in lines
    and sum(1 for l in lines if l.startswith("route ")) == 1, cfg)
+
+print("")
+print("Erlaubt statt verboten (0.4.0, CS 1304)")
+
+
+def san(t, auth=""):
+    out, gone = vpnconf.sanitize_config(t, {}, auth)
+    return out.split("# --- vpn-client")[0].splitlines(), gone, out
+
+
+own, gone, full = san('client\n"route" 10.0.0.0 255.0.0.0\n\'management\' 0.0.0.0 7505\n--plugin x.so\n'
+                      '\\redirect-gateway def1\nengine x\niproute /x\nmode server\nremote vpn.example 1194 udp\n'
+                      '--cipher AES-256-GCM\n')
+ok("Anfuehrungszeichen, Schraegstrich und Unbekanntes kommen nicht durch",
+   own == ["client", "remote vpn.example 1194 udp", "--cipher AES-256-GCM"], own)
+ok("... und stehen benannt auf der Seite",
+   set(gone) == {"route", "management", "plugin", "redirect-gateway", "engine", "iproute", "mode"}, gone)
+for text, layer in (("dev vpn0\ndev-type tun", "tun"), ("dev tun", "tun"), ("dev tap0", "tap"),
+                    ('"dev" vpn0', "tun"), ("dev vpn0\ndev-type tap", "tap"), ("client", "tun")):
+    own, _g, full = san(text)
+    devs = [l for l in full.splitlines() if "dev" in l.split()[0]]
+    ok(f"{text!r}: das Geraet heisst immer tun0", devs == ["dev tun0", f"dev-type {layer}"], devs)
+own, gone, _f = san("<connection>\nremote a 1\n\"route\" 1.2.3.4\n</connection>\n<ca>\nAAAA\n</ca> x\n\"route\" 9.9.9.9\n")
+ok("<connection> geht durch dieselbe Liste", own[:3] == ["<connection>", "remote a 1", "</connection>"], own)
+ok("</ca> mit Anhang beendet den Block wie bei OpenVPN; danach gilt wieder die Liste",
+   own[3:] == ["<ca>", "AAAA", "</ca>"] and gone == ["route"], (own, gone))
+ok("ein verstecktes Blockende in einer langen Zeile -> Satz",
+   "Ende-Zeichen" in raises(vpnconf.sanitize_config, "<ca>\n" + "A" * 255 + "</ca>\nroute 1.2.3.4\n</ca>", {}, ""))
+own, gone, _f = san("<plugin>\nroute 1.2.3.4\n</plugin>\nremote " + "a" * 300 + "\nclient")
+ok("unbekannter Block und ueberlange Zeile fallen weg", own == ["client"] and gone == ["plugin", "remote"], (own, gone))
 ok("ein offener Block -> Satz", "<ca>" in raises(vpnconf.sanitize_config, "<ca>\nx", {}, ""))
 
 print("")

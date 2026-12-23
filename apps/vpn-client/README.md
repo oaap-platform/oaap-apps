@@ -10,9 +10,11 @@ das Ziel benutzt, merkt keinen Unterschied zu einem direkten Ziel.
 
 - **Hält den Tunnel** und zeigt seinen Zustand auf `/` (nur `admin`) und in
   `/healthz` (200 nur, solange der Tunnel steht).
-- **Traut der Gegenseite nichts.** Aus der `.ovpn`-Datei werden Routen,
-  `redirect-gateway`, DNS, Skripte (`up`, `down`, …), `management` und
-  Ähnliches entfernt und auf der Seite benannt; geschobene Routen und DNS
+- **Traut der Gegenseite nichts.** Aus der `.ovpn`-Datei kommen nur bekannte,
+  harmlose Zeilen in den Tunnel (seit 0.4.0 eine Liste des Erlaubten in
+  `vpnconf.py`); Routen, `redirect-gateway`, DNS, Skripte, `management` und
+  alles Unbekannte fallen weg und stehen auf der Seite. Den Namen des
+  Tunnelgeräts vergibt die App, denn an ihm hängt der Paketfilter; geschobene Routen und DNS
   werden ignoriert (`route-nopull`). Je Ziel-IP legt die App genau eine
   Route in den Tunnel. Ein Paketfilter lässt aus dem Tunnel nur Antworten
   auf eigene Verbindungen herein und verwirft alles Weitergeleitete. Steht

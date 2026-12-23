@@ -1750,6 +1750,31 @@ for path in ("/v1/chat/completions", "/v1/embeddings"):
 _, _, h = call("/v1/chat/completions", "POST", key=key_f, body={"model": "nur-lokal", "messages": []})
 check("Köder: nichts fiel weg, keine Kopfzeile", "X-OAAP-Dropped-Fields" not in h, h)
 
+print("\n-- CS 1304: nur Werkzeuge, die der Aufrufer selbst ausführt")
+fn = {"type": "function", "function": {"name": "a", "parameters": {}}}
+bare = {"function": {"name": "b"}}
+custom = {"type": "custom", "custom": {"name": "c"}}
+far = [{"type": "openrouter:web_search"}, {"type": "web_search_20250305", "name": "web_search"},
+       {"type": "mcp", "server_url": "https://fremd.example/mcp"}, {"type": None}, "x", {"type": ["function"]}]
+Fake.calls.clear()
+_, _, h = call("/v1/chat/completions", "POST", key=key_f, body={
+    "model": "nur-lokal", "messages": [], "tools": [fn, bare, custom] + far, "tool_choice": "auto"})
+sent = Fake.calls[0]["body"]
+check("die eigenen Werkzeuge kommen unverändert an, die des Anbieters nicht",
+      sent["tools"] == [fn, bare, custom] and sent["tool_choice"] == "auto", sent)
+check("der Aufrufer erfährt die Zahl", h.get("X-OAAP-Dropped-Fields") == "6", h)
+Fake.calls.clear()
+call("/v1/chat/completions", "POST", key=key_f, body={
+    "model": "nur-lokal", "messages": [], "tools": far, "tool_choice": "required", "parallel_tool_calls": True})
+check("bleibt keines übrig, fällt auch die Wahl weg", sorted(Fake.calls[0]["body"]) == ["messages", "model"], Fake.calls)
+for choice, stays in (({"type": "function", "function": {"name": "a"}}, True), ({"type": "mcp", "server_label": "x"}, False),
+                      ({"type": "allowed_tools", "allowed_tools": {"mode": "auto", "tools": [fn]}}, True),
+                      ({"type": "allowed_tools", "allowed_tools": {"mode": "auto", "tools": far[:1]}}, False)):
+    Fake.calls.clear()
+    call("/v1/chat/completions", "POST", key=key_f, body={
+        "model": "nur-lokal", "messages": [], "tools": [fn], "tool_choice": choice})
+    check(f"Wahl {choice['type']}: {'bleibt' if stays else 'fällt weg'}", ("tool_choice" in Fake.calls[0]["body"]) == stays, choice)
+
 fremd = []
 
 

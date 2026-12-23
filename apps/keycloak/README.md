@@ -276,6 +276,32 @@ das MCP-Gateway sprechen Keycloak über seine öffentliche Adresse an,
 denn sie ist der `issuer`. Ihre Anfragen kommen über den Router zurück
 und tragen dieselbe Absender-IP wie die eines Fremden.
 
+## Kontosperre nach Fehlversuchen (seit 0.3.0)
+
+Keycloak legt jeden Realm **ohne** Kontosperre an, auch `master`. Gemessen
+am 23.12.: 200 falsche Passwörter in 15 Sekunden, danach ging das richtige
+sofort. Die Mengenbremse der Plattform zählt je Absender und Instanz und
+schützt ein einzelnes Konto nicht.
+
+Seit 0.3.0 schaltet eine kleine Erweiterung im Paket (`loginguard/`) die
+Sperre ein: beim Start in jedem vorhandenen Realm, auch in `master`, und in
+jedem neuen, sobald er entsteht.
+
+| Einstellung | Wert |
+| --- | --- |
+| Fehlversuche bis zur Sperre | 10 |
+| Dauer | 1 Minute, bei weiteren Fehlversuchen länger, höchstens 15 Minuten |
+| Zwei Fehlversuche innerhalb einer Sekunde | sofort 1 Minute |
+| Für immer gesperrt | nie |
+
+Keycloak sagt bei einer Sperre nur „ungültige Anmeldedaten“. Freigeben kann
+man eine Person sofort in der Verwaltungsoberfläche (Benutzer → Person).
+
+Das geschieht **einmal je Realm** (Attribut `oaap.loginguard`). Wer die
+Werte danach unter *Realm settings → Security defenses → Brute force
+detection* ändert oder abschaltet, behält seine Entscheidung. Ein Realm, der
+die Sperre schon hatte, bleibt unverändert.
+
 ## Die zwei Schalter im Realm
 
 Seit Referenz 0.1.123 (RFC-0041 Schritt 6). Wer sich selbst anmelden

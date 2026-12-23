@@ -52,7 +52,7 @@ import twinv1 as tw
 
 APP_NAME = "Bestand"
 APP_ID = "bestand"
-VERSION = "0.3.3"
+VERSION = "0.3.4"
 PORT = 8000
 DATA_DIR = os.environ.get("BESTAND_DATA_DIR", "/data")
 STORE = os.path.join(DATA_DIR, "bestand.json")
@@ -402,19 +402,19 @@ def who_from(headers, doc):
     uid = headers.get("X-OAAP-User-Id", "")
     roles = {r.strip() for r in headers.get("X-OAAP-Roles", "").split(",") if r.strip()}
     w = st.Who(user, uid, roles)
-    if not w.provider and uid in doc.get("people", {}):
-        rec = doc["people"][uid]
-        w.account, w.node = rec["account"], rec["node"]
-        node = doc["nodes"].get(rec["node"])
-        if node and node.get("status") == "in_work":
+    mine = None if w.provider else st.contact_of(doc, uid)
+    if mine:
+        node = doc["nodes"][mine]
+        w.account, w.node = node["account"], mine
+        if node.get("status") == "in_work":
             # wer sich anmeldet, hat die E-Mail bestätigt
             try:
-                tw.status(rec["node"], "handed_over", "erste Anmeldung")
+                tw.status(mine, "handed_over", "erste Anmeldung")
                 node["status"] = "handed_over"
                 save(doc)
             except tw.TwinError:
                 pass
-        w.duties = duties_of(rec["node"])
+        w.duties = duties_of(mine)
     return w
 
 
@@ -881,12 +881,12 @@ def _mcp_read(args, who_d):
             raise mcpdoor.Refused("Dafür braucht es eine angemeldete Sitzung.")
         w = st.Who(who_d.get("user"), who_d.get("user_id"), who_d.get("roles"))
         if not w.provider:
-            rec = doc.get("people", {}).get(w.user_id)
-            if not rec:
+            mine = st.contact_of(doc, w.user_id)
+            if not mine:
                 raise mcpdoor.Refused("Sie sind in keinem Konto als Ansprechpartner eingetragen.")
-            w.account, w.node = rec["account"], rec["node"]
+            w.account, w.node = doc["nodes"][mine]["account"], mine
             try:
-                w.duties = duties_of(rec["node"])
+                w.duties = duties_of(mine)
             except tw.TwinError:
                 raise mcpdoor.Refused("Der Zwilling antwortet gerade nicht.") from None
     q = af.Query({"q": str(args.get("q") or "")})

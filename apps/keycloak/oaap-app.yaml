@@ -3,7 +3,7 @@ oaap_manifest: "0.18"
 app:
   id: keycloak
   name: Anmeldedienst (Keycloak)
-  version: 0.2.0
+  version: 0.3.0
   type: wrapped
   # Kein Startfeld-Kachel: Keycloak hat zwar eine Oberfläche, aber es ist
   # keine App, die jemand "benutzt" — es ist die Tür, durch die andere
@@ -46,6 +46,10 @@ storage:
 # selbst als Schlüssel verlangt. Die Verwaltungsoberfläche schützt
 # Keycloak mit seinem eigenen Admin-Login; die Mengenbremse (RFC-0010)
 # greift weiterhin.
+#
+# 0.3.0: Gegen das RATEN an einem Konto hilft die Mengenbremse nicht (sie
+# zählt je Absender und Instanz). Seitdem schaltet das Paket in jedem
+# Realm Keycloaks Kontosperre ein, siehe loginguard/LoginGuard.java.
 #
 # 0.1.6: Die VERWALTUNGSOBERFLÄCHE liegt hinter der OAAP-Anmeldung. Gemessen
 # am 07.11. auf oaap-test: eine Stunde, nachdem der Knoten einen

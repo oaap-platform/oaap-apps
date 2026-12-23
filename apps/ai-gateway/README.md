@@ -377,6 +377,10 @@ Dazu je Schlüssel: Etikett, Aliass-Beschränkung, **Token-Budget**,
 Budget und Rate sind harte Grenzen — sie schützen vor einer davonlaufenden
 Rechnung, was eine Rechnung hinterher nicht tut.
 
+**Seit 0.20.7 (CS 1304)** gehen nur Werkzeuge an die Quelle, die der Aufrufer selbst ausführt (`function`,
+`custom`). Werkzeuge, die beim Anbieter laufen (Websuche, fremder MCP-Server), fallen weg und zählen in
+`X-OAAP-Dropped-Fields` mit; das Log nennt ihre Art.
+
 **Seit 0.20.6 (CS 1302)** gelten Zugangsdaten nur für den Server, für den sie eingetragen wurden: Eine andere
 Adresse verlangt sie neu oder „entfernen“. Ein anderer Pfad am selben Server behält sie.
 

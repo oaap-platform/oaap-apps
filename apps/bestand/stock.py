@@ -102,6 +102,18 @@ def rights_at(doc, who, oid):
     return out
 
 
+def contact_of(doc, uid):
+    """Der Ansprechpartner-Knoten einer Person, oder None. Ein stornierter oder
+    rückgebauter Knoten gibt keinen Zugang mehr; steht die Person noch an einem
+    anderen, gilt dieser. Jede Tür fragt hier, nie `people` direkt."""
+    if not uid:
+        return None
+    nodes = doc.get("nodes", {})
+    rec = doc.get("people", {}).get(uid) or {}
+    mine = [rec.get("node")] + [k for k, n in nodes.items() if n.get("contact") and n.get("user_id") == uid]
+    return next((k for k in mine if k in nodes and nodes[k].get("status") not in GONE), None)
+
+
 def visible_roots(doc, who, aid):
     """Die obersten Knoten, die die Person in diesem Konto sieht."""
     acc = doc.get("accounts", {}).get(aid)

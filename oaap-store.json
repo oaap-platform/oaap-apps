@@ -211,7 +211,7 @@
       "id": "ai-gateway",
       "name": "KI-Gateway",
       "type": "native",
-      "version": "0.20.6",
+      "version": "0.20.7",
       "released": "2026-12-23",
       "package": {
         "git": "https://github.com/oaap-platform/oaap-apps",
@@ -464,8 +464,8 @@
       "id": "keycloak",
       "name": "Anmeldedienst (Keycloak)",
       "type": "wrapped",
-      "version": "0.2.0",
-      "released": "2026-11-09",
+      "version": "0.3.0",
+      "released": "2026-12-23",
       "package": {
         "git": "https://github.com/oaap-platform/oaap-apps",
         "path": "apps/keycloak"
@@ -746,8 +746,8 @@
       "id": "vpn-client",
       "name": "VPN-Client",
       "type": "native",
-      "version": "0.3.2",
-      "released": "2026-12-22",
+      "version": "0.4.0",
+      "released": "2026-12-23",
       "package": {
         "git": "https://github.com/oaap-platform/oaap-apps",
         "path": "apps/vpn-client"
@@ -1352,8 +1352,8 @@
       "id": "bestand",
       "name": "Bestand",
       "type": "native",
-      "version": "0.3.3",
-      "released": "2026-12-22",
+      "version": "0.3.4",
+      "released": "2026-12-23",
       "package": {
         "git": "https://github.com/oaap-platform/oaap-apps",
         "path": "apps/bestand"

@@ -12,6 +12,15 @@ Die Konsole fragt nach dem Laden mit ihrem eigenen Keycloak-Zugang nach,
 was Du darfst. Steht davor eine ältere Fassung dieser App, scheitert diese
 Frage. Aktualisiere die Instanz auf die aktuelle Fassung.
 
+## Jemand gibt das richtige Passwort ein und kommt trotzdem nicht hinein.
+
+Nach zehn falschen Passwörtern sperrt der Dienst das Konto für eine Minute,
+bei weiteren Fehlversuchen länger, höchstens eine Viertelstunde. Auch zwei
+Fehlversuche innerhalb einer Sekunde sperren für eine Minute. Die Anmeldeseite
+sagt dabei nur, dass die Anmeldedaten nicht stimmen. Warten genügt; sofort
+freigeben kannst Du die Person in der Verwaltungsoberfläche unter
+**Users** → Person.
+
 ## Ich komme nicht in die Verwaltungsoberfläche.
 
 Sie verlangt zuerst die Plattform-Anmeldung mit der Rolle `admin` im

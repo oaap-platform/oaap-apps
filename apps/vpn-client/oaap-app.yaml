@@ -3,7 +3,7 @@ oaap_manifest: "0.18"
 app:
   id: vpn-client
   name: VPN-Client
-  version: 0.3.2
+  version: 0.4.0
   type: native
   class: service
   description: "Ein Tunnel als App: hält eine OpenVPN-Verbindung zu einer fremden Gegenstelle in seinem eigenen Container und macht benannte Ziele dahinter als Destination erreichbar (through:<instanz>/<name>). Traut der Gegenseite nichts (keine geschobenen Routen, kein DNS, keine Skripte), leitet keine Pakete weiter, hält keinen Schlüssel des Ziels."
