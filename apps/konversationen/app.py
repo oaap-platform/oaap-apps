@@ -48,7 +48,7 @@ import store as store_mod  # noqa: E402
 import watch  # noqa: E402
 import worker as worker_mod  # noqa: E402
 
-VERSION = "0.6.1"
+VERSION = "0.6.2"
 CONV_ACT = re.compile(r"/k/([0-9a-f]{12})/(entwurf|sortieren|rueckfrage|pruefen)")
 APP = "Konversationen"
 esc = html.escape

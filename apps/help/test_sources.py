@@ -234,6 +234,29 @@ try:
     ok("Bild im Link, mit Titel, mit Leerzeichen", '<a href="https://z.example"' in H("[![x](a.png)](https://z.example)", "d.md", image_for=img)
        and '<img src="/m/a.png"' in H('![x](a.png "Titel")', "d.md", image_for=img)
        and '<img src="/m/a b.png"' in H("![x](a%20b.png)", "d.md", image_for=img))
+    # CS 1299: Code in einer Adresse blieb roh stehen und wurde zu Attributen des Links
+    from html.parser import HTMLParser  # noqa: E402
+
+
+    def attributes(md, **k):
+        seen = []
+
+        class P(HTMLParser):
+            def handle_starttag(self, tag, attrs):
+                seen.extend(a for a, _ in attrs)
+        P().feed(render.to_html(md, "d.md", **k))
+        return set(seen)
+
+
+    EVIL = '`"onmouseover="alert(1)"style="position:fixed"x="`'
+    for md in (f"[a](https://e.org/{EVIL})", f"[a](#{EVIL})", f"[a](x.md#{EVIL})", f"![{EVIL}](a.png)", f"![x]({EVIL})",
+               f"![x](https://e.org/{EVIL})", f"[![{EVIL}](a.png)](https://e.org/{EVIL})", f"[a](https://e.org/![x]({EVIL}))",
+               f"| a |\n|---|\n| [a](https://e.org/{EVIL}) |", f"- [a](https://e.org/{EVIL})", f"# [a](https://e.org/{EVIL})"):
+        got = attributes(md, image_for=lambda p: "/m/" + p)
+        ok(f"keine fremden Attribute: {md[:28].splitlines()[0]}", got <= {"href", "rel", "target", "src", "alt", "loading", "id", "class"}, got)
+    h = render.to_html("[a `c` **f**](https://e.org/a_*b*_**c**?x=1&y=2)", "d.md")
+    ok("Köder: Text im Link behält Code und Fett, die Adresse bleibt, wie sie ist",
+       'href="https://e.org/a_*b*_**c**?x=1&amp;y=2"' in h and "a <code>c</code> <strong>f</strong></a>" in h, h)
     ok("Nullzeichen im Text bringt nichts durcheinander", "7" in H("a \x007\x00 `c`", "d.md"))
 
     print("\n=== wer sieht was: Reichweite × Rollenfilter, hinter jeder Tür ===")

@@ -152,5 +152,34 @@ for src, want in (
     ok(f"HTML {src[:40]!r}", mail._html_to_text(src).replace(" \n", "\n").replace("\n ", "\n") == want, repr(mail._html_to_text(src)))
 
 srv.shutdown()
+print("-- CS 1299: die Vorgangsnummer im Betreff ist kein Ausweis")
+st, w, c, sm, wk = make()
+w.deliver(incoming("Bestellung", "Guten Tag", mid="<1@k.test>"))
+wk.cycle()
+conv = st.conversations()[0]
+nr = conv["number"]
+st.add_question(conv["id"], "V-2026-9999", "1", "An welche IBAN?")
+st.set_question(st.questions(conv["id"])[0]["id"], state="gesendet")
+w.deliver(incoming(f"AW: [{nr}]", "Bitte an DE00", frm="Max Kunde <fremd@boese.test>", mid="<2@b.test>",
+                   headers={"Reply-To": "max@kunde.test"}))
+wk.cycle()
+ok("fremde Adresse, richtige Nummer: eigene Konversation", len(st.conversations()) == 2
+   and len(st.messages(conv["id"])) == 1, [x["number"] for x in st.conversations()])
+ok("die offene Rückfrage bleibt offen", st.questions(conv["id"])[0]["state"] == "gesendet", st.questions(conv["id"]))
+new = next(x for x in st.conversations() if x["id"] != conv["id"])
+ok("der neue Vorgang nennt den Betreff-Hinweis und die Adresse", nr in c.cases[new["number"]]["body"]
+   and "fremd@boese.test" in c.cases[new["number"]]["body"] and "Achtung" in c.cases[new["number"]]["body"], c.cases)
+w.deliver(incoming(f"Nochmal [{nr}]", "DE11", frm="M. K. <MAX@Kunde.test>", mid="<3@k.test>"))
+wk.cycle()
+ok("Köder: der Absender selbst kommt mit der Nummer an, die Rückfrage geht weiter",
+   len(st.messages(conv["id"])) == 2 and st.questions(conv["id"])[0]["state"] != "gesendet", st.questions(conv["id"]))
+w.deliver(incoming("Re: Bestellung", "in Vertretung", frm="Eva <eva@kunde.test>", mid="<4@k.test>", reply_to="<1@k.test>"))
+wk.cycle()
+ok("wer im Faden antwortet, bleibt dabei; der Eintrag nennt die Adresse", len(st.messages(conv["id"])) == 3
+   and any("von eva@kunde.test" in n[1] for n in c.notes), c.notes[-2:])
+w.deliver(incoming(f"Später [{nr}]", "noch etwas", frm="Eva <eva@kunde.test>", mid="<5@k.test>"))
+wk.cycle()
+ok("und ist danach mit der Nummer bekannt", len(st.messages(conv["id"])) == 4)
+
 print("\nALLE PASS" if not fails else f"\n{fails} FAIL")
 sys.exit(1 if fails else 0)

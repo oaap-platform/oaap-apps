@@ -78,8 +78,18 @@ def inline(text, doc_path=None, link_for=lambda p: "#", image_for=None):
     def aside(tag):                            # fertiges HTML beiseite: keine weitere Regel greift hinein
         done.append(tag)
         return f"\x01{len(done) - 1}\x01"
-    s = IMAGE.sub(lambda m: aside(_image(m.group(1), m.group(2), image_for)), s)
-    s = LINK.sub(lambda m: _link(m.group(1), m.group(2), doc_path, link_for), s)
+
+    def plain(t):                              # in Attributen steht Code als Text, nie als Element (CS 1299)
+        return re.sub(r"\x00(\d+)\x00", lambda m: "`" + codes[int(m.group(1))][6:-7] + "`",
+                      re.sub(r"\x01\d+\x01", "", t))
+
+    def link(m):                               # das öffnende Tag beiseite: Fett und Kursiv greifen nie in die Adresse
+        h = _link(m.group(1), plain(m.group(2)), doc_path, link_for)
+        i = h.index(">") + 1 if h.startswith("<a ") else 0
+        return (aside(h[:i]) if i else "") + h[i:]
+
+    s = IMAGE.sub(lambda m: aside(_image(plain(m.group(1)), plain(m.group(2)), image_for)), s)
+    s = LINK.sub(link, s)
     s = BOLD.sub(r"<strong>\1</strong>", s)
     s = ITALIC.sub(r"<em>\1</em>", s)
     s = re.sub(r"\x01(\d+)\x01", lambda m: done[int(m.group(1))], s)

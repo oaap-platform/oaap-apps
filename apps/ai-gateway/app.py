@@ -70,7 +70,7 @@ import ollamaprobe
 import parallel
 import points
 
-VERSION = "0.20.4"
+VERSION = "0.20.5"
 PORT = 8000
 
 DATA_DIR = os.environ.get("AIGW_DATA_DIR", "/data")
@@ -2846,6 +2846,8 @@ class Handler(OriginGuard, BodyGuard, BaseHTTPRequestHandler):
 
     def send_rate(self, rate, factor):
         """RFC-0155 §5: der Satz, der für diesen Aufruf gilt -- beim Start bekannt."""
+        if getattr(self, "dropped", 0):
+            self.send_header("X-OAAP-Dropped-Fields", str(self.dropped))
         if rate is not None:
             self.send_header("X-OAAP-Points-Rate", points.rate_header(rate, factor))
 
@@ -3697,6 +3699,10 @@ class Handler(OriginGuard, BodyGuard, BaseHTTPRequestHandler):
                                 503, message, code)
             return
 
+        payload, dropped = relay.known_fields(payload)
+        self.dropped = len(dropped)
+        if dropped:                    # nur Namen, gekürzt und druckbar: der Aufrufer wählt sie
+            sys.stdout.write("nicht weitergegeben: " + ", ".join(ascii(k[:40]) for k in dropped[:10]) + "\n")
         stream = bool(payload.get("stream"))
         if "stream" in payload:
             payload["stream"] = stream      # die Quelle versteht dasselbe wie wir

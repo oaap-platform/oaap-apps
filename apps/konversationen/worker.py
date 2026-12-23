@@ -145,8 +145,7 @@ class Worker:
             self.after(box, uid)
             return "eigene oder doppelte Mail"
         self.store.keep_raw(m["sha256"], raw)
-        conv = (self.store.by_message_ids([m["in_reply_to"]] + m["references"])
-                or (self.store.by_number(mail.case_number(m["subject"])) if mail.case_number(m["subject"]) else None))
+        conv = self.store.by_message_ids([m["in_reply_to"]] + m["references"]) or self.by_subject(m)
         if conv:
             mid = self.store.add_message(conv["id"], "in", m, imap_uid=key)
             self.note_reply(conv, m, mid)
@@ -169,6 +168,19 @@ class Worker:
         if self.after(box, uid) and self.cfg.after == "delete":
             self.store.update_message(mid, server="warten")
         return outcome
+
+    def by_subject(self, m):
+        """Die Nummer im Betreff ist kein Ausweis: sie ist fortlaufend und steht in jeder Antwort.
+        Sie ordnet nur zu, wenn die Adresse in dieser Konversation schon schrieb (CS 1299). Das
+        Feld Antwort-an zählt nicht, das setzt der Absender selbst."""
+        number = mail.case_number(m["subject"])
+        conv = self.store.by_number(number) if number else None
+        return conv if conv and self.known_sender(conv, m) else None
+
+    def known_sender(self, conv, m):
+        known = {conv["partner"].lower()} | {x["from_addr"].lower() for x in self.store.messages(conv["id"])
+                                             if x["direction"] == "in"}
+        return bool(m["from_addr"]) and m["from_addr"].lower() in known
 
     def after(self, box, uid):
         if self.cfg.after in ("move", "delete"):
@@ -202,6 +214,10 @@ class Worker:
             lines += ["", "**Anhänge** (nicht geöffnet): " + ", ".join(
                 f"{a['name']} ({a['type']}, {a['size']} Bytes)" for a in m["attachments"])]
         where = f"{self.cfg.app_url}/k/{conv['id']}" if self.cfg.app_url else f"Konversation {conv['id']}"
+        named = mail.case_number(m["subject"])
+        if named and named != conv["number"]:
+            lines += ["", f"**Achtung:** Der Betreff nennt {named}, dort ist diese Adresse aber nicht bekannt. "
+                          "Deshalb ein eigener Vorgang."]
         lines += ["", f"Antworten an den Absender: in der App Konversationen, {where}."]
         return "\n".join(lines)
 
@@ -239,7 +255,7 @@ class Worker:
         return False
 
     def reply_entry(self, m):
-        return "**Antwort des Absenders** per Mail\n\n" + mail.quote_for_case(m)
+        return f"**Antwort des Absenders** per Mail von {m['from_addr'] or 'unbekannter Adresse'}\n\n" + mail.quote_for_case(m)
 
     def answer_entry(self, m):
         head = ("**Eingangsbestätigung** automatisch gesendet" if m.get("kind") == "ack"

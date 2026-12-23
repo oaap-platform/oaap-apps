@@ -273,6 +273,29 @@ ok("Obergrenze je Asset", codes[0] == 201 and codes[-1] == 429 and len(mk.report
 print("\n=== Markdown ===")
 h = render.to_html('![x" onerror="y](plan.svg)\n\n![z](javascript:1) ![q](data:text/html,x)\n\n```svg\n<svg onload="x">\n```', image_for=lambda n: "/i" if n == "plan.svg" else None)
 ok("nichts bricht aus", 'alt="x&quot; onerror=&quot;y"' in h and "javascript" not in h and "data:text" not in h and "<svg" not in h, h)
+# CS 1299: Code in einer Adresse blieb roh stehen und wurde zu Attributen des Links
+from html.parser import HTMLParser  # noqa: E402
+
+
+def attributes(md, **k):
+    seen = []
+
+    class P(HTMLParser):
+        def handle_starttag(self, tag, attrs):
+            seen.extend(a for a, _ in attrs)
+    P().feed(render.to_html(md, "d.md", **k))
+    return set(seen)
+
+
+EVIL = '`"onmouseover="alert(1)"style="position:fixed"x="`'
+for md in (f"[a](https://e.org/{EVIL})", f"[a](#{EVIL})", f"[a](x.md#{EVIL})", f"![{EVIL}](a.png)", f"![x]({EVIL})",
+           f"![x](https://e.org/{EVIL})", f"[![{EVIL}](a.png)](https://e.org/{EVIL})", f"[a](https://e.org/![x]({EVIL}))",
+           f"| a |\n|---|\n| [a](https://e.org/{EVIL}) |", f"- [a](https://e.org/{EVIL})", f"# [a](https://e.org/{EVIL})"):
+    got = attributes(md, image_for=lambda p: "/m/" + p)
+    ok(f"keine fremden Attribute: {md[:28].splitlines()[0]}", got <= {"href", "rel", "target", "src", "alt", "loading", "id", "class"}, got)
+h = render.to_html("[a `c` **f**](https://e.org/a_*b*_**c**?x=1&y=2)", "d.md")
+ok("Köder: Text im Link behält Code und Fett, die Adresse bleibt, wie sie ist",
+   'href="https://e.org/a_*b*_**c**?x=1&amp;y=2"' in h and "a <code>c</code> <strong>f</strong></a>" in h, h)
 ok("Listen: Wechsel und Rücksprung", render.to_html("1. a\n   - b\n2. c\n\n- d") ==
    "<ol><li>a<ul><li>b</li></ul></li><li>c</li></ol>\n<ul><li>d</li></ul>", render.to_html("1. a\n   - b\n2. c\n\n- d"))
 

@@ -1343,17 +1343,16 @@ class _Antwort:
         pass
 
 
-def _urlopen(req, timeout=None):
+def _papier(req, timeout=None):
     gesehen["url"], gesehen["h"] = req.full_url, {k.lower(): v for k, v in req.header_items()}
     return _Antwort()
 
 
-_orig = _relay.urllib.request.urlopen
-_relay.urllib.request.urlopen = _urlopen
+_orig, _relay._open = _relay._open, _papier
 try:
     st, ms, ids, err = _relay.probe({"url": "https://api.anthropic.com/v1", "credential": "k"})
 finally:
-    _relay.urllib.request.urlopen = _orig
+    _relay._open = _orig
 check("Test bei Anthropic: mit anthropic-version, ohne Blättern, Modelle gelesen",
       gesehen["h"].get("anthropic-version") == "2023-06-01"
       and gesehen["url"].endswith("/v1/models?limit=1000")
@@ -1735,6 +1734,67 @@ store.revoke(app.DB, "browser", "test")
 status, _, h = call("/v1/chat/completions", "OPTIONS", extra=PRE)
 check("widerrufen: Herkunft fällt aus der Vorab-Anfrage", status == 405
       and "Access-Control-Allow-Origin" not in h, (status, h))
+
+print("\n-- CS 1299: Modell und Anbieter wählt nur das Gateway, und der Schlüssel folgt keiner Umleitung")
+key_f, _ = store.issue(app.DB, "felder", "test", ceiling="red")
+for path in ("/v1/chat/completions", "/v1/embeddings"):
+    Fake.calls.clear()
+    status, _, h = call(path, "POST", key=key_f, body={
+        "model": "nur-lokal", "messages": [], "temperature": 0.2, "tools": [], "models": ["teuer/gross"],
+        "provider": {"order": ["x"]}, "route": "fallback", "fallbacks": [], "api_base": "http://x", "Model": "y",
+        "extra_body": {"models": ["z"]}})
+    got = sorted(Fake.calls[0]["body"]) if Fake.calls else None
+    check(f"{path}: nur bekannte Felder kommen an, das Modell ist das eingetragene",
+          got == ["messages", "model", "temperature", "tools"] and Fake.calls[0]["body"]["model"] == "klein", (status, got))
+    check(f"{path}: der Aufrufer erfährt, dass etwas wegfiel", h.get("X-OAAP-Dropped-Fields") == "7", h)
+_, _, h = call("/v1/chat/completions", "POST", key=key_f, body={"model": "nur-lokal", "messages": []})
+check("Köder: nichts fiel weg, keine Kopfzeile", "X-OAAP-Dropped-Fields" not in h, h)
+
+fremd = []
+
+
+class Fremd(BaseHTTPRequestHandler):
+    def log_message(self, *a):
+        pass
+
+    def do_GET(self):
+        fremd.append(self.headers.get("Authorization"))
+        self.send_response(200)
+        self.send_header("Content-Length", "2")
+        self.end_headers()
+        self.wfile.write(b"{}")
+
+    do_POST = do_GET
+
+
+class Umleitung(Fremd):
+    code = 302
+
+    def do_GET(self):
+        self.rfile.read(int(self.headers.get("Content-Length") or 0))
+        self.send_response(self.code)
+        self.send_header("Location", f"http://127.0.0.1:{ziel.server_address[1]}/v1/models")
+        self.send_header("Content-Length", "0")
+        self.end_headers()
+
+    do_POST = do_GET
+
+
+ziel, um = start(Fremd), start(Umleitung)
+src = {"url": f"http://127.0.0.1:{um.server_address[1]}/v1", "credential": GEHEIM}
+for code in (301, 302, 303, 307, 308):
+    Umleitung.code = code
+    up = _relay.call(src, "/v1/chat/completions", {"model": "m"}, timeout=5)
+    st, _, ids, err = _relay.probe(src, timeout=5)
+    _relay.ollama_show(src, "m")
+    check(f"{code}: nicht gefolgt, der Grund steht dabei", up.status == 0 and st == 0 and not ids
+          and "leitet um" in up.error and "leitet um" in err and not fremd, (up.status, up.error, st, err, fremd))
+call("/supplier", "POST", admin=True, form=f"name=umzug&url={urllib.parse.quote(src['url'])}&light=green")
+call("/alias", "POST", admin=True, form="name=umgezogen&targets=umzug%3Am")
+for stream in (False, True):
+    status, body, _ = call("/v1/chat/completions", "POST", key=key_f,
+                           body={"model": "umgezogen", "messages": [], "stream": stream})
+    check(f"über das Gateway (Strom {stream}): 502 statt leerer Antwort", status == 502 and not fremd, (status, body[:200]))
 
 shutil.rmtree(TMP, ignore_errors=True)
 print(f"\n{ok} passed, {fail} failed")

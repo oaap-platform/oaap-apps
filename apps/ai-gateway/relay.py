@@ -62,6 +62,43 @@ def upstream_url(base, path):
     return base + path
 
 
+# Was an eine Quelle weitergeht (Spec §4.3): bekannte Felder, sonst nichts. Manche Quellen
+# lesen in der Anfrage, WOHIN sie geht (`models`, `provider`, `route`, `fallbacks`, `api_base`);
+# damit wählte der Aufrufer Modell und Anbieter selbst, an Freigabe und Ampel vorbei (CS 1299).
+FIELDS = frozenset("""
+    model messages prompt suffix input stream stream_options n stop seed user metadata store modalities
+    temperature top_p top_k min_p top_a typical_p presence_penalty frequency_penalty repetition_penalty
+    repeat_penalty repeat_last_n mirostat mirostat_eta mirostat_tau logit_bias logprobs top_logprobs
+    max_tokens max_completion_tokens min_tokens ignore_eos stop_token_ids skip_special_tokens
+    tools tool_choice parallel_tool_calls functions function_call response_format prediction
+    grammar json_schema structured_outputs guided_json guided_regex guided_choice guided_grammar
+    reasoning reasoning_effort reasoning_format include_reasoning thinking think enable_thinking
+    thinking_budget chat_template_kwargs verbosity cache_control prompt_cache_key cache_prompt
+    safety_identifier keep_alive options audio dimensions encoding_format truncate
+    """.split())
+
+
+def known_fields(payload):
+    """(was weitergeht, Namen dessen, was wegfällt)"""
+    return ({k: v for k, v in payload.items() if k in FIELDS},
+            sorted(k for k in payload if k not in FIELDS))
+
+
+class _Stay(urllib.request.HTTPRedirectHandler):
+    """Keine Umleitung: die Zugangsdaten gelten der eingetragenen Adresse, keiner anderen."""
+
+    def redirect_request(self, *args, **kwargs):
+        return None
+
+
+_OPENER = urllib.request.build_opener(_Stay)
+MOVED = "die Bezugsquelle leitet um (HTTP {}); bitte ihre endgültige Adresse eintragen"
+
+
+def _open(req, timeout):
+    return _OPENER.open(req, timeout=timeout)
+
+
 SAMPLING = ("temperature", "top_p", "top_k")
 
 
@@ -92,8 +129,11 @@ def call(supplier, path, payload, timeout=READ_TIMEOUT, stream=False):
         headers["Authorization"] = "Bearer " + supplier["credential"]
     req = urllib.request.Request(url, data=data, headers=headers, method="POST")
     try:
-        resp = urllib.request.urlopen(req, timeout=timeout)
+        resp = _open(req, timeout)
     except urllib.error.HTTPError as exc:
+        if 300 <= exc.code < 400:
+            exc.close()
+            return Upstream(0, error=MOVED.format(exc.code))
         body = b""
         try:
             body = exc.read()
@@ -141,12 +181,14 @@ def probe_list(supplier, timeout=15):
         url += "?limit=1000"
     started = time.monotonic()
     try:
-        resp = urllib.request.urlopen(urllib.request.Request(url, headers=headers),
-                                      timeout=timeout)
+        resp = _open(urllib.request.Request(url, headers=headers), timeout)
         body = resp.read(2 * 1024 * 1024)
         status = resp.status
         resp.close()
     except urllib.error.HTTPError as exc:
+        if 300 <= exc.code < 400:
+            exc.close()
+            return 0, int((time.monotonic() - started) * 1000), [], MOVED.format(exc.code)
         try:
             said = exc.read(300).decode("utf-8", "replace")
         except Exception:
@@ -184,9 +226,9 @@ def ollama_show(supplier, model, timeout=5):
     if supplier.get("credential"):
         headers["Authorization"] = "Bearer " + supplier["credential"]
     try:
-        resp = urllib.request.urlopen(urllib.request.Request(
+        resp = _open(urllib.request.Request(
             base + "/api/show", data=json.dumps({"model": model}).encode("utf-8"),
-            headers=headers, method="POST"), timeout=timeout)
+            headers=headers, method="POST"), timeout)
         doc = _safe_json(resp.read(4 * 1024 * 1024))
         resp.close()
     except Exception:

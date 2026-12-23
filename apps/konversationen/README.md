@@ -33,6 +33,11 @@ lässt jede angemeldete Person durch, `Handler.enter` fragt je Anfrage mit `op: 
 den Vorgängen darf (`read`, `work`, `triage`, `close`); ohne Antwort von Vorgänge kommt nur die
 Administration herein (503). Eine fremde Konversation sieht aus wie eine unbekannte (404).
 
+Seit 0.6.2 (CS 1299) ordnet die Vorgangsnummer im Betreff eine Mail nur dann zu, wenn die Adresse
+in dieser Konversation schon schrieb; die Nummern sind fortlaufend und kein Ausweis. Sonst entsteht
+ein eigener Vorgang mit Hinweis. Wer im Mailfaden antwortet, wird wie bisher erkannt, auch von
+einer anderen Adresse. Eine gefälschte Absenderadresse erkennt die App nicht, das ist Sache des Mailservers.
+
 Seit 0.6.1 (CS 1293) zerlegt `mail.read` jede Mail in einem eigenen Prozess mit Zeitgrenze
 (10 s); was daran scheitert, bleibt im Postfach liegen und steht auf der Seite „Postfach“. Netz-
 und Plattenfehler dagegen gelten dem Durchgang und werden wiederholt.

@@ -69,10 +69,22 @@ def inline(text, doc_path=None, link_for=lambda p: "#", image_for=None):
     def keep(m):
         return stash(f"<code>{m.group(1)}</code>")
 
+
+    def plain(t):                              # in Attributen steht Code als Text, nie als Element (CS 1299)
+        def back(m):
+            c = codes[int(m.group(1))]
+            return "`" + c[6:-7] + "`" if c.startswith("<code>") else ""
+        return re.sub(r"\x00(\d+)\x00", back, t)
+
+    def link(m):                               # das öffnende Tag beiseite: Fett und Kursiv greifen nie in die Adresse
+        h = _link(m.group(1), plain(m.group(2)), doc_path, link_for)
+        i = h.index(">") + 1 if h.startswith("<a ") else 0
+        return (stash(h[:i]) if i else "") + h[i:]
+
     s = INLINE_CODE.sub(keep, html.escape(text.replace("\x00", ""), quote=False))
-    s = IMAGE.sub(lambda m: stash(_image(re.sub(r"\x00\d+\x00", "", m.group(1)), m.group(2),
+    s = IMAGE.sub(lambda m: stash(_image(re.sub(r"\x00\d+\x00", "", m.group(1)), plain(m.group(2)),
                                          doc_path, image_for)), s)
-    s = LINK.sub(lambda m: _link(m.group(1), m.group(2), doc_path, link_for), s)
+    s = LINK.sub(link, s)
     s = BOLD.sub(r"<strong>\1</strong>", s)
     s = ITALIC.sub(r"<em>\1</em>", s)
     return re.sub(r"\x00(\d+)\x00", lambda m: codes[int(m.group(1))], s)
