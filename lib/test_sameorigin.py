@@ -45,7 +45,7 @@ def probe(app):
     data = tempfile.mkdtemp(prefix=f"sameorigin-{app}-")
     env = {**os.environ, "PYTHONUTF8": "1", "DATA_DIR": data}
     for k in ("CHAT_DATA_DIR", "STORE_EDITOR_DATA", "WEBBAU_DATA", "WEBBAU_DATA_DIR", "WEGWEISER_DATA_DIR",
-              "AIGW_DATA_DIR", "FLEETVIEW_DATA"):
+              "AIGW_DATA_DIR", "FLEETVIEW_DATA", "MCPGW_DATA_DIR"):
         env[k] = data
     p = subprocess.Popen([sys.executable, "-c", RUNNER], cwd=os.path.join(ROOT, "apps", app), env=env,
                          stdout=subprocess.PIPE, stderr=subprocess.DEVNULL, text=True)
@@ -68,6 +68,10 @@ def probe(app):
         if app == "ai-gateway":
             out.append(("/v1 bedient fremde Seiten mit eigenem Schlüssel",
                         not post(port, "/v1/chat/completions", SIBLING) and post(port, "/v1x", SIBLING)))
+        if app == "mcp-gateway":
+            out.append(("/mcp bedient Clients im Browser", not post(port, "/mcp/x", SIBLING)))
+            out.append(("Verwaltung und eigene Zugänge nicht", post(port, "/issue", SIBLING)
+                        and post(port, "/me/credential", SIBLING)))
         return app, out
     finally:
         p.kill()

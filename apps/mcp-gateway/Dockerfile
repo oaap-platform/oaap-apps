@@ -33,6 +33,7 @@ COPY gwcore/ /srv/gwcore/
 COPY assistants/ /srv/assistants/
 # 0.40.0 (RFC-0118): der Rahmen der Seiten -- eine Kopie von oaap-apps/lib/appframe.
 COPY httpbody/ /srv/httpbody/
+COPY sameorigin/ /srv/sameorigin/
 COPY appframe/ /srv/appframe/
 
 USER 10001

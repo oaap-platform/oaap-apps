@@ -1723,6 +1723,22 @@ st, d = ax("GET", "/a-alle", roles="user,tenant_admin")
 check("gelöscht: auch für die Verwaltung weg (404)", st == 404, (st, d))
 st, d = ax("POST", "", adoc("a-alle", scope="tenant", system="Neu."), roles="user,tenant_admin")
 check("dieselbe Kennung neu anlegen: Revision 2 (die Geschichte bleibt)", st == 200 and d["rev"] == 2, (st, d))
+# CS 1285: Annas gelöschter privater Assistent. Mit seiner Kennung läse Bert ihren alten Text.
+ax("POST", "", adoc("a-weg", system="Nur für Anna."))
+ax("POST", "/a-weg/ratings", {"rev": 1, "scope": "answer", "round": 1, "stars": 1, "conversation": "c-weg",
+                              "text": {"question": "Annas Frage", "answer": "Antwort"}})
+st, d = ax("POST", "/a-weg/state", {"state": "deleted"})
+check("Anna löscht ihren privaten Assistenten", st == 200, (st, d))
+st, d = ax("POST", "", adoc("a-weg", system="Bert."), uid="u-bert")
+check("Bert bekommt seine Kennung nicht, mit einem Satz", st == 400 and "vergeben" in json.dumps(d, ensure_ascii=False), (st, d))
+st, d = ax("POST", "/_import", {"v": 1, "assistants": [adoc("a-weg", system="Bert.")]}, uid="u-bert")
+check("... auch nicht über eine Austauschdatei", st == 400 and "vergeben" in json.dumps(d, ensure_ascii=False), (st, d))
+check("... und liest weder Text noch Bewertungen", ax("GET", "/a-weg?rev=1", uid="u-bert")[0] == 404
+      and ax("GET", "/a-weg/ratings", uid="u-bert")[0] == 404)
+st, d = ax("POST", "", adoc("a-weg", system="Wieder da."))
+check("Anna selbst legt ihn neu an: Revision 2", st == 200 and d["rev"] == 2, (st, d))
+ax("POST", "/a-weg/ratings", {"rev": 1, "scope": "answer", "round": 1, "stars": None, "conversation": "c-weg"})
+ax("POST", "/a-weg/state", {"state": "deleted"})
 
 _grants = app.AUTHZ.grants
 app.AUTHZ.grants = lambda uid: {
@@ -3435,6 +3451,37 @@ check("L4: der Reiter Anmeldung sagt, dass tenant_admin einrichten darf", "tenan
 app.ISSUER = old_iss
 sechs.shutdown()
 
+# 0.57.3 (CS 1285): ein Server lehnt `initialize` mit einem Text statt eines Fehlerobjekts ab.
+# Vorher ein AttributeError, und der Hintergrundlauf stand bis zum Neustart.
+ODD = {"body": b"{}"}
+
+
+class Odd(BaseHTTPRequestHandler):
+    def log_message(self, *a):
+        pass
+
+    def do_POST(self):
+        self.rfile.read(int(self.headers.get("Content-Length") or 0))
+        self.send_response(400)
+        self.send_header("Content-Type", "application/json")
+        self.send_header("Content-Length", str(len(ODD["body"])))
+        self.end_headers()
+        self.wfile.write(ODD["body"])
+
+
+odd = ThreadingHTTPServer(("0.0.0.0", 0), Odd)
+threading.Thread(target=odd.serve_forever, daemon=True).start()
+for raw in (b'{"error": "nein"}', b'{"error": ["nein"]}', b'{"error": {"data": "x"}}', b'[1]', b'nein'):
+    ODD["body"] = raw
+    try:
+        app.upstream.list_catalog({"auth_kind": "none"}, f"http://{IP}:{odd.server_address[1]}/mcp", timeout=5)
+        said = "gelesen"
+    except app.upstream.UpstreamError as exc:
+        said = str(exc)
+    except Exception as exc:  # noqa: BLE001
+        said = type(exc).__name__
+    check(f"eine seltsame Absage ({raw.decode()[:24]}) wird ein Satz, kein Abbruch", "HTTP 400" in said, said)
+odd.shutdown()
 
 gw.shutdown()
 paper.shutdown()

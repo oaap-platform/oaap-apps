@@ -264,8 +264,8 @@
       "id": "mcp-gateway",
       "name": "MCP-Gateway",
       "type": "native",
-      "version": "0.57.1",
-      "released": "2026-12-22",
+      "version": "0.57.3",
+      "released": "2026-12-23",
       "package": {
         "git": "https://github.com/oaap-platform/oaap-apps",
         "path": "apps/mcp-gateway"

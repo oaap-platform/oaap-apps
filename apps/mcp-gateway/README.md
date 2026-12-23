@@ -1,5 +1,14 @@
 # MCP-Gateway
 
+**0.57.3:** Ein MCP-Server, der `initialize` mit einem Text statt eines Fehlerobjekts ablehnt,
+hielt den Hintergrundlauf an (Kataloge, alte Sitzungen) bis zum Neustart. Jetzt steht er als
+„nicht gelesen“ da, und der Lauf geht weiter (CS 1285).
+
+**0.57.2:** Die Verwaltung und „Meine Zugänge“ nehmen Formulare nur noch von der eigenen Seite an
+(`lib/sameorigin`); `/mcp` bleibt für Clients im Browser offen, dort zählt die Anmeldung der
+Plattform nicht. Die Kennung eines gelöschten Assistenten kann nur wieder verwenden, wer ihn
+pflegen durfte, sonst läse der Neue alte Revisionen und Bewertungen (CS 1285).
+
 **0.55.1:** `server set <name>` ändert bei einem bestehenden Server nur die genannten Felder
 (etwa nur `--light green`); Adresse, Anmeldeart, persönlicher Zugang und „fremder Inhalt“ bleiben.
 Anlegen braucht weiter `--address`. `--light` versteht auch grün, gelb, rot (V26). Macht ein neuer

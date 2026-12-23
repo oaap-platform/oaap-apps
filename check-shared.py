@@ -49,7 +49,7 @@ SHARED = {
     # Eine fremde Seite schickt hier kein Formular ab (CS 1275). help, konversationen,
     # marketplace, odata-mcp, package-catalog, rollen-rechte, spezialisten und vorgaenge
     # prüfen das an ihren Wegen selbst. lib/test_sameorigin.py prüft jede App hier.
-    "sameorigin": ["ai-gateway", "bestand", "chat", "fleetview", "mitarbeiterverwaltung",
+    "sameorigin": ["ai-gateway", "bestand", "chat", "fleetview", "mcp-gateway", "mitarbeiterverwaltung",
                    "ollama-models", "partnerverwaltung", "projekt", "raci", "recherche",
                    "sortiment", "store-editor", "vpn-client", "webbau", "wegweiser"],
     # RFC-0118 P7: die MCP-Tür der Apps, die keine eigene haben.

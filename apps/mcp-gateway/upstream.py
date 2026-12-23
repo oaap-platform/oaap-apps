@@ -298,7 +298,9 @@ def _supported_versions(resp, conn, deadline):
         doc = _json(_read_limited(resp, conn, deadline, 64 * 1024))
     except UpstreamError:
         return None
-    data = ((doc or {}).get("error") or {}).get("data") if isinstance(doc, dict) else None
+    # Eine Antwort des Servers: `error` kann auch ein Text oder eine Liste sein (0.57.3).
+    error = doc.get("error") if isinstance(doc, dict) else None
+    data = error.get("data") if isinstance(error, dict) else None
     found = data.get("supported") if isinstance(data, dict) else None
     if isinstance(found, list) and all(isinstance(v, str) for v in found):
         return [v[:20] for v in found[:10]]

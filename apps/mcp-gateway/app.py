@@ -50,6 +50,7 @@ from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from urllib.parse import parse_qsl, quote, unquote_plus
 
 from httpbody import BodyGuard
+from sameorigin import OriginGuard
 import appframe as af
 import argcheck
 import assistants as arules
@@ -68,7 +69,7 @@ from gwcore import report as greport
 from gwcore.vault import Vault, VaultError
 from authz_client import Authz
 
-VERSION = "0.57.1"
+VERSION = "0.57.3"
 PORT = 8000
 
 DATA_DIR = os.environ.get("MCPGW_DATA_DIR", "/data")
@@ -1056,7 +1057,10 @@ def housekeeping():
         if CATALOG_MINUTES and now >= next_read:
             next_read = now + CATALOG_MINUTES * 60
             for srow in books.servers(DB):
-                ok, text = read_catalog(srow["name"])
+                try:
+                    text = read_catalog(srow["name"])[1]
+                except Exception as exc:        # noqa: BLE001 -- ein Server hält den Lauf nicht an
+                    text = f"Katalog von „{srow['name']}“ nicht gelesen: {type(exc).__name__}"
                 sys.stdout.write(f"Katalog: {text}\n")
                 sys.stdout.flush()
 
@@ -3335,7 +3339,10 @@ class Refusal(Exception):
         self.kind, self.name, self.reason, self.code, self.text = kind, name, reason, code, text
 
 
-class Handler(BodyGuard, BaseHTTPRequestHandler):
+class Handler(OriginGuard, BodyGuard, BaseHTTPRequestHandler):
+    # /mcp fragt nie die Anmeldung im Browser, nur Schlüssel, Token oder die Zusicherung der
+    # Plattform; ein Client im Browser braucht dort die 401 mit dem Weg zur Anmeldung.
+    open_paths = ("/mcp",)
     protocol_version = "HTTP/1.1"
     server_version = "oaap-mcp-gateway/" + VERSION
     asked = ""          # die Ampel des Gesprächs dieser Anfrage (RFC-0101), sonst ''
@@ -3768,8 +3775,12 @@ class Handler(BodyGuard, BaseHTTPRequestHandler):
             return errs
         errs = self.assistant_view_problem(a)
         old = books.assistant_row(DB, a["id"])
-        if old and old["state"] != "deleted" and not arules.can_manage(old["doc"], who):
-            errs.append(f"Den Assistenten {a['id']} darfst du nicht ändern.")
+        if old and not arules.can_manage(old["doc"], who):
+            # Auch ein gelöschter behält seine Kennung: Revisionen und Bewertungen hängen an ihr,
+            # und wer sie übernähme, läse die der früheren Person (CS 1285).
+            errs.append(f"Die Kennung {a['id']} ist vergeben, bitte eine andere wählen."
+                        if old["state"] == "deleted" else
+                        f"Den Assistenten {a['id']} darfst du nicht ändern.")
         elif not arules.can_manage(self.assistant_owned(a, who), who):
             errs.append("So darfst du keinen Assistenten anlegen: "
                         + {"tenant": "für den ganzen Mandanten nur als tenant_admin.",
