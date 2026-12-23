@@ -1019,6 +1019,39 @@ check("... danach ist das Etikett wieder frei", s == 201, b[:200])
 s, h, b = call("GET", f"/manage/links/{R9['id']}", ADMIN)
 check("Link-Seite zeigt Etikett und Seite davor/danach", s == 200 and b"sponsor:9" in b and b"verein.example/sponsoren" in b, s)
 
+# Die PIN-Sperre hält auch gegen gleichzeitige Versuche (CS 1293)
+def burst(key, pins):
+    out, gate = {}, threading.Barrier(len(pins))
+
+    def one(pin):
+        gate.wait()
+        # Linux weist bei vielen Verbindungen zugleich einige ab, bevor die App sie sieht
+        for _ in range(100):
+            try:
+                out[pin] = call("POST", f"/r/{key}", form={"pin": pin, "action": "go"})[0]
+                return
+            except (ConnectionError, urllib.error.URLError):
+                _t.sleep(0.02)
+    ts = [threading.Thread(target=one, args=(p,)) for p in pins]
+    [t.start() for t in ts]
+    [t.join() for t in ts]
+    return out
+
+
+s, h, b = call("POST", "/api/v1/links", USER, {"area": "r", "target_url": "https://example.org/geheim", "pin": "9999"})
+P1 = j(b)["link"]
+got = burst(P1["key"], [f"{i:04d}" for i in range(40)])
+check("40 PINs zugleich: vier geprüft, dann gesperrt", sorted(got.values()) == [403] * 4 + [429] * 36, got)
+row = app.DB.one("SELECT lock_count, locked_until FROM links WHERE id=?", (P1["id"],))
+check("... genau eine Sperre", row["lock_count"] == 1 and row["locked_until"], dict(row))
+s, h, b = call("PATCH", f"/api/v1/links/{P1['id']}", USER, {"pin": "8888"})
+for _ in range(4):
+    call("POST", f"/r/{P1['key']}", form={"pin": "0000", "action": "go"})
+s, h, b = call("POST", f"/r/{P1['key']}", form={"pin": "8888", "action": "go"})
+check("richtige PIN im fünften Versuch: offen, keine Sperre bleibt", s == 302, s)
+row = app.DB.one("SELECT pin_failures, lock_count, locked_until FROM links WHERE id=?", (P1["id"],))
+check("... Zähler auf null", tuple(row) == (0, 0, None), tuple(row))
+
 server.shutdown()
 shutil.rmtree(TMP, ignore_errors=True)
 print(f"\n{ok} bestanden, {fail} fehlgeschlagen")

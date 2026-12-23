@@ -32,6 +32,10 @@ sofort. Die Person muss die App Vorgänge vorher einmal geöffnet haben.
    „Archiv“ (einstellbar: als gelesen markieren oder liegen lassen). Gelöscht wird
    dort nur, wenn das eingeschaltet ist, und erst nach einer Sicherung (siehe unten).
 
+Lässt sich eine Mail nicht lesen, weil sie beschädigt oder absichtlich überladen ist, bleibt sie
+im Posteingang des Mailservers liegen, und die App macht mit der nächsten weiter. Die
+Administration sieht solche Mails auf der Seite **Postfach** unter „Nicht verarbeitete Mails“.
+
 ## Einsortieren
 
 Jede neue Mail bekommt eine **Kategorie**, etwa Bestellung, Reklamation oder

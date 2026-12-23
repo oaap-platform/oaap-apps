@@ -46,7 +46,7 @@ import qr
 import store
 import ui
 
-VERSION = "0.10.2"
+VERSION = "0.10.3"
 PORT = 8000
 
 DATA_DIR = os.environ.get("WEGWEISER_DATA_DIR", "/data")

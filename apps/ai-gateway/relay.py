@@ -16,6 +16,7 @@ Zwei Eigenschaften, die hier in der Bauform stecken:
   Gesprächs, kein Protokollieren, keine Auswertung (Spec §6).
 """
 import json
+import time
 import urllib.error
 import urllib.request
 
@@ -128,7 +129,6 @@ def probe_list(supplier, timeout=15):
     ist `error` der Anfang ihres Rumpfs (höchstens 300 Zeichen): Die Plattform
     sagt dort, ob ein Tunnel fehlt oder ein Angebot (oaap.net.connector).
     """
-    import time
     url = upstream_url(supplier["url"], "/v1/models")
     headers = {"Accept": "application/json"}
     if supplier.get("credential"):
@@ -203,7 +203,7 @@ def call_json(supplier, path, payload, timeout=READ_TIMEOUT):
     return up, counts
 
 
-def open_stream(supplier, path, payload, timeout=READ_TIMEOUT):
+def open_stream(supplier, path, payload, timeout=READ_TIMEOUT, must_count=False):
     """Strom-Fall, mit einem Rückfall für Quellen ohne `stream_options`.
 
     Nach Token-Zahlen im Strom muss ausdrücklich gefragt werden
@@ -211,18 +211,37 @@ def open_stream(supplier, path, payload, timeout=READ_TIMEOUT):
     Quelle kennt das Feld; manche antworten darauf mit 400. Dann wird
     **einmal ohne** wiederholt — und die Messzeile sagt später ehrlich,
     dass es keine Zahlen gab, statt welche zu schätzen (Spec §5).
+
+    Gefragt wird immer, auch wenn der Aufrufer `include_usage` abgeschaltet
+    hat: sonst wählte er selbst, ob sein Budget zählt (CS 1293).
+    `must_count` (ein Schlüssel mit Budget): kein Rückfall ohne Zahlen.
     """
+    given = payload.get("stream_options")
     asked = dict(payload)
-    if "stream_options" not in asked:
-        asked["stream_options"] = {"include_usage": True}
+    asked["stream_options"] = {**(given if isinstance(given, dict) else {}), "include_usage": True}
     up = call(supplier, path, asked, timeout=timeout, stream=True)
-    if up.status == 400 and "stream_options" not in payload:
+    if up.status == 400:
+        if must_count:
+            if b"stream_options" in up.body or b"include_usage" in up.body:
+                return Upstream(0, error=NO_COUNTS), False
+            return up, True
         up.close()
-        return call(supplier, path, payload, timeout=timeout, stream=True), False
+        plain = {k: v for k, v in payload.items() if k != "stream_options"}
+        return call(supplier, path, plain, timeout=timeout, stream=True), False
     return up, True
 
 
-def pump(up, write, on_usage=None):
+NO_COUNTS = "nennt keinen Verbrauch, dieser Schlüssel hat ein Budget"
+DRAIN_SECONDS = 900.0
+
+
+def usage_unwanted(payload):
+    """Hat der Aufrufer die Zahlen im Strom ausdrücklich abbestellt?"""
+    given = payload.get("stream_options", {})
+    return not isinstance(given, dict) or given.get("include_usage", True) is not True
+
+
+def pump(up, write, on_usage=None, drain=False, hide_usage=False):
     """Schreibt einen SSE-Strom durch und liest dabei nur `usage` mit.
 
     Zeilenweise, weil SSE zeilenweise ist. Der Inhalt wird
@@ -232,9 +251,17 @@ def pump(up, write, on_usage=None):
     `on_usage(ein, aus, dokument)` (RFC-0155): darf für das Stück mit den
     Token-Zahlen ein geändertes Dokument zurückgeben -- `usage.oaap_points`.
     Nur dieses Stück; jedes andere geht Byte für Byte durch.
+
+    `drain` (Schlüssel mit Budget): Geht der Client vorzeitig, wird die Quelle
+    trotzdem zu Ende gelesen, höchstens DRAIN_SECONDS -- die Zahlen stehen erst
+    im letzten Stück. Ohne Budget endet der Strom wie bisher sofort und gibt die
+    Quelle frei. `hide_usage`: das reine Zahlenstück nicht weiterreichen.
     """
     in_tokens = out_tokens = None
+    until = None                       # gesetzt, sobald der Client weg ist
     while True:
+        if until is not None and time.monotonic() > until:
+            raise TimeoutError("nach dem Client nicht zu Ende gekommen")
         line = up.resp.readline()
         if not line:
             break
@@ -250,7 +277,15 @@ def pump(up, write, on_usage=None):
                         end = b"\r\n" if line.endswith(b"\r\n") else b"\n"
                         line = (b"data: " + json.dumps(changed, ensure_ascii=False).encode("utf-8")
                                 + end)
-        write(line)
+                    if hide_usage and doc.get("choices") == []:
+                        continue
+        if until is None:
+            try:
+                write(line)
+            except Exception:
+                if not drain:
+                    raise
+                until = time.monotonic() + DRAIN_SECONDS
     return in_tokens, out_tokens
 
 

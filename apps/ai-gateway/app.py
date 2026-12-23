@@ -70,7 +70,7 @@ import ollamaprobe
 import parallel
 import points
 
-VERSION = "0.20.3"
+VERSION = "0.20.4"
 PORT = 8000
 
 DATA_DIR = os.environ.get("AIGW_DATA_DIR", "/data")
@@ -91,6 +91,11 @@ except ValueError:
 DB = store.connect(DB_PATH)
 LIMITER = store.RateLimiter()
 GATE = parallel.ParallelGate()
+# Ein Schlüssel mit Budget (CS 1293): so viele Anfragen dürfen immer zugleich laufen,
+# mehr nur, solange für jede mindestens so viele Token übrig sind.
+BUDGET_PARALLEL, BUDGET_ROOM = 4, 32_000
+# So lange meidet er ein Ziel, das eine Antwort ohne Token-Zahlen gab
+NO_COUNTS_SECONDS = 3600
 OLLAMA_SEGMENT = re.compile(r"(/ollama/)[^/\s?]+")
 PROBE = ollamaprobe.Probe()
 try:
@@ -3623,18 +3628,15 @@ class Handler(OriginGuard, BodyGuard, BaseHTTPRequestHandler):
                                 "rate_limit", [("Retry-After", str(wait))])
             return
 
-        if row["budget_tokens"]:
-            used = store.spent(DB, row["id"])
-            if used >= row["budget_tokens"]:
-                # Kein Retry-After: Warten hilft hier nicht, nur ein
-                # neues Budget. Eine Zeitangabe wäre eine Unwahrheit.
-                self.refuse_counted(
-                    row, alias_name, "", "", 0, "budget", len(raw),
-                    429, f"Budget erschöpft ({used} von {row['budget_tokens']} Token). "
-                         "Der Betreiber kann es erhöhen.", "budget_exhausted")
-                return
-
+        if self.budget_refused(row, alias_name, raw):
+            return
         limit = row["parallel_max"] or 0
+        if row["budget_tokens"]:
+            # Laufende Anfragen stehen noch in keiner Summe: je weniger übrig ist,
+            # desto weniger dürfen zugleich laufen (CS 1293).
+            left = row["budget_tokens"] - store.spent(DB, row["id"])
+            room = max(BUDGET_PARALLEL, left // max(BUDGET_ROOM, store.largest_call(DB, row["id"])))
+            limit = min(limit or room, room)
         if not GATE.acquire(row["id"], limit, PARALLEL_WAIT):
             # Retry-After 1: Ein Platz wird frei, sobald eine laufende Antwort
             # endet — das ist meist Sekunden, nicht Minuten.
@@ -3644,9 +3646,26 @@ class Handler(OriginGuard, BodyGuard, BaseHTTPRequestHandler):
                 "too_many_parallel", [("Retry-After", "1")])
             return
         try:
-            self.dispatch(row, alias_name, payload, raw, path)
+            # Noch einmal: beim Warten können andere das Budget verbraucht haben
+            if not self.budget_refused(row, alias_name, raw):
+                self.dispatch(row, alias_name, payload, raw, path)
         finally:
             GATE.release(row["id"])
+
+    def budget_refused(self, row, alias_name, raw):
+        """True, wenn das Budget erschöpft ist -- dann ist die Antwort schon geschrieben."""
+        if not row["budget_tokens"]:
+            return False
+        used = store.spent(DB, row["id"])
+        if used < row["budget_tokens"]:
+            return False
+        # Kein Retry-After: Warten hilft hier nicht, nur ein
+        # neues Budget. Eine Zeitangabe wäre eine Unwahrheit.
+        self.refuse_counted(
+            row, alias_name, "", "", 0, "budget", len(raw),
+            429, f"Budget erschöpft ({used} von {row['budget_tokens']} Token). "
+                 "Der Betreiber kann es erhöhen.", "budget_exhausted")
+        return True
 
     def dispatch(self, row, alias_name, payload, raw, path):
         # Seit Stufe 2 kann ein Modellname zwischen Prüfung und Gebrauch
@@ -3679,7 +3698,23 @@ class Handler(OriginGuard, BodyGuard, BaseHTTPRequestHandler):
             return
 
         stream = bool(payload.get("stream"))
+        if "stream" in payload:
+            payload["stream"] = stream      # die Quelle versteht dasselbe wie wir
         last_error = ""
+        if row["budget_tokens"]:
+            # Ohne Zahlen wäre das Budget keine Grenze, und geschätzt wird nicht (Spec §2, §5)
+            since = store.stamp(time.time() - NO_COUNTS_SECONDS)
+            counting = [t for t in targets if not store.answered_without_counts(
+                DB, row["id"], t["supplier"]["name"], t["model"], since)]
+            if not counting:
+                self.refuse_counted(
+                    row, alias_name, targets[0]["supplier"]["name"], targets[0]["model"], 0,
+                    "supplier_without_counts", len(raw), 503,
+                    f"Die Bezugsquelle für „{alias_name}“ nennt keinen Verbrauch. Ein Schlüssel mit "
+                    "Budget darf sie deshalb nicht nutzen. Der Betreiber kann eine andere Quelle "
+                    "eintragen oder einen Schlüssel ohne Budget ausstellen.", "supplier_without_counts")
+                return
+            targets = counting
         for index, target in enumerate(targets):
             src, model = target["supplier"], target["model"]
             body = dict(payload)
@@ -3751,8 +3786,10 @@ class Handler(OriginGuard, BodyGuard, BaseHTTPRequestHandler):
 
     def relay_stream(self, row, alias_name, src, model, path, body, started, up_bytes):
         rate, factor = points.rate_of(src), points.factor_now(src)
-        up, asked_usage = relay.open_stream(src, path, body, timeout=TIMEOUT)
-        SEEN.note(src["name"], assets.reached(up.status))
+        up, asked_usage = relay.open_stream(src, path, body, timeout=TIMEOUT,
+                                             must_count=bool(row["budget_tokens"]))
+        if up.error != relay.NO_COUNTS:
+            SEEN.note(src["name"], assets.reached(up.status))
         if up.status == 0 or up.status >= 500:
             up.close()
             return up.error or f"HTTP {up.status}"
@@ -3774,13 +3811,19 @@ class Handler(OriginGuard, BodyGuard, BaseHTTPRequestHandler):
         self.send_header("Cache-Control", "no-cache")
         self.send_header("Transfer-Encoding", "chunked")
         self.send_rate(rate, factor)
-        self.end_headers()
+        gone = False
+        try:
+            self.end_headers()
+        except OSError:
+            gone = True                # der Client ist schon weg; gezählt wird trotzdem
 
         # Gezählt wird der Nutzinhalt, nicht die Chunk-Rahmung — dieselbe
         # Größe, die der Verbraucher ohne Strom als Rumpf bekommen hätte.
         sent = [0]
 
         def write(chunk):
+            if gone:
+                raise BrokenPipeError
             self.wfile.write(b"%x\r\n" % len(chunk) + chunk + b"\r\n")
             self.wfile.flush()
             sent[0] += len(chunk)
@@ -3792,7 +3835,9 @@ class Handler(OriginGuard, BodyGuard, BaseHTTPRequestHandler):
             # Das letzte Stück mit `usage` bekommt die Punkte dieses Aufrufs.
             return points.annotate(doc, points.compute(i, o, rate, factor))
         try:
-            in_tokens, out_tokens = relay.pump(up, write, on_usage=with_points)
+            in_tokens, out_tokens = relay.pump(
+                up, write, on_usage=with_points, drain=bool(row["budget_tokens"]),
+                hide_usage=relay.usage_unwanted(body))
         except Exception as exc:
             outcome = f"stream_broken:{type(exc).__name__}"
         finally:

@@ -377,6 +377,19 @@ Dazu je Schlüssel: Etikett, Aliass-Beschränkung, **Token-Budget**,
 Budget und Rate sind harte Grenzen — sie schützen vor einer davonlaufenden
 Rechnung, was eine Rechnung hinterher nicht tut.
 
+**Mit Budget gilt seit 0.20.4 (CS 1293):**
+
+- Nach den Token-Zahlen im Strom wird immer gefragt, auch wenn der Aufrufer
+  `stream_options.include_usage` abschaltet. Dann bekommt er sie nur nicht zu sehen.
+- Trennt der Aufrufer vorzeitig, liest das Gateway die Quelle zu Ende und zählt.
+  Ohne Budget endet der Strom wie bisher sofort.
+- Eine Quelle, die keinen Verbrauch nennt, ist für diesen Schlüssel gesperrt:
+  `503` mit Code `supplier_without_counts`, nach einer Stunde wird sie einmal
+  neu versucht. Geschätzt wird nie. Kennt sie nur `stream_options` nicht, `502`.
+- Gleichzeitig laufen höchstens so viele Anfragen, wie das Restbudget trägt
+  (32.000 Token oder die größte bisherige Anfrage je Platz), mindestens vier.
+  Um diese laufenden Anfragen kann ein Budget überzogen werden, um mehr nicht.
+
 ### Gleichzeitige Anfragen je Schlüssel (seit 0.16.0)
 
 Die Rate begrenzt die Menge, nicht die Gleichzeitigkeit: Zwanzig

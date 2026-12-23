@@ -25,6 +25,7 @@ was nur dieses Gateway hat: seine Tabellen, Modellnamen, Ampel, Token.
 """
 import re
 import secrets
+import time
 
 from gwcore import context, ledger
 from gwcore.context import (CONTEXT_FIELDS, LABEL_NAME, MAX_LABELS, MAX_TEXT,  # noqa: F401
@@ -351,6 +352,29 @@ def spent(db, key_id):
         "SELECT COALESCE(SUM(COALESCE(in_tokens,0)+COALESCE(out_tokens,0)),0) AS t "
         "FROM usage WHERE key_id=?", (key_id,)).fetchone()
     return int(row["t"])
+
+
+def stamp(at):
+    """Ein Zeitpunkt (Sekunden) in der gespeicherten Form, wie `now()`."""
+    return time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime(at))
+
+
+def largest_call(db, key_id):
+    """Die größte bisher gemessene Anfrage dieses Schlüssels in Token."""
+    row = db.execute(
+        "SELECT COALESCE(MAX(COALESCE(in_tokens,0)+COALESCE(out_tokens,0)),0) AS t "
+        "FROM usage WHERE key_id=?", (key_id,)).fetchone()
+    return int(row["t"])
+
+
+def answered_without_counts(db, key_id, supplier, model, since):
+    """Nannte die letzte Antwort dieses Ziels an diesen Schlüssel keine Token-Zahlen,
+    und kam sie nach `since` (UTC, gespeicherte Form)?"""
+    row = db.execute(
+        "SELECT in_tokens, out_tokens, time FROM usage WHERE key_id=? AND supplier=? AND model=? "
+        "AND outcome LIKE 'ok%' ORDER BY id DESC LIMIT 1", (key_id, supplier, model)).fetchone()
+    return (row is not None and row["in_tokens"] is None and row["out_tokens"] is None
+            and row["time"] >= since)
 
 
 def totals(db):

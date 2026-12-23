@@ -110,7 +110,7 @@ ok("zugewiesen: keine Zahlen über das ganze Postfach", call("zugew", "/auswertu
 s, h = call("leser", K["Drei"])
 ok("lesend: Text ja, kein Formular", s == 200 and "Geheimtext Drei" in h and "<form" not in h, h[-1500:])
 mid = next(m["id"] for m in st.messages(C["Eins"]["id"]) if m["auto"])
-ok("lesend: nichts zu ändern", all(call("leser", K["Eins"] + x, d)[0] == 403 for x, d in (
+ok("lesend: nichts zu ändern", all(call("leser", K["Eins"] + x, d)[0] == (404 if x == "/unsinn" else 403) for x, d in (
     ("/entwurf", {"do": "save", "text": "x"}), ("/sortieren", {"cat": "Newsletter"}), ("/rueckfrage", {"q": "1", "text": "x"}),
     ("/pruefen", {"m": mid, "do": "ok"}), ("/unsinn", {"x": "1"}))) and len(smtp.out) == n + 1)
 

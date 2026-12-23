@@ -21,6 +21,7 @@ import urllib.error
 import urllib.request
 
 CTX = ssl.create_default_context()
+BATCH_BYTES = 60_000_000      # so viel holt ein Durchgang höchstens in den Speicher
 
 
 class Imap:
@@ -87,12 +88,15 @@ class Conn:
         uids = [int(u) for u in (data[0].split() if data and data[0] else [])]
         # „n:*“ liefert immer auch die höchste UID, selbst wenn sie kleiner ist
         uids = sorted(u for u in uids if u > int(last_uid))[:limit]
-        out = []
+        out, size = [], 0
         for u in uids:
             typ, d = self.m.uid("FETCH", str(u), "(BODY.PEEK[])")
             raw = next((x[1] for x in d or [] if isinstance(x, tuple)), None)
             if raw is not None:
                 out.append((u, raw))
+                size += len(raw)
+                if size > BATCH_BYTES:      # der Rest kommt mit dem nächsten Durchgang
+                    break
         return validity, out
 
     def has_new(self, last_uid):

@@ -50,6 +50,8 @@ class Fake:
     calls = []
     fail_times = 0
     support_usage = True
+    chunk_delay = 0.0
+    silent = False
     delay = 0.0
     reject = None   # (Status, Rumpf): die Quelle lehnt ab (0.18.1)
 
@@ -113,14 +115,17 @@ class FakeHandler(BaseHTTPRequestHandler):
             lines = [b'data: {"choices":[{"delta":{"content":"Hal"}}]}\n\n',
                      b'data: {"choices":[{"delta":{"content":"lo"}}]}\n\n']
             if Fake.support_usage and body.get("stream_options"):
-                lines.append(b'data: {"usage":{"prompt_tokens":11,"completion_tokens":5}}\n\n')
+                lines.append(b'data: {"choices":[],"usage":{"prompt_tokens":11,"completion_tokens":5}}\n\n')
             lines.append(b"data: [DONE]\n\n")
             for line in lines:
+                time.sleep(Fake.chunk_delay)
                 self.wfile.write(b"%x\r\n" % len(line) + line + b"\r\n")
             self.wfile.write(b"0\r\n\r\n")
             return
         doc = {"id": "x", "choices": [{"message": {"role": "assistant", "content": "Hallo"}}],
                "usage": {"prompt_tokens": 11, "completion_tokens": 5}}
+        if Fake.silent:
+            del doc["usage"]
         payload = json.dumps(doc).encode()
         self.send_response(200)
         self.send_header("Content-Type", "application/json")
@@ -461,6 +466,113 @@ rows = store.recent(app.DB, limit=1)
 check("keine Zahlen geschätzt, sondern vermerkt",
       rows[0]["in_tokens"] is None and rows[0]["outcome"].startswith("ok_no"), dict(rows[0]))
 Fake.support_usage = True
+
+print("\n-- CS 1293: ein Budget lässt sich nicht umgehen")
+
+
+def rows_of(label):
+    kid = [r for r in store.keys(app.DB) if r["label"] == label][0]["id"]
+    return kid, store.spent(app.DB, kid)
+
+
+STREAM = {"model": "chat-default", "stream": True, "messages": []}
+for name, options in (("include_usage false", {"include_usage": False}), ("null", None), ("leer", {}),
+                      ("kein Objekt", "nein")):
+    label = "trick-" + name.split()[0]
+    k, _ = store.issue(app.DB, label, "test", ceiling="yellow", budget_tokens=20)
+    Fake.calls.clear()
+    got = [call("/v1/chat/completions", "POST", key=k, body={**STREAM, "stream_options": options}) for _ in range(3)]
+    check(f"stream_options {name}: trotzdem gezählt, dann 429",
+          [g[0] for g in got] == [200, 200, 429] and rows_of(label)[1] == 32 and len(Fake.calls) == 2,
+          ([g[0] for g in got], rows_of(label)))
+    check("... wer die Zahlen abbestellt, bekommt sie nicht",
+          (b'"usage"' in got[0][1]) == (name == "leer") and b"[DONE]" in got[0][1], got[0][1])
+
+key_ab, _ = store.issue(app.DB, "abbruch", "test", ceiling="yellow", budget_tokens=20)
+key_oh, _ = store.issue(app.DB, "abbruch-ohne", "test", ceiling="yellow")
+
+
+def hang_up(key, after):
+    """Anfrage stellen, nach `after` Bytes hart trennen."""
+    import socket
+    import struct
+    raw = json.dumps(STREAM).encode()
+    s = socket.create_connection(("127.0.0.1", int(BASE.rsplit(":", 1)[1])), timeout=10)
+    s.sendall(b"POST /v1/chat/completions HTTP/1.1\r\nHost: x\r\nAuthorization: Bearer " + key.encode()
+              + b"\r\nContent-Type: application/json\r\nContent-Length: %d\r\n\r\n" % len(raw) + raw)
+    if after:
+        s.recv(after)
+    else:
+        time.sleep(0.15)               # gelesen haben muss das Gateway die Anfrage
+    s.setsockopt(socket.SOL_SOCKET, socket.SO_LINGER, struct.pack("hh" if os.name == "nt" else "ii", 1, 0))
+    s.close()
+
+
+def settle(label, seconds=6):
+    kid = rows_of(label)[0]
+    end = time.monotonic() + seconds
+    time.sleep(0.2)
+    while app.GATE.running(kid) and time.monotonic() < end:
+        time.sleep(0.05)
+
+
+Fake.chunk_delay = 0.25
+for after in (100, 0):
+    before = rows_of("abbruch")[1]
+    hang_up(key_ab, after)
+    settle("abbruch")
+    check(f"Abbruch nach {after} Bytes: mit Budget wird zu Ende gezählt", rows_of("abbruch")[1] == before + 16,
+          (before, rows_of("abbruch")))
+hang_up(key_oh, 100)
+settle("abbruch-ohne")
+check("ohne Budget endet der Strom wie bisher sofort", rows_of("abbruch-ohne")[1] == 0, rows_of("abbruch-ohne"))
+Fake.chunk_delay = 0.0
+check("danach ist das Budget erschöpft", call("/v1/chat/completions", "POST", key=key_ab, body=STREAM)[0] == 429)
+
+key_v, _ = store.issue(app.DB, "viele", "test", ceiling="yellow", budget_tokens=10)
+Fake.delay, Fake.calls[:] = 0.3, []
+many = []
+threads = [threading.Thread(target=lambda: many.append(call(
+    "/v1/chat/completions", "POST", key=key_v, body={"model": "chat-default", "messages": []})[0])) for _ in range(30)]
+[t.start() for t in threads]
+[t.join() for t in threads]
+Fake.delay = 0.0
+check("30 zugleich bei fast leerem Budget: höchstens vier erreichen die Quelle",
+      len(Fake.calls) == 4 and many.count(200) == 4 and many.count(429) == 26, (len(Fake.calls), many))
+key_g, _ = store.issue(app.DB, "gross", "test", ceiling="yellow", budget_tokens=1_000_000)
+Fake.delay, many[:] = 0.3, []
+threads = [threading.Thread(target=lambda: many.append(call(
+    "/v1/chat/completions", "POST", key=key_g, body={"model": "chat-default", "messages": []})[0])) for _ in range(20)]
+[t.start() for t in threads]
+[t.join() for t in threads]
+Fake.delay = 0.0
+check("mit reichlich Budget laufen 20 zugleich", many == [200] * 20, many)
+
+print("\n-- CS 1293: eine Quelle ohne Zahlen und ein Budget vertragen sich nicht")
+Fake.support_usage = False
+Fake.calls.clear()
+key_z, _ = store.issue(app.DB, "ohne-zahlen", "test", ceiling="yellow", budget_tokens=1000)
+status, body, _ = call("/v1/chat/completions", "POST", key=key_z, body=STREAM)
+check("Quelle ohne stream_options: abgelehnt, kein zweiter Versuch ohne Zahlen",
+      status == 502 and "Verbrauch" in body.decode() and all("stream_options" in c["body"] for c in Fake.calls),
+      (status, body[:300], Fake.calls))
+Fake.support_usage = True
+Fake.silent = True
+first = call("/v1/chat/completions", "POST", key=key_z, body={"model": "nur-lokal", "messages": []})
+Fake.calls.clear()
+second = call("/v1/chat/completions", "POST", key=key_z, body={"model": "nur-lokal", "messages": []})
+check("nach einer Antwort ohne Zahlen: 503 mit Grund, die Quelle wird nicht gefragt",
+      first[0] == 200 and second[0] == 503 and not Fake.calls
+      and json.loads(second[1])["error"]["code"] == "supplier_without_counts", (first[0], second[:2]))
+check("ein Schlüssel ohne Budget darf weiter", call("/v1/chat/completions", "POST", key=key_oh,
+      body={"model": "nur-lokal", "messages": []})[0] == 200)
+Fake.silent = False
+app.NO_COUNTS_SECONDS = -5
+check("nach der Sperrzeit wird es wieder versucht",
+      call("/v1/chat/completions", "POST", key=key_z, body={"model": "nur-lokal", "messages": []})[0] == 200)
+app.NO_COUNTS_SECONDS = 3600
+check("... und nennt sie wieder Zahlen, bleibt es dabei",
+      call("/v1/chat/completions", "POST", key=key_z, body={"model": "nur-lokal", "messages": []})[0] == 200)
 
 print("\n-- §9 Verbrauchssicht: jeder sieht seinen eigenen")
 status, body, _ = call("/v1/usage", key=KEY)

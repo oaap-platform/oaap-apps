@@ -576,26 +576,33 @@ def clear_file(db, link_id):
 
 def check_pin(db, secret, link, pin):
     """Ergebnis: 'ok', 'wrong' oder 'locked'. Zählt je Link, nicht je Adresse."""
-    row = db.one("SELECT pin_hash, pin_failures, locked_until, lock_count FROM links WHERE id=?",
-                 (link["id"],))
-    if row is None or not row["pin_hash"]:
-        return "ok"
-    ts = now_iso()
-    if row["locked_until"] and row["locked_until"] > ts:
-        return "locked"
+    # Erst den Versuch belegen, dann prüfen (CS 1293). Andersherum lesen viele
+    # gleichzeitige Versuche denselben Zählerstand, und die Sperre greift nie:
+    # gemessen 150 PINs in einem Schub, keine Sperre. Der fünfte Versuch setzt sie
+    # deshalb gleich mit, und nur die richtige PIN nimmt sie wieder zurück.
+    with db.lock:
+        row = db.one("SELECT pin_hash, pin_failures, locked_until, lock_count FROM links WHERE id=?",
+                     (link["id"],))
+        if row is None or not row["pin_hash"]:
+            return "ok"
+        if row["locked_until"] and row["locked_until"] > now_iso():
+            return "locked"
+        count = int(row["lock_count"])
+        locks = int(row["pin_failures"]) + 1 >= PIN_FAILS_BEFORE_LOCK
+        if locks:
+            minutes = min(PIN_LOCK_MINUTES * 2 ** min(count, 20), 60 * 24 * 7)
+            db.x("UPDATE links SET pin_failures=0, lock_count=?, locked_until=? WHERE id=?",
+                 (count + 1, iso(now() + timedelta(minutes=minutes)), link["id"]))
+        else:
+            db.x("UPDATE links SET pin_failures=pin_failures+1 WHERE id=?", (link["id"],))
     if pin and hmac.compare_digest(row["pin_hash"], pin_hash(secret, link["id"], pin)):
-        db.x("UPDATE links SET pin_failures=0 WHERE id=?", (link["id"],))
+        if locks:
+            db.x("UPDATE links SET pin_failures=0, lock_count=?, locked_until=NULL WHERE id=?",
+                 (count, link["id"]))
+        else:
+            db.x("UPDATE links SET pin_failures=0 WHERE id=?", (link["id"],))
         return "ok"
-    failures = int(row["pin_failures"]) + 1
-    if failures >= PIN_FAILS_BEFORE_LOCK:
-        count = int(row["lock_count"]) + 1
-        minutes = PIN_LOCK_MINUTES * (2 ** (count - 1))
-        until = iso(now() + timedelta(minutes=min(minutes, 60 * 24 * 7)))
-        db.x("UPDATE links SET pin_failures=0, lock_count=?, locked_until=? WHERE id=?",
-             (count, until, link["id"]))
-        return "locked"
-    db.x("UPDATE links SET pin_failures=? WHERE id=?", (failures, link["id"]))
-    return "wrong"
+    return "locked" if locks else "wrong"
 
 
 # -------------------------------------------------------------- Verbrauch

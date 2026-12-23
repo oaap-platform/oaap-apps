@@ -63,7 +63,8 @@ beim Weiterleiten `utm_campaign` (Kurzname der Kampagne) und `utm_source`
 Auf `/` setzt das Gateway keine Identitäts-Kopfzeilen und bremst je
 Client-Adresse (RFC-0010). PIN-Sperre, Fristen und Zähler führt die App:
 fünf falsche PINs sperren den Link 15 Minuten, jede weitere Sperre
-verdoppelt sich. Gezählt wird je Link, nicht je Adresse.
+verdoppelt sich. Gezählt wird je Link, nicht je Adresse, und jeder Versuch
+vor der Prüfung: auch gleichzeitig kommen nicht mehr durch (seit 0.10.3).
 
 Reservierte Area-Slugs: `admin`, `api`, `auth`, `healthz`, `manage`,
 `platform`, `static`.

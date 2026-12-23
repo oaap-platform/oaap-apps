@@ -29,6 +29,7 @@ unter /data, Logs nach stdout, nur Standardbibliothek.
 """
 import html
 import os
+import re
 import sys
 import threading
 import time
@@ -47,7 +48,8 @@ import store as store_mod  # noqa: E402
 import watch  # noqa: E402
 import worker as worker_mod  # noqa: E402
 
-VERSION = "0.6.0"
+VERSION = "0.6.1"
+CONV_ACT = re.compile(r"/k/([0-9a-f]{12})/(entwurf|sortieren|rueckfrage|pruefen)")
 APP = "Konversationen"
 esc = html.escape
 BODY_LIMIT = 64 * 1024
@@ -394,6 +396,17 @@ class Handler(BaseHTTPRequestHandler):
                                "status; Test-Instanzen lässt die Knotensicherung meist aus.", error=True)
         return af.card("Auf dem Mailserver", warn + af.facts(facts))
 
+    def aside_note(self):
+        """Mails, an denen die App scheiterte. Sie liegen noch im Postfach."""
+        rows = json.loads(self.store.get_state("aside", "[]") or "[]")
+        if not rows:
+            return ""
+        trs = "".join(f"<tr><td>{fmt_time(r['at'])}</td><td>{esc(r['from'] or '—')}</td>"
+                      f"<td>{esc(r['subject'] or '—')}</td><td>{esc(r['why'])}</td></tr>" for r in reversed(rows))
+        return af.card("Nicht verarbeitete Mails", "<p>Diese Mails konnte die App nicht lesen. Sie liegen noch im "
+                       "Posteingang des Mailservers; bitte dort ansehen. Gezeigt werden die letzten 20.</p>"
+                       + af.table("<tr><th>Zeit</th><th>Absender</th><th>Betreff</th><th>Grund</th></tr>", trs))
+
     def mailbox_page(self, notice=""):
         cfg = self.worker.cfg
         s = self.store
@@ -439,7 +452,7 @@ class Handler(BaseHTTPRequestHandler):
         resume = ("<form method=post action='postfach'><button name=do value=resume>Automatisches Senden wieder "
                   "einschalten</button></form>" if s.get_state("auto_paused") and cfg.auto else "")
         body = af.pagehead("Postfach") + (af.msg(notice) if notice else "") + (
-            af.msg(f"Letzter Fehler: {err}", error=True) if err else "") + self.paused_note() + resume + af.card(
+            af.msg(f"Letzter Fehler: {err}", error=True) if err else "") + self.aside_note() + self.paused_note() + resume + af.card(
             "Einstellungen", facts + "<p class=muted>Ändern mit <code>oaap app config set</code> "
             "(KONV_ADDRESSES, KONV_QUEUE, KONV_ACK, KONV_AFTER, KONV_FROM_NAME, KONV_URL, KONV_ANSWER, KONV_REVIEW, KONV_PROMISE_DAYS).</p>"
             ) + self.server_card() + sort_card
@@ -593,7 +606,12 @@ class Handler(BaseHTTPRequestHandler):
         who = self.who()
         if not who:
             return self.send(401, "")
-        cid, _, act = p[3:].partition("/") if p.startswith("/k/") else ("", "", "")
+        # Einmal zerlegt, und unten gilt nur dieses Ergebnis: prüfte die eine Stelle
+        # „/k//<id>/entwurf“ und läse die andere sie doch, entfiele das Recht (CS 1293).
+        hit = CONV_ACT.fullmatch(p)
+        if p.startswith("/k/") and not hit:
+            return self.send(404, "")
+        cid, act = hit.groups() if hit else ("", "")
         conv = self.store.conversation(cid) if cid else None
         no = self.enter(who, ((conv or {}).get("number") or "") if cid else None)
         if no:
@@ -615,11 +633,10 @@ class Handler(BaseHTTPRequestHandler):
             self.store.set_state("auto_paused", "")
             print(f"Automatisches Senden wieder eingeschaltet von {who['name']}", flush=True)
             return self.mailbox_page(notice="Das automatische Senden ist wieder eingeschaltet.")
-        if p.startswith("/k/") and p.endswith("/pruefen"):
-            cid = p[3:-len("/pruefen")].strip("/")
+        if act == "pruefen":
             mid = (form.get("m") or [""])[0]
             good = (form.get("do") or [""])[0] == "ok"
-            if not self.store.conversation(cid) or not mid.isdigit() or not any(
+            if not mid.isdigit() or not any(
                     m["id"] == int(mid) for m in self.store.messages(cid)):
                 return self.page("Nicht gefunden", af.empty("Diese Mail gibt es nicht."), 404)
             try:
@@ -628,19 +645,13 @@ class Handler(BaseHTTPRequestHandler):
                 return self.conv_page(cid, {}, error=str(e))
             return self.conv_page(cid, {}, notice="Nachgeprüft: in Ordnung." if good else
                                   "Beanstandet. Das automatische Senden ist angehalten.")
-        if p.startswith("/k/") and p.endswith("/sortieren"):
-            cid = p[3:-len("/sortieren")].strip("/")
-            if not self.store.conversation(cid):
-                return self.page("Nicht gefunden", af.empty("Diese Konversation gibt es nicht."), 404)
+        if act == "sortieren":
             try:
                 cats = self.worker.resort(cid, form.get("cat") or [], who["name"])
             except ValueError as e:
                 return self.conv_page(cid, {}, error=str(e))
             return self.conv_page(cid, {}, notice="Einsortiert: " + ", ".join(cats) + ".")
-        if p.startswith("/k/") and p.endswith("/rueckfrage"):
-            cid = p[3:-len("/rueckfrage")].strip("/")
-            if not self.store.conversation(cid):
-                return self.page("Nicht gefunden", af.empty("Diese Konversation gibt es nicht."), 404)
+        if act == "rueckfrage":
             q = (form.get("q") or [""])[0]
             try:
                 self.worker.answer_question(cid, int(q) if q.isdigit() else 0,
@@ -648,10 +659,7 @@ class Handler(BaseHTTPRequestHandler):
             except ValueError as e:
                 return self.conv_page(cid, {}, error=str(e))
             return self.conv_page(cid, {}, notice="An den Bereich gegeben.")
-        if p.startswith("/k/") and p.endswith("/entwurf"):
-            cid = p[3:-len("/entwurf")].strip("/")
-            if not self.store.conversation(cid):
-                return self.page("Nicht gefunden", af.empty("Diese Konversation gibt es nicht."), 404)
+        if act == "entwurf":
             text = (form.get("text") or [""])[0].replace("\r\n", "\n")[:20000]
             do = (form.get("do") or [""])[0]
             if do == "redraft":

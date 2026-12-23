@@ -15,7 +15,10 @@ Netz und Postfach kommen von außen (mailbox.Imap, .Smtp, .Cases), damit die
 Tests mit Nachbildungen laufen.
 """
 import hashlib
+import imaplib
+import json
 import random
+import sqlite3
 import threading
 import time
 import traceback
@@ -94,9 +97,18 @@ class Worker:
                     validity, items = box.new_messages(0)
                 self.store.set_state("uidvalidity", validity)
                 for uid, raw in items:
-                    outcome = self.take(box, validity, uid, raw)
+                    aside = False
+                    try:
+                        outcome = self.take(box, validity, uid, raw)
+                    except (OSError, imaplib.IMAP4.error, sqlite3.OperationalError):
+                        raise       # Netz oder Platte, nicht diese Mail: später noch einmal
+                    except Exception as e:  # noqa: BLE001 -- eine Mail hält nie das Postfach an
+                        outcome = self.put_aside(f"{validity}:{uid}", raw, e)
+                        aside = True
                     self.store.set_state("last_uid", str(uid))
                     print(f"mail uid {uid}: {outcome}", flush=True)
+                    if aside:
+                        break       # das Zerlegen kann gedauert haben: Bearbeiter dazwischenlassen
                 self.purge(box)
                 q = box.quota()
                 self.store.set_state("quota", f"{q[0]} {q[1]}" if q else "")
@@ -108,11 +120,22 @@ class Worker:
                 self.catch_up()
             return len(items)
 
+    def put_aside(self, key, raw, why):
+        """Eine Mail, an der die App scheitert: im Postfach liegen lassen, merken und
+        weiter mit der nächsten. Die Seite „Postfach“ zeigt sie."""
+        reason = str(why) if isinstance(why, mail.Unreadable) else type(why).__name__
+        frm, subject = mail.peek(raw)
+        rows = json.loads(self.store.get_state("aside", "[]") or "[]")
+        rows.append({"at": time.time(), "from": frm, "subject": subject, "why": reason[:120]})
+        self.store.set_state("aside", json.dumps(rows[-20:], ensure_ascii=False))
+        self.store.mark_seen(key, f"nicht verarbeitet: {reason[:120]}")
+        return f"nicht verarbeitet ({reason[:120]})"
+
     def take(self, box, validity, uid, raw):
         key = f"{validity}:{uid}"
         if self.store.was_seen(key):
             return "schon gesehen"
-        m = mail.parse(raw)
+        m = mail.read(raw)
         if not mail.addressed_to(m, self.cfg.addresses):
             self.store.mark_seen(key, "nicht adressiert")
             return "nicht an eine gesammelte Adresse, nicht angefasst"
@@ -136,10 +159,15 @@ class Worker:
             number = self.open_case(self.store.conversation(cid), m, mid)
             outcome = f"neue Konversation {cid}, Vorgang {number or 'noch nicht'}"
             if number:
-                outcome += self.acknowledge(self.store.conversation(cid), m, box)
+                try:
+                    outcome += self.acknowledge(self.store.conversation(cid), m, box)
+                except Exception as e:  # noqa: BLE001 -- z. B. Adresse abgelehnt; die Mail ist da
+                    outcome += f", keine Bestätigung ({type(e).__name__})"
+        # Erst merken, dann verschieben: scheitert das Verschieben, darf die Mail
+        # nicht beim nächsten Durchgang einen zweiten Vorgang anlegen
+        self.store.mark_seen(key, outcome)
         if self.after(box, uid) and self.cfg.after == "delete":
             self.store.update_message(mid, server="warten")
-        self.store.mark_seen(key, outcome)
         return outcome
 
     def after(self, box, uid):
