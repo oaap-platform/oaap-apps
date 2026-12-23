@@ -34,7 +34,8 @@ Ein neues Asset startet *sichtbar, gesperrt*.
 
 Ein **Eintrag** ist ein Asset ohne Paket, zum Beispiel ein Musterprojekt. Er
 gehört einem Urheber, wird über die Schnittstelle gepflegt und ist nach dem
-Veröffentlichen frei.
+Veröffentlichen frei. Er kann klickbare Entwürfe mitbringen, die Angemeldete auf
+der Seite ausprobieren.
 
 ## Die Bereiche
 

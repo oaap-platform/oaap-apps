@@ -30,19 +30,35 @@ Beschreibung liefert `GET /api/v1/openapi.json`.
 | --- | --- |
 | Bild | PNG, JPEG, WebP, SVG |
 | Datei, auf der Seite lesbar | Markdown, YAML, JSON, SVG, Text |
-| Datei zum Laden | PDF, ZIP, PNG, JPG und was der Betreiber zulässt |
+| Datei, auf der Seite zu sehen | PDF |
+| Klickbarer Entwurf | HTML, nur wenn der Betreiber es einschaltet (`html_preview` in `GET /api/v1/me`) |
+| Datei zum Laden | PowerPoint (`.pptx`), ZIP, PNG, JPG und was der Betreiber zulässt |
 
 - Ein Bild im Text heißt `![Unterschrift](name.png)`, mit dem Dateinamen eines
   Bildes desselben Eintrags. Bilder fremder Seiten werden nicht geladen.
 - Ein Diagramm ist ein Codeblock mit der Sprache `mermaid`.
 - SVG darf nichts Aktives enthalten: keine Skripte, keine Ereignisse, keine
   Adressen außerhalb der Datei.
+- **HTML-Entwürfe:** alles in einer Datei, Bilder und Schriften als `data:`. Der
+  Entwurf läuft ohne Netz und ohne Speicher. Die Antwort nennt unter `hints`, was
+  fehlen wird. Mehrere HTML-Dateien sind Varianten; `label` benennt den Reiter. Ein
+  Bild gehört dazu, sonst wartet die Fassung auf den Betreiber.
+- **PowerPoint:** ohne Makros. Ein PDF mit demselben Namen (`idee.pptx`, `idee.pdf`)
+  macht die Folien auf der Seite lesbar. Der Text der Folien ist zu finden, wenn die
+  Datei frei ist. Sprechernotizen bleiben in der Datei; wer sie lädt, liest sie.
 - YAML, JSON und SVG werden beim Hochladen geprüft. Der Fehler nennt die Stelle.
+
+## Merkmale
+
+`GET /api/v1/categories` nennt die Merkmale (`facets`, zum Beispiel Branche,
+Abteilung, Reifegrad, Ideentyp) und ihre Werte. Ein Eintrag trägt die Kennungen
+seiner Werte in `categories`. Bei `multi: false` ist nur ein Wert erlaubt. Merkmale
+legt der Betreiber an; Werte auch ein Urheber mit dem Recht dazu.
 
 ## Lesen ohne Anmeldung
 
 `GET /api/public/v1/assets` sucht und blättert (`q`, `vendor`, `cat`, `tag`,
-`content=entry`, `lang`, `sort`, `limit`, `offset`, `facets=1`),
+`content=entry`, `cat` auch mehrfach, `lang`, `sort`, `limit`, `offset`, `facets=1`),
 `GET /api/public/v1/assets/{id}` liest einen Eintrag, mit `html=1` auch die
 fertig dargestellte Beschreibung. Je Datei nennt die Antwort `raw_url` (Rohtext)
 und `html_url` (dargestellt, nur bis 2 MB). `raw_url` ist der Weg für andere

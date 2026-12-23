@@ -297,6 +297,22 @@ def _vendor_opts(M, a):
                    [("", "– keiner –")] + [(v["id"], entries.vendor_name(M, v["id"], "de")) for v in entries.vendors(M)])
 
 
+def _value_boxes(ctx, chosen, landscape=False):
+    """Die Werte zum Ankreuzen, je Merkmal eine Gruppe (RFC-0158 §6)."""
+    M, out = ctx.M, []
+    for f in M.facets():
+        boxes = "".join(
+            f'<label><input type="checkbox" name="categories" value="{esc(c["id"])}"'
+            f'{" checked" if c["id"] in chosen else ""}> {esc(views.label_of(ctx, c)[0])}'
+            + (f' <span class="oaap-muted">({esc(c["landscape"])})</span>' if landscape else "") + "</label>"
+            for c in M.categories() if c["facet"] == f["id"])
+        if boxes:
+            name = "Kategorien" if f["id"] == db.DEFAULT_FACET else esc(views.label_of(ctx, f)[0])
+            out.append(f'<div><strong>{name}</strong>{"" if f["multi"] else " (nur ein Wert)"}'
+                       f'<div class="mk-checks">{boxes}</div></div>')
+    return "".join(out) or '<div>Noch keine Kategorien – unter „Landschaften &amp; Kategorien“ anlegen.</div>'
+
+
 def _asset_meta(ctx, a, base):
     M = ctx.M
     links = "\n".join(f'{x["label"]} | {x["url"]}' for x in a["links_list"])
@@ -304,16 +320,10 @@ def _asset_meta(ctx, a, base):
         f'<label><input type="checkbox" name="landscapes" value="{esc(x["id"])}"'
         f'{" checked" if x["id"] in a["landscapes_list"] else ""}> {esc(views.label_of(ctx, x)[0])}</label>'
         for x in M.landscapes())
-    cat_boxes = "".join(
-        f'<label><input type="checkbox" name="categories" value="{esc(c["id"])}"'
-        f'{" checked" if c["id"] in a["categories_list"] else ""}> {esc(views.label_of(ctx, c)[0])} '
-        f'<span class="oaap-muted">({esc(c["landscape"])})</span></label>'
-        for c in M.categories())
     return af.card("", (
         f'<form class="oaap-form" method="post" action="{base}/meta">'
         f'<div><strong>Landschaften</strong><div class="mk-checks">{ls_boxes or "keine"}</div></div>'
-        f'<div><strong>Kategorien</strong><div class="mk-checks">'
-        f'{cat_boxes or "keine – unter „Landschaften & Kategorien“ anlegen"}</div></div>'
+        f'{_value_boxes(ctx, a["categories_list"], True)}'
         f'<label style="display:flex;gap:6px"><input type="checkbox" name="featured" value="1"'
         f'{" checked" if a.get("featured") else ""}> Empfohlen (Startseite)</label>'
         f'<label>Schlagworte (kommagetrennt)<input type="text" name="tags" value="{esc(",".join(a["tags_list"]))}"></label>'
@@ -407,7 +417,10 @@ def doc_html(M, aid, doc, old=None):
     icon = f'<figure><img src="{way}{doc["icon"]}" alt=""><figcaption>Icon</figcaption></figure>' if doc["icon"] else ""
     out.append(af.card("Bilder", f'<p>{mark("images") or mark("icon")}</p><div class="mk-thumbs">'
                                  f'{icon + figs or "keine"}</div>'))
-    read = lambda x: (f' · <a href="/admin/assets/{quote(aid)}/files/{x["sha256"]}">ansehen</a>'         # noqa: E731
+    try_ = M.settings().get("html_preview") == "on"
+    read = lambda x: (f' · <a href="/admin/assets/{quote(aid)}/preview/{x["sha256"]}">ausprobieren</a>'      # noqa: E731
+                      if try_ and formats.kind(x["name"]) == "html" else
+                      f' · <a href="/admin/assets/{quote(aid)}/files/{x["sha256"]}">ansehen</a>'
                       if formats.kind(x["name"]) and sizes.get(x["sha256"], 1 << 40) <= formats.MAX_SHOW else "")
     files = "".join(f'<li><a href="{way}{x["sha256"]}">{esc(x["name"])}</a>{read(x)} {esc(cap(x["label"]))}</li>'
                     for x in doc["files"])
@@ -442,7 +455,7 @@ def _entry_decision(ctx, a, version, base):
 
 def _entry_edit(ctx, a, base, st):
     """Der Betreiber verbessert selbst (§17, D25)."""
-    M, doc = ctx.M, a["draft_doc"]
+    doc = a["draft_doc"]
     langs = sorted({"de", "en"} | set(doc["texts"]))
     parts = []
     for code in langs:
@@ -452,9 +465,6 @@ def _entry_edit(ctx, a, base, st):
             f'<label>Kurzbeschreibung<input type="text" name="summary_{code}" maxlength="{db.TEXT_MAX["summary"]}" '
             f'value="{esc(t.get("summary") or "")}"></label>'
             f'<label>Beschreibung (Markdown)<textarea name="description_{code}">\n{esc(t.get("description") or "")}</textarea></label>')))
-    cats = "".join(f'<label><input type="checkbox" name="categories" value="{esc(c["id"])}"'
-                   f'{" checked" if c["id"] in doc["categories"] else ""}> {esc(views.label_of(ctx, c)[0])}</label>'
-                   for c in M.categories())
     warn = ('<p>' + af.badge("Achtung", "warn") + " Eine Fassung wartet noch. Veröffentlichen Sie hier, ersetzt Ihre "
             "Fassung die wartende.</p>") if st["pending"] else ""
     return (f'<form class="oaap-form" method="post" action="{base}/edit">'
@@ -462,7 +472,7 @@ def _entry_edit(ctx, a, base, st):
             '<p class="oaap-muted">Sie ändern denselben Entwurf wie der Urheber. Bilder und Dateien pflegt er selbst. '
             'Alle Felder einer Sprache leer = diese Sprache entfernen.</p>' + warn + "".join(parts)
             + af.card("Merkmale", (
-                f'<div class="mk-checks">{cats or "Noch keine Kategorien."}</div>'
+                f'{_value_boxes(ctx, doc["categories"])}'
                 f'<label>Schlagworte (kommagetrennt)<input type="text" name="tags" value="{esc(",".join(doc["tags"]))}"></label>'
                 '<label>Notiz zur neuen Fassung (optional)<input type="text" name="note" maxlength="500"></label>'
                 '<div><button class="primary" name="do" value="save">Entwurf speichern</button> '
@@ -476,6 +486,14 @@ def render_file(ctx, a, f, raw):
     body = (af.back(base, "Zurück zum Eintrag") + af.pagehead(f["name"])
             + af.card("", views.file_body(f, raw, f"{base}/files/{f['sha']}", pics, ("Dargestellt", "Roh"))))
     return frame(ctx, f["name"], body, "/admin/assets")
+
+
+def render_preview(ctx, a, b, box):
+    """Einen HTML-Entwurf vor der Freigabe ausprobieren -- dieselbe Vorschau wie im Schaufenster."""
+    base = f"/admin/assets/{quote(a['id'])}"
+    vendor = entries.vendor_name(ctx.M, a["vendor"], "de") or a["vendor"]
+    return frame(ctx, b["name"], af.back(base, "Zurück zum Eintrag") + af.pagehead(b["name"]) + views.preview_box(
+        ctx, f"/api/v1/entries/{quote(a['id'])}/blobs/{b['sha256']}", box, vendor), "/admin/assets")
 
 
 def render_entry(ctx, a, tab):
@@ -931,16 +949,32 @@ def _texts_inputs(texts):
     return "".join(out)
 
 
+def _facet_select(ctx, chosen=db.DEFAULT_FACET):
+    return '<label>Merkmal<select name="facet">' + "".join(
+        f'<option value="{esc(f["id"])}"{" selected" if f["id"] == chosen else ""}>{esc(views.label_of(ctx, f)[0])}</option>'
+        for f in ctx.M.facets()) + "</select></label>"
+
+
 def render_taxonomy(ctx):
     M = ctx.M
+    facet_name = {f["id"]: views.label_of(ctx, f)[0] for f in M.facets()}
     ls_rows = [f'<tr><td>{views.ls_logo(x, views.label_of(ctx, x)[0])}</td>'
                f'<td><a href="/admin/landscapes/{quote(x["id"])}">{esc(views.label_of(ctx, x)[0])}</a>'
                f'{" " + af.badge("fest") if x["fixed"] else ""}</td>'
                f'<td><code>{esc(x["id"])}</code></td><td>{x["sort"]}</td></tr>' for x in M.landscapes()]
     cat_rows = [f'<tr><td>{views.ls_logo(c, views.label_of(ctx, c)[0])}</td>'
                 f'<td><a href="/admin/categories/{quote(c["id"])}">{esc(views.label_of(ctx, c)[0])}</a></td>'
-                f'<td><code>{esc(c["id"])}</code></td><td>{esc(c["landscape"])}</td><td>{c["sort"]}</td></tr>'
-                for c in M.categories()]
+                f'<td><code>{esc(c["id"])}</code></td><td>{esc(facet_name.get(c["facet"], c["facet"]))}</td>'
+                f'<td>{esc(c["landscape"])}</td><td>{c["sort"]}</td></tr>' for c in M.categories()]
+    facet_rows = [f'<tr><td><a href="/admin/facets/{quote(f["id"])}">{esc(facet_name[f["id"]])}</a>'
+                  f'{" " + af.badge("fest") if f["fixed"] else ""}</td><td><code>{esc(f["id"])}</code></td>'
+                  f'<td>{"mehrere" if f["multi"] else "nur einer"}</td>'
+                  f'<td>{sum(1 for c in M.categories() if c["facet"] == f["id"])}</td><td>{f["sort"]}</td></tr>'
+                  for f in M.facets()]
+    offer = "" if all(any(f["id"] == s[0] for f in M.facets()) for s in db.SHOWROOM_FACETS) else (
+        '<form method="post" action="/admin/facets-showroom"><p class="oaap-muted">Für einen Showroom: Branche, '
+        'Abteilung, Reifegrad (nur ein Wert) und Ideentyp mit Beispielwerten. Vorhandenes bleibt, wie es ist.</p>'
+        '<button>Vorschlag anlegen</button></form>')
     ls_opts = (f'<option value="{db.DEFAULT_LANDSCAPE}">default (übergreifend)</option>'
                + "".join(f'<option value="{esc(x["id"])}">{esc(views.label_of(ctx, x)[0])}</option>'
                          for x in M.landscapes()))
@@ -953,14 +987,24 @@ def render_taxonomy(ctx):
                 + '<h3>Neue Landschaft</h3><form class="oaap-form" method="post" action="/admin/landscape">'
                 '<label>Kennung (z. B. bdt)<input type="text" name="id" required></label>'
                 f'{_texts_inputs({})}<div><button class="primary">Anlegen</button></div></form>'))
-            + af.card("Kategorien", (
-                '<p class="oaap-muted">Eine Kategorie gehört zu einer Landschaft – oder zu <code>default</code>, '
-                'dann gilt sie übergreifend unter jeder Landschaft.</p>'
-                + af.table("<th></th><th>Titel</th><th>Kennung</th><th>Landschaft</th><th>Reihenfolge</th>",
+            + af.card("Merkmale", (
+                '<p class="oaap-muted">Ein Merkmal ist eine Gruppe von Werten, nach denen man filtert. „Kategorie“ ist '
+                'immer da. Mit „nur einer“ trägt ein Eintrag höchstens einen Wert davon.</p>'
+                + af.table("<th>Titel</th><th>Kennung</th><th>Werte je Eintrag</th><th>Werte</th><th>Reihenfolge</th>",
+                           facet_rows, "Noch keine Merkmale.") + offer
+                + '<h3>Neues Merkmal</h3><form class="oaap-form" method="post" action="/admin/facet">'
+                '<label>Kennung (z. B. branche)<input type="text" name="id" required></label>'
+                f'{_texts_inputs({})}<label style="display:flex;gap:6px"><input type="checkbox" name="multi" value="1" '
+                'checked> Ein Eintrag darf mehrere Werte tragen</label>'
+                '<div><button class="primary">Anlegen</button></div></form>'))
+            + af.card("Kategorien und andere Werte", (
+                '<p class="oaap-muted">Jeder Wert gehört zu einem Merkmal und zu einer Landschaft – oder zu <code>default</code>, '
+                'dann gilt er übergreifend unter jeder Landschaft.</p>'
+                + af.table("<th></th><th>Titel</th><th>Kennung</th><th>Merkmal</th><th>Landschaft</th><th>Reihenfolge</th>",
                            cat_rows, "Noch keine Kategorien.")
                 + '<h3>Neue Kategorie</h3><form class="oaap-form" method="post" action="/admin/category">'
                 '<label>Kennung (z. B. setup-templates)<input type="text" name="id" required></label>'
-                f'<label>Landschaft<select name="landscape">{ls_opts}</select></label>'
+                f'{_facet_select(ctx)}<label>Landschaft<select name="landscape">{ls_opts}</select></label>'
                 f'{_texts_inputs({})}<div><button class="primary">Anlegen</button></div></form>')))
     return frame(ctx, "Landschaften & Kategorien", body, "/admin/taxonomy")
 
@@ -974,7 +1018,7 @@ def render_taxon(ctx, table, row):
     if table == "category":
         sel = "".join(f'<option value="{esc(o)}"{" selected" if o == row["landscape"] else ""}>{esc(o)}</option>'
                       for o in [db.DEFAULT_LANDSCAPE] + [x["id"] for x in M.landscapes()])
-        extra = f'<label>Landschaft<select name="landscape">{sel}</select></label>'
+        extra = _facet_select(ctx, row["facet"]) + f'<label>Landschaft<select name="landscape">{sel}</select></label>'
     facts = [("Kennung", f"<code>{esc(row['id'])}</code>"), ("Logo", views.ls_logo(row, title))]
     if table == "category":
         facts.append(("Landschaft", esc(row["landscape"])))
@@ -999,8 +1043,30 @@ def render_taxon(ctx, table, row):
     return frame(ctx, title, body, "/admin/taxonomy")
 
 
+def render_facet(ctx, row):
+    """Objektseite eines Merkmals."""
+    title, vals = views.label_of(ctx, row)[0], [c for c in ctx.M.categories() if c["facet"] == row["id"]]
+    items = ", ".join(f'<a href="/admin/categories/{quote(c["id"])}">{esc(views.label_of(ctx, c)[0])}</a>' for c in vals)
+    body = (af.back("/admin/taxonomy", "Zurück zu Landschaften & Kategorien") + _note(ctx)
+            + _objhead(title, [("Kennung", f"<code>{esc(row['id'])}</code>"), ("Werte", items or "–")])
+            + af.card("Bearbeiten", (
+                '<form class="oaap-form" method="post" action="/admin/facet">'
+                f'<input type="hidden" name="id" value="{esc(row["id"])}">'
+                f'<input type="hidden" name="back" value="/admin/facets/{esc(row["id"])}">{_texts_inputs(row["texts_map"])}'
+                '<label style="display:flex;gap:6px"><input type="checkbox" name="multi" value="1"'
+                f'{" checked" if row["multi"] else ""}> Ein Eintrag darf mehrere Werte tragen</label>'
+                f'<label>Reihenfolge<input type="number" name="sort" value="{row["sort"]}"></label>'
+                '<div><button class="primary">Speichern</button></div></form>')))
+    if not row["fixed"]:
+        body += af.card("Löschen", (
+            f'<form method="post" action="/admin/facet-remove"><input type="hidden" name="id" value="{esc(row["id"])}">'
+            '<p class="oaap-muted">Geht erst, wenn kein Wert mehr dazu gehört.</p>'
+            '<button class="danger">Merkmal löschen</button></form>'))
+    return frame(ctx, title, body, "/admin/taxonomy")
+
+
 # ----------------------------------------------------------- Einstellungen ---
-def render_settings(ctx):
+def render_settings(ctx, box=False):
     s = ctx.settings
     rows = [r for r in (s.get("rows") or ",".join(views.ROWS)).split(",") if r in views.ROWS]
     labels = {"featured": "Empfohlen (hervorgehobene Assets)", "landscapes": "Landschaften",
@@ -1021,6 +1087,13 @@ def render_settings(ctx):
                 f'{" checked" if s.get("reports_public") == "on" else ""}> Fehler melden auch ohne Anmeldung</label>'
                 '<span class="oaap-muted">Dann nimmt auch die öffentliche API Meldungen an, höchstens '
                 f'{reports.ANON_PER_ASSET} offene je Asset und {reports.ANON_PER_DAY} am Tag.</span>'
+                '<input type="hidden" name="html_preview_shown" value="1">'
+                '<label style="display:flex;gap:6px"><input type="checkbox" name="html_preview" value="1"'
+                f'{" checked" if s.get("html_preview") == "on" else ""}> HTML-Entwürfe annehmen und ausprobieren lassen</label>'
+                '<span class="oaap-muted">Für einen Showroom. Ein Entwurf läuft abgeschottet auf einer zweiten Adresse: '
+                'ohne Netz, ohne Anmeldung, ohne Speicher, und nur für Angemeldete.'
+                f'{"" if box else " Diese Instanz hat noch keine solche Adresse; ohne sie zeigt die Seite nur einen Hinweis."}'
+                '</span>'
                 f'<label>Akzentfarbe der öffentlichen Seiten<input type="color" name="accent" '
                 f'value="{esc(s.get("accent") or "#2563eb")}"></label>'
                 '<label style="display:flex;gap:6px"><input type="checkbox" name="accent_reset" value="1"> '

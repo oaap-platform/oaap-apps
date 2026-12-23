@@ -2,7 +2,7 @@
  "openapi": "3.1.0",
  "info": {
   "title": "Marktplatz, Lese-API",
-  "version": "0.7.4",
+  "version": "0.8.0",
   "description": "Einträge und Assets lesen und durchsuchen, ohne Anmeldung. Zeigt nur Veröffentlichtes. Aus dem Browser jeder Webseite nutzbar (CORS)."
  },
  "servers": [
@@ -171,6 +171,16 @@
        "obtainable",
        "locked"
       ]
+     },
+     "facets": {
+      "type": "object",
+      "description": "categories nach Merkmal geordnet",
+      "additionalProperties": {
+       "type": "array",
+       "items": {
+        "type": "string"
+       }
+      }
      }
     }
    },
@@ -225,6 +235,10 @@
        "report_url": {
         "type": "string",
         "description": "Nur, wenn der Betreiber Meldungen ohne Anmeldung annimmt"
+       },
+       "preview_url": {
+        "type": "string",
+        "description": "Nur angemeldet und nur, wenn der Eintrag HTML-Dateien hat und der Betreiber die Vorschau einschaltet: die Seite zum Ausprobieren"
        }
       }
      }
@@ -347,6 +361,26 @@
       }
      }
     }
+   },
+   "Facet": {
+    "type": "object",
+    "description": "Merkmal: ordnet Kategorien, z. B. Branche oder Reifegrad. Legt nur der Betreiber an.",
+    "properties": {
+     "id": {
+      "type": "string"
+     },
+     "multi": {
+      "type": "boolean",
+      "description": "false: ein Eintrag trägt höchstens einen Wert"
+     },
+     "texts": {
+      "type": "object",
+      "description": "Je Sprache der Titel",
+      "additionalProperties": {
+       "$ref": "#/components/schemas/Text"
+      }
+     }
+    }
    }
   }
  },
@@ -354,7 +388,7 @@
   "/assets": {
    "get": {
     "summary": "Suchen und auflisten",
-    "description": "Volltext über alle Sprachen, Schlagworte und Urheber (Wortanfang genügt). Filter gelten zusammen.",
+    "description": "Volltext über alle Sprachen, Schlagworte, Urheber, Merkmale und den Text frei ladbarer PowerPoint-Dateien (Wortanfang genügt). Füllwörter wie „und“ zählen nicht mit. Enthält kein Eintrag alle Wörter, kommen die mit einigen davon, die besten zuerst; match sagt es. Filter gelten zusammen; mehrere Werte desselben Merkmals (cat) sind Alternativen.",
     "responses": {
      "200": {
       "description": "OK",
@@ -383,6 +417,14 @@
           },
           "facets": {
            "type": "object"
+          },
+          "match": {
+           "type": "string",
+           "enum": [
+            "all",
+            "some"
+           ],
+           "description": "some: kein Eintrag enthält alle Suchwörter"
           }
          }
         }
@@ -423,10 +465,15 @@
       "name": "cat",
       "in": "query",
       "required": false,
-      "description": "Kennung einer Kategorie",
+      "description": "Kennung einer Kategorie; mehrfach oder mit Komma. Werte desselben Merkmals: einer genügt. Werte verschiedener Merkmale: alle gelten.",
       "schema": {
-       "type": "string"
-      }
+       "type": "array",
+       "items": {
+        "type": "string"
+       }
+      },
+      "style": "form",
+      "explode": true
      },
      {
       "name": "ls",
@@ -657,8 +704,8 @@
   },
   "/taxonomy": {
    "get": {
-    "summary": "Landschaften und Kategorien",
-    "description": "Kennungen für ls und cat, Texte je Sprache.",
+    "summary": "Landschaften, Merkmale und Kategorien",
+    "description": "Kennungen für ls und cat, Texte je Sprache. Jede Kategorie nennt in facet ihr Merkmal.",
     "responses": {
      "200": {
       "description": "OK",
@@ -677,6 +724,12 @@
            "type": "array",
            "items": {
             "type": "object"
+           }
+          },
+          "facets": {
+           "type": "array",
+           "items": {
+            "$ref": "#/components/schemas/Facet"
            }
           }
          }

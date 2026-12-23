@@ -104,6 +104,42 @@ SCHEMA_5 = [                                      # §17: Qualität, Speicher, M
     """CREATE TABLE report(id INTEGER PRIMARY KEY, asset TEXT, version TEXT, kind TEXT, text TEXT,
          by TEXT, at REAL, state TEXT, answer TEXT, decided_by TEXT, decided_at REAL)""",
 ]
+SCHEMA_6 = [                                      # RFC-0158 §6: Merkmale; §5: was in einer Datei steht
+    '''CREATE TABLE facet(id TEXT PRIMARY KEY, sort INTEGER DEFAULT 100, texts TEXT DEFAULT '{}',
+         multi INTEGER DEFAULT 1, fixed INTEGER DEFAULT 0)''',
+    "ALTER TABLE category ADD COLUMN facet TEXT DEFAULT 'category'",
+    "ALTER TABLE entry_blob ADD COLUMN info TEXT DEFAULT ''",
+    "DROP TABLE IF EXISTS asset_fts",             # neue Spalte; gefüllt wird der Index bei jedem Start
+]
+DEFAULT_FACET = "category"                        # die Kategorien, wie es sie vor den Merkmalen gab
+# Vorschlag für einen Showroom (RFC-0158 §6, D5): Kennung, mehrere Werte?, Titel, Werte.
+SHOWROOM_FACETS = [
+    ("branche", True, ("Industry", "Branche"), [
+        ("bau", "Construction", "Bau"), ("handel", "Trade", "Handel"), ("fertigung", "Manufacturing", "Fertigung"),
+        ("pharma", "Pharma", "Pharma"), ("handwerk", "Crafts", "Handwerk"),
+        ("uebergreifend", "Cross-industry", "übergreifend")]),
+    ("abteilung", True, ("Department", "Abteilung"), [
+        ("einkauf", "Purchasing", "Einkauf"), ("vertrieb", "Sales", "Vertrieb"),
+        ("produktion", "Production", "Produktion"), ("projekte", "Projects", "Projekte"),
+        ("service", "Service", "Service"), ("it", "IT", "IT")]),
+    ("reifegrad", False, ("Maturity", "Reifegrad"), [
+        ("gedanke", "Thought", "Gedanke"), ("ausgearbeitet", "Worked out", "ausgearbeitet"),
+        ("erprobt", "Tried", "erprobt"), ("im-einsatz", "In use", "im Einsatz"),
+        ("verworfen", "Dropped", "verworfen")]),
+    ("ideentyp", True, ("Kind of idea", "Ideentyp"), [
+        ("konzept", "Concept", "Konzept"), ("mockup", "Mockup", "Mockup"),
+        ("praesentation", "Presentation", "Präsentation"), ("produktbeispiel", "Product example", "Produktbeispiel"),
+        ("referenz", "Reference", "Referenz")]),
+]
+# Wörter, die in einer Frage stehen und nichts suchen (RFC-0158 §9).
+FILLERS = frozenset('''
+    aber alle als am an auch auf aus bei beim bitte da das dass dem den denn der des die dies diese dieser dieses doch
+    du ein eine einem einen einer eines er es etwas euch euer für gab geben gibt habe haben hat hier ich ihr im in ist
+    kann kennst können man mal mir mit nach noch nur oder rund schon sich sie sind so über um und uns unser unsere
+    vom von vor war was welche welchen welcher welches wer wie wir wird wo zu zum zur zwischen
+    a about an and any are around as at be by can could do does for from give has have i in into is it me my of on or
+    our please show some that the there these this those to us was we what where which who with you your'''.split())
+MAX_WORDS = 12
 OAAP_LANDSCAPE = {
     "en": {"title": "OAAP",
            "description": "Open Application & Automation Platform: apps, setup templates and "
@@ -117,7 +153,7 @@ LANG_RE = re.compile(r"^[a-z]{2}$")
 TEXT_FIELDS = ("title", "summary", "description")
 TEXT_MAX = {"title": 120, "summary": 300, "description": 20000}
 FTS = ("CREATE VIRTUAL TABLE asset_fts USING fts5(id UNINDEXED, title, summary, "
-       "description, tags, tokenize='unicode61 remove_diacritics 2')")
+       "description, tags, files, tokenize='unicode61 remove_diacritics 2')")
 SLUG_RE = re.compile(r"^[a-z0-9][a-z0-9-]{0,30}$")
 LIST_FIELDS = ("tags", "categories", "links", "screenshots", "landscapes")
 
@@ -167,6 +203,12 @@ class Market:
                 for stmt in SCHEMA_5:
                     con.execute(stmt)
                 con.execute("PRAGMA user_version=5")
+            if con.execute("PRAGMA user_version").fetchone()[0] < 6:
+                for stmt in SCHEMA_6:
+                    con.execute(stmt)
+                con.execute("INSERT INTO facet(id, sort, texts, fixed) VALUES (?,50,?,1)", (DEFAULT_FACET, json.dumps(
+                    {"en": {"title": "Category"}, "de": {"title": "Kategorie"}})))
+                con.execute("PRAGMA user_version=6")
             try:
                 con.execute(FTS)
             except sqlite3.OperationalError as e:
@@ -239,29 +281,34 @@ class Market:
         r = self._q("SELECT * FROM asset WHERE id=?", (asset_id,))
         return self._decode(r[0]) if r else None
 
-    def search_ids(self, q):
-        """Ids, deren Text q trifft (Volltext, Präfix je Wort), oder None = alle.
-        Ohne FTS5: Teilwortsuche. Gefiltert wird danach -- in der App."""
-        q = (q or "").strip()
-        if not q:
-            return None
-        words = [w for w in re.findall(r"\w+", q.lower()) if w]
+    def find(self, q):
+        """Was q trifft: ([(id, Zahl der getroffenen Wörter)], Zahl der Wörter), oder None = alle.
+        Volltext mit Präfix je Wort, das Beste zuerst; Füllwörter zählen nicht. Ohne FTS5: Teilwortsuche.
+        Wer davon was sehen darf und ob einzelne Wörter genügen, entscheidet views.search."""
+        words = query_words(q)
         if not words:
             return None
+        hits = {}
+        for w in words:
+            for aid, rank in self._word(w):
+                n, r = hits.get(aid, (0, 0.0))
+                hits[aid] = (n + 1, r + rank)
+        return [(aid, n) for aid, (n, _r) in sorted(hits.items(), key=lambda x: (-x[1][0], x[1][1], x[0]))], len(words)
+
+    def _word(self, w):
         if self.fts:
-            expr = " ".join(f'"{w}"*' for w in words)
             try:
-                return [r["id"] for r in self._q(
-                    "SELECT id FROM asset_fts WHERE asset_fts MATCH ? ORDER BY bm25(asset_fts)",
-                    (expr,))]
+                return [(r["id"], r["rank"]) for r in self._q(
+                    "SELECT id, bm25(asset_fts) AS rank FROM asset_fts WHERE asset_fts MATCH ?", (f'"{w}"*',))]
             except sqlite3.OperationalError:
                 pass
-        out = []
-        for a in self.assets():
-            hay = " ".join([a["id"], self._all_text(a), " ".join(a["tags_list"])]).lower()
-            if all(w in hay for w in words):
-                out.append(a["id"])
-        return out
+        return [(a["id"], 0.0) for a in self.assets()
+                if w in " ".join([a["id"], self._all_text(a), self._words_of(a), self._file_words(a)]).lower()]
+
+    def search_ids(self, q):
+        """Ids, die JEDES Wort von q treffen, oder None = alle."""
+        got = self.find(q)
+        return None if got is None else [aid for aid, n in got[0] if n == got[1]]
 
     @staticmethod
     def _all_text(a, field=None):
@@ -277,10 +324,26 @@ class Market:
         if not self.fts:
             return
         self._x([("DELETE FROM asset_fts WHERE id=?", (a["id"],)),
-                 ("INSERT INTO asset_fts(id, title, summary, description, tags) VALUES (?,?,?,?,?)",
+                 ("INSERT INTO asset_fts(id, title, summary, description, tags, files) VALUES (?,?,?,?,?,?)",
                   (a["id"], self._all_text(a, "title"), self._all_text(a, "summary"),
-                   self._all_text(a, "description"),
-                   " ".join(self._decode(dict(a))["tags_list"] + [self._vendor_words(a.get("vendor"))])))])
+                   self._all_text(a, "description"), self._words_of(a), self._file_words(a)))])
+
+    def _words_of(self, a):
+        """Schlagworte, Werte der Merkmale (jede Sprache) und Urheber -- für die Suche."""
+        a = self._decode(dict(a))
+        ids = set(a["categories_list"])
+        titles = [str(t.get("title") or "") for c in (self.categories() if ids else []) if c["id"] in ids
+                  for t in c["texts_map"].values()]
+        return " ".join(a["tags_list"] + titles + [self._vendor_words(a.get("vendor"))])
+
+    def _file_words(self, a):
+        """Der Text der Folien (RFC-0158 §5) -- nur, wenn jeder, der den Eintrag sieht, die Datei auch
+        laden darf: sonst verriete die Suche, was in einer gesperrten Datei steht."""
+        if a.get("type") != "entry" or not a.get("live") or self.channels[0] not in _loads(a.get("free_channels"), []):
+            return ""
+        return " ".join(str(_loads(r["info"], {}).get("text") or "") for r in self._q(
+            "SELECT b.info FROM entry_blob b JOIN release_file f ON f.asset=b.asset AND f.sha256=b.sha256 "
+            "WHERE b.asset=? AND f.version=? AND b.info<>''", (a["id"], a["live"])))
 
     def _vendor_words(self, vid):
         """Kennung und Name des Urhebers -- damit die Suche auch ihn findet."""
@@ -358,10 +421,16 @@ class Market:
         if bad:
             raise Refused(400, f"{k}: nur Kleinbuchstaben, Ziffern, Bindestrich ({bad[0]}).")
         if k == "categories":
-            known = {r["id"] for r in self.categories()}
+            known = {r["id"]: r["facet"] for r in self.categories()}
             unknown = [x for x in clean if x not in known]
             if unknown:
                 raise Refused(400, f"Die Kategorie „{unknown[0]}“ gibt es nicht (der Betreiber legt sie an).")
+            clean = clean[:20]
+            for f in self.facets():
+                got = [x for x in clean if known[x] == f["id"]]
+                if not f["multi"] and len(got) > 1:
+                    raise Refused(400, f"Das Merkmal „{f['id']}“ trägt nur einen Wert, nicht {len(got)} "
+                                       f"({', '.join(got)}).")
         return clean[:20]
 
     def images(self, asset_id):
@@ -724,7 +793,58 @@ class Market:
         self._x([("DELETE FROM landscape WHERE id=?", (lid,))])
         self.event("landscape-remove", lid, principal=by)
 
-    def set_category(self, cid, landscape, texts, sort=100, by=""):
+    # -- RFC-0158 §6: Merkmale -- eine Kategorie ist der Wert eines Merkmals ----------
+    def facets(self):
+        return [_dec_tx(r) for r in self._q("SELECT * FROM facet ORDER BY sort, id")]
+
+    def _too_many(self, values):
+        """Kennungen der Assets, die mehr als einen dieser Werte tragen."""
+        return [a["id"] for a in self.assets() if len(set(a["categories_list"]) & set(values)) > 1]
+
+    def set_facet(self, fid, texts, multi=True, sort=100, by=""):
+        if not SLUG_RE.match(fid or ""):
+            raise Refused(400, "Kennung: Kleinbuchstaben, Ziffern, Bindestrich.")
+        old = next((r for r in self.facets() if r["id"] == fid), None)
+        merged = merge_texts(old["texts_map"] if old else {}, texts or {})
+        if not resolve(merged, "en").get("title"):
+            raise Refused(400, "Ein Merkmal braucht einen Titel.")
+        if old and old["multi"] and not multi:
+            bad = self._too_many([c["id"] for c in self.categories() if c["facet"] == fid])
+            if bad:
+                raise Refused(409, f"„{fid}“ kann noch nicht auf einen Wert begrenzt werden: {len(bad)} Assets tragen "
+                                   f"mehrere ({', '.join(bad[:3])}).")
+        self._x([("INSERT INTO facet(id, sort, texts, multi) VALUES (?,?,?,?) ON CONFLICT(id) DO UPDATE SET "
+                  "sort=excluded.sort, texts=excluded.texts, multi=excluded.multi",
+                  (fid, int(sort), json.dumps(merged, ensure_ascii=False), int(bool(multi))))])
+        self.event("facet", fid, principal=by, detail="multi" if multi else "single")
+
+    def delete_facet(self, fid, by):
+        row = next((r for r in self.facets() if r["id"] == fid), None)
+        if not row:
+            raise Refused(404, "Dieses Merkmal gibt es nicht.")
+        if row["fixed"]:
+            raise Refused(409, f"„{fid}“ ist fest und bleibt.")
+        if any(c["facet"] == fid for c in self.categories()):
+            raise Refused(409, f"„{fid}“ hat noch Werte.")
+        self._x([("DELETE FROM facet WHERE id=?", (fid,))])
+        self.event("facet-remove", fid, principal=by)
+
+    def showroom_facets(self, by):
+        """Die vorgeschlagenen Merkmale anlegen. Was es schon gibt, bleibt, wie es ist. -> Zahl der neuen Werte"""
+        n, have = 0, {f["id"] for f in self.facets()}
+        cats = {c["id"] for c in self.categories()}
+        for i, (fid, multi, (en, de), values) in enumerate(SHOWROOM_FACETS):
+            if fid in have:
+                continue
+            self.set_facet(fid, {"en": {"title": en}, "de": {"title": de}}, multi, 10 * (i + 1), by)
+            for j, (vid, ven, vde) in enumerate(values):
+                if f"{fid}-{vid}" not in cats:
+                    self.set_category(f"{fid}-{vid}", DEFAULT_LANDSCAPE, {"en": {"title": ven}, "de": {"title": vde}},
+                                      10 * (j + 1), by, fid)
+                    n += 1
+        return n
+
+    def set_category(self, cid, landscape, texts, sort=100, by="", facet=None):
         if not SLUG_RE.match(cid or ""):
             raise Refused(400, "Kennung: Kleinbuchstaben, Ziffern, Bindestrich.")
         if landscape != DEFAULT_LANDSCAPE and landscape not in {r["id"] for r in self.landscapes()}:
@@ -733,10 +853,23 @@ class Market:
         merged = merge_texts(old["texts_map"] if old else {}, texts or {})
         if not resolve(merged, "en").get("title"):
             raise Refused(400, "Eine Kategorie braucht einen Titel.")
-        self._x([("INSERT INTO category(id, landscape, sort, texts) VALUES (?,?,?,?) ON CONFLICT(id) "
-                  "DO UPDATE SET landscape=excluded.landscape, sort=excluded.sort, texts=excluded.texts",
-                  (cid, landscape, int(sort), json.dumps(merged, ensure_ascii=False)))])
-        self.event("category", cid, principal=by)
+        facet = facet or (old["facet"] if old else DEFAULT_FACET)
+        f = next((x for x in self.facets() if x["id"] == facet), None)
+        if not f:
+            raise Refused(400, f"Das Merkmal „{facet}“ gibt es nicht.")
+        if old and old["facet"] != facet and not f["multi"]:
+            bad = [a for a in self._too_many([c["id"] for c in self.categories() if c["facet"] == facet] + [cid])
+                   if cid in self.asset(a)["categories_list"]]
+            if bad:
+                raise Refused(409, f"„{facet}“ trägt nur einen Wert; {', '.join(bad[:3])} hätte dann zwei.")
+        self._x([("INSERT INTO category(id, landscape, sort, texts, facet) VALUES (?,?,?,?,?) ON CONFLICT(id) "
+                  "DO UPDATE SET landscape=excluded.landscape, sort=excluded.sort, texts=excluded.texts, "
+                  "facet=excluded.facet",
+                  (cid, landscape, int(sort), json.dumps(merged, ensure_ascii=False), facet))])
+        self.event("category", cid, principal=by, detail=facet)
+        for a in self.assets() if old else []:           # der Titel steht im Index
+            if cid in a["categories_list"]:
+                self._reindex(a)
 
     def delete_category(self, cid, by):
         if any(cid in a["categories_list"] for a in self.assets()):
@@ -879,6 +1012,12 @@ class Market:
         return {r["asset"]: r["n"] for r in self._q(
             "SELECT asset, count(*) AS n FROM event WHERE kind='download' AND at>=? GROUP BY asset",
             (since,))}
+
+
+def query_words(q):
+    """Die suchenden Wörter einer Eingabe. Besteht sie nur aus Füllwörtern, gelten diese."""
+    words = list(dict.fromkeys(re.findall(r"\w+", (q or "").lower())))
+    return ([w for w in words if w not in FILLERS] or words)[:MAX_WORDS]
 
 
 def counts(release):

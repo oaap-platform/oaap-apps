@@ -85,6 +85,11 @@ STYLE = """<style>
   .md table{border-collapse:collapse} .md td,.md th{border:1px solid var(--border);padding:.3rem .6rem;text-align:left}
   .k-key{color:var(--blue-2);font-weight:600} .k-note{color:var(--muted)}
   pre.raw{white-space:pre-wrap;overflow-wrap:anywhere;font-size:.85rem}
+  .tilepic{flex:0 0 100%;width:100%;aspect-ratio:16/9;object-fit:cover;object-position:top;border-radius:.4rem;border:1px solid var(--border)}
+  .tilecard h2{overflow-wrap:anywhere;hyphens:auto}
+  a.tilecard:has(.tilepic){flex-wrap:wrap} a.tilecard:has(.tilepic)>span:last-child{flex:1;min-width:0}
+  main:has(.pv){max-width:none}
+  iframe.pdf{width:100%;height:calc(100vh - 14rem);min-height:26rem;border:1px solid var(--border);border-radius:.4rem}
   dl.facts{display:grid;grid-template-columns:auto 1fr;gap:.35rem 1rem;margin:0;font-size:.9rem}
   dl.facts dt{color:var(--muted)} dl.facts dd{margin:0;min-width:0}
   .objhead{display:grid;grid-template-columns:auto 1fr auto;gap:1.2rem;align-items:start}
@@ -310,13 +315,35 @@ def _facet_values(M, a):
             "channel": {ch for ch in M.channels if M.current(a["id"], ch)}}
 
 
+SINGLE = ("ls", "vendor")          # Landschaft und Urheber: auf der Seite je eine, sie hat dann einen Kopf
+
+
+def facet_groups(M, ids):
+    """Kennungen von Kategorien nach ihrem Merkmal: {merkmal: [werte]}, in der Reihenfolge des Betreibers."""
+    out = {}
+    for f in M.facets() if ids else []:
+        got = [c["id"] for c in M.categories() if c["facet"] == f["id"] and c["id"] in ids]
+        if got:
+            out[f["id"]] = got
+    return out
+
+
 def search(M, p, q="", chosen=None):
-    """(Treffer, Facetten). Erst sichtbar, dann Suchtext, dann Facetten -- die
-    Zähler einer Facette rechnen alle ANDEREN gewählten Facetten mit."""
-    chosen = {k: v for k, v in (chosen or {}).items() if v}
+    """(Treffer, Facetten, nur teilweise?). Erst sichtbar, dann Suchtext, dann Facetten. Werte einer
+    Facette: einer genügt; zwischen Facetten gelten alle. Eine Kategorie zählt in ihrem Merkmal
+    (RFC-0158 §6). Die Zähler einer Facette rechnen alle ANDEREN gewählten Facetten mit.
+
+    Enthält nichts Sichtbares alle Wörter, kommen die mit einigen davon, das Beste zuerst (§9).
+    Entschieden wird das NACH den Rechten: sonst verriete eine leere Antwort, dass es Verborgenes gibt."""
+    facet_of = {c["id"]: c["facet"] for c in M.categories()}
+    want = {}
+    for k, vals in (chosen or {}).items():
+        for v in [vals] if isinstance(vals, str) else vals:
+            if v:
+                want.setdefault((k, facet_of.get(v, "") if k == "cat" else ""), set()).add(v)
     ents_all = M.entitlements()
-    hits = M.search_ids(q)
-    order = {aid: i for i, aid in enumerate(hits)} if hits is not None else None
+    found = M.find(q)
+    order = {aid: i for i, (aid, _n) in enumerate(found[0])} if found is not None else None
     pool = []
     for a in M.assets():
         if order is not None and a["id"] not in order:
@@ -327,20 +354,27 @@ def search(M, p, q="", chosen=None):
         pool.append((a, ents, _facet_values(M, a)))
     if order is not None:
         pool.sort(key=lambda x: order[x[0]["id"]])
+        words = dict(found[0])
+        full = [x for x in pool if words[x[0]["id"]] == found[1]]
+        partial, pool = bool(pool) and not full, full or pool
+    else:
+        partial = False
 
     def passes(fv, skip=None):
-        return all(v in fv[k] for k, v in chosen.items() if k != skip and k in fv)
+        return all(vals & fv[g[0]] for g, vals in want.items() if g != skip and g[0] in fv)
 
     items = [(a, e) for a, e, fv in pool if passes(fv)]
     facets = {}
     for key, _label in FACETS:
         counts = {}
-        for _a, _e, fv in pool:
-            if passes(fv, skip=key):
-                for v in fv[key]:
-                    counts[v] = counts.get(v, 0) + 1
+        for group in sorted(set(facet_of.values()) | {""}) if key == "cat" else [""]:
+            for _a, _e, fv in pool:
+                if passes(fv, skip=(key, group)):
+                    for v in fv[key]:
+                        if key != "cat" or facet_of.get(v, "") == group:
+                            counts[v] = counts.get(v, 0) + 1
         facets[key] = sorted(counts.items(), key=lambda kv: (-kv[1], kv[0]))
-    return items, facets
+    return items, facets, partial
 
 
 def card(ctx, a, ents):
@@ -349,7 +383,10 @@ def card(ctx, a, ents):
     ver = f'v{esc(v["latest"]["version"])}' if v["latest"] else ctx.t("no_release")
     pub = publisher_name(ctx.M, a, ctx.lang)
     pub = f" · {esc(pub)}" if pub else ""
-    return (f'<a class="card tilecard" href="{ctx.base}/assets/{quote(a["id"])}">'
+    # RFC-0158 §5: im Showroom trägt die Kachel das erste Bild; ein Server kann einen Entwurf nicht fotografieren
+    pic = (f'<img class=tilepic src="{ctx.base}/img/{a["screenshots_list"][0]}" alt="" loading=lazy>'
+           if ctx.settings.get("html_preview") == "on" and a["screenshots_list"] else "")
+    return (f'<a class="card tilecard" href="{ctx.base}/assets/{quote(a["id"])}">{pic}'
             f'{icon_html(a, ctx.base, title=t["title"])}'
             f'<span><h2 style="margin:0 0 .2rem">{esc(t["title"])}</h2>'
             f'<span class="muted small">{ver}{pub}</span>'
@@ -359,7 +396,7 @@ def card(ctx, a, ents):
 
 def search_form(ctx, q="", chosen=None):
     hidden = "".join(f'<input type=hidden name="{k}" value="{esc(v)}">'
-                     for k, v in (chosen or {}).items() if v)
+                     for k, vals in (chosen or {}).items() for v in ([vals] if isinstance(vals, str) else vals) if v)
     return (f'<form class=search method=get action="{ctx.base}/"><input type=search name=q '
             f'value="{esc(q)}" placeholder="{ctx.t("search_ph")}" aria-label="{ctx.t("search")}">'
             f'{hidden}<button>{ctx.t("search")}</button></form>')
@@ -379,44 +416,57 @@ def facet_label(ctx, key, val, ls_map, cat_map):
 
 def render_list(ctx, q, chosen):
     M = ctx.M
-    items, facets = search(M, ctx.p, q, chosen)
+    items, facets, partial = search(M, ctx.p, q, chosen)
+    ls = (chosen.get("ls") or [""])[0]
     ls_map = {r["id"]: r for r in M.landscapes()}
     cat_map = {r["id"]: r for r in M.categories()}
     cards = [card(ctx, a, ents) for a, ents in items]
 
     def link(key, val):
-        nxt = dict(chosen)
-        if nxt.get(key) == val:
-            nxt.pop(key)
-        else:
-            nxt[key] = val
-        if key == "ls":
-            nxt.pop("cat", None)
+        nxt = {k: list(v) for k, v in chosen.items()}
+        cur = nxt.get(key, [])
+        nxt[key] = [v for v in cur if v != val] if val in cur else ([] if key in SINGLE else cur) + [val]
+        if key == "ls":           # Werte einer bestimmten Landschaft gelten in der nächsten nicht mehr
+            nxt["cat"] = [v for v in nxt.get("cat", [])
+                          if cat_map.get(v, {}).get("landscape") == db.DEFAULT_LANDSCAPE]
         args = {k: v for k, v in dict(nxt, q=q).items() if v}
         args.setdefault("all", "1")
-        return f"{ctx.base}/?{urlencode(args)}"
+        return f"{ctx.base}/?{urlencode(args, doseq=True)}"
+
+    def block(title, key, vals, on):
+        have = {v for v, _n in vals}
+        vals = vals + [(v, 0) for v in on if v not in have]              # was gewählt ist, bleibt abwählbar
+        return f"<h3>{esc(title)}</h3>" + "".join(
+            f'<a class="{"on" if v in on else ""}"{" aria-current=true" if v in on else ""} href="{esc(link(key, v))}">'
+            f'<span>{esc(facet_label(ctx, key, v, ls_map, cat_map))}</span><span class=muted>{n}</span></a>'
+            for v, n in vals) if vals else ""
 
     side = []
     for key, label in FACETS:
         vals = facets[key]
-        if key == "cat" and chosen.get("ls"):
-            vals = [(v, n) for v, n in vals
-                    if cat_map.get(v, {}).get("landscape") in (chosen["ls"], db.DEFAULT_LANDSCAPE)]
-        if not vals:
+        if key != "cat":
+            side.append(block(ctx.t(label), key, vals, chosen.get(key, [])))
             continue
-        side.append(f"<h3>{ctx.t(label)}</h3>" + "".join(
-            f'<a class="{"on" if chosen.get(key) == v else ""}" href="{esc(link(key, v))}">'
-            f'<span>{esc(facet_label(ctx, key, v, ls_map, cat_map))}</span><span class=muted>{n}</span></a>'
-            for v, n in vals))
+        if ls:
+            vals = [(v, n) for v, n in vals if cat_map.get(v, {}).get("landscape") in (ls, db.DEFAULT_LANDSCAPE)]
+        for f in M.facets():
+            mine = [(v, n) for v, n in vals if cat_map.get(v, {}).get("facet") == f["id"]]
+            if f["id"] != db.DEFAULT_FACET:      # eigene Merkmale stehen in der Reihenfolge des Betreibers
+                mine.sort(key=lambda x: (cat_map[x[0]]["sort"], x[0]))
+            side.append(block(label_of(ctx, f)[0], key, mine,
+                              [v for v in chosen.get("cat", []) if cat_map.get(v, {}).get("facet") == f["id"]]))
+    side = [x for x in side if x]
+    if chosen or q:
+        side.insert(0, f'<a href="{ctx.base}/?all=1"><span>{ctx.t("reset")}</span></a>')
     n = len(items)
     count = ctx.t("asset_1") if n == 1 else ctx.t("assets_n", n=n)
     head = ""
-    if chosen.get("ls") in ls_map:
-        title, desc = label_of(ctx, ls_map[chosen["ls"]])
+    if ls in ls_map:
+        title, desc = label_of(ctx, ls_map[ls])
         head = (f'<div class=card style="display:flex;gap:1rem;align-items:center">'
-                f'{ls_logo(ls_map[chosen["ls"]], title)}<div><h1 style="margin:0">{esc(title)}</h1>'
+                f'{ls_logo(ls_map[ls], title)}<div><h1 style="margin:0">{esc(title)}</h1>'
                 f'<p class=muted style="margin:.2rem 0 0">{esc(desc)}</p></div></div>')
-    v = entries.vendor(M, chosen["vendor"]) if chosen.get("vendor") else None
+    v = entries.vendor(M, chosen["vendor"][0]) if chosen.get("vendor") else None
     if v:
         title, _d = label_of(ctx, v)
         r = db.resolve(v["texts_map"], ctx.lang)
@@ -428,6 +478,7 @@ def render_list(ctx, q, chosen):
     body = (search_form(ctx, q, dict(chosen, all="1")) + head +
             f'<div class=layout><aside class="card facet">{"".join(side) or "<p class=muted>" + ctx.t("no_filters") + "</p>"}</aside>'
             f'<section><p class="muted small" style="margin-top:0">{count}</p>'
+            + (f'<p class=small role=status>{ctx.t("partial")}</p>' if partial else "") +
             f'<div class=grid>{"".join(cards) or "<p class=muted>" + ctx.t("nothing") + "</p>"}</div></section></div>')
     return page(ctx, ctx.t("overview"), body)
 
@@ -442,7 +493,7 @@ def ls_logo(row, title):
 def render_home(ctx):
     """Startseite ohne Suche/Filter: Empfohlen, Landschaften, Neu, Meistgeladen (§15.8.6)."""
     M = ctx.M
-    items, facets = search(M, ctx.p)
+    items, facets, _partial = search(M, ctx.p)
     rows_setting = [r for r in (ctx.settings.get("rows") or ",".join(ROWS)).split(",") if r in ROWS]
     parts = [search_form(ctx)]
     for row in rows_setting:
@@ -539,7 +590,7 @@ def report_box(ctx, a):
 def file_body(f, raw, here, image_for, labels):
     """Eine Datei zum Lesen: Umschalter und Inhalt. labels = (dargestellt, roh)."""
     html_ = None if raw else formats.rendered(f["name"], f["text"], image_for)
-    can = formats.kind(f["name"]) != "text"
+    can = formats.kind(f["name"]) in formats.RENDERED
     tab = lambda on, href, t: f'<a class="{"on" if on else ""}"{" aria-current=page" if on else ""} href="{href}">{t}</a>'  # noqa: E731
     switch = (f'<p class=tabs>{tab(html_ is not None, here, labels[0])} '
               f'{tab(html_ is None, here + "?view=raw", labels[1])}</p>' if can else "")
@@ -558,6 +609,66 @@ def render_file(ctx, a, f, raw):
     return page(ctx, f["name"], body)
 
 
+def render_pdf(ctx, a, name, sha):
+    """Ein PDF im Betrachter des Browsers. Wo es keinen gibt (viele Telefone), bleibt der Knopf."""
+    title, base = tx(ctx, a)["title"], ctx.base
+    src = f"{base}/d/{sha}"
+    return page(ctx, name, (
+        f'<p><a href="{base}/assets/{quote(a["id"])}">← {esc(title)}</a></p><section class=card><h1>{esc(name)}</h1>'
+        f'<p><a class="btn quiet" href="{src}?show=1">{ctx.t("pdf_open")}</a> '
+        f'<a class="btn quiet" href="{src}">{ctx.t("download")}</a></p>'
+        f'<iframe class=pdf src="{src}?show=1" title="{esc(name, quote=True)}"></iframe></section>'))
+
+
+def previews(M, a):
+    """Die HTML-Entwürfe der geltenden Fassung: [(Prüfsumme, Name, Beschriftung)] -- die Varianten."""
+    doc = entries.live_doc(M, a)
+    return [(sha, name, label) for name, ext, sha, label, _i in (entries.files_of(M, a["id"], doc) if doc else [])
+            if ext == "html"]
+
+
+PREVIEW_STYLE = """<style>
+  .pv{display:flex;flex-direction:column;height:calc(100vh - 13rem);height:calc(100dvh - 13rem);min-height:24rem;
+      border:1px solid #8886;border-radius:.5rem;overflow:hidden}
+  .pv-bar{display:flex;gap:.6rem;align-items:center;flex-wrap:wrap;padding:.5rem .8rem;border-bottom:1px solid #8886}
+  .pv-bar span{flex:1;min-width:12rem} .pv-view{flex:1;display:flex;align-items:center;justify-content:center;background:#fff;color:#222}
+  .pv-view iframe{border:0;width:100%;height:100%;display:block} .pv-view p{padding:1rem;max-width:32rem;text-align:center}
+  .pv.wide{position:fixed;inset:0;z-index:50;height:auto;border-radius:0;background:#fff;color:#222}
+  .pv [hidden]{display:none}
+</style>"""
+
+
+def preview_box(ctx, src, box, vendor):
+    """Der Rahmen um einen Entwurf (RFC-0158 §4). Er startet auf Klick; static/preview.js holt die Datei mit
+    den Rechten der Person und reicht sie der Vorschau-Adresse als Nachricht. Der Satz darüber steht außerhalb
+    des Rahmens: Ein Entwurf kann wie eine Anmeldeseite aussehen."""
+    if not box:
+        return f'<p class=err>{ctx.t("pv_none")}</p>'
+    return (f'{PREVIEW_STYLE}<div class=pv data-preview data-box="{esc(box, quote=True)}" data-src="{esc(src, quote=True)}" '
+            f'data-failed="{ctx.t("pv_failed")}" data-silent="{ctx.t("pv_silent")}" data-loading="{ctx.t("pv_loading")}">'
+            f'<div class=pv-bar><span><strong>{ctx.t("pv_note", v=esc(vendor))}</strong></span>'
+            f'<button type=button data-wide hidden>{ctx.t("pv_wide")}</button>'
+            f'<button type=button data-stop hidden>{ctx.t("pv_stop")}</button></div>'
+            f'<div class=pv-view><p><button type=button data-start>{ctx.t("pv_start")}</button><br><br>'
+            f'<span data-say>{ctx.t("pv_hint")}</span></p></div></div>'
+            '<script src=/static/preview.js defer></script>')
+
+
+def render_preview(ctx, a, shows, n, box):
+    title, base = tx(ctx, a)["title"], ctx.base
+    n = int(n) if n.isdigit() and 1 <= int(n) <= len(shows) else 1
+    here = f"{base}/assets/{quote(a['id'])}"
+
+    def name(s):
+        return db.resolve({k: {"title": x} for k, x in s[2].items()}, ctx.lang).get("title") or s[1].rsplit(".", 1)[0]
+    tabs = "".join(f'<a class="{"on" if i == n else ""}"{" aria-current=page" if i == n else ""} '
+                   f'href="{here}/preview?v={i}">{esc(name(s))}</a> ' for i, s in enumerate(shows, 1))
+    return page(ctx, title, (
+        f'<p style="margin-top:0"><a href="{here}">← {esc(title)}</a></p>'
+        + (f'<p class=tabs>{tabs}</p>' if len(shows) > 1 else f'<h1 style="font-size:1.2rem">{esc(name(shows[0]))}</h1>')
+        + preview_box(ctx, f"{base}/raw/{shows[n - 1][0]}", box, publisher_name(ctx.M, a, ctx.lang) or a["id"])))
+
+
 def render_detail(ctx, a, ents, msg="", ok=True):
     M, p, base = ctx.M, ctx.p, ctx.base
     v = view(M, p, a, ents)
@@ -567,6 +678,10 @@ def render_detail(ctx, a, ents, msg="", ok=True):
     actions = []
     entry_doc = entries.live_doc(M, a)
     is_entry = entry_doc is not None
+    can_get = any(x["obtainable"] for x in v["per"].values())
+    shows = previews(M, a) if base and not p["anon"] and can_get and ctx.settings.get("html_preview") == "on" else []
+    if shows:
+        actions.append(f'<a class="btn big" href="{base}/assets/{quote(a["id"])}/preview">{ctx.t("try_it")}</a>')
     for ch, x in v["per"].items():
         if is_entry:
             for f in entry_doc["files"] if x["obtainable"] else []:
@@ -622,8 +737,13 @@ def render_detail(ctx, a, ents, msg="", ok=True):
     cat_map = {r["id"]: r for r in M.categories()}
     chips = "".join(f'<a class=badge href="{base}/?{urlencode({"ls": x, "all": "1"})}">'
                     f'{esc(label_of(ctx, ls_map[x])[0])}</a>' for x in a["landscapes_list"] if x in ls_map)
-    chips += "".join(f'<a class="badge ct" href="{base}/?{urlencode({"cat": x, "all": "1"})}">'
-                     f'{esc(label_of(ctx, cat_map[x])[0])}</a>' for x in a["categories_list"] if x in cat_map)
+    value = lambda x, cls: (f'<a class="{cls}" href="{base}/?{urlencode({"cat": x, "all": "1"})}">'     # noqa: E731
+                            f'{esc(label_of(ctx, cat_map[x])[0])}</a>')
+    groups = facet_groups(M, a["categories_list"])
+    chips += "".join(value(x, "badge ct") for x in groups.pop(db.DEFAULT_FACET, []))
+    f_map = {f["id"]: f for f in M.facets()}
+    merkmale = "".join(f'<dt>{esc(label_of(ctx, f_map[f])[0])}</dt><dd>{", ".join(value(x, "") for x in vals)}</dd>'
+                       for f, vals in groups.items())
     pub_name = publisher_name(M, a, ctx.lang)
     pub = f'<span class=muted>{esc(pub_name)}</span>' if pub_name else ""
     if pub and a.get("vendor"):
@@ -644,7 +764,8 @@ def render_detail(ctx, a, ents, msg="", ok=True):
     head = (f'<div class="card objhead">{icon_html(a, base, big=True, title=t["title"])}'
             f'<div><h1>{esc(t["title"])}</h1>{pub}<div class=chips>{chips}</div>'
             f'<div>{badges(ctx, v, a)}</div>'
-            f'<p style="margin:.6rem 0 0">{esc(t.get("summary") or "")}</p>{fallback}</div>'
+            f'<p style="margin:.6rem 0 0">{esc(t.get("summary") or "")}</p>'
+            f'{"<dl class=facts style=margin-top:.6rem>" + merkmale + "</dl>" if merkmale else ""}{fallback}</div>'
             f'<div class=acts>{"".join(actions)}</div></div>')
     # Übersicht
     links = ""
@@ -654,20 +775,34 @@ def render_detail(ctx, a, ents, msg="", ok=True):
             f'{esc(link["label"])}</a>' for link in a["links_list"]) + "</p>")
     tags = ""
     if a["tags_list"]:
-        tags = (f'<p class=chips>' + " ".join(
+        tags = ('<p class=chips>' + " ".join(
             f'<a class=badge href="{base}/?{urlencode({"tag": x, "all": "1"})}">#{esc(x)}</a>'
             for x in a["tags_list"]) + "</p>")
     overview = (f'<section id=overview class="card md"><h2>{ctx.t("description")}</h2>'
                 f'{render.to_html(t.get("description") or "", image_for=images_of(M, a, base + "/img/")) or "<p class=muted>" + ctx.t("no_description") + "</p>"}'
                 f'{links}{tags}</section>')
     # Dateien zum Lesen (§17)
-    readable = [f for f in (M.release(a["id"], a["live"]) or {"files": []})["files"] if formats.kind(f["name"])
-                and f["size"] <= formats.MAX_SHOW] if is_entry and any(x["obtainable"] for x in v["per"].values()) else []
     order = {x["sha256"]: i for i, x in enumerate((entry_doc or {}).get("files", []))}
-    if readable:
-        rows = "".join(f'<li><a href="{base}/assets/{quote(a["id"])}/files/{f["sha256"]}">{esc(f["name"])}</a> '
-                       f'<span class="muted small">{formats.kind(f["name"])} · {f["size"] / 1024:.0f} KB</span></li>'
-                       for f in sorted(readable, key=lambda f: order.get(f["sha256"], 99)))
+    released = sorted((M.release(a["id"], a["live"]) or {"files": []})["files"],
+                      key=lambda f: order.get(f["sha256"], 99)) if is_entry and can_get else []
+    pdfs = [f for f in released if formats.ext(f["name"]) == "pdf"]
+    where = f"{base}/assets/{quote(a['id'])}"
+    rows = ""
+    for f in released:
+        k, note, href = formats.kind(f["name"]), "", f"{where}/files/{f['sha256']}"
+        if k == "html" and shows:
+            href, note = f"{where}/preview?v={[s[0] for s in shows].index(f['sha256']) + 1}", ctx.t("try_it")
+        elif formats.ext(f["name"]) == "pptx":            # kein Browser zeigt PowerPoint (RFC-0158 §5)
+            stem = f["name"].rsplit(".", 1)[0].lower()
+            twin = next((x for x in pdfs if x["name"].rsplit(".", 1)[0].lower() == stem), pdfs[0] if pdfs else None)
+            href = f"{where}/files/{twin['sha256']}" if twin else ""
+            note = ctx.t("pptx_pdf", name=esc(twin["name"])) if twin else ctx.t("pptx_no_pdf")
+        elif formats.ext(f["name"]) != "pdf" and not (k and f["size"] <= formats.MAX_SHOW):
+            continue
+        name = f'<a href="{href}">{esc(f["name"])}</a>' if href else esc(f["name"])
+        rows += (f'<li>{name} <span class="muted small">{k if k and k != "html" else esc(formats.ext(f["name"]).upper())} · '
+                 f'{f["size"] / 1024:.0f} KB{" · " + note if note else ""}</span></li>')
+    if rows:
         overview += f'<section id=files class=card><h2>{ctx.t("read_files")}</h2><ul>{rows}</ul></section>'
     # Versionen
     hist = []

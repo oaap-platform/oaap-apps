@@ -48,7 +48,7 @@ m = db.Market(mig)
 ok("Stand 0.5 kommt mit: Asset, Release, Herausgeber", m.current("alt", "stable")["version"] == "1.0.0"
    and m.asset("alt")["vendor"] == "" and m.asset("alt")["publisher"] == "Frei")
 db.Market(mig)
-ok("zweiter Start ändert nichts", m._q("PRAGMA user_version")[0]["user_version"] == 5)
+ok("zweiter Start ändert nichts", m._q("PRAGMA user_version")[0]["user_version"] == 6)
 
 # ---------------------------------------------------------------- Server -----
 DATA = tempfile.mkdtemp(prefix="market-ent-")
@@ -214,7 +214,7 @@ IMG4 = multi(E + "/blobs", BDT, "d.png", png(4), role="image")[1]["sha256"]
 call("PUT", E, BDT, {"texts": {"de": {"title": "Lager 2"}}})
 ok("Entwurf ändert die Seite nicht, neues Bild bleibt verborgen", pub("?lang=de")["assets"][0]["title"] == "Lagerverwaltung"
    and call("GET", f"/img/{IMG4}")[0] == 404)
-ok("Entwurf auch nicht über die Suche zu finden", ids("?q=Lager+2") == [])
+ok("Entwurf auch nicht über die Suche zu finden", pub("?q=Lager+2")["match"] == "some")     # „2“ steht nur im Entwurf
 call("POST", E + "/publish", BDT, {"version": "2.0.0"})
 call("PUT", E, BDT, {"tags": ["lager", "neu"]})
 v3 = call("POST", E + "/publish", BDT, {})[1]

@@ -16,6 +16,10 @@ import secretguard
 MAX_JSON = 1024 * 1024
 
 
+def facets_view(M):
+    return [{"id": f["id"], "texts": f["texts_map"], "multi": bool(f["multi"])} for f in M.facets()]
+
+
 class Api:
     def __init__(self, h, M, B, tools):
         self.h, self.M, self.B, self.t = h, M, B, tools
@@ -112,7 +116,7 @@ class Api:
         if detail:
             out["draft"] = a["draft_doc"]
             out["problems"] = en.problems_of(self.M, a, a["draft_doc"])
-            out["hints"] = en.hints(self.M, a["draft_doc"])
+            out["hints"] = en.hints(self.M, a["draft_doc"], aid)
             out["open_reports"] = len(reports.find(self.M, "open", aid))
             out["uploads"] = [{"sha256": s, "kind": b["kind"], "name": b["name"], "size": b["size"],
                                "url": f"{o}/api/v1/entries/{aid}/blobs/{s}"}
@@ -159,7 +163,8 @@ class Api:
                        "images": en.MAX_IMAGES, "files": en.MAX_FILES, "uploads": en.MAX_BLOBS,
                        "tags": en.MAX_TAGS, "links": en.MAX_LINKS, "image_mb": images.MAX_IMAGE_BYTES >> 20,
                        "file_mb": self.t["max_bytes"] >> 20, "raw_mb": self.t["raw_mb"],
-                       "file_types": sorted(self.t["extensions"]),
+                       "file_types": sorted(self.t["extensions"]()), "html_mb": formats.MAX_HTML >> 20,
+                       "html_preview": self.t["preview"](),
                        "image_types": ["jpeg", "png", "svg", "webp"]}})
 
     def vendors(self, p, method, rest):
@@ -197,9 +202,10 @@ class Api:
 
     def categories(self, p, method, rest):
         M, v = self.M, en.vendor_of(self.M, p)
-        view = lambda c: {"id": c["id"], "landscape": c["landscape"], "texts": c["texts_map"]}  # noqa: E731
+        view = lambda c: {"id": c["id"], "facet": c["facet"], "landscape": c["landscape"],      # noqa: E731
+                          "texts": c["texts_map"]}
         if not rest and method == "GET":
-            return self.h.json(200, {"categories": [view(c) for c in M.categories()]})
+            return self.h.json(200, {"categories": [view(c) for c in M.categories()], "facets": facets_view(M)})
         if rest or method != "POST":
             return self.missing()
         if not (access.is_admin(p) or (v and v["may_categorize"])):
@@ -210,7 +216,8 @@ class Api:
         if any(c["id"] == cid for c in M.categories()):
             raise db.Refused(409, f"Die Kategorie „{cid}“ gibt es schon.")
         M.set_category(cid, str(doc.get("landscape") or db.DEFAULT_LANDSCAPE),
-                       en.clean_texts({}, doc.get("texts") or {}), by=p["user"])
+                       en.clean_texts({}, doc.get("texts") or {}), by=p["user"],
+                       facet=str(doc.get("facet") or db.DEFAULT_FACET))
         self.h.json(201, view(next(c for c in M.categories() if c["id"] == cid)))
 
     def entries(self, p, method, rest):
@@ -310,16 +317,22 @@ class Api:
             except ValueError:
                 raise db.Refused(400, "caption ist JSON {sprache: text}.")
             self.scan(kind["caption"])
-            return self.check_entry_image(up) if role != "file" else self.t["check_file"](up)
+            if role != "file":
+                return self.check_entry_image(up)
+            name, media = self.t["check_file"](up)
+            kind["info"] = formats.about(name, up["path"])
+            return name, media
         sha, size, name, media, _f = self.upload(self.t["max_bytes"], check)
         role = kind["role"]
         try:
-            en.add_blob(self.M, aid, sha, "file" if role == "file" else "image", media, size, name, user)
+            en.add_blob(self.M, aid, sha, "file" if role == "file" else "image", media, size, name, user,
+                        kind.get("info"))
             a = en.attach(self.M, aid, sha, role, kind["caption"], user)
         except db.Refused:
             self.gc([sha])
             raise
-        self.h.json(201, {"sha256": sha, "size": size, "role": role, "rev": a["draft_rev"], "draft": a["draft_doc"]})
+        self.h.json(201, {"sha256": sha, "size": size, "role": role, "rev": a["draft_rev"], "draft": a["draft_doc"],
+                             "hints": en.file_hints(name, kind.get("info") or {})})
 
     # -- Meldungen (§17, D20) ---------------------------------------------------------
     def report_view(self, r, admin):

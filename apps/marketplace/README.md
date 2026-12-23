@@ -180,6 +180,17 @@ Sicherheitshinweise, Bewertungen, Support, kaskadierende Marketplaces (Folge-RFC
 - **Meldungen** (`reports.py`): „Fehler melden“ an jedem Asset, ohne Anmeldung nur mit Schalter.
 - **Speicher je Urheber**, Vorgabe 2048 MB. Schema 5, der Umstieg von 0.6 geschieht beim Start.
 
+## Seit 0.8: Showroom (RFC-0158 Stufe 1)
+
+- **Merkmale** (`facet`, Schema 6): Eine Kategorie ist ein Wert eines Merkmals, ohne Angabe von „Kategorie“. Filter:
+  ODER im Merkmal, UND dazwischen. „Vorschlag anlegen“ setzt Branche, Abteilung, Reifegrad, Ideentyp.
+- **Vorschau** (`static/sandbox.html`, `static/preview.js`): HTML-Entwürfe laufen auf der Adresse `ui_sandbox` in einem
+  Rahmen ohne eigene Herkunft und ohne Netz. Die Sperre ist wörtlich die des Chats; `test_showroom.py` vergleicht sie.
+  Schalter `html_preview`, Vorgabe aus. Nur angemeldet und nur, wer die Datei laden darf.
+- **PowerPoint** (`formats.read_pptx`): Text der Folien in die Suche, keine Makros, PDF gleichen Namens zum Ansehen.
+- **Suche** (`db.find`): Füllwörter fallen weg; passt nichts ganz, kommen Teiltreffer mit `match: some`. Entschieden
+  wird das nach der Rechteprüfung, sonst verriete die Suche Verborgenes.
+
 ## Tests
 
 ```sh
@@ -189,6 +200,7 @@ python3 test_mvp.py        # §15.8: Sperre, Review, Sprachen, Landschaften, Tei
 python3 test_tools.py      # publish.py sync, review.py
 python3 test_entries.py    # 0.6: Einträge, Urheber, Lese-API, Schalter
 python3 test_quality.py    # 0.7: Freigaben, Qualitätsprüfung, Formate, Meldungen
+python3 test_showroom.py   # 0.8: Merkmale, Vorschau, PowerPoint, Suche
 python3 test_frame.py      # 0.4: Rahmen, Listenberichte, Objektseiten, MCP-Tür
 ```
 

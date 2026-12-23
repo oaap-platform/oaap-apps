@@ -2,7 +2,7 @@
  "openapi": "3.1.0",
  "info": {
   "title": "Marktplatz, Einträge pflegen",
-  "version": "0.7.4",
+  "version": "0.8.0",
   "description": "Einträge eines Urhebers schreiben: Entwurf, Bilder, Dateien, Fassungen. Der Schlüssel gehört einem Maschinenbenutzer, den der Betreiber einem Urheber zugeordnet hat. Fremdes ist 404. Listen werden als Ganzes ersetzt, Texte je Feld."
  },
  "servers": [
@@ -403,6 +403,26 @@
       "type": "string"
      }
     }
+   },
+   "Facet": {
+    "type": "object",
+    "description": "Merkmal: ordnet Kategorien, z. B. Branche oder Reifegrad. Legt nur der Betreiber an.",
+    "properties": {
+     "id": {
+      "type": "string"
+     },
+     "multi": {
+      "type": "boolean",
+      "description": "false: ein Eintrag trägt höchstens einen Wert"
+     },
+     "texts": {
+      "type": "object",
+      "description": "Je Sprache der Titel",
+      "additionalProperties": {
+       "$ref": "#/components/schemas/Text"
+      }
+     }
+    }
    }
   }
  },
@@ -429,7 +449,16 @@
            "type": "string"
           },
           "limits": {
-           "type": "object"
+           "type": "object",
+           "properties": {
+            "html_preview": {
+             "type": "boolean",
+             "description": "HTML-Entwürfe sind erlaubt"
+            },
+            "html_mb": {
+             "type": "integer"
+            }
+           }
           }
          }
         }
@@ -820,7 +849,7 @@
   "/entries/{id}/blobs": {
    "post": {
     "summary": "Bild oder Datei hochladen",
-    "description": "Hängt sie zugleich in den Entwurf. Bilder: PNG, JPEG, WebP und passives SVG (kein Skript, kein foreignObject, nichts von außen, kein DOCTYPE); Metadaten werden entfernt, deshalb die sha256 aus der Antwort nehmen. YAML, JSON und SVG müssen gültig, Texte in UTF-8 sein.",
+    "description": "Hängt sie zugleich in den Entwurf. Bilder: PNG, JPEG, WebP und passives SVG (kein Skript, kein foreignObject, nichts von außen, kein DOCTYPE); Metadaten werden entfernt, deshalb die sha256 aus der Antwort nehmen. YAML, JSON und SVG müssen gültig, Texte in UTF-8 sein. PowerPoint (.pptx): ohne Makros; ein PDF gleichen Namens daneben macht sie auf der Seite lesbar. HTML: nur wenn limits.html_preview wahr ist, in UTF-8, alles in einer Datei; es läuft abgeschottet ohne Netz. Mehrere HTML-Dateien sind Varianten, label benennt sie. hints nennt, was in der Vorschau fehlen wird.",
     "responses": {
      "201": {
       "description": "OK",
@@ -843,6 +872,12 @@
           },
           "draft": {
            "$ref": "#/components/schemas/Draft"
+          },
+          "hints": {
+           "type": "array",
+           "items": {
+            "type": "string"
+           }
           }
          }
         }
@@ -937,6 +972,10 @@
          "caption": {
           "type": "string",
           "description": "JSON {\"de\": \"…\", \"en\": \"…\"}"
+         },
+         "label": {
+          "type": "string",
+          "description": "bei role=file die Beschriftung, JSON {\"de\": \"…\", \"en\": \"…\"}; bei HTML der Name der Variante"
          }
         }
        }
@@ -1611,8 +1650,8 @@
   },
   "/categories": {
    "get": {
-    "summary": "Kategorien",
-    "description": "",
+    "summary": "Merkmale und Kategorien",
+    "description": "Eine Kategorie ist ein Wert eines Merkmals. Ein Eintrag nennt die Kennungen seiner Werte in categories; bei multi=false höchstens einen.",
     "responses": {
      "200": {
       "description": "OK",
@@ -1645,8 +1684,18 @@
                 }
                ]
               }
+             },
+             "facet": {
+              "type": "string",
+              "description": "Kennung des Merkmals"
              }
             }
+           }
+          },
+          "facets": {
+           "type": "array",
+           "items": {
+            "$ref": "#/components/schemas/Facet"
            }
           }
          }
@@ -1686,6 +1735,9 @@
              }
             ]
            }
+          },
+          "facet": {
+           "type": "string"
           }
          }
         }
@@ -1754,6 +1806,11 @@
             }
            ]
           }
+         },
+         "facet": {
+          "type": "string",
+          "default": "category",
+          "description": "vorhandenes Merkmal, siehe GET"
          }
         }
        }

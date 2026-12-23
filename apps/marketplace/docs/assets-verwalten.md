@@ -10,8 +10,8 @@ Die Verwaltung erreichst du im Katalog oben über **Verwaltung**. Ihre Reiter:
 | Rechte | Berechtigungen und wer einstellen darf |
 | Freigaben | wartende Einträge von Urhebern, Fälle der Prüfung mit vier Augen, Prüfer |
 | Meldungen | gemeldete Fehler |
-| Landschaften & Kategorien | die Ordnung des Katalogs |
-| Einstellungen | Akzentfarbe, Logo, Reihen der Startseite, Sprache |
+| Landschaften & Kategorien | die Ordnung des Katalogs, mit Merkmalen wie Branche oder Reifegrad |
+| Einstellungen | Akzentfarbe, Logo, Reihen der Startseite, Sprache, Vorschau für HTML-Entwürfe |
 
 ## Ein Asset bearbeiten
 
@@ -43,3 +43,22 @@ Unter **Rechte → Veröffentlichen dürfen** legst du ein Muster für die
 Kennung fest (zum Beispiel `hbvp` oder `oaap-*`), den Benutzer und optional
 die Kanäle. Wer einstellen darf, sieht **Meine Assets** und beantwortet die
 Anfragen seiner Assets.
+
+## Einen Showroom einrichten
+
+Ein Marktplatz kann Ideen und klickbare Entwürfe zeigen. Nimm dafür am besten eine
+eigene Instanz.
+
+1. **Landschaften & Kategorien → Vorschlag anlegen** legt vier Merkmale an: Branche,
+   Abteilung, Reifegrad und Ideentyp. Titel und Werte änderst du danach frei.
+2. Je Merkmal stellst du ein, ob ein Eintrag mehrere Werte tragen darf. Beim Reifegrad
+   ist es nur einer.
+3. Unter **Einstellungen** den Haken **HTML-Entwürfe annehmen und ausprobieren lassen**
+   setzen. Ohne ihn nimmt der Marktplatz
+   keine HTML-Dateien an und zeigt keine.
+4. Lege einen Urheber an, der einstellen darf (siehe [Urheber und Freigabe](urheber.md)).
+
+Entwürfe laufen auf einer eigenen Adresse der Plattform (`<Name>--ui…`), ohne Netz und
+ohne Zugriff auf die Anmeldung. Ausprobieren kann nur, wer angemeldet ist und die Datei
+laden darf. Im Entwurf eines Eintrags steht für dich neben jeder HTML-Datei
+**ausprobieren**, damit du vor der Freigabe hineinsehen kannst.

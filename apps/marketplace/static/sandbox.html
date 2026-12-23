@@ -1,0 +1,118 @@
+<!doctype html>
+<html lang="de">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Vorschau</title>
+<style>html,body{margin:0;padding:0;height:100%}iframe{border:0;width:100%;height:100%;display:block}p{font:16px system-ui;padding:1rem}</style>
+</head>
+<body>
+<script>
+/* Vorschau eines HTML-Entwurfs (RFC-0158 §4). Läuft auf der zweiten Herkunft der Instanz
+ * (<instanz>--ui...), ohne Anmeldung und ohne Kekse, und spricht nur mit den eigenen Adressen des
+ * Marktplatzes (HOSTS, von der App eingesetzt). Der Entwurf kommt als Nachricht und wird in einen
+ * inneren Rahmen OHNE allow-same-origin geschrieben. Die Regel previewCsp() sendet die App auch als
+ * Kopfzeile dieser Seite (app.py PREVIEW_CSP); der innere Rahmen erbt sie. allow-forms ist gesetzt,
+ * damit ein Formular sein submit-Ereignis bekommt; abschicken kann es nichts (form-action 'none').
+ *
+ * lock(), noFrames() und TT_CSP sind wörtlich die des Chats (../chat/static/sandbox.html);
+ * test_showroom.py vergleicht sie. Geändert wird dort, hier nur nachgezogen. */
+"use strict";
+const HOSTS = __HOSTS__;
+const HOST = HOSTS.find(o => document.referrer.startsWith(o + "/")) || HOSTS[0] || "";
+let inner = null;
+
+function previewCsp() {
+  return "default-src 'none'; script-src 'unsafe-inline' 'unsafe-eval' blob:; style-src 'unsafe-inline'; img-src data: blob:; font-src data: blob:; media-src data: blob:; connect-src 'none'; frame-src 'none'; child-src 'none'; worker-src 'none'; object-src 'none'; base-uri 'none'; form-action 'none'";
+}
+
+/* 0.37.1: Eine CSP sperrt WebRTC nicht; damit käme eine Ansicht trotz connect-src 'none' nach
+ * draußen (gemessen, RFC-0158 §2a). WebRTC aus dem Fenster zu nehmen genügt nicht: jeder weitere
+ * Rahmen in der Ansicht brächte ein frisches Fenster mit, und frame-src gilt nicht für srcdoc.
+ * Darum: kein WebRTC, keine Rahmen, keine <link> (preconnect und dns-prefetch folgen keiner CSP).
+ * Drei Wege führen zu einem Element: der Text der Ansicht (noFrames), HTML aus einem Skript
+ * (Trusted Types, Regel `default`) und createElement. lock() läuft als Text IN der Ansicht, vor
+ * ihrem ersten Zeichen; es merkt sich alle eingebauten Funktionen, denn die Ansicht darf sie
+ * danach überschreiben. */
+const TT_CSP = "; trusted-types default; require-trusted-types-for 'script'";
+
+function lock() {
+  "use strict";
+  const w = window, def = Object.defineProperty, own = Object.getOwnPropertyNames;
+  const un = f => Function.prototype.call.bind(f);        // unabhängig von späteren Änderungen
+  const low = un(String.prototype.toLowerCase), has = un(String.prototype.includes);
+  const nameOf = un(Object.getOwnPropertyDescriptor(Element.prototype, "localName").get);
+  const inDoc = un(Document.prototype.getElementsByTagNameNS), len = un(Object.getOwnPropertyDescriptor(HTMLCollection.prototype, "length").get);
+  const no = what => { throw new TypeError("In einer Ansicht gesperrt: " + what); };
+  const fix = (o, n, value) => def(o, n, {value, writable: false, configurable: false, enumerable: false});
+  const bad = n => n === "iframe" || n === "frame" || n === "frameset" || n === "object" || n === "embed" ||
+                   n === "fencedframe" || n === "portal" || n === "link";
+
+  for (const n of own(w)) {
+    if (/^(webkit|moz)?RTC|^(WebTransport|WebSocketStream|XSLTProcessor|documentPictureInPicture)$/.test(n)) {
+      try { delete w[n]; } catch (e) { /* dann überschreiben */ }
+      fix(w, n, undefined);
+    }
+  }
+  w.trustedTypes.createPolicy("default", {
+    createHTML(s) {
+      const t = low("" + s);
+      if (has(t, "<iframe") || has(t, "<frame") || has(t, "<object") || has(t, "<embed") ||
+          has(t, "<fencedframe") || has(t, "<portal") || has(t, "<link")) no("Rahmen");
+      return "" + s;
+    },
+    createScript(s, type, sink) { if (has("" + sink, "Location")) no("javascript:-Adresse"); return "" + s; },
+    createScriptURL(s) { return "" + s; }
+  });
+  const D = Document.prototype;
+  for (const n of ["createElement", "createElementNS"]) {
+    const make = un(D[n]);
+    fix(D, n, n === "createElement"
+      ? function createElement(name, o) { const e = make(this, "" + name, o); return bad(nameOf(e)) ? no(nameOf(e)) : e; }
+      : function createElementNS(ns, name, o) { const e = make(this, ns, "" + name, o); return bad(nameOf(e)) ? no(nameOf(e)) : e; });
+  }
+  // stückweise geschriebenes HTML sieht keine Prüfung als Ganzes
+  for (const n of ["write", "writeln", "open", "execCommand"]) fix(D, n, function () { no("document." + n); });
+  for (const c of [Document, Element, ShadowRoot, DocumentFragment, Range])
+    for (const o of [c, c.prototype]) for (const n of own(o)) if (/stream/i.test(n)) fix(o, n, undefined);
+  // XML kennt Präfixe und Entitäten: dort zählt nur, was herauskommt
+  const parse = un(DOMParser.prototype.parseFromString);
+  fix(DOMParser.prototype, "parseFromString", function parseFromString(s, type) {
+    const d = parse(this, s, type);
+    for (const n of ["iframe", "frame", "object", "embed", "link"]) if (len(inDoc(d, "*", n))) no("Rahmen");
+    return d;
+  });
+}
+
+function noFrames(html) {
+  return html.replace(/<(\/?)(iframe|frameset|frame|object|embed|fencedframe|portal|link)/gi, "<$1x-$2");
+}
+
+function withCsp(html) {
+  // vor dem ersten Zeichen des Entwurfs: sonst liefe ein Skript davor ohne Regel
+  return '<!doctype html><meta http-equiv="Content-Security-Policy" content="' + previewCsp() + TT_CSP + '">' +
+         "<script>(" + lock + ")()</" + "script>" + noFrames(html);
+}
+
+window.addEventListener("message", ev => {
+  const m = ev.data;
+  if (ev.source !== window.parent || ev.origin !== HOST || inner) return;   // nur der eigene Marktplatz, ein Entwurf je Rahmen
+  if (!m || m.oaap !== "preview" || typeof m.html !== "string") return;
+  if (!window.trustedTypes) {                                               // ohne sie hält die Sperre nicht
+    const p = document.createElement("p");
+    p.textContent = "Dieser Browser ist zu alt, um den Entwurf sicher zu zeigen. Bitte aktualisieren.";
+    document.body.appendChild(p);
+    return;
+  }
+  inner = document.createElement("iframe");
+  inner.setAttribute("sandbox", "allow-scripts allow-forms");
+  inner.setAttribute("referrerpolicy", "no-referrer");
+  inner.title = "Entwurf";
+  inner.srcdoc = withCsp(m.html);
+  document.body.appendChild(inner);
+});
+
+if (HOST && window.parent !== window) window.parent.postMessage({oaap: "preview-ready"}, HOST);
+</script>
+</body>
+</html>

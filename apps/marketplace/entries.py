@@ -23,6 +23,7 @@ from urllib.parse import unquote
 
 import access
 import db
+import formats
 import render
 
 ENTRY_ID = re.compile(r"^[a-z0-9][a-z0-9-]{1,62}[a-z0-9]$")
@@ -285,9 +286,42 @@ def clean_doc(M, aid, cur, patch):
     return doc
 
 
-def hints(M, doc):
+def file_hints(name, info):
+    """Was eine Datei auf der Seite nicht können wird (RFC-0158 §4, §5). info = formats.about."""
+    out, loads = [], info.get("loads") or []
+    if loads:
+        out.append(f"„{name}“ lädt {', '.join(loads[:5])}{' und weitere' if len(loads) > 5 else ''}: In der Vorschau "
+                   "gibt es kein Netz, das fehlt dort. Bitte in die Datei einbetten")
+    if info.get("frames"):
+        out.append(f"„{name}“ enthält einen Rahmen (iframe, object, embed); in der Vorschau bleibt er leer")
+    if info.get("store"):
+        out.append(f"„{name}“ nutzt den Speicher des Browsers (localStorage o. Ä.); in der Vorschau ist er gesperrt, "
+                   "der Zugriff wirft einen Fehler. Bitte abfangen oder weglassen")
+    if info.get("notes"):
+        out.append(f"„{name}“ enthält Sprechernotizen; wer die Datei lädt, liest sie mit")
+    return out
+
+
+def files_of(M, aid, doc):
+    """[(Name, Endung, Prüfsumme, Beschriftung, Angaben)] der Dateien eines Stands, in ihrer Reihenfolge."""
+    have = blobs_of(M, aid)
+    return [(have[x["sha256"]]["name"], formats.ext(have[x["sha256"]]["name"]), x["sha256"], x["label"],
+             db._loads(have[x["sha256"]].get("info"), {})) for x in doc["files"] if x["sha256"] in have]
+
+
+def hints(M, doc, aid=None):
     """Was fehlt, aber nichts verhindert -- damit die KI es selbst sieht."""
     out = []
+    files = files_of(M, aid, doc) if aid else []
+    for name, _e, _s, _l, info in files:
+        out += file_hints(name, info)
+    if any(f[1] == "pptx" for f in files) and not any(f[1] == "pdf" for f in files):
+        out.append("eine PowerPoint-Datei zeigt kein Browser: bitte ein PDF daneben legen")
+    values = {c["id"]: c["facet"] for c in M.categories()}
+    for f in M.facets():
+        if f["id"] != db.DEFAULT_FACET and f["id"] in values.values() \
+                and not any(values.get(c) == f["id"] for c in doc["categories"]):
+            out.append(f"kein Wert aus dem Merkmal „{f['id']}“")
     langs = sorted(doc["texts"])
     for lang in langs:
         for k in ("title", "summary", "description"):
@@ -338,6 +372,8 @@ def problems(M, aid, doc, need_image=False):
         out.append("keine Kategorie gesetzt")
     if need_image and not doc["images"]:
         out.append("kein Bild (der Betreiber verlangt eines)")
+    elif not doc["images"] and any(f[1] == "html" for f in files_of(M, aid, doc)):
+        out.append("kein Bild: Ein Entwurf zum Ausprobieren braucht eines für seine Kachel")
     return out
 
 
@@ -401,7 +437,7 @@ def save(M, aid, patch, by, rev=None):
     return entry(M, aid)
 
 
-def add_blob(M, aid, sha, kind, media, size, name, by):
+def add_blob(M, aid, sha, kind, media, size, name, by, info=None):
     have = blobs_of(M, aid)
     if sha not in have and len(have) >= MAX_BLOBS:
         raise db.Refused(400, f"Höchstens {MAX_BLOBS} hochgeladene Dateien je Eintrag. Nicht mehr "
@@ -414,8 +450,9 @@ def add_blob(M, aid, sha, kind, media, size, name, by):
     if sha in have and have[sha]["kind"] != kind:
         raise db.Refused(409, "Dieselbe Datei liegt hier schon in der anderen Rolle.")
     M._x([("INSERT OR IGNORE INTO file(sha256, size, media_type) VALUES (?,?,?)", (sha, size, media)),
-          ("INSERT OR IGNORE INTO entry_blob(asset, sha256, kind, media_type, size, name, at, by) "
-           "VALUES (?,?,?,?,?,?,?,?)", (aid, sha, kind, media, size, name, time.time(), by))])
+          ("INSERT OR IGNORE INTO entry_blob(asset, sha256, kind, media_type, size, name, at, by, info) "
+           "VALUES (?,?,?,?,?,?,?,?,?)", (aid, sha, kind, media, size, name, time.time(), by,
+                                          json.dumps(info, ensure_ascii=False) if info else ""))])
 
 
 def attach(M, aid, sha, role, caption, by):
