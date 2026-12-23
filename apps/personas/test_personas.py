@@ -3,6 +3,8 @@
 
 Die App läuft wie auf der Plattform, das KI-Gateway ist nachgebildet. Aufruf: py -3 test_personas.py
 """
+import hashlib
+import hashlib
 import http.client
 import json
 import os
@@ -484,6 +486,40 @@ def test_files():
     ok("OpenAPI-Version", doc["info"]["version"] == app.VERSION)
 
 
+def test_bdt(c):
+    """Funde aus dem ersten Aufruf von BDT (RFC-0157 §18)"""
+    P = "/personas/bdt"
+    s, d, _ = c.api("PUT", P, dict(PERSONA, id="bdt", name="B"), If_None_Match="*")
+    cur = c.api("GET", "/changes?since=latest")[1]
+    ok("nur der Cursor", cur["changes"] == [] and not cur["more"] and cur["cursor"] >= d["revision"], cur)
+    c.api("PUT", "/personas/anders", dict(PERSONA, id="anders", name="C"), If_None_Match="*")
+    svg = b'<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1 1"><path d="M0 0"/></svg>'
+    s, f, _ = c.call("PUT", "/sync/v1" + P + "/figures/default", svg, {"X-OAAP-User": "api:personas.bdt", "If-None-Match": "*"})
+    d = c.api("GET", P)[1]
+    ok("Figuren mit Revision und Prüfsumme", d["figures"] == ["default"] and d["figureRevisions"] == {
+        "default": {"revision": json.loads(f)["revision"], "sha256": hashlib.sha256(svg).hexdigest()}}, d.get("figureRevisions"))
+    s, e, _ = c.api("PUT", P + "/entries/e1", {"question": "F?", "probe": 1, "bleibt": 2}, If_None_Match="*")
+    for tag in ("-zstd", "-gzip", "-br"):
+        s, e, _ = c.api("PUT", P + "/entries/e1", {"answer": tag}, If_Match=f'"{e["revision"]}{tag}"')
+        ok("ETag mit " + tag, s == 200 and e["answer"] == tag, (s, e))
+    s, r, _ = c.api("POST", P + "/entries:batch", {"items": [{"id": "e1", "ifMatch": f'"{e["revision"]}-zstd"', "entry": {"answer": "x"}}]})
+    ok("auch im Stapel", r["failed"] == 0, r)
+    rev = r["results"][0]["revision"]
+    ok("veraltet bleibt veraltet", c.api("PUT", P + "/entries/e1", {"answer": "y"}, If_Match=f'"{rev - 1}-zstd"')[0] == 412
+       and c.api("PUT", P + "/entries/e1", {"answer": "y"}, If_Match=f'"{rev}-quatsch"')[0] == 412)
+    s, e, _ = c.api("PUT", P + "/entries/e1", {"probe": None}, If_Match=f'"{rev}"')
+    ok("null entfernt ein unbekanntes Feld", "probe" not in e and e["bleibt"] == 2 and e["answer"] == "x", e)
+    ds = c.api("GET", f"/changes?since={cur['cursor']}&persona=bdt")[1]
+    ok("Änderungen einer Persona", {(x["kind"], x["id"]) for x in ds["changes"]} == {("figure", "default"), ("entry", "e1")}
+       and ds["cursor"] == c.api("GET", "/changes?since=latest")[1]["cursor"], ds)
+    c.api("DELETE", P, If_Match=f'"{d["revision"]}"')
+    ds = c.api("GET", f"/changes?since={cur['cursor']}&persona=bdt")[1]["changes"]
+    ok("auch ihre Löschmarke", [(x["kind"], x["id"], x["deleted"]) for x in ds] == [("persona", "bdt", True)], ds)
+    c.api("DELETE", "/personas/anders", If_Match=f'"{c.api("GET", "/personas/anders")[1]["revision"]}"')
+    s, d, _ = c.api("GET", "/openapi.json")
+    ok("Beschreibung abrufbar", s == 200 and d["info"]["version"] == app.VERSION and d["servers"][0]["url"].endswith("/sync/v1"), s)
+
+
 def test_parallel(c, srv):
     """Viele Fragen zugleich: jede wird gezählt, keine Anfrage scheitert."""
     c.api("PUT", "/personas/viel", {"name": "Viel"}, If_None_Match="*")
@@ -508,6 +544,10 @@ def test_origins():
     ok("sonst nicht", not any(map(can, ("", "null", "http://app.bdt.de", "https://app.bdt.de:8443", "https://firma.de", "https://xfirma.de",
                                         "https://a.firma.de.boese.de", "https://boese.de/.firma.de", "https://a.firma.de\n", "https://a@b.firma.de",
                                         "https://appxbdt.de", "http://localhost:3000", ext))))
+    p, bad = sync.origins({"http://localhost:*", "http://127.0.0.1:*", "http://*:*", "http://firma.de:*", "https://*.firma.de:*"})
+    ok("localhost mit jedem Port, sonst niemand", bad == {"http://*:*", "http://firma.de:*", "https://*.firma.de:*"}
+       and all(can(o, p) for o in ("http://localhost:4182", "http://localhost", "http://127.0.0.1:80"))
+       and not any(can(o, p) for o in ("https://localhost:4182", "http://localhost.boese.de:80", "http://localhost:80.boese.de")), bad)
     ok("Erweiterung nur mit Eintrag", can(ext, sync.origins({"chrome-extension://*"})[0]) and can(ext, sync.origins({ext})[0])
        and not can("chrome-extension://abc", sync.origins({"chrome-extension://*"})[0]))
 
@@ -524,7 +564,7 @@ def main():
         threading.Thread(target=srv.serve_forever, daemon=True).start()
         c = Client(srv.server_address[1])
         test_svg(), test_origins(), test_answer(), test_files(), test_api(c), test_visit(c, srv), test_expert(c, srv)
-        test_host(c, srv), test_parallel(c, srv)
+        test_bdt(c), test_host(c, srv), test_parallel(c, srv)
         srv.shutdown()
         srv.store.db.close()
     print(f"{COUNT[0] - len(FAILS)} von {COUNT[0]} in Ordnung")

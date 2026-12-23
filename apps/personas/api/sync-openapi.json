@@ -2,8 +2,8 @@
  "openapi": "3.1.0",
  "info": {
   "title": "Personas pflegen und abgleichen",
-  "version": "0.2.1",
-  "description": "Personas, Figuren, Interview-Einträge, Standorte und QR-Codes. Schreiben braucht If-Match (ändern) oder If-None-Match: * (anlegen); ohne beides 428, veraltet 412 mit dem aktuellen Stand. Nur DELETE löscht. Anmeldung: Authorization: Bearer mit dem Schlüssel des Abos (RFC-0147 §11)."
+  "version": "0.2.2",
+  "description": "Personas, Figuren, Interview-Einträge, Standorte und QR-Codes. Schreiben braucht If-Match (ändern) oder If-None-Match: * (anlegen); ohne beides 428, veraltet 412 mit dem aktuellen Stand. Nur DELETE löscht. Anmeldung: Authorization: Bearer mit dem Schlüssel des Abos (RFC-0147 §11). Der ETag darf so zurückkommen, wie er ankam, auch mit -zstd oder -gzip am Ende."
  },
  "security": [
   {
@@ -66,6 +66,22 @@
       },
       "readOnly": true
      },
+     "figureRevisions": {
+      "type": "object",
+      "readOnly": true,
+      "description": "je Emotion Revision und SHA-256 der Bilddatei; eine neue Figur ändert die Revision der Persona nicht",
+      "additionalProperties": {
+       "type": "object",
+       "properties": {
+        "revision": {
+         "type": "integer"
+        },
+        "sha256": {
+         "type": "string"
+        }
+       }
+      }
+     },
      "revision": {
       "type": "integer",
       "readOnly": true
@@ -83,7 +99,7 @@
    "Entry": {
     "type": "object",
     "additionalProperties": true,
-    "description": "Unbekannte Felder bleiben erhalten.",
+    "description": "Unbekannte Felder bleiben erhalten. Unbekannte Felder bleiben erhalten; null entfernt eines.",
     "properties": {
      "id": {
       "type": "string"
@@ -383,6 +399,23 @@
   }
  },
  "paths": {
+  "/openapi.json": {
+   "get": {
+    "summary": "Diese Beschreibung",
+    "responses": {
+     "200": {
+      "description": "OpenAPI 3.1",
+      "content": {
+       "application/json": {
+        "schema": {
+         "type": "object"
+        }
+       }
+      }
+     }
+    }
+   }
+  },
   "/changes": {
    "get": {
     "summary": "Änderungen seit einem Cursor",
@@ -392,9 +425,18 @@
       "name": "since",
       "in": "query",
       "required": false,
-      "description": "Cursor der letzten Antwort; ohne ihn alles",
+      "description": "Cursor der letzten Antwort; ohne ihn alles; latest: nur der heutige Cursor, keine Änderungen",
       "schema": {
-       "type": "integer"
+       "type": "string"
+      }
+     },
+     {
+      "name": "persona",
+      "in": "query",
+      "required": false,
+      "description": "nur diese Persona, ihre Figuren und Einträge; der Cursor gilt trotzdem für alles",
+      "schema": {
+       "type": "string"
       }
      }
     ],

@@ -5,6 +5,7 @@ seinen Schlüssel und seine Grenze schon geprüft. Eine Person kommt nie durch, 
 Administrator. Der Schlüssel selbst steht in `Authorization`; er wird hier nicht gelesen.
 """
 import json
+import os
 import re
 from urllib.parse import parse_qs, unquote
 
@@ -17,6 +18,7 @@ PRINCIPAL = re.compile(r"^api:[a-z0-9-]+\.([a-z0-9][a-z0-9-]{0,40})$")
 MAX_BODY = 4 * 1024 * 1024
 BATCH = 200
 JSON = "application/json; charset=utf-8"
+OPENAPI = os.path.join(os.path.dirname(os.path.abspath(__file__)), "api", "sync-openapi.json")
 DAY = re.compile(r"\d{4}-\d\d-\d\d\Z")
 
 
@@ -25,7 +27,7 @@ def client_of(headers):
     return m.group(1) if m else ""
 
 
-ORIGIN = re.compile(r"(https?)://(\*\.)?([a-z0-9-]+(?:\.[a-z0-9-]+)*)(:\d{1,5})?")
+ORIGIN = re.compile(r"(https?)://(\*\.)?([a-z0-9-]+(?:\.[a-z0-9-]+)*)(:\d{1,5}|:\*)?")
 EXTENSION = re.compile(r"chrome-extension://(\*|[a-p]{32})")
 LABEL = r"[a-z0-9-]+"
 
@@ -33,6 +35,7 @@ LABEL = r"[a-z0-9-]+"
 def origins(entries):
     """→ (Muster, Einträge ohne Sinn). `https://*.firma.de` meint jeden Namen darunter, nicht die Domain
     selbst; `chrome-extension://*` jede Erweiterung, denn deren Kennung wechselt je Installation.
+    `http://localhost:*` jeden Port des eigenen Rechners, für Entwickler.
     Ein Muster für das ganze Netz gibt es nicht, auch nicht als `https://*.de`."""
     out, bad = [], set()
     for e in entries:
@@ -40,6 +43,11 @@ def origins(entries):
         ext, m = EXTENSION.fullmatch(x), ORIGIN.fullmatch(x)
         if ext:
             out.append(re.compile("chrome-extension://" + ("[a-p]{32}" if ext[1] == "*" else ext[1])))
+        elif m and m[4] == ":*":
+            if m[2] or m[3] not in ("localhost", "127.0.0.1"):
+                bad.add(e)
+            else:
+                out.append(re.compile(rf"{m[1]}://{re.escape(m[3])}(?::\d{{1,5}})?"))
         elif m and (not m[2] or m[1] == "https" and "." in m[3]):
             star = rf"{LABEL}(?:\.{LABEL})*\." if m[2] else ""
             out.append(re.compile(rf"{m[1]}://{star}{re.escape(m[3] + (m[4] or ''))}"))
@@ -112,13 +120,21 @@ def route(store, method, path, q, headers, body, base_url, conversation_clients)
     def wrong():
         raise Problem(405, "Diese Methode gibt es hier nicht.")
 
+    if seg == ["openapi.json"]:
+        if method != "GET":
+            wrong()
+        with open(OPENAPI, encoding="utf-8") as f:
+            return 200, {**json.load(f), "servers": [{"url": base_url + PREFIX}]}, JSON, {}
+
     if seg == ["changes"]:
         if method != "GET":
             wrong()
         since = one("since") or "0"
+        if since == "latest":
+            return ok(store.changes(None))
         if not re.fullmatch(r"\d{1,15}", since):
-            raise Problem(400, "since muss der Cursor aus einer früheren Antwort sein.")
-        return ok(store.changes(int(since)))
+            raise Problem(400, "since muss der Cursor aus einer früheren Antwort sein, oder latest.")
+        return ok(store.changes(int(since), persona=one("persona")))
 
     if seg[0] == "personas":
         if len(seg) == 1:

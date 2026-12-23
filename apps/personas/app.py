@@ -31,7 +31,7 @@ from httpbody import BodyGuard
 from store import Problem, Store, new_code_id, now
 from wiki import Way, WikiError
 
-VERSION = "0.2.1"
+VERSION = "0.2.2"
 APP = "Personas"
 MAX_FORM = 200 * 1024
 CSP = ("default-src 'self'; img-src 'self' data:; style-src 'self' 'unsafe-inline'; object-src 'none'; "

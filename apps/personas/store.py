@@ -19,6 +19,7 @@ ID = re.compile(r"[A-Za-z0-9][A-Za-z0-9._:-]{0,99}\Z")
 EMOTION = re.compile(r"[a-z][a-z0-9-]{0,30}\Z")
 MAX_TEXT, MAX_ENTRIES, MAX_PAYLOAD, MAX_ALIASES = 4000, 2000, 512 * 1024, 50
 MARKER_DAYS = 180
+PACKED = re.compile(r"-(?:gzip|zstd|br|deflate)\Z")
 STATUS = ("open", "proposed", "confirmed", "withdrawn")
 # Herkunft auf dem Server ↔ die drei Werte von BDT (§6.3)
 TO_BDT = {"bdt-profile": "profile", "bdt-ai": "ai", "bdt-user": "user", "expert": "user", "wiki": "user",
@@ -145,7 +146,8 @@ def precondition(current, match, none_match):
         if current is not None:
             raise Problem(412, "Das gibt es schon.", current)
     if match is not None:
-        tags = [t.strip().removeprefix("W/").strip('"') for t in match.split(",")]
+        # Das Gateway hängt an den ETag einer komprimierten Antwort die Packart: "111-zstd".
+        tags = [PACKED.sub("", t.strip().removeprefix("W/").strip('"')) for t in match.split(",")]
         if current is None:
             raise Problem(412, "Das gibt es nicht (mehr).")
         if str(current["revision"]) not in tags:
@@ -199,11 +201,12 @@ class Store:
 
     # ------------------------------------------------------------ Personas
     def persona_doc(self, r):
+        figs = self.rows("SELECT emotion, rev, sha FROM figures WHERE persona=? ORDER BY emotion", r["id"])
         return {"id": r["id"], "name": r["name"], "description": r["description"], "tags": json.loads(r["tags"]),
                 "classification": r["classification"], "payload": json.loads(r["payload"]), "revision": r["rev"],
                 "changedAt": r["changed_at"], "changedBy": r["changed_by"],
-                "figures": [f["emotion"] for f in
-                            self.rows("SELECT emotion FROM figures WHERE persona=? ORDER BY emotion", r["id"])]}
+                "figures": [f["emotion"] for f in figs],
+                "figureRevisions": {f["emotion"]: {"revision": f["rev"], "sha256": f["sha"]} for f in figs}}
 
     def persona(self, pid):
         r = self.one("SELECT * FROM personas WHERE id=?", pid)
@@ -417,7 +420,7 @@ class Store:
                     f[col] = text_of(doc[k], k, 40)
             extra = {**json.loads(old["extra"] if old else "{}"),
                      **{k: v for k, v in doc.items() if k not in ENTRY_KNOWN and k not in ENTRY_SERVER}}
-            f["extra"] = dumps(extra)
+            f["extra"] = dumps({k: v for k, v in extra.items() if v is not None})    # null entfernt das Feld
             if len(f["extra"]) > 20000 or len(f.get("creativity", "")) > 2000:
                 raise Problem(422, "Die übrigen Felder des Eintrags sind zusammen zu groß.")
             if "origin" in doc:
@@ -695,16 +698,20 @@ class Store:
         return n
 
     # ------------------------------------------------------------ Abgleich
-    def changes(self, since, limit=200):
+    def changes(self, since, limit=200, persona=""):
+        """`since` None: nur der heutige Cursor. `persona`: sie selbst, ihre Figuren und Einträge."""
         with self.lock:
             top = self.one("SELECT seq FROM sqlite_sequence WHERE name='changes'")
             top = top["seq"] if top else 0
             horizon = int((self.one("SELECT v FROM meta WHERE k='horizon'") or {"v": 0})["v"])
             # Vor dem Horizont fehlen Löschmarken; nach dem Ende ist die Datenbank eine ältere (Sicherung).
+            if since is None:
+                return {"changes": [], "cursor": top, "more": False}
             if since and since < horizon or since > top:
                 raise Problem(410, "Dieser Cursor ist zu alt oder unbekannt. Bitte ohne since alles neu lesen und "
                                    "entfernen, was dabei nicht mehr vorkommt.")
-            rs = self.rows("SELECT * FROM changes WHERE seq>? ORDER BY seq LIMIT ?", since, limit + 1)
+            rs = self.rows("SELECT * FROM changes WHERE seq>? AND (?='' OR persona=? OR kind='persona' AND id=?) "
+                           "ORDER BY seq LIMIT ?", since, persona, persona, persona, limit + 1)
             more, rs = len(rs) > limit, rs[:limit]
             out = []
             for r in rs:
