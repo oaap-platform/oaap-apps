@@ -1,6 +1,6 @@
 # Personas
 
-Erfundene Figuren, die man per QR-Code fragen kann (RFC-0157, Stufen 1 und 2). Version 0.2.0.
+Erfundene Figuren, die man per QR-Code fragen kann (RFC-0157, Stufen 1 und 2). Version 0.2.1.
 
 - **BDT modelliert**, die App hält eine eigene Fassung und läuft ohne BDT weiter: Schnittstelle `/sync/v1`
   (Revision je Objekt, Änderungsliste mit Zähler, Stapel mit Probelauf), beschrieben in `api/sync-openapi.json`.

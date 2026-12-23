@@ -31,7 +31,7 @@ from httpbody import BodyGuard
 from store import Problem, Store, new_code_id, now
 from wiki import Way, WikiError
 
-VERSION = "0.2.0"
+VERSION = "0.2.1"
 APP = "Personas"
 MAX_FORM = 200 * 1024
 CSP = ("default-src 'self'; img-src 'self' data:; style-src 'self' 'unsafe-inline'; object-src 'none'; "
@@ -65,12 +65,14 @@ def number(key, default):
 
 
 def names(key):
-    return {x.strip().rstrip("/") for x in re.split(r"[,\s]+", env(key)) if x.strip()}
+    return {x.strip().rstrip("/") for x in re.split(r"[,;\s]+", env(key)) if x.strip()}
 
 
 class Config:
     def __init__(self):
-        self.origins = {o for o in names("PERSONAS_ORIGINS") if o != "*"}
+        self.origins, bad = sync.origins(names("PERSONAS_ORIGINS"))
+        if bad:
+            print("PERSONAS_ORIGINS, nicht verstanden und übergangen: " + ", ".join(sorted(bad)), flush=True)
         self.conversation_clients = names("PERSONAS_CONVERSATION_CLIENTS")
         self.code_day = number("PERSONAS_CODE_DAY", 1000)
         self.person_hour = number("PERSONAS_PERSON_HOUR", 60)

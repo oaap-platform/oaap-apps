@@ -25,9 +25,32 @@ def client_of(headers):
     return m.group(1) if m else ""
 
 
+ORIGIN = re.compile(r"(https?)://(\*\.)?([a-z0-9-]+(?:\.[a-z0-9-]+)*)(:\d{1,5})?")
+EXTENSION = re.compile(r"chrome-extension://(\*|[a-p]{32})")
+LABEL = r"[a-z0-9-]+"
+
+
+def origins(entries):
+    """→ (Muster, Einträge ohne Sinn). `https://*.firma.de` meint jeden Namen darunter, nicht die Domain
+    selbst; `chrome-extension://*` jede Erweiterung, denn deren Kennung wechselt je Installation.
+    Ein Muster für das ganze Netz gibt es nicht, auch nicht als `https://*.de`."""
+    out, bad = [], set()
+    for e in entries:
+        x = e.lower()
+        ext, m = EXTENSION.fullmatch(x), ORIGIN.fullmatch(x)
+        if ext:
+            out.append(re.compile("chrome-extension://" + ("[a-p]{32}" if ext[1] == "*" else ext[1])))
+        elif m and (not m[2] or m[1] == "https" and "." in m[3]):
+            star = rf"{LABEL}(?:\.{LABEL})*\." if m[2] else ""
+            out.append(re.compile(rf"{m[1]}://{star}{re.escape(m[3] + (m[4] or ''))}"))
+        else:
+            bad.add(e)
+    return out, bad
+
+
 def cors(origin, allowed):
     """Kopfzeilen für einen Browser, dessen Herkunft der Administrator eingetragen hat."""
-    if not origin or origin not in allowed:
+    if not origin or not any(p.fullmatch(origin) for p in allowed):
         return {"Vary": "Origin"}
     return {"Access-Control-Allow-Origin": origin, "Vary": "Origin",
             "Access-Control-Expose-Headers": "ETag, Retry-After"}

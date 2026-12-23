@@ -18,6 +18,7 @@ sys.path.insert(0, HERE)
 import answer as ans  # noqa: E402
 import app  # noqa: E402
 import svgcheck  # noqa: E402
+import sync  # noqa: E402
 import store as st  # noqa: E402
 
 FAILS, COUNT = [], [0]
@@ -496,6 +497,21 @@ def test_parallel(c, srv):
     ok("60 zugleich", out == [303] * 60 and len(es) == 1 and es[0]["asked"]["count"] == 60, (out[:5], es[:1]))
 
 
+def test_origins():
+    ext = "chrome-extension://" + "abcdefghijklmnop" * 2
+    p, bad = sync.origins({"https://app.bdt.de", "https://*.Firma.de", "http://localhost:35719", "*", "https://*", "https://*.de",
+                           "http://*.firma.de", "https://a.*.de", "chrome-extension://abc", "null", "https://x.de/pfad"})
+    ok("unsinnige Muster übergangen", bad == {"*", "https://*", "https://*.de", "http://*.firma.de", "https://a.*.de",
+                                              "chrome-extension://abc", "null", "https://x.de/pfad"}, bad)
+    can = lambda o, allowed=p: "Access-Control-Allow-Origin" in sync.cors(o, allowed)  # noqa: E731
+    ok("genau und darunter", all(map(can, ("https://app.bdt.de", "https://a.firma.de", "https://a.b.firma.de", "http://localhost:35719"))))
+    ok("sonst nicht", not any(map(can, ("", "null", "http://app.bdt.de", "https://app.bdt.de:8443", "https://firma.de", "https://xfirma.de",
+                                        "https://a.firma.de.boese.de", "https://boese.de/.firma.de", "https://a.firma.de\n", "https://a@b.firma.de",
+                                        "https://appxbdt.de", "http://localhost:3000", ext))))
+    ok("Erweiterung nur mit Eintrag", can(ext, sync.origins({"chrome-extension://*"})[0]) and can(ext, sync.origins({ext})[0])
+       and not can("chrome-extension://abc", sync.origins({"chrome-extension://*"})[0]))
+
+
 def main():
     gw = ThreadingHTTPServer(("127.0.0.1", 0), Gateway)
     threading.Thread(target=gw.serve_forever, daemon=True).start()
@@ -507,7 +523,7 @@ def main():
             f"http://127.0.0.1:{gw.server_address[1]}/v1", timeout=10), host="127.0.0.1")
         threading.Thread(target=srv.serve_forever, daemon=True).start()
         c = Client(srv.server_address[1])
-        test_svg(), test_answer(), test_files(), test_api(c), test_visit(c, srv), test_expert(c, srv)
+        test_svg(), test_origins(), test_answer(), test_files(), test_api(c), test_visit(c, srv), test_expert(c, srv)
         test_host(c, srv), test_parallel(c, srv)
         srv.shutdown()
         srv.store.db.close()
