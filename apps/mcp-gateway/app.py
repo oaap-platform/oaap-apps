@@ -69,7 +69,7 @@ from gwcore import report as greport
 from gwcore.vault import Vault, VaultError
 from authz_client import Authz
 
-VERSION = "0.57.3"
+VERSION = "0.58.0"
 PORT = 8000
 
 DATA_DIR = os.environ.get("MCPGW_DATA_DIR", "/data")
@@ -859,7 +859,32 @@ def server_access(srow, person=None):
     return {"auth_kind": "bearer", "credential": token}, url
 
 
-def connector_call(m, person, tool, args, timeout=None):
+def connector_call(m, person, tool, args, timeout=None, payer=""):
+    """Wie `_connector_call`, hinter dem Schutz des Servers (0.58.0): dieselben Grenzen für Rate,
+    Gleichzeitigkeit und Pause wie bei einem Eintrag einer Sicht. Wirft workspaces.Limited."""
+    sysrow = workspaces.system_row(DB, m["system"])
+    srow = books.server_row(DB, sysrow["server"]) if sysrow else None
+    if not person or not srow or srow["gone"]:
+        return _connector_call(m, person, tool, args, timeout)      # sagt den Satz, ruft nichts
+    g = guard_of(srow)
+    try:
+        probe = g.enter(payer or "person:" + person["sub"])
+    except guard.Limited as exc:
+        raise workspaces.Limited(exc.reason, f"„{m['alias']}“: {exc}", exc.retry_after) from None
+    failed = False
+    try:
+        return _connector_call(m, person, tool, args, timeout)
+    except workspaces.Invalid as exc:
+        # Nur der WEG zählt für die Pause, nicht ein Satz des Konnektors oder eine Ablehnung der Person.
+        why = exc.__cause__
+        failed = isinstance(why, upstream.UpstreamError) and not isinstance(
+            why, (NoPerson, NoPersonal, upstream.Refused, upstream.TooLarge))
+        raise
+    finally:
+        g.leave(probe, failed)
+
+
+def _connector_call(m, person, tool, args, timeout=None):
     """Ein Verb des Ablagen-Konnektors (oaap.work.stores/1) als die Person (RFC-0121 §3.3).
 
     Der Konnektor ist ein Server des Gateways (meist eine Quelle der Plattform); der Zugang
@@ -884,7 +909,7 @@ def connector_call(m, person, tool, args, timeout=None):
         finally:
             upstream.delete(server, url, us.id)
     except upstream.UpstreamError as exc:
-        raise workspaces.Invalid(f"„{m['alias']}“: {exc}") from None
+        raise workspaces.Invalid(f"„{m['alias']}“: {exc}") from exc
     ans = ex.messages[-1] if ex.messages else {}
     if "error" in ans:
         raise workspaces.Invalid(f"„{m['alias']}“: {str((ans['error'] or {}).get('message', ''))[:300]}")
@@ -914,6 +939,8 @@ def store_about(m, person, timeout=None):
         return hit[0]
     try:
         about = workspaces.flat_about(connector_call(m, person, "stores_about", {}, timeout=timeout))
+    except workspaces.Limited:
+        return None                 # nichts gemerkt: die Grenze gilt nur gerade
     except workspaces.Invalid:
         about = None
     STORE_ABOUT[m["system"]] = (about, now + (STORE_ABOUT_TTL if about else 60))
@@ -2854,7 +2881,9 @@ entscheidet das System selbst. In einem <b>Arbeitsraum</b> hängt eine Person Ab
 <input type="hidden" name="active" value="1"><button>Speichern</button></form></div>
 <div class="card"><h2>Ablagetür je Zugang</h2>
 <p class="hint">Aus, bis sie hier eingeschaltet wird (Grundsatz: nichts ohne Freigabe). Ein Schlüssel ohne
-Person bekommt nie Ablagen; sinnvoll ist sie für Profile, mit denen Personen kommen (Chat, Anmeldung).</p>
+Person bekommt nie Ablagen; sinnvoll ist sie für Profile, mit denen Personen kommen (Chat, Anmeldung).
+<b>Achtung:</b> Eingeschaltet erlaubt sie auch das Schreiben in Arbeitsablagen, selbst wenn das Profil sonst nur
+lesen darf. In einer Sicht mit fremdem Inhalt (Webseiten) liest sie nur.</p>
 <table class="oaap-table"><tr><th>Zugang</th><th>Art</th><th>Ablagetür</th><th></th></tr>{profs}</table></div>"""
 
 
@@ -3309,6 +3338,11 @@ LISTS = {"tools/list": ("tool", "tools"), "resources/list": ("resource", "resour
          "prompts/list": ("prompt", "prompts")}
 LEGACY_ONLY = ("Dieses Gateway spricht MCP mit Sitzung (initialize), Protokollversionen "
                + ", ".join(upstream.TESTED) + " — 2026-07-28 noch nicht.")
+
+
+def no_constant(word):
+    """NaN und Infinity sind kein JSON (RFC 8259); Python nähme sie trotzdem an."""
+    raise ValueError(word)
 
 
 def modern(msg):
@@ -3824,6 +3858,15 @@ class Handler(OriginGuard, BodyGuard, BaseHTTPRequestHandler):
             return None, "Diesen Arbeitsraum gibt es nicht (oder nicht für dich)."
         return ws, ""
 
+    def over_budget(self, key, msg_id, done, answer):
+        """True, wenn das Budget des Zugangs aufgebraucht ist -- dann ist schon geantwortet."""
+        if not key["budget_calls"] or books.calls_used(DB, key["id"]) < key["budget_calls"]:
+            return False
+        done("limited", "budget")
+        answer(rpc_error(msg_id, -32001, "Das Budget dieses Schlüssels ist aufgebraucht.",
+                         "budget"), status=429)
+        return True
+
     def store_call(self, key, vrow, msg_id, name, args, state, done, answer):
         """Ein Werkzeug der Ablagetür: auflösen, Rolle prüfen, Bearbeitungsschicht, Konnektor."""
         state.update(kind="tool", name=name, server="", source="")
@@ -3835,6 +3878,15 @@ class Handler(OriginGuard, BodyGuard, BaseHTTPRequestHandler):
             done("refused", "workspace", door="gateway")
             answer(rpc_error(msg_id, -32003, f"Ablagetür: {why}"))
             return
+        if name in workspaces.WRITE_TOOLS and books.untrusted_in_view(DB, vrow["name"]):
+            # 0.58.0: neben fremdem Inhalt nur Lesen -- auch durch die Ablagetür
+            done("refused", "untrusted", door="gateway")
+            answer(rpc_error(msg_id, -32002, f"{name} schreibt; die Sicht {vrow['name']} enthält "
+                             "fremden Inhalt (Webseiten), deshalb liest dieses Gespräch Ablagen nur. "
+                             "Zum Schreiben ein Gespräch mit einer Sicht ohne Webinhalt nehmen."))
+            return
+        if self.over_budget(key, msg_id, done, answer):
+            return
         rank = landscape.ceiling_rank(key["ceiling"], self.asked)
         person = self.person
 
@@ -3843,12 +3895,16 @@ class Handler(OriginGuard, BodyGuard, BaseHTTPRequestHandler):
             state["server"] = sysrow["server"] if sysrow else ""
             state["source"] = tool
             try:
-                return connector_call(m, person, tool, a)
+                return connector_call(m, person, tool, a, payer=self.rate_id(key))
             except workspaces.Invalid as exc:
                 state["server_said"] = str(exc)     # wer ablehnte: das Produkt, nicht die Tür
                 raise
         try:
             result, _m = workspaces.run(DB, ws, rank, name, args, call)
+        except workspaces.Limited as exc:
+            done("limited", exc.reason)
+            answer(rpc_error(msg_id, -32001, f"Ablagetür: {exc}", exc.reason, exc.retry_after))
+            return
         except workspaces.Invalid as exc:
             done("refused", "store", door="server" if state.get("server_said") == str(exc)
                  else "gateway")
@@ -3869,6 +3925,14 @@ class Handler(OriginGuard, BodyGuard, BaseHTTPRequestHandler):
             return
         owner = ws_owner(carried)
         rest = path[len(WORKSPACES_PATH):].strip("/")
+        # 0.58.0: Ohne ein Zugangsprofil mit Ablagetür fragt niemand einen Konnektor
+        door = books.store_door_open(DB, carried["groups"])
+        if rest == "_pick" and not door:
+            self.read_body(1 << 14)
+            self.send_json(403, {"v": 1, "error": "Die Ablagetür ist für diesen Chat nicht "
+                                 "eingeschaltet. Die Verwaltung schaltet sie im MCP-Gateway unter "
+                                 "Ablagen → Ablagetür je Zugang ein."})
+            return
         try:
             if method == "GET" and not rest:
                 # 0.49: create_store aus dem gemerkten stores_about (zehn Minuten), damit der
@@ -3877,7 +3941,7 @@ class Handler(OriginGuard, BodyGuard, BaseHTTPRequestHandler):
                             "light": workspaces.system_light(DB, r), "active": bool(r["active"]),
                             **workspaces.system_caps(
                                 store_about({"alias": r["name"], "system": r["name"]}, carried, timeout=5)
-                                if r["active"] else None)}
+                                if r["active"] and door else None)}
                            for r in workspaces.systems(DB)]
                 mine = workspaces.ws_of(DB, owner)
                 for w in mine:
@@ -3936,7 +4000,7 @@ class Handler(OriginGuard, BodyGuard, BaseHTTPRequestHandler):
                 workspaces.delete_ws(DB, owner, rest[:-len("/delete")])
                 self.send_json(200, {"v": 1, "deleted": rest[:-len("/delete")]})
                 return
-        except ValueError as exc:     # Invalid und kaputtes JSON
+        except (ValueError, workspaces.Limited) as exc:     # Invalid und kaputtes JSON
             self.send_json(400, {"v": 1, "error": str(exc)})
             return
         self.send_json(404, {"v": 1, "error": "Bekannt: GET /mcp/_workspaces, GET …/_pick, POST …/_pick, POST, "
@@ -4041,7 +4105,7 @@ class Handler(OriginGuard, BodyGuard, BaseHTTPRequestHandler):
                            [("Retry-After", str(wait))])
             return
         try:
-            msg = json.loads(raw)
+            msg = json.loads(raw, parse_constant=no_constant)
         except ValueError:
             self.note_refusal(400, None, "kein-json")
             self.send_json(400, rpc_error(None, -32700, "Kein gültiges JSON."))
@@ -4113,8 +4177,11 @@ class Handler(OriginGuard, BodyGuard, BaseHTTPRequestHandler):
                     # 0.45 (RFC-0121 §4.2): die Ablagetür kommt zur Sicht dazu, nicht in sie
                     taken = {e.get("name") for e in entries}
                     person = self.person
-                    entries = entries + [t for t in workspaces.tool_list(
-                        ws, lambda m: store_about(m, person)) if t["name"] not in taken]
+                    door = (workspaces.tool_list(dict(ws, mounts=[dict(m, role="source")
+                                                                  for m in ws["mounts"]]))
+                            if books.untrusted_in_view(DB, vrow["name"]) else       # 0.58.0
+                            workspaces.tool_list(ws, lambda m: store_about(m, person)))
+                    entries = entries + [t for t in door if t["name"] not in taken]
             self.send_json(200, rpc_result(msg_id, {field: entries}))
         else:
             self.send_json(200, rpc_error(msg_id, -32601, f"Methode {method} wird in dieser "
@@ -4341,10 +4408,7 @@ class Handler(OriginGuard, BodyGuard, BaseHTTPRequestHandler):
             meta = params.get("_meta")
             if isinstance(meta, dict) and "progressToken" in meta:
                 out_params["_meta"] = {"progressToken": meta["progressToken"]}
-            if key["budget_calls"] and books.calls_used(DB, key["id"]) >= key["budget_calls"]:
-                done("limited", "budget")
-                answer(rpc_error(msg_id, -32001, "Das Budget dieses Schlüssels ist aufgebraucht.",
-                                 "budget"), status=429)
+            if self.over_budget(key, msg_id, done, answer):
                 return
             srow = books.server_row(DB, server_name)
             g = guard_of(srow)

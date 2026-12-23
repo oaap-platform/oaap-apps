@@ -1,5 +1,13 @@
 # MCP-Gateway
 
+**0.58.0:** Fünf Regeln gelten jetzt auch auf dem zweiten Weg (CS 1288, `test_second_ways.py`):
+- Neben einer Sicht mit Webinhalt liest die Ablagetür nur.
+- Fremder Inhalt zählt auch an den weiteren Systemen einer Multi-System-Sicht.
+- Ein begrenztes Argument ist Pflicht, und eine Grenze, die am anderen System nicht passt, sperrt das
+  Werkzeug dort. **Bestehende Aufrufe ohne das Argument werden abgelehnt.**
+- Die Auswahl der Ablagen im Chat verlangt ein Profil mit eingeschalteter Ablagetür.
+- Budget und Schutz des Servers gelten auch für die Ablagetür; falsche Argumente ergeben einen Satz.
+
 **0.57.3:** Ein MCP-Server, der `initialize` mit einem Text statt eines Fehlerobjekts ablehnt,
 hielt den Hintergrundlauf an (Kataloge, alte Sitzungen) bis zum Neustart. Jetzt steht er als
 „nicht gelesen“ da, und der Lauf geht weiter (CS 1285).

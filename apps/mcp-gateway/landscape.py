@@ -28,6 +28,7 @@ import json
 import re
 
 import books
+import compose
 
 ROLES = ("development", "quality", "production", "sandbox", "training", "other")
 ROLE_WORDS = {"development": "Entwicklung", "quality": "Qualität", "production": "Produktion",
@@ -247,6 +248,11 @@ def add_system(db, actor, view, sid):
         raise ValueError(f"Ein Zielsystem „{sid}“ gibt es nicht.")
     if not servers_of(db, sid):
         raise ValueError(f"Dem Zielsystem „{sid}“ ist noch kein Server zugeordnet.")
+    writing = books.writing_in_view(db, view)
+    foreign = [s for s in servers_of(db, sid) if books.is_untrusted(db, s)]
+    if writing and foreign:
+        raise ValueError(f"Der Server „{foreign[0]}“ von „{sid}“ liefert fremden Inhalt; „{view}“ hat "
+                         f"schreibende Einträge ({', '.join(writing[:5])}). {books.UNTRUSTED_WHY}")
     db.execute("INSERT OR IGNORE INTO view_systems (view, system, added_by, added_at) "
                "VALUES (?,?,?,?)", (view, sid, actor, books.now()))
     books.log(db, actor, "view.system.add", view, f"system={sid}")
@@ -289,8 +295,23 @@ def availability(db, view, item, sid):
     own = db.execute("SELECT * FROM system_items WHERE view=? AND system=? AND kind=? AND name=?",
                      (view, sid, item["kind"], item["name"])).fetchone()
     if own and own["server"] == server and own["approved_fp"] == cat["fingerprint"]:
+        misfit = cut_misfit(item, json.loads(own["approved_doc"]))
+        if misfit:
+            return "abweichend", server, None, misfit
         return "freigegeben", server, json.loads(own["approved_doc"]), own["approved_by"]
     return "abweichend", server, None, "der Server meldet einen anderen Text als die Referenz"
+
+
+def cut_misfit(item, doc):
+    """0.58.0: Warum feste Argumente und Grenzen der Sicht zu diesem Text nicht passen, oder ''.
+    Heißt ein begrenztes Argument auf einem anderen System anders, griffe die Grenze dort nicht."""
+    if item["kind"] != "tool":
+        return ""
+    try:
+        compose.tailor(doc, json.loads(item["fixed"] or "{}"), json.loads(item["bounds"] or "{}"))
+    except ValueError as exc:
+        return f"der Zuschnitt der Sicht passt hier nicht: {exc}"
+    return ""
 
 
 def approve_for_system(db, actor, view, sid, kind, name):
@@ -306,6 +327,9 @@ def approve_for_system(db, actor, view, sid, kind, name):
         raise ValueError(f"„{name}“ ist für „{sid}“ {STATE_WORDS.get(state, state)}"
                          + (f" ({note})" if note else "") + " -- nichts freizugeben.")
     cat = books.catalog_row(db, server, kind, item["source"])
+    misfit = cut_misfit(item, json.loads(cat["doc"]))
+    if misfit:
+        raise ValueError(f"„{name}“ lässt sich für „{sid}“ nicht freigeben -- {misfit}")
     db.execute("INSERT OR REPLACE INTO system_items (view,system,kind,name,server,approved_fp,"
                "approved_doc,approved_by,approved_at) VALUES (?,?,?,?,?,?,?,?,?)",
                (view, sid, kind, name, server, cat["fingerprint"], cat["doc"], actor, books.now()))
@@ -546,6 +570,10 @@ def convert_plan(db, view, reference):
                 continue
             rows.append({"system": sid, "kind": ref["kind"], "name": ref["name"], "old": "",
                          "server": "", "carry": False, "fp": "", "doc": "", "by": ""})
+    foreign = sorted({s for x in systems_seen for s in servers_of(db, x) if books.is_untrusted(db, s)})
+    if foreign and any(i["effect"] != "read" for i in ref_items):
+        problems.append(f"Fremder Inhalt ({', '.join(foreign)}) und schreibende Einträge gehen nicht "
+                        "in eine Sicht.")
     if ref_items and not systems_seen:
         problems.append("Die Sicht trägt nur Einträge von „" + reference + "“ -- es gibt nichts "
                         "umzuwandeln; „Zur Multi-System-Sicht machen“ genügt.")

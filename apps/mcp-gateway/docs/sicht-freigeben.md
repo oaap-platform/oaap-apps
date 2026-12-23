@@ -27,7 +27,8 @@ Server → Art → Eintrag.
 Unter **Freigegebene Einträge** → **Zuschnitt ändern** lassen sich je
 Eintrag ein eigener Name, eine eigene Beschreibung, **feste Argumente**
 (verschwinden aus dem Schema, das der Client sieht) und **Grenzen**
-(erlaubte Werte oder ein Muster wie `Z*`) setzen.
+(erlaubte Werte oder ein Muster wie `Z*`) setzen. Ein begrenztes Argument
+ist Pflicht: Ein Aufruf ohne es wird abgelehnt.
 
 ## Wenn ein Server seinen Text ändert
 

@@ -74,7 +74,9 @@ Sicht diese Werkzeuge:
 | `store_folder` | einen Ordner anlegen |
 
 Die Adresse ist immer `alias:/pfad`, zum Beispiel `notizen:/arbeitsraum/stand`.
-Die schreibenden Werkzeuge gibt es nur mit einer Arbeitsablage.
+Die schreibenden Werkzeuge gibt es nur mit einer Arbeitsablage und nicht in
+einem Gespräch, dessen Assistent Webseiten liest: Eine Webseite könnte die KI
+zum Schreiben anstiften. Für das Schreiben ein zweites Gespräch beginnen.
 
 Was die Tür verhindert, bevor etwas am System ankommt:
 

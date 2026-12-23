@@ -46,6 +46,15 @@ class Invalid(ValueError):
     """Ein Satz für den Menschen: warum das nicht gespeichert oder aufgelöst wird."""
 
 
+class Limited(Exception):
+    """Eine Grenze des Servers greift (guard.py). Kein Invalid: Ein begrenztes Lesen vor dem
+    Schreiben darf nie als „gibt es noch nicht“ gelten."""
+
+    def __init__(self, reason, text, retry_after=None):
+        super().__init__(text)
+        self.reason, self.retry_after = reason, retry_after
+
+
 # --------------------------------------------------------------- Ablagesysteme
 def system_row(db, name):
     return db.execute("SELECT * FROM store_systems WHERE name=?", (name,)).fetchone()
@@ -518,6 +527,31 @@ def declares(about, tool):
     return verb is None or bool((flat_about(about) or {}).get(verb))
 
 
+def clean_args(name, args):
+    """0.58.0: Die Argumente eines Werkzeugs in der erwarteten Form, sonst Invalid. Zahlen als Text
+    und Text als Zahl gehen (Modelle schreiben beides); unbekannte Argumente fallen weg."""
+    out = {}
+    for key, spec in DEFS[name]["inputSchema"]["properties"].items():
+        v = args.get(key)
+        if v is None:
+            continue
+        if spec["type"] == "integer":
+            try:
+                if isinstance(v, bool):
+                    raise ValueError
+                v = int(v)
+            except (TypeError, ValueError, OverflowError):
+                raise Invalid(f"{key} ist eine ganze Zahl.") from None
+        elif spec["type"] == "boolean":
+            v = v is True or (isinstance(v, str) and v.strip().lower() == "true")
+        elif isinstance(v, bool) or not isinstance(v, (str, int, float)):
+            raise Invalid(f"{key} ist ein Text.")
+        else:
+            v = str(v)
+        out[key] = v
+    return out
+
+
 def tool_list(ws, about_of=None):
     """Die Werkzeuge der Tür für diesen Arbeitsraum: schreibende nur mit einer Arbeitsablage;
     Verschieben und Löschen nur, wenn der Konnektor einer Arbeitsablage sie nennt.
@@ -558,7 +592,7 @@ def run(db, ws, rank, name, args, call):
                     e = call(m, "stores_entry", {"store": m["store"]})
                     if e.get("path") and inside(m, e["path"]):
                         entry = _addr(m, e["path"])
-                except Invalid:
+                except (Invalid, Limited):
                     usable = False
             mounts.append({"alias": m["alias"], "role": m["role"], "home": m["home"],
                            "title": m["title"] or m["store"], "kind": row["kind"] if row else "",
@@ -570,6 +604,7 @@ def run(db, ws, rank, name, args, call):
                 "note": "Adressen sind alias:/pfad. Quellen sind nur zu lesen."}, None
     if name not in TOOLS:
         raise Invalid(f"Ein Werkzeug „{name}“ hat die Ablagetür nicht.")
+    args = clean_args(name, args)
     alias, path = split_address(args.get("path"))
     m = mount_of(ws, alias)
     if name in WRITE_TOOLS and m["role"] != "work":

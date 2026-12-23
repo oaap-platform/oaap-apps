@@ -18,7 +18,8 @@ geht — reine Funktionen, ohne Datenbank und ohne Netz:
   auf ein **Muster mit `*` und `?`** beschränken. Bewusst kein regulärer
   Ausdruck: Ein Muster wird hier mit einem eigenen, linearen Vergleich
   geprüft, nicht mit einer Maschine, die man mit der passenden Eingabe
-  lahmlegen kann (siehe argcheck.py zu `pattern`).
+  lahmlegen kann (siehe argcheck.py zu `pattern`). Ein begrenztes Argument
+  ist Pflicht (0.58.0): weggelassen gälte der Standard des Servers.
 
 Eine Meldung nennt den Pfad eines Arguments, nie seinen Wert (Spec §10).
 """
@@ -256,6 +257,9 @@ def shown_schema(input_schema, fixed, bounds):
     for name, bound in (bounds or {}).items():
         if name not in props:
             continue
+        required = schema.get("required") if isinstance(schema.get("required"), list) else []
+        if name not in required:
+            schema["required"] = required + [name]
         prop = dict(props[name]) if isinstance(props[name], dict) else {}
         if "enum" in bound:
             prop["enum"] = bound["enum"]
@@ -279,7 +283,8 @@ def prepare_call(doc, fixed, bounds, arguments):
     argcheck.check(doc.get("inputSchema"), merged)
     for name, bound in (bounds or {}).items():
         if name not in arguments:
-            continue
+            # Weggelassen nähme der Server seinen Standard, oft „alles“ -- an der Grenze vorbei (0.58.0)
+            raise argcheck.Refused(name, "fehlt; in dieser Sicht ist es begrenzt und deshalb Pflicht")
         value = arguments[name]
         if "enum" in bound and value not in bound["enum"]:
             raise argcheck.Refused(name, "ist in dieser Sicht keiner der erlaubten Werte")

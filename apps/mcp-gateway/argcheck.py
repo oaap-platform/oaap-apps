@@ -26,6 +26,8 @@ Ein Objekt ohne aufgezählte Eigenschaften ist ein freies Objekt.
 Eine Meldung nennt den **Pfad** des Arguments, nie seinen Wert (§10).
 """
 
+import math
+
 CHECKED = {
     "type", "properties", "required", "additionalProperties", "enum", "const",
     "items", "prefixItems", "minItems", "maxItems", "minLength", "maxLength",
@@ -191,6 +193,9 @@ def _check(schema, value, path, root, depth, top):
         if isinstance(schema.get("maxLength"), int) and len(value) > schema["maxLength"]:
             raise Refused(shown, f"darf höchstens {schema['maxLength']} Zeichen haben")
 
+    if isinstance(value, float) and not math.isfinite(value):
+        # NaN ist weder kleiner noch größer als eine Grenze -- es käme an jeder vorbei (0.58.0)
+        raise Refused(shown, "muss eine endliche Zahl sein")
     if isinstance(value, (int, float)) and not isinstance(value, bool):
         lo, hi = schema.get("minimum"), schema.get("maximum")
         xlo, xhi = schema.get("exclusiveMinimum"), schema.get("exclusiveMaximum")

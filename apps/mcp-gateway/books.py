@@ -612,6 +612,14 @@ def match_profile(db, groups, view, wildcard="*"):
     return None
 
 
+def store_door_open(db, groups, wildcard="@*"):
+    """Öffnet irgendein gültiges Zugangsprofil dieser Person die Ablagetür (0.58.0)? Die Auswahl der
+    Ablagen (`/mcp/_workspaces/_pick`) nennt keine Sicht, also zählt jedes ihrer Profile."""
+    want = set(groups) | {wildcard}
+    return any(set(profile_groups(r)) & want for r in db.execute(
+        "SELECT * FROM keys WHERE kind='profile' AND revoked='' AND stores=1"))
+
+
 def key_views(row):
     return [v for v in (row["views"] or "").split(",") if v]
 
@@ -761,8 +769,19 @@ def is_untrusted(db, server):
 def untrusted_in_view(db, view):
     """Die Server dieser Sicht, die als fremder Inhalt markiert sind (sortiert)."""
     return [r[0] for r in db.execute(
-        "SELECT DISTINCT i.server FROM items i JOIN servers s ON s.name=i.server "
-        "WHERE i.view=? AND s.untrusted=1 ORDER BY i.server", (view,))]
+        "SELECT name FROM servers WHERE untrusted=1 ORDER BY name") if view in views_reaching(db, r[0])]
+
+
+def views_reaching(db, server):
+    """Die Sichten, aus denen ein Aufruf bei diesem Server ankommen kann (sortiert): die mit einem
+    Eintrag von ihm und, seit 0.58.0, Multi-System-Sichten, deren weiteres System ihn trägt
+    und in denen er einen Eintrag anbietet (CS 1288: dort sah die Prüfung nur die Referenz)."""
+    return [r[0] for r in db.execute(
+        "SELECT view FROM items WHERE server=? UNION "
+        "SELECT i.view FROM items i JOIN view_systems v ON v.view=i.view "
+        "JOIN system_servers y ON y.system=v.system AND y.server=? "
+        "JOIN catalog c ON c.server=y.server AND c.kind=i.kind AND c.name=i.source "
+        "ORDER BY 1", (server, server))]
 
 
 def writing_in_view(db, view):
@@ -795,8 +814,7 @@ def set_untrusted(db, actor, name, flag):
         raise ValueError(f"Einen Server „{name}“ gibt es nicht.")
     flag = bool(flag)
     if flag and not row["untrusted"]:
-        hit = [v for v in sorted({r["view"] for r in db.execute(
-            "SELECT DISTINCT view FROM items WHERE server=?", (name,))}) if writing_in_view(db, v)]
+        hit = [v for v in views_reaching(db, name) if writing_in_view(db, v)]
         if hit:
             raise ValueError(f"Server „{name}“ steht in Sichten mit schreibenden Einträgen "
                              f"({', '.join(hit)}); als fremder Inhalt darf er das nicht. Erst dort "

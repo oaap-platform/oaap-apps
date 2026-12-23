@@ -86,7 +86,7 @@ check("Grenze ohne enum/glob abgewiesen",
 
 shown = compose.shown_schema(DOC["inputSchema"], fixed, bounds)
 check("gezeigtes Schema ohne festes Argument", "package" not in shown["properties"]
-      and shown["required"] == ["name"], shown)
+      and shown["required"] == ["name", "mode"], shown)
 check("Grenzen im gezeigten Schema", shown["properties"]["mode"]["enum"] == ["kurz", "lang"]
       and shown["properties"]["name"]["pattern"] == "^Z.*$", shown["properties"])
 check("das freigegebene Schema bleibt unberührt", "package" in DOC["inputSchema"]["properties"])
@@ -99,6 +99,8 @@ r = refused(compose.prepare_call, DOC, fixed, bounds, {"name": "CL_GEHEIM"})
 check("Muster verletzt: Pfad genannt, Wert nicht", r and "name" in r and "GEHEIM" not in r, r)
 r = refused(compose.prepare_call, DOC, fixed, bounds, {"name": "ZA", "mode": "roh"})
 check("Wert außerhalb der Liste abgewiesen, obwohl das Schema ihn kennt", r and "mode" in r, r)
+r = refused(compose.prepare_call, DOC, fixed, bounds, {"name": "ZA"})
+check("begrenztes Argument weggelassen: abgewiesen (0.58.0)", r and "mode" in r and "Pflicht" in r, r)
 check("Schema gilt weiter (Pflicht fehlt)", refused(compose.prepare_call, DOC, fixed, bounds, {}))
 
 print("\n-- Resource-Vorlagen")
