@@ -876,10 +876,11 @@ req("POST", "/api/assistants/bereit/delete", {})
 # ------------------------------------------------ 0.4.0: Ansichten (MCP Apps, RFC-0075)
 req("POST", "/api/assistants", asst("mitansicht", "private", view="vg", views=True))
 req("POST", "/api/assistants", asst("ohneansicht", "private", view="vg"))
-st, sbx = 0, ""
+st, sbx, sbx_csp = 0, "", ""
 try:
     with urllib.request.urlopen(BASE + "/ui-sandbox", timeout=10) as r_:
         st, sbx = r_.status, r_.read().decode()
+        sbx_csp = r_.headers.get("Content-Security-Policy", "")
 except urllib.error.HTTPError as e:
     st = e.code
 with urllib.request.urlopen(BASE + "/", timeout=10) as r_:
@@ -894,6 +895,12 @@ check("0.36.2: kein Skript in Attributen der Chatseite",
 check("0.4.0: /ui-sandbox wird ohne Person ausgeliefert, mit den eigenen Adressen als erlaubten Eltern",
       st == 200 and '["https://chat.example.org", "https://chat.vuebung.node.example"]' in sbx
       and "__HOSTS__" not in sbx and "allow-same-origin" not in sbx.split("inner.setAttribute(\"sandbox\"")[1][:60], st)
+_js = sbx.split("function strictCsp() {")[-1].split(".join(")[0]
+check("0.36.3: /ui-sandbox sendet seine Regel als Kopfzeile, dieselbe wie in der Seite",
+      "frame-src 'none'" in sbx_csp and "connect-src 'none'" in sbx_csp
+      and sbx_csp == "; ".join(re_.findall(r'"([^"]+)"', _js)), sbx_csp)
+check("0.36.3: die Regel steht vor dem ersten Zeichen der Ansicht, niemand sucht ein <head>",
+      "exec(html)" not in sbx and "strictCsp() + '\">' + html;" in sbx)
 _, cv = req("POST", "/api/conv", {"assistant": "mitansicht"})
 n_model = len(MODEL)
 st, r = req("POST", f"/api/conv/{cv['id']}/send", {"text": "Karte?"})

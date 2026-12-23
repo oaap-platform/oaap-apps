@@ -606,3 +606,7 @@ Ein Lasthinweis folgt mit Stufe 4 (Auslastung) des RFC.
 
 **0.36.1:** In „Mein Verbrauch“ ist ein Tagesbalken höchstens 1,6 rem breit; mit nur einem Tag füllte er
 sonst die ganze Fläche (auf oaap-test gesehen).
+
+**0.36.3:** Die strenge Regel für eingebettete Ansichten kommt jetzt als Kopfzeile von `/ui-sandbox`, und
+in der Ansicht steht sie vor dem ersten Zeichen. Vorher lief ein Skript vor `<head>` ohne Regel, und die
+Ansicht konnte sich selbst auf eine fremde Adresse setzen (in Chrome gemessen, `test_chat.py` hält beides fest).

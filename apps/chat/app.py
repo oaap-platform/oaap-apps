@@ -54,7 +54,7 @@ import store
 import workspace
 from sameorigin import OriginGuard
 
-VERSION = "0.36.2"
+VERSION = "0.36.3"
 PORT = int(os.environ.get("PORT", "8000"))
 DATA = os.environ.get("CHAT_DATA_DIR", "/data")
 CLIENT_KEY = (os.environ.get("OAAP_MCP_CLIENT_KEY") or "").strip()
@@ -83,6 +83,13 @@ NO_ASSERTION = ("Keine Zusicherung der Plattform für diese Anfrage. Entweder ko
                 "'oaap status' und behebt es mit 'oaap update'.")
 ACT_ASSERTION = "X-OAAP-Act-Assertion"
 MCP_VERSION = "2025-11-25"
+# 0.36.3: die Regel des Sandbox-Proxys als Kopfzeile -- die Ansicht im inneren iframe
+# erbt sie, ohne dass ihr eigener Text etwas daran ändert. Dieselbe Regel wie strictCsp()
+# in static/sandbox.html; test_chat.py vergleicht beide.
+SANDBOX_CSP = ("default-src 'none'; script-src 'unsafe-inline'; style-src 'unsafe-inline'; "
+               "img-src data: blob:; font-src data:; media-src data: blob:; connect-src 'none'; "
+               "frame-src 'none'; child-src 'none'; worker-src 'none'; object-src 'none'; "
+               "base-uri 'none'; form-action 'none'")
 MAX_BODY = 64_000
 MAX_TEXT = 4_000
 PERSON = re.compile(r"^[A-Za-z0-9][A-Za-z0-9._-]{0,63}$")
@@ -1798,7 +1805,8 @@ class Handler(OriginGuard, BaseHTTPRequestHandler):
             # Er spricht nur mit den eigenen Adressen dieser Instanz.
             with open(os.path.join(STATIC_DIR, "sandbox.html"), encoding="utf-8") as f:
                 page = f.read().replace("__HOSTS__", json.dumps(OWN_ORIGINS))
-            return self.send(200, "text/html; charset=utf-8", page)
+            return self.send(200, "text/html; charset=utf-8", page,
+                             [("Content-Security-Policy", SANDBOX_CSP)])
         if path.startswith("/static/") and path[8:] in STATIC:
             with open(os.path.join(STATIC_DIR, path[8:]), "rb") as f:
                 return self.send(200, STATIC[path[8:]], f.read(), cache="private, max-age=3600")
