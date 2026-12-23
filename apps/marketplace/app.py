@@ -36,16 +36,19 @@ import blobs
 import db
 import entries
 import entries_api
+import formats
 import i18n
 import images
 import mcpdoor
 import multipart
 import profileinfo
+import render
+import reports
 import secretguard
 import views
 import zipinfo
 
-VERSION = "0.6.0"
+VERSION = "0.7.1"
 PORT = 8000
 DATA_DIR = os.environ.get("MARKET_DATA_DIR", "/data")
 APP_NAME = "Marktplatz"          # RFC-0118 §3: derselbe Name wie im Manifest
@@ -61,10 +64,7 @@ CHANNELS = [c.strip() for c in (os.environ.get("MARKET_CHANNELS") or "stable,bet
 KNOWN_TYPES = {"oaap-app", "oaap-profile", "file"}
 TYPES = {t.strip() for t in (os.environ.get("MARKET_TYPES") or "oaap-app,oaap-profile,file").split(",")
          if t.strip()} & KNOWN_TYPES
-EXTENSIONS = {e.strip().lower().lstrip(".") for e in
-              (os.environ.get("MARKET_FILE_EXTENSIONS") or "zip,pdf,png,jpg,txt,md,json").split(",")
-              if e.strip()}
-TEXT_EXT = {"txt", "md", "json"}
+EXTENSIONS = formats.extensions(os.environ.get("MARKET_FILE_EXTENSIONS"))
 REVIEW = (os.environ.get("MARKET_REVIEW") or "off").strip().lower() in ("on", "1", "true", "yes")
 try:
     REVIEW_HOURS = max(1, int(os.environ.get("MARKET_REVIEW_ESCALATE_HOURS") or 24))
@@ -72,9 +72,12 @@ except ValueError:
     REVIEW_HOURS = 24
 DEFAULT_LANG = (os.environ.get("MARKET_DEFAULT_LANG") or "en").strip().lower()[:2] or "en"
 MAX_FORM = 64 * 1024
-PUBLIC_PREFIXES = ("/assets", "/d/", "/img/", "/logo/", "/api/public/", "/static/")
+PUBLIC_PREFIXES = ("/assets", "/d/", "/img/", "/logo/", "/api/public/", "/static/", "/raw/")
 # Die Lese-API kennt keine Identität: jede Webseite darf sie aus dem Browser lesen.
 CORS = {"Access-Control-Allow-Origin": "*"}
+# Bilder (auch SVG) und dargestellte Dateien, falls sie jemand direkt öffnet: kein Skript, nichts von außen.
+SANDBOX = "default-src 'none'; style-src 'unsafe-inline'; img-src 'self' data:; sandbox"
+STATIC = {"/static/md/view.js": "view.js", "/static/md/mermaid.min.js": "mermaid.min.js"}
 SAFE_INLINE = {"application/pdf", "image/png", "image/jpeg", "text/plain"}
 
 M = None          # db.Market
@@ -108,18 +111,20 @@ def check_file(up):
             except Exception as e:          # noqa: BLE001 -- kein ZIP: Name reicht
                 if isinstance(e, secretguard.Leak):
                     raise
-        elif ext in TEXT_EXT:
+        elif formats.kind(name):
             with open(up["path"], "rb") as f:
                 data = f.read(MAX_BYTES)
             if ext == "json":
                 secretguard.scan_json_bytes(data, f"Datei „{name}“")
             else:
                 secretguard.scan_text(data.decode("utf-8", "replace"), f"Datei „{name}“")
+            try:
+                formats.check_text(name, data)
+            except formats.Bad as e:
+                raise db.Refused(400, str(e))
     except secretguard.Leak as e:
         raise leak(e)
-    return name, {"pdf": "application/pdf", "png": "image/png", "jpg": "image/jpeg",
-                  "txt": "text/plain", "md": "text/plain",
-                  "json": "application/json"}.get(ext, "application/octet-stream")
+    return name, formats.media(name)
 
 
 def paging(q):
@@ -167,15 +172,16 @@ def asset_view(p, a, ents, detail=False, lang=None, origin=""):
     v["icon_url"] = f"{way}/img/{v['icon']}" if v["icon"] else None
     live = entries.live_doc(M, a) or {}
     caps = {x["sha256"]: x["caption"] for x in live.get("images", [])}
-    v["images"] = [{"url": f"{way}/img/{s}", "caption": caps.get(s, {})} for s in v["screenshots"]]
+    names = {s: n for n, s in entries.image_names(M, a["id"], live).items()} if live else {}
+    v["images"] = [{"url": f"{way}/img/{s}", "caption": caps.get(s, {}), "name": names.get(s, "")}
+                   for s in v["screenshots"]]
     latest = next((M.current(a["id"], ch) for ch in M.channels if ch in per), None)
     v["version"] = latest["version"] if latest else None
     v["updated"] = _date(latest["created_at"]) if latest else None
     if a["type"] == "entry":
         labels = {x["sha256"]: x["label"] for x in live.get("files", [])}
         rel = M.release(a["id"], a["live"]) if a.get("live") else None
-        v["files"] = [{"url": f"{way}/d/{x['sha256']}", "name": x["name"], "size": x["size"],
-                       "sha256": x["sha256"], "label": labels.get(x["sha256"], {})}
+        v["files"] = [file_entry(way, x, labels.get(x["sha256"], {}))
                       for x in sorted(rel["files"] if rel else [], key=lambda x: list(labels).index(x["sha256"])
                                       if x["sha256"] in labels else 99)
                       ] if any(x["obtainable"] for x in per.values()) else []
@@ -198,6 +204,34 @@ def asset_view(p, a, ents, detail=False, lang=None, origin=""):
             rels.append(item)
         v["releases"] = rels
     return v
+
+
+def file_entry(way, x, label):
+    """Eine Datei in der Lese-API: laden, und bei Textformaten roh oder dargestellt lesen (§17)."""
+    out = {"url": f"{way}/d/{x['sha256']}", "name": x["name"], "size": x["size"], "sha256": x["sha256"],
+           "label": label, "format": formats.kind(x["name"]) or formats.ext(x["name"])}
+    if formats.kind(x["name"]) and x["size"] <= formats.MAX_SHOW:
+        out["raw_url"] = f"{way}/raw/{x['sha256']}"
+        if formats.kind(x["name"]) != "text":
+            out["html_url"] = out["raw_url"] + "?as=html"
+    return out
+
+
+def edition_view(p, a, r, origin):
+    """Eine ältere (oder die heutige) Fassung zum Lesen: der eingefrorene Stand."""
+    doc = entries.full(db._loads(r.get("doc"), {}))
+    way = origin + ("" if p["anon"] else "/my")
+    names = {s: n for n, s in entries.image_names(M, a["id"], doc).items()}
+    sizes = {x["sha256"]: x for x in r["files"]}
+    free = any(access.can_obtain(p, a, ch, M.entitlements(a["id"])) for ch in r["channels"])
+    return {"id": a["id"], "version": r["version"], "date": _date(r["created_at"]), "notes_i18n": r["notes_map"],
+            "texts": doc["texts"], "categories": doc["categories"], "landscapes": doc["landscapes"],
+            "tags": doc["tags"], "links": doc["links"], "license": doc["license"],
+            "icon_url": f"{way}/img/{doc['icon']}" if doc["icon"] else None,
+            "images": [{"url": f"{way}/img/{x['sha256']}", "caption": x["caption"], "name": names.get(x["sha256"], "")}
+                       for x in doc["images"]],
+            "files": [file_entry(way, sizes[x["sha256"]], x["label"]) for x in doc["files"]
+                      if x["sha256"] in sizes] if free else []}
 
 
 def file_obtainable(p, sha):
@@ -291,15 +325,14 @@ class Handler(BaseHTTPRequestHandler):
         self.send_response(status)
         self.send_header("Content-Type", ctype)
         self.send_header("Content-Length", str(len(data)))
-        self.send_header("Cache-Control", "no-store")
-        self.send_header("X-Content-Type-Options", "nosniff")
-        self.send_header("Content-Security-Policy",
-                         "default-src 'none'; style-src 'self' 'unsafe-inline'; img-src 'self' data:; "
-                         "script-src 'self'; connect-src 'self'; form-action 'self'; frame-ancestors 'none'")
+        heads = {"Cache-Control": "no-store", "X-Content-Type-Options": "nosniff",
+                 "Content-Security-Policy":
+                     "default-src 'none'; style-src 'self' 'unsafe-inline'; img-src 'self' data:; "
+                     "script-src 'self'; connect-src 'self'; form-action 'self'; frame-ancestors 'none'"}
         if getattr(self, "set_lang", None):
             self.send_header("Set-Cookie", f"market_lang={self.set_lang}; Path=/; Max-Age=31536000; "
                                            "SameSite=Lax")
-        for k, v in (extra or {}).items():
+        for k, v in dict(heads, **(extra or {})).items():
             self.send_header(k, v)
         self.end_headers()
         if self.command != "HEAD":
@@ -401,7 +434,7 @@ class Handler(BaseHTTPRequestHandler):
             data = f.read()
         return self.send(200, data, media_type,
                          {"Content-Disposition": "inline",
-                          "Content-Security-Policy": "default-src 'none'; sandbox"})
+                          "Content-Security-Policy": SANDBOX})
 
     # -- GET ------------------------------------------------------------------
     def do_HEAD(self):
@@ -415,6 +448,9 @@ class Handler(BaseHTTPRequestHandler):
             return self.json(200, {"status": "ok", "version": VERSION})
         if path == "/static/market.js":
             return self.send(200, views.JS, "text/javascript; charset=utf-8")
+        if path in STATIC:
+            with open(os.path.join(os.path.dirname(os.path.abspath(__file__)), "static", "md", STATIC[path]), "rb") as f:
+                return self.send(200, f.read(), "text/javascript; charset=utf-8", {"Cache-Control": "public, max-age=86400"})
         if path == "/mcp":
             return DOOR.serve(self)
         if path in ("/api/public/v1/openapi.json", "/api/v1/openapi.json"):
@@ -444,17 +480,24 @@ class Handler(BaseHTTPRequestHandler):
                 return self.manage_page(p, path, u.query)
             for base in ("", "/my"):
                 if path.startswith(base + "/assets/"):
-                    aid = unquote(path[len(base + "/assets/"):]).strip("/")
+                    aid, _, sub = unquote(path[len(base + "/assets/"):]).strip("/").partition("/")
                     a = M.asset(aid)
                     ents = M.entitlements(aid) if a else []
                     if not a or not access.can_see(p, a, ents):
                         return self.not_found()
                     c = self.ctx(p, base, path, u.query)
+                    if sub:
+                        f = self.readable(p, sub[len("files/"):], aid) if sub.startswith("files/") else None
+                        if not f:
+                            return self.not_found()
+                        return self.send(200, views.render_file(c, a, f, one("view") == "raw"))
                     return self.send(200, views.render_detail(c, a, ents, one("m")[:300], not one("err")))
                 if path.startswith(base + "/d/"):
                     return self.download(p, path[len(base + "/d/"):].strip("/"))
                 if path.startswith(base + "/img/"):
                     return self.image(p, path[len(base + "/img/"):].strip("/"))
+                if path.startswith(base + "/raw/"):
+                    return self.raw(p, path[len(base + "/raw/"):].strip("/"), one("as") == "html")
             if path.startswith("/logo/"):
                 sha = path[len("/logo/"):].strip("/")
                 if not blobs.SHA_RE.match(sha) or not M.is_logo(sha):
@@ -495,12 +538,24 @@ class Handler(BaseHTTPRequestHandler):
                                    for x in M.categories()]})
             for pre in ("/api/public/v1/assets/", "/api/v1/assets/"):
                 if path.startswith(pre):
-                    aid = unquote(path[len(pre):]).strip("/")
+                    aid, _, sub = unquote(path[len(pre):]).strip("/").partition("/")
                     a = M.asset(aid)
                     ents = M.entitlements(aid) if a else []
                     if not a or not access.can_see(p, a, ents):
                         return self.not_found(api=True)
-                    return self.json(200, asset_view(p, a, ents, detail=True, lang=lang, origin=self.origin()))
+                    if sub:
+                        r = M.release(aid, sub[len("versions/"):]) if sub.startswith("versions/") else None
+                        if a["type"] != "entry" or not r or r["yanked_at"] or not db.counts(r):
+                            return self.not_found(api=True)
+                        return self.json(200, edition_view(p, a, r, self.origin()))
+                    doc = asset_view(p, a, ents, detail=True, lang=lang, origin=self.origin())
+                    if one("html") == "1":
+                        way = self.origin() + ("" if p["anon"] else "/my") + "/img/"
+                        doc["description_html"] = render.to_html(doc["description"], image_for=entries.image_for(
+                            M, aid, entries.live_doc(M, a) or entries.full({}), way))
+                    if reports.public_on(M):
+                        doc["report_url"] = f"{self.origin()}/api/public/v1/assets/{quote(aid)}/reports"
+                    return self.json(200, doc)
             if path == "/api/v1/reviews":
                 return self.reviews_list(p, one("state", "open"))
             if path.startswith("/api/v1/reviews/"):
@@ -528,9 +583,14 @@ class Handler(BaseHTTPRequestHandler):
             a = M.asset(key)
             if not a:
                 return self.not_found()
+            if len(parts) == 4 and parts[2] == "files" and a["type"] == "entry":
+                b = entries.blobs_of(M, key).get(parts[3])
+                f = self.text_of(parts[3], b["name"], a) if b and b["kind"] == "file" else None
+                return (self.send(200, admin_views.render_file(c, a, f, one("view") == "raw")) if f
+                        else self.not_found())
             lang = one("lang", "en")
             lang = lang if db.LANG_RE.match(lang) else "en"
-            return self.send(200, admin_views.render_asset(c, a, one("tab", "texte"), lang))
+            return self.send(200, admin_views.render_asset(c, a, one("tab"), lang))
         if head == "requests":
             if not key:
                 return self.send(200, admin_views.render_requests(c))
@@ -549,6 +609,11 @@ class Handler(BaseHTTPRequestHandler):
                 return self.send(200, admin_views.render_reviews(c, REVIEW, REVIEW_HOURS))
             r = M.review(key) if key.isdigit() else None
             return self.send(200, admin_views.render_review(c, r)) if r else self.not_found()
+        if head == "reports":
+            if not key:
+                return self.send(200, admin_views.render_reports(c))
+            r = reports.get(M, key)
+            return self.send(200, admin_views.render_report(c, r)) if r else self.not_found()
         if head == "reviewers" and key:
             r = next((x for x in M.reviewers() if str(x["id"]) == key), None)
             return self.send(200, admin_views.render_reviewer(c, r)) if r else self.not_found()
@@ -607,6 +672,35 @@ class Handler(BaseHTTPRequestHandler):
                 principal=p["user"] or "anonymous")
         return self.send_file(sha, f["name"], f.get("media_type") or "")
 
+    # -- Lesen auf der Seite (§17, D21) --------------------------------------------
+    def text_of(self, sha, name, a):
+        """Eine Textdatei zum Zeigen: {sha, name, text, a}, sonst None."""
+        size = B.stat(sha)
+        if not formats.kind(name) or size is None or size > formats.MAX_SHOW:
+            return None
+        with B.open(sha) as f:
+            return {"sha": sha, "name": name, "text": f.read().decode("utf-8-sig", "replace"), "asset": a, "size": size}
+
+    def readable(self, p, sha, aid=None):
+        """Wie text_of, aber nur, was diese Person auch laden darf."""
+        a, r = file_obtainable(p, sha) if blobs.SHA_RE.match(sha or "") else (None, None)
+        if not a or (aid and all(x["asset"] != aid for x in M.releases_with_file(sha))):
+            return None
+        return self.text_of(sha, next(x["name"] for x in r["files"] if x["sha256"] == sha), a)
+
+    def raw(self, p, sha, as_html):
+        f = self.readable(p, sha)
+        if not f:
+            return self.not_found(api=True)
+        cors = CORS if p["anon"] else {}
+        if not as_html:
+            return self.send(200, f["text"], "text/plain; charset=utf-8", dict(cors, **{"Content-Security-Policy": SANDBOX}))
+        way = self.origin() + ("" if p["anon"] else "/my") + "/img/"
+        out = formats.rendered(f["name"], f["text"], views.images_of(M, f["asset"], way))
+        if out is None:
+            return self.not_found(api=True)
+        return self.send(200, out, extra=dict(cors, **{"Content-Security-Policy": SANDBOX}))
+
     def image(self, p, sha):
         """Ein Bild sieht, wer EIN Asset sieht, das es trägt -- sonst 404."""
         if not blobs.SHA_RE.match(sha or ""):
@@ -615,6 +709,9 @@ class Handler(BaseHTTPRequestHandler):
             a = M.asset(aid)
             if a and access.can_see(p, a, M.entitlements(aid)):
                 return self.send_image(sha, M.image_row(aid, sha)["media_type"])
+        for aid, media in entries.public_images(M, sha):
+            if access.can_see(p, M.asset(aid), M.entitlements(aid)):
+                return self.send_image(sha, media)
         return self.not_found()
 
     def feed(self, p, channel):
@@ -689,6 +786,51 @@ class Handler(BaseHTTPRequestHandler):
                                 str(doc.get("summary") or ""), doc.get("findings") or [])
         return self.json(200, {"id": r["id"], "state": state, "decided_as": as_})
 
+    # -- Fehler melden (§17, D20) ----------------------------------------------------
+    REPORT_API = "/api/public/v1/assets/"
+
+    def do_OPTIONS(self):
+        """Nur das Melden von einer fremden Webseite aus braucht eine Vorabfrage."""
+        path = urlparse(self.path).path
+        if path.startswith(self.REPORT_API) and path.endswith("/reports") and reports.public_on(M):
+            return self.send(204, "", extra=dict(CORS, **{"Access-Control-Allow-Methods": "POST",
+                                                          "Access-Control-Allow-Headers": "Content-Type",
+                                                          "Access-Control-Max-Age": "3600"}))
+        return self.not_found(api=True)
+
+    def report(self, p, aid, kind, text):
+        a = M.asset(aid)
+        if not a or not access.can_see(p, a, M.entitlements(aid)):
+            raise db.Refused(404, "Das gibt es nicht.")
+        if p["anon"] and not reports.public_on(M):
+            raise db.Refused(401, "Bitte anmelden, um einen Fehler zu melden.")
+        try:
+            secretguard.scan_text(str(text or ""), "Meldung")
+        except secretguard.Leak as e:
+            raise leak(e)
+        return reports.add(M, a, kind, text, p["user"])
+
+    def report_api(self, p, aid):
+        try:
+            doc = json.loads(self.body_bytes() or b"{}")
+        except ValueError:
+            raise db.Refused(400, "kein gültiges JSON")
+        if not isinstance(doc, dict):
+            raise db.Refused(400, "ein JSON-Objekt erwartet")
+        rid = self.report(p, aid, str(doc.get("kind") or "other"), doc.get("text"))
+        return self.json(201, {"id": rid, "state": "open"})
+
+    def report_form(self, p, base, aid):
+        form = {k: v[0] for k, v in parse_qs(self.body_bytes().decode("utf-8", "replace")).items()}
+        c, page = self.ctx(p, base), f"{base}/assets/{quote(aid)}"
+        try:
+            self.report(p, aid, form.get("kind", ""), form.get("text"))
+        except db.Refused as e:
+            if e.status == 404:
+                return self.not_found()
+            return self.send(303, "", extra={"Location": f"{page}?err=1&m=" + quote(str(e))})
+        return self.redirect(page, c.t("report_thanks"))
+
     # -- POST / PUT / DELETE ----------------------------------------------------
     def do_POST(self):
         self.write("POST")
@@ -704,6 +846,16 @@ class Handler(BaseHTTPRequestHandler):
         if path == "/mcp":                  # vor der Anmeldeprüfung: die Tür prüft je Werkzeug
             return DOOR.serve(self)
         p = self.who(path)
+        if method == "POST" and path.startswith((self.REPORT_API, "/assets/")):
+            # ohne Identität und ohne Wirkung auf den Eintrag: deshalb auch von fremden Seiten erlaubt
+            try:
+                if path.startswith("/assets/") and path.endswith("/report") and public_pages():
+                    return self.report_form(p, "", unquote(path[len("/assets/"):-len("/report")]))
+                if path.startswith(self.REPORT_API) and path.endswith("/reports"):
+                    return self.report_api(p, unquote(path[len(self.REPORT_API):-len("/reports")]))
+            except db.Refused as e:
+                return self.json(e.status, {"error": str(e)})
+            return self.not_found(api=True)
         if p["anon"]:
             return self.json(401, {"error": "Anmeldung oder API-Schlüssel nötig."})
         if self.cross_site():
@@ -716,6 +868,10 @@ class Handler(BaseHTTPRequestHandler):
             if path.startswith("/api/v1/") and self.entries_api().serve(
                     p, method, path[len("/api/v1/"):].strip("/").split("/")):
                 return None
+            if path.startswith("/api/v1/assets/") and path.endswith("/reports") and method == "POST":
+                return self.report_api(p, unquote(path[len("/api/v1/assets/"):-len("/reports")]))
+            if path.startswith("/my/assets/") and path.endswith("/report") and method == "POST":
+                return self.report_form(p, "/my", unquote(path[len("/my/assets/"):-len("/report")]))
             if path.startswith("/api/v1/assets/"):
                 return self.asset_write(p, method, path[len("/api/v1/assets/"):].strip("/").split("/"))
             if path.startswith("/my/assets/") and path.endswith("/request") and method == "POST":
@@ -737,8 +893,12 @@ class Handler(BaseHTTPRequestHandler):
                 back = "/admin/taxonomy"
             elif path.startswith("/admin/settings"):
                 back = "/admin/settings"
-            elif path.startswith(("/admin/review",)):
+            elif path.startswith("/admin/reports/"):
+                back = f"/admin/reports/{path[len('/admin/reports/'):].split('/')[0]}"
+            elif path.startswith(("/admin/review", "/admin/approve")):
                 back = "/admin/reviews"
+                m = getattr(self, "form_back", "")
+                back = m.split("?")[0] if m else back
             elif path.startswith("/admin/request"):
                 back = "/admin/requests"
             elif path.startswith(("/admin/grant", "/admin/revoke", "/admin/publisher")):
@@ -1047,7 +1207,8 @@ class Handler(BaseHTTPRequestHandler):
             return self.not_found()
         back, msg = f"/admin/vendors/{quote(vid)}", "Gespeichert."
         if act == "rights":
-            entries.set_vendor_rights(M, vid, form.get("may_publish"), form.get("may_categorize"), p["user"])
+            entries.set_vendor_rights(M, vid, form.get("may_publish"), form.get("may_categorize"), p["user"],
+                                      form.get("need_image"), form.get("quota_mb"))
         elif act == "texts":
             entries.save_profile(M, vid, {"texts": texts}, p["user"], True)
         elif act == "member":
@@ -1078,9 +1239,22 @@ class Handler(BaseHTTPRequestHandler):
         if path == "/admin/settings-logo":
             self.take_image(p, None, target=lambda sha: M.set_setting("logo", sha, p["user"]))
             return self.send(303, "", extra={"Location": "/admin/settings?m=" + quote("Logo gesetzt.")})
-        form = {k: (v if isinstance(v, str) else v[0]).strip() for k, v in self.form().items()}
+        raw = self.form()
+        form = {k: (v if isinstance(v, str) else v[0]).strip() for k, v in raw.items()}
         chans = [c.strip() for c in form.get("channels", "").split(",") if c.strip()]
         back = "/admin"
+        if path == "/admin/approve":
+            n, bad = self.approve_many(p, raw.get("id") or [])
+            to = _back(form, "/admin/reviews", ("/admin",))
+            msg = f"{n} freigegeben und sofort veröffentlicht." if n else "Nichts ausgewählt." if not bad else ""
+            return self.send(303, "", extra={"Location": f"{to}?{'err=1&' if bad else ''}m=" + quote(
+                " ".join([msg] + bad).strip()[:280])})
+        if path.startswith("/admin/reports/"):
+            r = reports.get(M, path[len("/admin/reports/"):])
+            if not r:
+                return self.not_found()
+            reports.decide(M, r["id"], form.get("state", ""), form.get("answer"), p["user"])
+            return self.redirect("/admin/reports", "Gespeichert.")
         if path == "/admin/grant":
             M.grant(form.get("kind"), form.get("name"), form.get("asset"), chans, p["user"])
             msg, back = "Berechtigt.", "/admin/rights"
@@ -1133,12 +1307,15 @@ class Handler(BaseHTTPRequestHandler):
                 M.set_setting("accent", "", p["user"])
             elif views.HEX_RE.match(form.get("accent", "")):
                 M.set_setting("accent", form["accent"], p["user"])
+            if form.get("reports_public_shown"):
+                M.set_setting("reports_public", "on" if form.get("reports_public") else "off", p["user"])
             rows = [r.strip() for r in form.get("rows", "").split(",") if r.strip() in views.ROWS]
             M.set_setting("rows", ",".join(rows), p["user"])
             if form.get("default_lang") in i18n.UI_LANGS:
                 M.set_setting("default_lang", form["default_lang"], p["user"])
             msg, back = "Gespeichert.", "/admin/settings"
         elif path == "/admin/review":
+            self.form_back = _back(form, "", ("/admin",))
             r = M.review(form.get("id", "0")) if form.get("id", "").isdigit() else None
             if not r:
                 raise db.Refused(404, "Diesen Fall gibt es nicht.")
@@ -1154,6 +1331,41 @@ class Handler(BaseHTTPRequestHandler):
             return self.not_found()
         return self.redirect(_back(form, back, ("/admin",)), msg)
 
+    def approve_many(self, p, ids):
+        """Mehrere wartende Einträge auf einmal freigeben (§17, D18). -> (Anzahl, was nicht ging)."""
+        n, bad = 0, []
+        for rid in [ids] if isinstance(ids, str) else ids:
+            r = M.review(rid) if rid.isdigit() else None
+            if not r or r["kind"] != "entry":
+                bad.append(f"Fall {rid[:10]} gibt es nicht.")
+                continue
+            try:
+                M.decide_review(r["id"], "approve", p["user"], "admin")
+                n += 1
+            except db.Refused as e:
+                bad.append(f"{r['asset']}: {e}")
+        return n, bad
+
+    def edit_entry(self, p, a, form, first):
+        """Der Betreiber verbessert einen Eintrag im Browser (§17, D25): derselbe Entwurf wie der der
+        KI, mit `rev` gegen gleichzeitige Änderungen."""
+        langs = [x for x in first.get("langs", "").split(",") if db.LANG_RE.match(x)]
+        cats = form.get("categories") or []
+        patch = {"texts": _edit_texts(first, langs), "tags": [t.strip() for t in first.get("tags", "").split(",") if t.strip()],
+                 "categories": [cats] if isinstance(cats, str) else cats}
+        # eine Sprache, die es nicht gab und die leer blieb, soll auch nicht entstehen
+        have = entries.entry(M, a["id"])["draft_doc"]["texts"]
+        patch["texts"] = {k: (v if any(x.strip() for x in v.values()) else None) for k, v in patch["texts"].items()
+                          if k in have or any(x.strip() for x in v.values())}
+        secretguard.scan_value(patch, "Eintrag")
+        rev = first.get("rev", "")
+        entries.save(M, a["id"], patch, p["user"], int(rev) if rev.isdigit() else -1)
+        if first.get("do") != "publish":
+            return "Entwurf gespeichert. Sichtbar wird er erst mit dem Veröffentlichen."
+        note = first.get("note", "").strip()
+        rel, new = entries.publish(M, a["id"], None, {"de": note} if note else {}, p["user"], True, gate=False)
+        return f"Fassung {rel['version']} veröffentlicht." if new else "Nichts geändert, keine neue Fassung."
+
     def admin_asset(self, p, path):
         parts = path[len("/admin/assets/"):].split("/")
         aid, action = unquote(parts[0]), (parts[1] if len(parts) > 1 else "")
@@ -1161,7 +1373,7 @@ class Handler(BaseHTTPRequestHandler):
         if not a:
             return self.not_found()
         lang, tab = "en", "texte"
-        if a["type"] == "entry" and action not in ("withdraw", "featured"):
+        if a["type"] == "entry" and action not in ("withdraw", "featured", "edit"):
             raise db.Refused(409, "Ein Eintrag wird von seinem Urheber gepflegt.")
         if action == "image":
             self.take_image(p, aid)
@@ -1194,6 +1406,9 @@ class Handler(BaseHTTPRequestHandler):
                 elif action == "image-remove":
                     self.drop_image(p, aid, first.get("sha", ""))
                     msg, tab = "Bild entfernt.", "bilder"
+                elif action == "edit" and a["type"] == "entry":
+                    tab = "bearbeiten"
+                    msg = self.edit_entry(p, a, form, first)
                 elif action == "withdraw" and a["type"] == "entry":
                     entries.withdraw(M, aid, first.get("version") or None, first.get("reason", ""), p["user"])
                     msg, tab = "Zurückgezogen.", "fassungen"
@@ -1206,6 +1421,11 @@ class Handler(BaseHTTPRequestHandler):
                 raise leak(e)
         return self.send(303, "", extra={"Location": f"/admin/assets/{quote(aid)}?tab={tab}&lang={lang}&m="
                                                      + quote(msg)})
+
+
+def _edit_texts(first, langs):
+    """Die Textfelder eines Formulars je Sprache; ein Browser schickt Zeilenenden als CRLF."""
+    return {code: {k: first.get(f"{k}_{code}", "").replace("\r\n", "\n") for k in db.TEXT_FIELDS} for code in langs}
 
 
 def _links_from_text(text):

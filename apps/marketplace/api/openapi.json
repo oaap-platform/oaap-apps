@@ -2,7 +2,7 @@
  "openapi": "3.1.0",
  "info": {
   "title": "Marktplatz, Lese-API",
-  "version": "0.6.0",
+  "version": "0.7.1",
   "description": "Einträge und Assets lesen und durchsuchen, ohne Anmeldung. Zeigt nur Veröffentlichtes. Aus dem Browser jeder Webseite nutzbar (CORS)."
  },
  "servers": [
@@ -150,6 +150,10 @@
          "additionalProperties": {
           "type": "string"
          }
+        },
+        "name": {
+         "type": "string",
+         "description": "So nennt die Beschreibung das Bild: ![…](name)"
         }
        }
       }
@@ -157,28 +161,7 @@
      "files": {
       "type": "array",
       "items": {
-       "type": "object",
-       "properties": {
-        "url": {
-         "type": "string"
-        },
-        "name": {
-         "type": "string"
-        },
-        "size": {
-         "type": "integer"
-        },
-        "sha256": {
-         "type": "string"
-        },
-        "label": {
-         "type": "object",
-         "description": "Beschriftung. Schlüssel ist ein Sprachkürzel (de, en, …).",
-         "additionalProperties": {
-          "type": "string"
-         }
-        }
-       }
+       "$ref": "#/components/schemas/File"
       },
       "description": "Nur bei Einträgen"
      },
@@ -201,7 +184,7 @@
       "properties": {
        "description": {
         "type": "string",
-        "description": "Markdown in der gewählten Sprache"
+        "description": "Markdown in der gewählten Sprache; Bilder stehen mit ihrem Namen darin (images[].name)"
        },
        "texts": {
         "type": "object",
@@ -234,6 +217,14 @@
           }
          }
         }
+       },
+       "description_html": {
+        "type": "string",
+        "description": "Nur mit html=1: die Beschreibung als HTML, Bilder mit voller Adresse"
+       },
+       "report_url": {
+        "type": "string",
+        "description": "Nur, wenn der Betreiber Meldungen ohne Anmeldung annimmt"
        }
       }
      }
@@ -270,6 +261,90 @@
        "string",
        "null"
       ]
+     }
+    }
+   },
+   "File": {
+    "type": "object",
+    "properties": {
+     "url": {
+      "type": "string"
+     },
+     "name": {
+      "type": "string"
+     },
+     "size": {
+      "type": "integer"
+     },
+     "sha256": {
+      "type": "string"
+     },
+     "label": {
+      "type": "object",
+      "description": "Beschriftung. Schlüssel ist ein Sprachkürzel (de, en, …).",
+      "additionalProperties": {
+       "type": "string"
+      }
+     },
+     "format": {
+      "type": "string",
+      "description": "markdown, yaml, json, svg, text; sonst die Endung"
+     },
+     "raw_url": {
+      "type": "string",
+      "description": "Nur bei Textformaten bis 2 MB: der Inhalt als text/plain, aus jeder Webseite lesbar"
+     },
+     "html_url": {
+      "type": "string",
+      "description": "Dargestellt als HTML-Ausschnitt. <div class=\"mermaid-src\" data-src> und svg-src tragen Diagramme als Quelltext."
+     }
+    }
+   },
+   "Edition": {
+    "type": "object",
+    "properties": {
+     "id": {
+      "type": "string"
+     },
+     "version": {
+      "type": "string"
+     },
+     "date": {
+      "type": "string",
+      "format": "date"
+     },
+     "texts": {
+      "type": "object"
+     },
+     "images": {
+      "type": "array",
+      "items": {
+       "type": "object"
+      }
+     },
+     "files": {
+      "type": "array",
+      "items": {
+       "$ref": "#/components/schemas/File"
+      }
+     },
+     "links": {
+      "type": "array",
+      "items": {
+       "$ref": "#/components/schemas/Link"
+      }
+     },
+     "tags": {
+      "type": "array",
+      "items": {
+       "type": "string"
+      }
+     },
+     "categories": {
+      "type": "array",
+      "items": {
+       "type": "string"
+      }
      }
     }
    }
@@ -499,6 +574,18 @@
        "type": "string",
        "pattern": "^[a-z]{2}$"
       }
+     },
+     {
+      "name": "html",
+      "in": "query",
+      "required": false,
+      "description": "1 = description_html mitliefern",
+      "schema": {
+       "type": "string",
+       "enum": [
+        "1"
+       ]
+      }
      }
     ]
    }
@@ -593,6 +680,162 @@
            }
           }
          }
+        }
+       }
+      }
+     }
+    }
+   }
+  },
+  "/assets/{id}/versions/{version}": {
+   "get": {
+    "summary": "Eine frühere Fassung lesen",
+    "description": "Der eingefrorene Stand eines Eintrags. Zurückgezogene und wartende Fassungen sind 404.",
+    "parameters": [
+     {
+      "name": "id",
+      "in": "path",
+      "required": true,
+      "description": "Kennung des Eintrags",
+      "schema": {
+       "type": "string"
+      }
+     },
+     {
+      "name": "version",
+      "in": "path",
+      "required": true,
+      "description": "z. B. 1.0.0",
+      "schema": {
+       "type": "string"
+      }
+     }
+    ],
+    "responses": {
+     "200": {
+      "description": "OK",
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/Edition"
+        }
+       }
+      }
+     },
+     "404": {
+      "description": "gibt es nicht oder ist nicht öffentlich",
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/Error"
+        }
+       }
+      }
+     }
+    }
+   }
+  },
+  "/assets/{id}/reports": {
+   "post": {
+    "summary": "Fehler melden",
+    "description": "Nur, wenn der Betreiber es einschaltet (dann nennt der Eintrag report_url), sonst 401.",
+    "parameters": [
+     {
+      "name": "id",
+      "in": "path",
+      "required": true,
+      "description": "Kennung",
+      "schema": {
+       "type": "string"
+      }
+     }
+    ],
+    "requestBody": {
+     "required": true,
+     "content": {
+      "application/json": {
+       "schema": {
+        "type": "object",
+        "required": [
+         "text"
+        ],
+        "properties": {
+         "kind": {
+          "type": "string",
+          "enum": [
+           "content",
+           "file",
+           "language",
+           "rights",
+           "other"
+          ],
+          "default": "other"
+         },
+         "text": {
+          "type": "string",
+          "minLength": 5,
+          "maxLength": 2000
+         }
+        }
+       }
+      }
+     }
+    },
+    "responses": {
+     "201": {
+      "description": "OK",
+      "content": {
+       "application/json": {
+        "schema": {
+         "type": "object",
+         "properties": {
+          "id": {
+           "type": "integer"
+          },
+          "state": {
+           "type": "string"
+          }
+         }
+        }
+       }
+      }
+     },
+     "400": {
+      "description": "Eingabe ungültig",
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/Error"
+        }
+       }
+      }
+     },
+     "401": {
+      "description": "nur angemeldet",
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/Error"
+        }
+       }
+      }
+     },
+     "404": {
+      "description": "gibt es nicht oder ist nicht öffentlich",
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/Error"
+        }
+       }
+      }
+     },
+     "429": {
+      "description": "zu viele offene Meldungen",
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/Error"
         }
        }
       }

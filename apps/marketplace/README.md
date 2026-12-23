@@ -88,7 +88,7 @@ folgt dem Feed (siehe `apps/package-catalog/README.md`).
 | `MARKET_MAX_FILE_MB` | `256` | größte Datei |
 | `MARKET_CHANNELS` | `stable,beta` | Kanäle |
 | `MARKET_TYPES` | `oaap-app,oaap-profile,file` | eingeschaltete Typen |
-| `MARKET_FILE_EXTENSIONS` | `zip,pdf,png,jpg,txt,md,json` | Endungen für `file` |
+| `MARKET_FILE_EXTENSIONS` | siehe Manifest | Endungen für `file` |
 | `MARKET_REVIEW` | `off` | `on` = vier Augen: ein Release zählt erst nach der Freigabe |
 | `MARKET_REVIEW_ESCALATE_HOURS` | `24` | danach gilt ein offener Fall als eskaliert |
 | `MARKET_DEFAULT_LANG` | `en` | Basissprache der Inhalte |
@@ -114,7 +114,7 @@ Daten: `/data/market.db` (SQLite) und `/data/blobs/` — im Backup des Knotens.
   ein `{param}`). Antwort 422 mit Ort und Regel, nie mit dem Wert. Bild-Metadaten
   (EXIF/GPS, PNG-Text, XMP) werden entfernt.
 - **Review** (`MARKET_REVIEW=on`): ein neues Release zählt erst nach der Freigabe;
-  Prüfer trägt der Betreiber unter „Prüfungen“ ein (z. B. den Maschinenbenutzer
+  Prüfer trägt der Betreiber unter „Freigaben“ ein (z. B. den Maschinenbenutzer
   einer Prüf-KI). Wer einstellt, prüft nicht selbst. `GET /api/v1/reviews`,
   `POST /api/v1/reviews/{id}` mit `{verdict: approve|reject|escalate, summary,
   findings}`. Textänderungen sind sofort sichtbar und werden danach geprüft.
@@ -167,6 +167,18 @@ Sicherheitshinweise, Bewertungen, Support, kaskadierende Marketplaces (Folge-RFC
   Lese-API, `/img` und `/d` bleiben.
 - Der Feed für Paketkataloge und das Einchecken von Paketen sind unverändert.
 
+## Seit 0.7: Freigaben, Qualitätsprüfung, Formate, Meldungen (RFC-0077 §17)
+
+- **Freigaben**: Zahl am Reiter, Karte auf der ersten Seite, Knopf am Eintrag, viele auf einmal (`/admin/approve`).
+  Bearbeiten im Browser am selben Entwurf (`/admin/assets/<id>?tab=bearbeiten`).
+- **Qualitätsprüfung** (`entries.problems`): Eine Fassung mit Befund wartet, auch wenn der Urheber selbst
+  veröffentlichen darf.
+- **Formate** (`formats.py`): eine Tabelle für Endung, Prüfung und Darstellung. Ein weiteres Format ist eine Zeile
+  und bei Bedarf eine Funktion. Markdown, YAML, JSON, SVG und Text sind auf der Seite lesbar, dargestellt und roh.
+  `static/md/` ist eine Kopie von `lib/mdview` (Mermaid), geprüft von `check-shared.py`.
+- **Meldungen** (`reports.py`): „Fehler melden“ an jedem Asset, ohne Anmeldung nur mit Schalter.
+- **Speicher je Urheber**, Vorgabe 2048 MB. Schema 5, der Umstieg von 0.6 geschieht beim Start.
+
 ## Tests
 
 ```sh
@@ -175,6 +187,7 @@ python3 test_storefront.py
 python3 test_mvp.py        # §15.8: Sperre, Review, Sprachen, Landschaften, Teilen, Partner
 python3 test_tools.py      # publish.py sync, review.py
 python3 test_entries.py    # 0.6: Einträge, Urheber, Lese-API, Schalter
+python3 test_quality.py    # 0.7: Freigaben, Qualitätsprüfung, Formate, Meldungen
 python3 test_frame.py      # 0.4: Rahmen, Listenberichte, Objektseiten, MCP-Tür
 ```
 
@@ -182,7 +195,7 @@ python3 test_frame.py      # 0.4: Rahmen, Listenberichte, Objektseiten, MCP-Tür
 
 - **Verwaltung und „Meine Assets“ im Rahmen** (`admin_views.py`, `appframe/`):
   Kopfleiste mit Hilfe, Fragen und Benutzermenü, eine Reiterleiste (Übersicht,
-  Assets, Anfragen, Rechte, Prüfungen, Landschaften & Kategorien, Einstellungen),
+  Assets, Anfragen, Rechte, Freigaben, Landschaften & Kategorien, Einstellungen),
   Listenberichte mit Suche, Filtern, Sortierung und Blättern. Handlungen stehen auf
   Objektseiten (`/admin/assets/<id>?tab=texte|merkmale|bilder|zugang`,
   `/admin/requests/<id>`, `/admin/grants/<id>`, `/admin/publishers/<id>`,

@@ -16,8 +16,10 @@ from urllib.parse import quote, urlencode
 import access
 import db
 import entries
+import formats
 import i18n
 import render
+import reports
 
 try:
     import segno
@@ -78,7 +80,11 @@ STYLE = """<style>
   .gallery{display:flex;gap:.8rem;overflow-x:auto;padding-bottom:.3rem;scroll-snap-type:x mandatory}
   .gallery img{height:18rem;max-width:90vw;border-radius:.6rem;border:1px solid var(--border);scroll-snap-align:start;object-fit:cover}
   @media (max-width: 760px){.gallery img{height:12rem}}
-  .md p{margin:.4rem 0} .md pre{overflow-x:auto;background:rgba(127,127,127,.12);padding:.6rem;border-radius:.4rem}
+  .md p{margin:.4rem 0} .md pre{overflow-x:auto;background:rgba(127,127,127,.12);padding:.6rem;border-radius:.4rem} pre code{background:none;padding:0;word-break:normal}
+  .md img,.svg-img,.mermaid-src svg{max-width:100%;height:auto} .md li>p{margin:.2rem 0}
+  .md table{border-collapse:collapse} .md td,.md th{border:1px solid var(--border);padding:.3rem .6rem;text-align:left}
+  .k-key{color:var(--blue-2);font-weight:600} .k-note{color:var(--muted)}
+  pre.raw{white-space:pre-wrap;overflow-wrap:anywhere;font-size:.85rem}
   dl.facts{display:grid;grid-template-columns:auto 1fr;gap:.35rem 1rem;margin:0;font-size:.9rem}
   dl.facts dt{color:var(--muted)} dl.facts dd{margin:0;min-width:0}
   .objhead{display:grid;grid-template-columns:auto 1fr auto;gap:1.2rem;align-items:start}
@@ -144,6 +150,19 @@ def accent_css(ctx):
     return f"<style>:root{{--blue:{acc};--blue-2:{acc}}}</style>"
 
 
+DRAW = "<script src=/static/md/view.js defer></script>"      # zeichnet Mermaid und SVG aus Markdown
+
+
+def needs_draw(body):
+    return 'class="mermaid-src"' in body or 'class="svg-src"' in body
+
+
+def images_of(M, a, way):
+    """Bilder eines Eintrags für seine Texte und Dateien, sonst None (dann gibt es keine)."""
+    doc = entries.live_doc(M, a)
+    return entries.image_for(M, a["id"], doc, way) if doc else None
+
+
 def page(ctx, title, body):
     """Das öffentliche Gesicht (das Schaufenster behält sein eigenes
     Aussehen -- Sprache, Akzentfarbe, Name des Betreibers). Die Farben kommen aus
@@ -164,7 +183,9 @@ def page(ctx, title, body):
         if not ctx.admin and any(access.can_manage(ctx.p, a["id"], pubs) for a in ctx.M.assets()):
             nav.append(f'<a href="/my/manage">{ctx.t("manage")}</a>')
         if ctx.admin:
-            nav.append(f'<a href="/admin">{ctx.t("admin")}</a>')
+            n = len(ctx.M.waiting())
+            nav.append(f'<a href="{"/admin/reviews" if n else "/admin"}">{ctx.t("admin")}'
+                       f'{" <span class=badge>" + ctx.t("waiting_n", n=n) + "</span>" if n else ""}</a>')
     logo = ctx.settings.get("logo") or ""
     logo_html = f'<img src="/logo/{esc(logo)}" alt="">' if db_sha(logo) else ""
     home = "/my/" if ctx.signed else "/"
@@ -173,7 +194,7 @@ def page(ctx, title, body):
             f"<title>{esc(title)} – {esc(ctx.name)}</title>"
             "<link rel=stylesheet href=/platform/theme.css>"
             f"{STYLE}{accent_css(ctx)}"
-            "<script src=/static/market.js defer></script>"
+            f"{DRAW if needs_draw(body) else ''}<script src=/static/market.js defer></script>"
             f"<header><a class=name href='{home}'>{logo_html}<span>{esc(ctx.name)}</span></a>"
             f"<nav>{''.join(nav)}</nav></header><main>{body}</main></html>")
 
@@ -500,6 +521,43 @@ def _linkify(text):
                   lambda m: f'<a href="{m.group(1)}" rel="noopener noreferrer" target=_blank>{m.group(1)}</a>', out)
 
 
+def report_box(ctx, a):
+    """Fehler melden (§17, D20)."""
+    aid = quote(a["id"])
+    if ctx.p["anon"] and not reports.public_on(ctx.M):
+        return (f'<section id=report class=card><p class=small style="margin:0"><a href="/my/assets/{aid}#report">'
+                f'{ctx.t("report_sign_in")}</a></p></section>')
+    opts = "".join(f'<option value="{k}">{ctx.t("rk_" + k)}</option>' for k in reports.KINDS)
+    return (f'<section id=report class=card><details><summary>{ctx.t("report")}</summary>'
+            f'<form method=post action="{ctx.base}/assets/{aid}/report">'
+            f'<p><label>{ctx.t("report_kind")} <select name=kind>{opts}</select></label></p>'
+            f'<p><textarea name=text required minlength=5 maxlength={reports.TEXT_MAX} '
+            f'placeholder="{ctx.t("report_ph")}"></textarea></p>'
+            f'<button>{ctx.t("report_send")}</button></form></details></section>')
+
+
+def file_body(f, raw, here, image_for, labels):
+    """Eine Datei zum Lesen: Umschalter und Inhalt. labels = (dargestellt, roh)."""
+    html_ = None if raw else formats.rendered(f["name"], f["text"], image_for)
+    can = formats.kind(f["name"]) != "text"
+    tab = lambda on, href, t: f'<a class="{"on" if on else ""}"{" aria-current=page" if on else ""} href="{href}">{t}</a>'  # noqa: E731
+    switch = (f'<p class=tabs>{tab(html_ is not None, here, labels[0])} '
+              f'{tab(html_ is None, here + "?view=raw", labels[1])}</p>' if can else "")
+    return switch + (f'<div class=md>{html_}</div>' if html_ is not None
+                     else f'<pre class=raw><code>{esc(f["text"])}</code></pre>')
+
+
+def render_file(ctx, a, f, raw):
+    title, base = tx(ctx, a)["title"], ctx.base
+    here = f"{base}/assets/{quote(a['id'])}/files/{f['sha']}"
+    body = (f'<p><a href="{base}/assets/{quote(a["id"])}">← {esc(title)}</a></p>'
+            f'<section class=card><h1>{esc(f["name"])}</h1>'
+            f'<p><a class="btn quiet" href="{base}/d/{f["sha"]}">{ctx.t("download")}</a></p>'
+            + file_body(f, raw, here, images_of(ctx.M, a, base + "/img/"), (ctx.t("rendered"), ctx.t("raw")))
+            + "</section>")
+    return page(ctx, f["name"], body)
+
+
 def render_detail(ctx, a, ents, msg="", ok=True):
     M, p, base = ctx.M, ctx.p, ctx.base
     v = view(M, p, a, ents)
@@ -600,8 +658,17 @@ def render_detail(ctx, a, ents, msg="", ok=True):
             f'<a class=badge href="{base}/?{urlencode({"tag": x, "all": "1"})}">#{esc(x)}</a>'
             for x in a["tags_list"]) + "</p>")
     overview = (f'<section id=overview class="card md"><h2>{ctx.t("description")}</h2>'
-                f'{render.to_html(t.get("description") or "") or "<p class=muted>" + ctx.t("no_description") + "</p>"}'
+                f'{render.to_html(t.get("description") or "", image_for=images_of(M, a, base + "/img/")) or "<p class=muted>" + ctx.t("no_description") + "</p>"}'
                 f'{links}{tags}</section>')
+    # Dateien zum Lesen (§17)
+    readable = [f for f in (M.release(a["id"], a["live"]) or {"files": []})["files"] if formats.kind(f["name"])
+                and f["size"] <= formats.MAX_SHOW] if is_entry and any(x["obtainable"] for x in v["per"].values()) else []
+    order = {x["sha256"]: i for i, x in enumerate((entry_doc or {}).get("files", []))}
+    if readable:
+        rows = "".join(f'<li><a href="{base}/assets/{quote(a["id"])}/files/{f["sha256"]}">{esc(f["name"])}</a> '
+                       f'<span class="muted small">{formats.kind(f["name"])} · {f["size"] / 1024:.0f} KB</span></li>'
+                       for f in sorted(readable, key=lambda f: order.get(f["sha256"], 99)))
+        overview += f'<section id=files class=card><h2>{ctx.t("read_files")}</h2><ul>{rows}</ul></section>'
     # Versionen
     hist = []
     can_mng = access.is_admin(p) or access.can_manage(p, a["id"], M.publishers())
@@ -651,11 +718,12 @@ def render_detail(ctx, a, ents, msg="", ok=True):
                f'<a href="#versions">{ctx.t("tab_versions")}</a><a href="#tech">{ctx.t("tab_tech")}</a></nav>')
     body = (note + head + pend_note + (granted_note if not req_box else "")
             + (f'<div class=card><div class=gallery>{shots}</div></div>' if shots else "")
-            + req_box + anchors + overview + versions + tech)
+            + req_box + anchors + overview + versions + tech + report_box(ctx, a))
     return page(ctx, t["title"], body)
 
 
-JS = """// Marketplace: Link kopieren (RFC-0077 §15.8.7). Ohne Skript bleibt das Feld zum Markieren.
+JS = """// Marketplace: Diagramme zeichnen (§17) und Link kopieren (RFC-0077 §15.8.7). Beides geht auch ohne Skript.
+addEventListener('DOMContentLoaded', function () { if (window.OAAPView) OAAPView.enhance(document); });
 document.addEventListener('click', function (e) {
   var b = e.target.closest('[data-copy]');
   if (!b) return;

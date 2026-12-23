@@ -30,9 +30,9 @@ SHARED = {
     # RFC-0097 Stufe 1: Prüfung und Sichtbarkeit von Assistenten -- der Chat
     # (Konfiguration, alte Datei) und das MCP-Gateway (wo sie jetzt liegen).
     "assistants": ["chat", "mcp-gateway"],
-    # Markdown mit Mermaid und SVG, formatiert/roh -- im Chat und in den Vorgängen
+    # Markdown mit Mermaid und SVG, formatiert/roh -- im Chat, in den Vorgängen und im Marktplatz
     # dieselbe Darstellung (Ziel: der Ordner static/md der App).
-    "mdview": ["chat:static/md", "vorgaenge:static/md"],
+    "mdview": ["chat:static/md", "vorgaenge:static/md", "marketplace:static/md"],
     # RFC-0118 P2: der Rahmen jeder App mit Oberfläche (Kopfleiste, Reiter,
     # Fußzeile, Listenbericht) -- Kit und Rahmenskript liefert die Plattform.
     "appframe": ["vorgaenge", "spezialisten", "studio", "wegweiser", "partnerverwaltung",

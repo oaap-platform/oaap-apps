@@ -1,5 +1,5 @@
 """Die Schnittstelle für Einträge und Urheber (RFC-0077 §16.4): /api/v1/me, /vendors,
-/categories und /entries. Wer was darf, steht in entries.py; hier wird nur gelesen,
+/categories, /entries und /reports. Wer was darf, steht in entries.py; hier wird nur gelesen,
 geprüft, aufgerufen und geantwortet. Fremdes ist 404, nie 403."""
 import json
 from urllib.parse import parse_qs, unquote, urlparse
@@ -7,8 +7,10 @@ from urllib.parse import parse_qs, unquote, urlparse
 import access
 import db
 import entries as en
+import formats
 import images
 import multipart
+import reports
 import secretguard
 
 MAX_JSON = 1024 * 1024
@@ -67,6 +69,22 @@ class Api:
             raise db.Refused(400, str(e))
         return (up.get("filename") or "bild").replace("\\", "/").rsplit("/", 1)[-1][:120], mt
 
+    def check_entry_image(self, up):
+        """Bilder eines Eintrags: dazu SVG, wenn es passiv ist (§17, D22)."""
+        with open(up["path"], "rb") as f:
+            head = f.read(512).lstrip(b"\xef\xbb\xbf \t\r\n")
+            if not head.startswith(b"<"):
+                return self.check_image(up)
+            f.seek(0)
+            data = f.read(formats.MAX_SVG + 1)
+        name = (up.get("filename") or "bild.svg").replace("\\", "/").rsplit("/", 1)[-1][:120]
+        try:
+            text = formats.check_text("x.svg", data)
+        except formats.Bad as e:
+            raise db.Refused(400, str(e))
+        self.scan(text)
+        return name, "image/svg+xml"
+
     def gc(self, shas):
         for sha in shas:
             if self.M.blob_unreferenced(sha) and not self.M.is_logo(sha):
@@ -79,6 +97,8 @@ class Api:
                "logo_url": f"{o}/logo/{v['logo']}" if v.get("logo") else None}
         if own:
             out.update(may_publish=bool(v["may_publish"]), may_categorize=bool(v["may_categorize"]),
+                       need_image=bool(v["need_image"]), quota_mb=v["quota_mb"],
+                       used_mb=round(en.used_bytes(self.M, v["id"]) / 1048576, 1),
                        pending=v["pending_map"] or None)
         return out
 
@@ -91,7 +111,9 @@ class Api:
                "public_url": f"{o}/api/public/v1/assets/{aid}" if a["live"] else None}
         if detail:
             out["draft"] = a["draft_doc"]
+            out["problems"] = en.problems_of(self.M, a, a["draft_doc"])
             out["hints"] = en.hints(self.M, a["draft_doc"])
+            out["open_reports"] = len(reports.find(self.M, "open", aid))
             out["uploads"] = [{"sha256": s, "kind": b["kind"], "name": b["name"], "size": b["size"],
                                "url": f"{o}/api/v1/entries/{aid}/blobs/{s}"}
                               for s, b in en.blobs_of(self.M, aid).items()]
@@ -117,7 +139,7 @@ class Api:
         """True, wenn dieser Weg hierher gehört und beantwortet ist."""
         head = parts[0] if parts else ""
         fn = {"me": self.me, "vendors": self.vendors, "categories": self.categories,
-              "entries": self.entries}.get(head)
+              "entries": self.entries, "reports": self.reports}.get(head)
         if not fn:
             return False
         self.q = {k: v[0] for k, v in parse_qs(urlparse(self.h.path).query).items()}
@@ -136,7 +158,8 @@ class Api:
                        "description": db.TEXT_MAX["description"], "caption": en.CAPTION_MAX,
                        "images": en.MAX_IMAGES, "files": en.MAX_FILES, "uploads": en.MAX_BLOBS,
                        "tags": en.MAX_TAGS, "links": en.MAX_LINKS, "image_mb": images.MAX_IMAGE_BYTES >> 20,
-                       "file_mb": self.t["max_bytes"] >> 20, "file_types": sorted(self.t["extensions"])}})
+                       "file_mb": self.t["max_bytes"] >> 20, "file_types": sorted(self.t["extensions"]),
+                       "image_types": ["jpeg", "png", "svg", "webp"]}})
 
     def vendors(self, p, method, rest):
         M, admin, mine = self.M, access.is_admin(p), en.vendor_of(self.M, p)
@@ -240,9 +263,13 @@ class Api:
             doc = self.body()
             v = en.vendor(M, a["vendor"])
             direct = admin or bool(v and v["may_publish"])
-            rel, new = en.publish(M, aid, doc.get("version"), doc.get("notes"), user, direct)
-            return self.h.json(201 if new else 200, dict(self.entry_view(en.entry(M, aid)), created=new,
-                                                         version=rel["version"]))
+            rel, new = en.publish(M, aid, doc.get("version"), doc.get("notes"), user, direct, gate=not admin)
+            out = self.entry_view(en.entry(M, aid))
+            waits = (rel.get("review") or "approved") == "pending"
+            note = "" if not waits else ("Wartet auf die Freigabe des Betreibers." if not direct else
+                                         "Wartet auf den Betreiber, weil die Qualitätsprüfung etwas gefunden hat "
+                                         "(problems). Beheben und neu veröffentlichen, dann gilt die Fassung sofort.")
+            return self.h.json(201 if new else 200, dict(out, created=new, version=rel["version"], note=note))
         if tail == ["withdraw"] and method == "POST":
             doc = self.body()
             gone = en.withdraw(M, aid, doc.get("version"), str(doc.get("reason") or ""), user)
@@ -282,7 +309,7 @@ class Api:
             except ValueError:
                 raise db.Refused(400, "caption ist JSON {sprache: text}.")
             self.scan(kind["caption"])
-            return self.check_image(up) if role != "file" else self.t["check_file"](up)
+            return self.check_entry_image(up) if role != "file" else self.t["check_file"](up)
         sha, size, name, media, _f = self.upload(self.t["max_bytes"], check)
         role = kind["role"]
         try:
@@ -292,3 +319,36 @@ class Api:
             self.gc([sha])
             raise
         self.h.json(201, {"sha256": sha, "size": size, "role": role, "rev": a["draft_rev"], "draft": a["draft_doc"]})
+
+    # -- Meldungen (§17, D20) ---------------------------------------------------------
+    def report_view(self, r, admin):
+        out = {"id": r["id"], "entry": r["asset"], "version": r["version"] or None, "kind": r["kind"],
+               "text": r["text"], "at": self.t["date"](r["at"]), "state": r["state"], "answer": r["answer"] or ""}
+        if admin:
+            out["by"] = r["by"] or None
+        return out
+
+    def reports(self, p, method, rest):
+        """Der Urheber sieht die Meldungen zu seinen Einträgen, der Betreiber alle."""
+        M, admin, mine = self.M, access.is_admin(p), en.vendor_of(self.M, p)
+        if not (admin or mine):
+            return self.missing()
+        vid = None if admin else mine["id"]
+        if not rest and method == "GET":
+            state = self.q.get("state") or "open"
+            if state != "all" and state not in reports.STATES:
+                raise db.Refused(400, f"state ist eines von {', '.join(reports.STATES)} oder all.")
+            rows = reports.find(M, None if state == "all" else state, self.q.get("entry"), vid)
+            lim, off = self.t["paging"](self.q)
+            return self.h.json(200, {"total": len(rows), "limit": lim, "offset": off,
+                                     "reports": [self.report_view(r, admin) for r in rows[off:off + lim]]})
+        r = reports.get(M, rest[0]) if len(rest) == 1 else None
+        if not r or (vid and r["vendor"] != vid):
+            return self.missing()
+        if method == "POST":
+            doc = self.body()
+            reports.decide(M, r["id"], str(doc.get("state") or ""), doc.get("answer"), p["user"])
+            r = reports.get(M, r["id"])
+        elif method != "GET":
+            return self.missing()
+        return self.h.json(200, self.report_view(r, admin))

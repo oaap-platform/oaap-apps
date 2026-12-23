@@ -48,7 +48,7 @@ m = db.Market(mig)
 ok("Stand 0.5 kommt mit: Asset, Release, Herausgeber", m.current("alt", "stable")["version"] == "1.0.0"
    and m.asset("alt")["vendor"] == "" and m.asset("alt")["publisher"] == "Frei")
 db.Market(mig)
-ok("zweiter Start ändert nichts", m._q("PRAGMA user_version")[0]["user_version"] == 4)
+ok("zweiter Start ändert nichts", m._q("PRAGMA user_version")[0]["user_version"] == 5)
 
 # ---------------------------------------------------------------- Server -----
 DATA = tempfile.mkdtemp(prefix="market-ent-")
@@ -264,9 +264,10 @@ ok("übernommen", form("/admin/vendors/acme/profile", do="accept") and call("GET
 ok("fremdes Profil: 404", call("PUT", "/api/v1/vendors/acme", BDT, {"links": []})[0] == 404)
 
 print("\n=== Lese-API ===")
+call("POST", "/api/v1/categories", BDT, {"id": "anderes", "texts": {"de": {"title": "Anderes"}}})
 for i in range(5):
-    call("POST", "/api/v1/entries", BDT, {"id": f"bdt-n{i}", "categories": ["musterprojekte"] if i % 2 else [],
-                                          "texts": {"de": {"title": f"Übung {i}", "summary": "Kurz"}}})
+    call("POST", "/api/v1/entries", BDT, {"id": f"bdt-n{i}", "categories": ["musterprojekte" if i % 2 else "anderes"],
+                                          "texts": {"de": {"title": f"Übung {i}", "summary": "Kurz", "description": "Lang"}}})
     call("POST", f"/api/v1/entries/bdt-n{i}/publish", BDT, {})
 c, d, h = call("GET", "/api/public/v1/assets?limit=2&offset=2&sort=title&lang=de")
 ok("Blättern", c == 200 and (d["count"], d["total"], len(d["assets"])) == (2, 6, 2), d)
@@ -306,7 +307,7 @@ print("\n=== Beschreibung der Schnittstelle ===")
 for path, who, pre in (("/api/public/v1/openapi.json", None, "/api/public/v1"), ("/api/v1/openapi.json", BDT, "/api/v1")):
     c, spec, _ = call("GET", path, who)
     ok(f"{path}: Version", c == 200 and spec["info"]["version"] == mk.VERSION)
-    fill = {"{id}": "bdt-muster-lager", "{vendor}": "bdt", "{sha256}": IMG1, "{version}": "1.0.0"}
+    fill = {"{id}": "bdt-muster-lager", "{vendor}": "bdt", "{sha256}": IMG1, "{version}": "2.1.1", "{report}": str(mk.reports.add(mk.M, mk.M.asset("bdt-muster-lager"), "other", "Testmeldung", ""))}
     bad = []
     for p, ops in spec["paths"].items():
         for k, x in fill.items():

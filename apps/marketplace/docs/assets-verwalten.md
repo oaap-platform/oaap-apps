@@ -8,7 +8,8 @@ Die Verwaltung erreichst du im Katalog oben über **Verwaltung**. Ihre Reiter:
 | Assets | alle Assets, durchsuchbar und filterbar nach Typ und Sichtbarkeit |
 | Anfragen | alle Freischalt-Anfragen; eine öffnen, um zu entscheiden |
 | Rechte | Berechtigungen und wer einstellen darf |
-| Prüfungen | Fälle der Prüfung mit vier Augen, Prüfer |
+| Freigaben | wartende Einträge von Urhebern, Fälle der Prüfung mit vier Augen, Prüfer |
+| Meldungen | gemeldete Fehler |
 | Landschaften & Kategorien | die Ordnung des Katalogs |
 | Einstellungen | Akzentfarbe, Logo, Reihen der Startseite, Sprache |
 

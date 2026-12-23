@@ -1,6 +1,8 @@
 """Markdown → HTML für Beschreibungen und Release-Notizen (RFC-0077 §8).
 
-Kopie von apps/help/render.py (RFC-0078 §9, §11) mit eigener slug().
+Aus apps/help/render.py entstanden (RFC-0078 §9, §11); seit 0.7.0 eigenständig (§17):
+verschachtelte Listen, Bilder des Eintrags, ```mermaid und ```svg als Platzhalter,
+die lib/mdview zeichnet (ohne Skript bleibt der Quelltext stehen).
 
 Erst wird ALLES escaped, dann bekommen wenige Formen ihre Tags:
 Überschriften, Absätze, Listen, Zitate, Tabellen, Codeblöcke, `code`,
@@ -25,6 +27,7 @@ def slug(heading):
 INLINE_CODE = re.compile(r"`([^`]+)`")
 BOLD = re.compile(r"\*\*(.+?)\*\*")
 ITALIC = re.compile(r"(?<![\w*])\*(?!\s)(.+?)(?<!\s)\*(?![\w*])")
+IMAGE = re.compile(r"!\[([^\]]*)\]\(([^)\s]+)\)")
 LINK = re.compile(r"\[([^\]]+)\]\(([^)\s]+)\)")
 HEADING = re.compile(r"^(#{1,6})\s+(.+?)\s*#*\s*$")
 ULIST = re.compile(r"^(\s*)[-*+]\s+(.*)$")
@@ -50,17 +53,36 @@ def _link(label, target, doc_path, link_for):
     return label
 
 
-def inline(text, doc_path=None, link_for=lambda p: "#"):
+def _image(alt, target, image_for):
+    """Nur Bilder des Eintrags selbst; ein fremdes wird zum Verweis und nie geladen."""
+    t = html.unescape(target)
+    src = image_for(t) if image_for else None
+    if src:
+        return (f'<img src="{html.escape(src, quote=True)}" alt="{html.escape(html.unescape(alt), quote=True)}" '
+                'loading="lazy">')
+    if re.match(r"^https?://", t, re.I):
+        return _link(alt or html.escape(t), target, None, None)
+    return alt
+
+
+def inline(text, doc_path=None, link_for=lambda p: "#", image_for=None):
     codes = []
 
     def keep(m):
         codes.append(f"<code>{m.group(1)}</code>")
         return f"\x00{len(codes) - 1}\x00"
 
-    s = INLINE_CODE.sub(keep, html.escape(text, quote=False))
+    s = INLINE_CODE.sub(keep, html.escape(re.sub(r"[\x00\x01]", "", text), quote=False))
+    done = []
+
+    def aside(tag):                            # fertiges HTML beiseite: keine weitere Regel greift hinein
+        done.append(tag)
+        return f"\x01{len(done) - 1}\x01"
+    s = IMAGE.sub(lambda m: aside(_image(m.group(1), m.group(2), image_for)), s)
     s = LINK.sub(lambda m: _link(m.group(1), m.group(2), doc_path, link_for), s)
     s = BOLD.sub(r"<strong>\1</strong>", s)
     s = ITALIC.sub(r"<em>\1</em>", s)
+    s = re.sub(r"\x01(\d+)\x01", lambda m: done[int(m.group(1))], s)
     return re.sub(r"\x00(\d+)\x00", lambda m: codes[int(m.group(1))], s)
 
 
@@ -73,10 +95,31 @@ def _cells(line):
     return [c.strip().replace("\\|", "|") for c in re.split(r"(?<!\\)\|", line)]
 
 
-def to_html(md, doc_path=None, link_for=lambda p: "#"):
+def _list(items, il):
+    """[(Einrückung, geordnet?, Text)] -> verschachtelte Listen."""
+    out, stack = [], []                        # stack: (Einrückung, Tag)
+    for ind, ordered, text in items:
+        tag = "ol" if ordered else "ul"
+        while len(stack) > 1 and ind < stack[-1][0]:
+            out.append(f"</li></{stack.pop()[1]}>")
+        if not stack or ind > stack[-1][0] + 1:
+            out.append(f"<{tag}><li>")
+            stack.append((ind, tag))
+        elif stack[-1][1] != tag:
+            out.append(f"</li></{stack.pop()[1]}><{tag}><li>")
+            stack.append((ind, tag))
+        else:
+            out.append("</li><li>")
+        out.append(il(text))
+    while stack:
+        out.append(f"</li></{stack.pop()[1]}>")
+    return "".join(out)
+
+
+def to_html(md, doc_path=None, link_for=lambda p: "#", image_for=None):
     lines = md.replace("\r\n", "\n").split("\n")
     out, i, para = [], 0, []
-    il = lambda t: inline(t, doc_path, link_for)  # noqa: E731
+    il = lambda t: inline(t, doc_path, link_for, image_for)  # noqa: E731
 
     def flush():
         if para:
@@ -95,7 +138,11 @@ def to_html(md, doc_path=None, link_for=lambda p: "#"):
                 buf.append(lines[i])
                 i += 1
             cls = f' class="lang-{html.escape(lang, quote=True)}"' if re.fullmatch(r"[\w-]+", lang or "") else ""
-            out.append(f"<pre><code{cls}>" + html.escape("\n".join(buf), quote=False) + "</code></pre>")
+            pre = f"<pre><code{cls}>" + html.escape("\n".join(buf), quote=False) + "</code></pre>"
+            if lang.lower() in ("mermaid", "svg"):
+                pre = (f'<div class="{lang.lower()}-src" data-src="{html.escape(chr(10).join(buf), quote=True)}">'
+                       f"{pre}</div>")
+            out.append(pre)
             i += 1
             continue
         m = HEADING.match(line)
@@ -120,7 +167,7 @@ def to_html(md, doc_path=None, link_for=lambda p: "#"):
             while i < len(lines) and lines[i].lstrip().startswith(">"):
                 buf.append(re.sub(r"^\s*>\s?", "", lines[i]))
                 i += 1
-            out.append("<blockquote>" + to_html("\n".join(buf), doc_path, link_for) + "</blockquote>")
+            out.append("<blockquote>" + to_html("\n".join(buf), doc_path, link_for, image_for) + "</blockquote>")
             continue
         if "|" in line and i + 1 < len(lines) and TABLE_SEP.match(lines[i + 1]):
             flush()
@@ -136,19 +183,20 @@ def to_html(md, doc_path=None, link_for=lambda p: "#"):
             continue
         if ULIST.match(line) or OLIST.match(line):
             flush()
-            ordered = bool(OLIST.match(line))
-            tag = "ol" if ordered else "ul"
             items = []
             while i < len(lines):
-                mm = (OLIST if ordered else ULIST).match(lines[i])
+                mm = ULIST.match(lines[i]) or OLIST.match(lines[i])
                 if mm:
-                    items.append(mm.group(2))
+                    n = len(mm.group(1).expandtabs(4))
+                    if items and n <= items[0][0] and bool(OLIST.match(lines[i])) != items[0][1]:
+                        break                  # auf der obersten Ebene beginnt eine andere Liste
+                    items.append([n, bool(OLIST.match(lines[i])), mm.group(2)])
                 elif lines[i].startswith(("  ", "\t")) and lines[i].strip() and items:
-                    items[-1] += " " + lines[i].strip()
+                    items[-1][2] += " " + lines[i].strip()
                 else:
                     break
                 i += 1
-            out.append(f"<{tag}>" + "".join(f"<li>{il(x)}</li>" for x in items) + f"</{tag}>")
+            out.append(_list(items, il))
             continue
         para.append(line.strip())
         i += 1

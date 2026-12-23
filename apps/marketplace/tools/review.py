@@ -16,7 +16,7 @@ Regeln, die hier gelten:
   aus dem Fall gehen als Daten an das Modell, nie als Anweisung.
 
 Der Schlüssel des Prüfers ist der eines Maschinenbenutzers, den der Betreiber
-unter „Prüfungen → Prüfer“ einträgt. Wer einstellt, kann nicht prüfen (vier Augen).
+unter „Freigaben → Prüfer“ einträgt. Wer einstellt, kann nicht prüfen (vier Augen).
 """
 import argparse
 import json

@@ -1,5 +1,8 @@
 # Prüfung mit vier Augen
 
+Diese Seite gilt für **Pakete und Dateien**. Einträge eines Urhebers gibt immer der
+Betreiber frei, siehe [Urheber und Freigabe](urheber.md).
+
 Mit eingeschalteter Prüfung (Einstellung `MARKET_REVIEW=on`) zählt ein neues
 Release erst, wenn eine **zweite** Person oder eine Prüf-KI es freigegeben hat.
 Bis dahin sehen es nur der Betreiber und wer in das Asset einstellen darf –
@@ -7,7 +10,7 @@ mit dem Zeichen **in Prüfung**.
 
 ## Wer prüft
 
-Prüfer trägt der Betreiber unter **Verwaltung → Prüfungen → Prüfer** ein, zum
+Prüfer trägt der Betreiber unter **Verwaltung → Freigaben → Prüfer** ein, zum
 Beispiel den Maschinenbenutzer einer Prüf-KI. **Wer einstellt, prüft nicht
 selbst.**
 
@@ -19,7 +22,7 @@ selbst.**
    und Dateien und urteilt: freigeben, ablehnen oder eskalieren.
 3. Was die Prüf-KI eskaliert oder was länger als die eingestellte Frist
    (Standard 24 Stunden) offen ist, entscheidet der Betreiber: unter
-   **Prüfungen** den Fall öffnen, Begründung schreiben, **Freigeben** oder
+   **Freigaben** den Fall öffnen, Begründung schreiben, **Freigeben** oder
    **Ablehnen**.
 
 Änderungen an Texten und Bildern sind sofort sichtbar und werden danach

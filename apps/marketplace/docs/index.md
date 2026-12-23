@@ -13,7 +13,7 @@ hier.
 - **Anbieter (Partner)** – wer in ein Asset einstellen darf, beantwortet dessen
   Freischalt-Anfragen und vergibt Berechtigungen unter **Meine Assets**.
 - **Betreiber** – die Verwaltung: Sichtbarkeit, freie Kanäle, Berechtigungen,
-  wer einstellen darf, Prüfungen, Landschaften und Kategorien, Aussehen der
+  wer einstellen darf, Freigaben, Meldungen, Landschaften und Kategorien, Aussehen der
   Startseite.
 
 ## Was ein Asset ist
@@ -55,4 +55,5 @@ Veröffentlichen frei.
 - [Urheber und Freigabe (Betreiber)](urheber.md)
 - [Einträge pflegen (Schnittstelle)](eintraege-pflegen.md)
 - [Prüfung mit vier Augen](pruefung.md)
+- [Fehler melden](fehler-melden.md)
 - [Häufige Fragen](faq.md)

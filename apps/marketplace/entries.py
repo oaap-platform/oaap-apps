@@ -13,14 +13,17 @@ Regeln, die hier und nur hier gelten:
 - Ein Entwurf ist nirgends öffentlich, auch seine Bilder nicht.
 - Ob eine Fassung sofort gilt oder auf die Freigabe des Betreibers wartet,
   steht am Urheber (`may_publish`), nicht in der Anfrage.
+- Auch mit diesem Recht wartet eine Fassung mit Befunden (`problems`, §17).
 - Zu lang oder zu viel wird abgelehnt, nie still gekürzt.
 """
 import json
 import re
 import time
+from urllib.parse import unquote
 
 import access
 import db
+import render
 
 ENTRY_ID = re.compile(r"^[a-z0-9][a-z0-9-]{1,62}[a-z0-9]$")
 VENDOR_ID = re.compile(r"^[a-z0-9][a-z0-9-]{0,18}[a-z0-9]$")
@@ -91,11 +94,20 @@ def add_vendor(M, vid, texts, by):
     M.event("vendor", vid, principal=by)
 
 
-def set_vendor_rights(M, vid, may_publish, may_categorize, by):
-    M._x([("UPDATE vendor SET may_publish=?, may_categorize=? WHERE id=?",
-           (int(bool(may_publish)), int(bool(may_categorize)), vid))])
-    M.event("vendor-rights", vid, principal=by,
-            detail=f"publish={bool(may_publish)} categorize={bool(may_categorize)}")
+def set_vendor_rights(M, vid, may_publish, may_categorize, by, need_image=False, quota_mb=None):
+    quota = str(quota_mb if quota_mb not in (None, "") else vendor(M, vid)["quota_mb"]).strip()
+    if not quota.isdigit() or not 1 <= int(quota) <= 1024 * 1024:
+        raise db.Refused(400, "Speicher: eine Zahl in MB, mindestens 1.")
+    M._x([("UPDATE vendor SET may_publish=?, may_categorize=?, need_image=?, quota_mb=? WHERE id=?",
+           (int(bool(may_publish)), int(bool(may_categorize)), int(bool(need_image)), int(quota), vid))])
+    M.event("vendor-rights", vid, principal=by, detail=f"publish={bool(may_publish)} "
+            f"categorize={bool(may_categorize)} need_image={bool(need_image)} quota={quota} MB")
+
+
+def used_bytes(M, vid):
+    """Was die hochgeladenen Dateien dieses Urhebers belegen (gleicher Inhalt zählt einmal)."""
+    return M._q("SELECT coalesce(sum(size), 0) AS n FROM (SELECT DISTINCT b.sha256, b.size FROM entry_blob b "
+                "JOIN asset a ON a.id=b.asset WHERE a.vendor=?)", (vid,))[0]["n"]
 
 
 def add_member(M, vid, name, by):
@@ -292,6 +304,48 @@ def hints(M, doc):
     return out
 
 
+def image_names(M, aid, doc):
+    """Name -> Prüfsumme der Bilder eines Stands: so nennt sie ein Text, ![…](name.png)."""
+    have = blobs_of(M, aid)
+    return {have[x["sha256"]]["name"]: x["sha256"] for x in reversed(doc["images"]) if x["sha256"] in have}
+
+
+def image_for(M, aid, doc, way):
+    """Für render.to_html: der Name eines Bildes -> seine Adresse unter `way`, sonst None."""
+    names = image_names(M, aid, doc)
+
+    def find(target):
+        sha = names.get(unquote(target).removeprefix("./"))
+        return way + sha if sha else None
+    return find
+
+
+def problems(M, aid, doc, need_image=False):
+    """Die Qualitätsprüfung (§17, D19): was eine Maschine sicher feststellen kann. Mit einem
+    Befund wartet auch die Fassung eines Urhebers, der selbst veröffentlichen darf."""
+    out, names = [], image_names(M, aid, doc)
+    for lang, t in sorted(doc["texts"].items()):
+        out += [f"texts.{lang}.{k} fehlt" for k in db.TEXT_FIELDS if not t.get(k)]
+        for _alt, target in render.IMAGE.findall(t.get("description") or ""):
+            if re.match(r"^[a-z][a-z0-9+.-]*:", target, re.I):
+                out.append(f"texts.{lang}.description: Bild von einer fremden Adresse ({target[:80]}); "
+                           "bitte hochladen und mit seinem Namen nennen")
+            elif unquote(target).removeprefix("./") not in names:
+                out.append(f"texts.{lang}.description nennt das Bild „{target[:80]}“, das der Eintrag nicht hat")
+    if not doc["texts"]:
+        out.append("texts fehlt")
+    if not doc["categories"]:
+        out.append("keine Kategorie gesetzt")
+    if need_image and not doc["images"]:
+        out.append("kein Bild (der Betreiber verlangt eines)")
+    return out
+
+
+def problems_of(M, a, doc):
+    v = vendor(M, a["vendor"])
+    return problems(M, a["id"], full(doc), bool(v and v["need_image"]))
+
+
 # ------------------------------------------------------------------ Einträge ---
 def entry(M, aid):
     a = M.asset(aid)
@@ -352,6 +406,11 @@ def add_blob(M, aid, sha, kind, media, size, name, by):
     if sha not in have and len(have) >= MAX_BLOBS:
         raise db.Refused(400, f"Höchstens {MAX_BLOBS} hochgeladene Dateien je Eintrag. Nicht mehr "
                               "gebrauchte zuerst löschen.")
+    vid = M.asset(aid)["vendor"]
+    quota = vendor(M, vid)["quota_mb"]
+    if sha not in have and used_bytes(M, vid) + size > quota * 1024 * 1024:
+        raise db.Refused(413, f"Der Speicher dieses Urhebers ist voll ({quota} MB). Nicht mehr gebrauchte "
+                              "Dateien löschen oder den Betreiber um mehr bitten.")
     if sha in have and have[sha]["kind"] != kind:
         raise db.Refused(409, "Dieselbe Datei liegt hier schon in der anderen Rolle.")
     M._x([("INSERT OR IGNORE INTO file(sha256, size, media_type) VALUES (?,?,?)", (sha, size, media)),
@@ -406,22 +465,35 @@ def _next_version(rels):
     return f"{a}.{b}.{c + 1}"
 
 
-def publish(M, aid, version, notes, by, direct):
-    """Aus dem Entwurf eine Fassung machen. -> (release, neu?)"""
+def publish(M, aid, version, notes, by, direct, gate=True):
+    """Aus dem Entwurf eine Fassung machen. -> (release, neu?)
+    direct: der Urheber darf selbst veröffentlichen, oder es ist der Betreiber. gate: dann
+    zählt noch die Qualitätsprüfung (nicht beim Betreiber: er entscheidet selbst)."""
     notes = _notes(notes)
     with M.lock:
         a = entry(M, aid)
         doc = clean_doc(M, aid, {}, a["draft_doc"])        # Kategorien können inzwischen fehlen
         if not any(t.get("title") and t.get("summary") for t in doc["texts"].values()):
             raise db.Refused(400, "Zum Veröffentlichen braucht es title und summary in mindestens einer Sprache.")
+        direct = direct and not (gate and problems_of(M, a, doc))
         rels = M.releases(aid)
+
+        def settled(r):
+            """Wartet genau dieser Stand noch, obwohl er jetzt gelten darf? Dann gilt er jetzt."""
+            if direct and r["review"] == "pending":
+                case = next((c for c in M.reviews(asset_id=aid) if c["kind"] == "entry"
+                             and c["version"] == r["version"] and c["state"] == "open"), None)
+                if case:
+                    M.decide_review(case["id"], "approve", by, "auto" if gate else "admin",
+                                    "Der Urheber darf selbst veröffentlichen." if gate else "")
+            return M.release(aid, r["version"]), False
         is_same = lambda r: same(full(db._loads(r.get("doc"), {})), doc)      # noqa: E731
         if version:
             if not re.match(r"^\d+\.\d+\.\d+$", str(version)):
                 raise db.Refused(400, "version ist eine Version wie 1.2.0.")
             old = next((r for r in rels if r["version"] == version), None)
             if old and is_same(old) and not old["yanked_at"]:
-                return old, False
+                return settled(old)
             if rels and db.version_key(version) <= db.version_key(rels[0]["version"]):
                 raise db.Refused(409, f"Die Version muss höher sein als {rels[0]['version']}. "
                                       "Eine Version wird nie wiederverwendet.")
@@ -429,7 +501,7 @@ def publish(M, aid, version, notes, by, direct):
             cur = next((r for r in rels if not r["yanked_at"]
                         and (r.get("review") or "approved") in ("approved", "pending")), None)
             if cur and is_same(cur):
-                return cur, False
+                return settled(cur)
             version = _next_version(rels)
         now, blobs = time.time(), blobs_of(M, aid)
         stmts = [("UPDATE release SET review='superseded' WHERE asset=? AND review='pending'", (aid,)),
@@ -504,6 +576,17 @@ def delete(M, aid, by):
           ("DELETE FROM asset_fts WHERE id=?" if M.fts else "SELECT ?", (aid,))])
     M.event("entry-delete", aid, principal=by)
     return shas
+
+
+def public_images(M, sha):
+    """[(Asset, Medientyp)]: Einträge, von denen eine geltende Fassung dieses Bild trägt -- auch
+    eine ältere, die man noch lesen kann."""
+    out = []
+    for b in M._q("SELECT asset, media_type FROM entry_blob WHERE sha256=? AND kind='image'", (sha,)):
+        if any(sha in doc_shas(full(db._loads(r.get("doc"), {}))) for r in M.releases(b["asset"])
+               if not r["yanked_at"] and db.counts(r)):
+            out.append((b["asset"], b["media_type"]))
+    return out
 
 
 def live_doc(M, a):

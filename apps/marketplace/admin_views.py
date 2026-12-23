@@ -19,7 +19,9 @@ import access
 import appframe as af
 import db
 import entries
+import formats
 import render
+import reports
 import views
 
 esc = af.esc
@@ -33,6 +35,10 @@ STYLE = """
 .mk-thumbs figure{margin:0;text-align:center}
 .mk-thumbs img{height:5rem;border-radius:var(--oaap-radius);border:1px solid var(--oaap-color-border);display:block}
 .oaap-form textarea{min-height:8rem}
+.md img,.svg-img,.mermaid-src svg{max-width:100%;height:auto} .md pre{overflow-x:auto}
+.k-key{font-weight:600;color:var(--oaap-color-primary)} .k-note{color:var(--oaap-color-text-muted)}
+pre.raw{white-space:pre-wrap;overflow-wrap:anywhere} .tabs a{margin-right:var(--oaap-space-3)} .tabs a.on{font-weight:600}
+.mk-find{margin:0;padding-left:1.1rem;color:var(--oaap-color-text-muted);font-size:.85rem}
 .mk-langs a{margin-right:var(--oaap-space-2)}
 .mk-langs a[aria-current]{font-weight:600}
 .mk-checks label{display:inline-flex;gap:4px;align-items:center;margin-right:var(--oaap-space-3)}
@@ -97,13 +103,15 @@ def _plain_table(heads, rows, empty_text):
 def frame(ctx, title, body, active, obj=None, obj_title=None):
     M = ctx.M
     open_n = len(M.requests("open"))
-    tabs = [("/admin", "Übersicht"), ("/admin/assets", "Assets", len(M.assets())),
+    wait_n = sum(1 for r in M.reviews() if r["effective"] in ("open", "escalated"))
+    tabs = [("/admin", "Übersicht"), ("/admin/reviews", "Freigaben", wait_n or None), ("/admin/assets", "Assets", len(M.assets())),
             ("/admin/vendors", "Urheber", sum(1 for v in entries.vendors(M) if v["pending_map"]) or None),
             ("/admin/requests", "Anfragen", open_n or None), ("/admin/rights", "Rechte"),
-            ("/admin/reviews", "Prüfungen"), ("/admin/taxonomy", "Landschaften & Kategorien"),
+            ("/admin/reports", "Meldungen", len(reports.find(M, "open")) or None), ("/admin/taxonomy", "Landschaften & Kategorien"),
             ("/admin/settings", "Einstellungen")]
     return af.page(title, body, app=ctx.app_name, version=ctx.version, product="marketplace",
-                   tabs=tabs, active=active, obj=obj, obj_title=obj_title, style=STYLE)
+                   tabs=tabs, active=active, obj=obj, obj_title=obj_title, style=STYLE,
+                   head=views.DRAW + "<script src=/static/market.js defer></script>" if views.needs_draw(body) else "")
 
 
 def partner_frame(ctx, title, body, obj=None, obj_title=None):
@@ -117,17 +125,51 @@ def _objhead(title, facts, actions=""):
             f'<div>{actions}</div></div>{af.facts(facts)}</div>')
 
 
+# --------------------------------------------------------------- Freigaben ---
+def _findings(bad):
+    return ('<ul class="mk-find">' + "".join(f"<li>{esc(x)}</li>" for x in bad) + "</ul>") if bad else af.badge("keine", "ok")
+
+
+def waiting_card(ctx, back, vendor=None):
+    """Einträge, die auf den Betreiber warten: lesen, ankreuzen, zusammen freigeben (§17, D18).
+    Angekreuzt ist, woran die Qualitätsprüfung nichts gefunden hat."""
+    M, rows = ctx.M, []
+    for r in M.waiting():
+        a = M.asset(r["asset"])
+        if not a or (vendor and a["vendor"] != vendor):
+            continue
+        rel = M.release(a["id"], r["version"]) or {}
+        bad = entries.problems_of(M, a, db._loads(rel.get("doc"), {}))
+        rows.append(f'<tr><td><input type="checkbox" name="id" value="{r["id"]}"{"" if bad else " checked"} '
+                    f'aria-label="{esc(_title(ctx, a))} auswählen"></td>'
+                    f'<td><a href="/admin/assets/{quote(a["id"])}?tab=wartet">{esc(_title(ctx, a))}</a></td>'
+                    f'<td>{esc(r["version"])}{"" if a["live"] else " " + af.badge("neu", "info")}</td>'
+                    f'<td>{esc(entries.vendor_name(M, a["vendor"], "de"))}</td><td>{_date(r["created_at"])}</td>'
+                    f'<td>{_findings(bad)}</td></tr>')
+    if not rows:
+        return ""
+    return af.card(f"Wartet auf Ihre Freigabe ({len(rows)})", (
+        '<form method="post" action="/admin/approve">'
+        f'<input type="hidden" name="back" value="{esc(back)}">'
+        + _plain_table(("", "Eintrag", "Version", "Urheber", "Seit", "Befunde der Qualitätsprüfung"), rows, "")
+        + '<p><button class="primary">Ausgewählte freigeben und veröffentlichen</button></p></form>'
+        '<p class="oaap-muted">Zum Lesen oder Ablehnen den Eintrag öffnen. Soll ein Urheber künftig selbst '
+        'veröffentlichen, setzen Sie es unter <a href="/admin/vendors">Urheber</a> → Rechte.</p>'))
+
+
 # --------------------------------------------------------------- Übersicht ---
 def render_admin(ctx, review_on=False, escalate_h=24):
     M = ctx.M
     reqs = M.requests("open")
     esc_n = len(M.reviews("escalated", escalate_after_h=escalate_h))
-    open_n = len(M.reviews("open", escalate_after_h=escalate_h))
+    open_n = sum(1 for r in M.reviews("open", escalate_after_h=escalate_h) if r["kind"] != "entry")
+    rep_n = len(reports.find(M, "open"))
     amap = {a["id"]: a for a in M.assets()}
     facts = af.facts([
         ("Assets", f'<a href="/admin/assets">{len(amap)}</a>'),
         ("Offene Anfragen", f'<a href="/admin/requests?state=open">{len(reqs)}</a>'),
-        ("Prüfung (vier Augen)", af.badge("an", "ok") if review_on else af.badge("aus")),
+        ("Fehlermeldungen", f'<a href="/admin/reports?state=open">{rep_n}</a>'),
+        ("Prüfung von Paketen (vier Augen)", af.badge("an", "ok") if review_on else af.badge("aus")),
         ("Eskaliert", f'<a href="/admin/reviews?state=escalated">{esc_n}</a>'),
         ("Offen beim Prüfer", f'<a href="/admin/reviews?state=open">{open_n}</a>'),
     ])
@@ -142,6 +184,7 @@ def render_admin(ctx, review_on=False, escalate_h=24):
                 for r in M.recipients()]
     body = (_note(ctx)
             + af.pagehead("Verwaltung", '<a class="oaap-btn" href="/my/">Katalog ansehen</a>')
+            + waiting_card(ctx, "/admin")
             + af.card("", facts)
             + af.card("Offene Anfragen",
                       _plain_table(("Asset", "Wer", "Kanäle", "Nachricht", "Seit"), rows,
@@ -338,7 +381,8 @@ def _asset_access(ctx, a, base):
 
 
 # ---------------------------------------------------------------- Einträge ---
-ENTRY_TABS = (("inhalt", "Veröffentlicht"), ("entwurf", "Entwurf"), ("fassungen", "Fassungen"), ("zugang", "Zugang"))
+ENTRY_TABS = (("wartet", "Wartet auf Freigabe"), ("inhalt", "Veröffentlicht"), ("entwurf", "Entwurf"),
+              ("bearbeiten", "Bearbeiten"), ("fassungen", "Fassungen"), ("zugang", "Zugang"))
 VER_BADGE = {"approved": "ok", "pending": "warn", "rejected": "err"}
 
 
@@ -348,11 +392,13 @@ def doc_html(M, aid, doc, old=None):
     mark = lambda k, sub=None: (" " + af.badge("geändert", "warn")) if old is not None and (      # noqa: E731
         (doc[k] != old[k]) if sub is None else doc[k].get(sub) != old[k].get(sub)) else ""
     way = f"/api/v1/entries/{quote(aid)}/blobs/"
+    pics = entries.image_for(M, aid, doc, way)
+    sizes = {s: b["size"] for s, b in entries.blobs_of(M, aid).items()}
     out = []
     for lang, t in sorted(doc["texts"].items()):
         out.append(af.card(f"Texte {lang.upper()}", (
             f'<p>{mark("texts", lang)}</p><h3>{esc(t.get("title") or "–")}</h3><p><strong>{esc(t.get("summary") or "")}'
-            f'</strong></p><div class="md">{render.to_html(t.get("description") or "")}</div>')))
+            f'</strong></p><div class="md">{render.to_html(t.get("description") or "", image_for=pics)}</div>')))
     for lang in sorted(set((old or {}).get("texts") or {}) - set(doc["texts"])):
         out.append(af.card(f"Texte {lang.upper()}", f'<p>{af.badge("entfällt", "err")}</p>'))
     cap = lambda d: " · ".join(f"{k}: {v}" for k, v in sorted(d.items()))        # noqa: E731
@@ -361,7 +407,9 @@ def doc_html(M, aid, doc, old=None):
     icon = f'<figure><img src="{way}{doc["icon"]}" alt=""><figcaption>Icon</figcaption></figure>' if doc["icon"] else ""
     out.append(af.card("Bilder", f'<p>{mark("images") or mark("icon")}</p><div class="mk-thumbs">'
                                  f'{icon + figs or "keine"}</div>'))
-    files = "".join(f'<li><a href="{way}{x["sha256"]}">{esc(x["name"])}</a> {esc(cap(x["label"]))}</li>'
+    read = lambda x: (f' · <a href="/admin/assets/{quote(aid)}/files/{x["sha256"]}">ansehen</a>'         # noqa: E731
+                      if formats.kind(x["name"]) and sizes.get(x["sha256"], 1 << 40) <= formats.MAX_SHOW else "")
+    files = "".join(f'<li><a href="{way}{x["sha256"]}">{esc(x["name"])}</a>{read(x)} {esc(cap(x["label"]))}</li>'
                     for x in doc["files"])
     links = "".join(f'<li>{esc(x["label"])}: <code>{esc(x["url"])}</code></li>' for x in doc["links"])
     out.append(af.card("Dateien und Merkmale", (
@@ -373,21 +421,85 @@ def doc_html(M, aid, doc, old=None):
     return "".join(out)
 
 
+def _entry_decision(ctx, a, version, base):
+    """Freigeben oder Ablehnen, dort, wo man den Eintrag liest."""
+    M = ctx.M
+    case = next((r for r in M.waiting() if r["asset"] == a["id"] and r["version"] == version), None)
+    if not case:
+        return ""
+    rel = M.release(a["id"], version)
+    notes = " · ".join(f"{k}: {t}" for k, t in sorted(rel["notes_map"].items()))
+    bad = entries.problems_of(M, a, db._loads(rel.get("doc"), {}))
+    return af.card(f"Fassung {version} wartet auf Ihre Freigabe", (
+        af.facts([("Von", esc(rel["created_by"] or "")), ("Seit", _date(rel["created_at"])),
+                  ("Notiz", esc(notes or "–")), ("Befunde der Qualitätsprüfung", _findings(bad))])
+        + '<form class="oaap-form" method="post" action="/admin/review">'
+        f'<input type="hidden" name="id" value="{case["id"]}"><input type="hidden" name="back" value="{esc(base)}">'
+        '<label>Begründung (beim Ablehnen nötig; der Urheber und seine KI lesen sie)<input type="text" name="summary"></label>'
+        '<div><button class="primary" name="verdict" value="approve">Freigeben und veröffentlichen</button> '
+        '<button class="danger" name="verdict" value="reject">Ablehnen</button></div></form>'))
+
+
+def _entry_edit(ctx, a, base, st):
+    """Der Betreiber verbessert selbst (§17, D25)."""
+    M, doc = ctx.M, a["draft_doc"]
+    langs = sorted({"de", "en"} | set(doc["texts"]))
+    parts = []
+    for code in langs:
+        t = doc["texts"].get(code) or {}
+        parts.append(af.card(f"Texte {code.upper()}", (
+            f'<label>Titel<input type="text" name="title_{code}" maxlength="{db.TEXT_MAX["title"]}" value="{esc(t.get("title") or "")}"></label>'
+            f'<label>Kurzbeschreibung<input type="text" name="summary_{code}" maxlength="{db.TEXT_MAX["summary"]}" '
+            f'value="{esc(t.get("summary") or "")}"></label>'
+            f'<label>Beschreibung (Markdown)<textarea name="description_{code}">\n{esc(t.get("description") or "")}</textarea></label>')))
+    cats = "".join(f'<label><input type="checkbox" name="categories" value="{esc(c["id"])}"'
+                   f'{" checked" if c["id"] in doc["categories"] else ""}> {esc(views.label_of(ctx, c)[0])}</label>'
+                   for c in M.categories())
+    warn = ('<p>' + af.badge("Achtung", "warn") + " Eine Fassung wartet noch. Veröffentlichen Sie hier, ersetzt Ihre "
+            "Fassung die wartende.</p>") if st["pending"] else ""
+    return (f'<form class="oaap-form" method="post" action="{base}/edit">'
+            f'<input type="hidden" name="rev" value="{a["draft_rev"]}"><input type="hidden" name="langs" value="{",".join(langs)}">'
+            '<p class="oaap-muted">Sie ändern denselben Entwurf wie der Urheber. Bilder und Dateien pflegt er selbst. '
+            'Alle Felder einer Sprache leer = diese Sprache entfernen.</p>' + warn + "".join(parts)
+            + af.card("Merkmale", (
+                f'<div class="mk-checks">{cats or "Noch keine Kategorien."}</div>'
+                f'<label>Schlagworte (kommagetrennt)<input type="text" name="tags" value="{esc(",".join(doc["tags"]))}"></label>'
+                '<label>Notiz zur neuen Fassung (optional)<input type="text" name="note" maxlength="500"></label>'
+                '<div><button class="primary" name="do" value="save">Entwurf speichern</button> '
+                '<button name="do" value="publish">Speichern und veröffentlichen</button></div>')) + "</form>")
+
+
+def render_file(ctx, a, f, raw):
+    """Eine Datei eines Eintrags lesen -- auch aus dem Entwurf."""
+    base = f"/admin/assets/{quote(a['id'])}"
+    pics = entries.image_for(ctx.M, a["id"], entries.entry(ctx.M, a["id"])["draft_doc"], f"/api/v1/entries/{quote(a['id'])}/blobs/")
+    body = (af.back(base, "Zurück zum Eintrag") + af.pagehead(f["name"])
+            + af.card("", views.file_body(f, raw, f"{base}/files/{f['sha']}", pics, ("Dargestellt", "Roh"))))
+    return frame(ctx, f["name"], body, "/admin/assets")
+
+
 def render_entry(ctx, a, tab):
     """Ein Eintrag beim Betreiber: lesen, freigeben, zurückziehen. Geschrieben wird er vom Urheber."""
     M, aid = ctx.M, a["id"]
-    tab = tab if tab in dict(ENTRY_TABS) else "inhalt"
     base, st, title = f"/admin/assets/{quote(aid)}", entries.status(M, a), _title(ctx, a)
+    tabs = [(k, v) for k, v in ENTRY_TABS if k != "wartet" or st["pending"]]
+    tab = tab if tab in dict(tabs) else tabs[0][0]
     head = _objhead(title, [
         ("Kennung", f"<code>{esc(aid)}</code>"),
         ("Urheber", f'<a href="/admin/vendors/{quote(a["vendor"])}">'
                     f'{esc(entries.vendor_name(M, a["vendor"], "de") or a["vendor"])}</a>'),
         ("Veröffentlicht", esc(st["live"] or "nein")), ("Wartet auf Freigabe", esc(st["pending"] or "–")),
-        ("Entwurf", af.badge("geändert", "warn") if st["changed"] else "wie veröffentlicht")],
+        ("Entwurf", af.badge("geändert", "warn") if st["changed"]
+         else "wie die wartende Fassung" if st["pending"] else "wie veröffentlicht" if st["live"] else "–")],
         f'<a class="oaap-btn" href="/my/assets/{quote(aid)}">Detailseite ansehen</a>' if st["live"] else "")
-    nav = af.tabs([(f"{base}?tab={k}", v) for k, v in ENTRY_TABS], f"{base}?tab={tab}")
+    nav = af.tabs([(f"{base}?tab={k}", v) for k, v in tabs], f"{base}?tab={tab}")
     live = entries.live_doc(M, a)
-    if tab == "inhalt":
+    if tab == "wartet":
+        inner = _entry_decision(ctx, a, st["pending"], base) + doc_html(
+            M, aid, entries.full(db._loads(M.release(aid, st["pending"]).get("doc"), {})), live or entries.full({}))
+    elif tab == "bearbeiten":
+        inner = _entry_edit(ctx, a, base, st)
+    elif tab == "inhalt":
         inner = doc_html(M, aid, live) if live else af.card("", af.empty(
             "Noch nichts veröffentlicht. Unter „Entwurf“ steht, woran der Urheber arbeitet."))
     elif tab == "entwurf":
@@ -474,7 +586,7 @@ def render_vendor(ctx, v):
     body = (af.back("/admin/vendors", "Zurück zu den Urhebern") + _note(ctx)
             + _objhead(title, [("Kennung", f"<code>{esc(v['id'])}</code>"), ("Assets", str(len(mine))),
                                ("Veröffentlicht", "selbst" if v["may_publish"] else "nach Ihrer Freigabe")])
-            + pend
+            + waiting_card(ctx, base, v["id"]) + pend
             + af.card("Wer pflegt", (
                 _plain_table(("Benutzer", ""), m_rows, "Noch niemand. Ohne Benutzer kann auch keine KI pflegen.")
                 + f'<form class="oaap-form" method="post" action="{base}/member"><label>Benutzername, genau wie im '
@@ -483,9 +595,15 @@ def render_vendor(ctx, v):
             + af.card("Rechte", (
                 f'<form class="oaap-form" method="post" action="{base}/rights">'
                 f'<label style="display:flex;gap:6px"><input type="checkbox" name="may_publish" value="1"{check("may_publish")}> '
-                'Darf selbst veröffentlichen (sonst wartet jede Fassung unter „Prüfungen“ auf Sie)</label>'
+                'Darf selbst veröffentlichen, auch eine KI (sonst wartet jede Fassung unter „Freigaben“ auf Sie)</label>'
+                '<span class="oaap-muted">Eine Fassung mit Befunden der Qualitätsprüfung wartet trotzdem: Text oder '
+                'Kategorie fehlt, oder ein Text nennt ein Bild, das es nicht gibt.</span>'
+                f'<label style="display:flex;gap:6px"><input type="checkbox" name="need_image" value="1"{check("need_image")}> '
+                'Die Qualitätsprüfung verlangt mindestens ein Bild</label>'
                 f'<label style="display:flex;gap:6px"><input type="checkbox" name="may_categorize" value="1"{check("may_categorize")}> '
-                'Darf neue Kategorien anlegen</label>'
+                'Darf neue Kategorien anlegen, auch eine KI</label>'
+                f'<label>Speicher für Bilder und Dateien in MB (belegt: {entries.used_bytes(M, v["id"]) / 1048576:.0f} MB)'
+                f'<input type="number" name="quota_mb" min="1" value="{v["quota_mb"]}"></label>'
                 '<div><button class="primary">Speichern</button></div></form>'))
             + af.card("Profil", _profile_html(v, {"texts": v["texts_map"], "links": v["links_list"], "logo": ""})
                       + f'<form class="oaap-form" method="post" action="{base}/texts">{_vendor_inputs(v["texts_map"])}'
@@ -692,7 +810,8 @@ def render_reviews(ctx, review_on=False, escalate_h=24):
                          [f'{esc(KINDS.get(r["principal_kind"], r["principal_kind"]))}: {esc(r["principal"])}'])
                for r in M.reviewers()]
     info = af.card("", (
-        f'<p>Prüfung ist <strong>{"an" if review_on else "aus"}</strong>. Vier Augen: Wer einstellt, gibt nicht '
+        '<p><strong>Einträge</strong> von Urhebern geben nur Sie frei, oder der Urheber darf selbst veröffentlichen.</p>'
+        f'<p><strong>Pakete und Dateien:</strong> Prüfung mit vier Augen ist <strong>{"an" if review_on else "aus"}</strong>. Wer einstellt, gibt nicht '
         'selbst frei. Die Prüf-KI arbeitet über die Schnittstelle; hier landet zur Entscheidung, was sie '
         f'eskaliert oder was länger als {escalate_h} Stunden offen ist.</p>'))
     reviewers = af.card("Prüfer", (
@@ -702,13 +821,14 @@ def render_reviews(ctx, review_on=False, escalate_h=24):
         '<input type="hidden" name="back" value="/admin/reviews">'
         f'<label>Art{_kind_select()}</label><label>Benutzer oder Gruppe<input type="text" name="name" required></label>'
         '<div><button class="primary">Hinzufügen</button></div></form>'))
-    body = (_note(ctx) + af.pagehead("Prüfungen") + info
-            + af.list_report(q, rows, columns, row, base="/admin/reviews?", noun="Fälle",
+    wait = waiting_card(ctx, "/admin/reviews")
+    body = (_note(ctx) + af.pagehead("Freigaben") + (wait or af.card("", af.empty("Kein Eintrag wartet auf Sie."))) + info
+            + af.pagehead("Alle Fälle") + af.list_report(q, rows, columns, row, base="/admin/reviews?", noun="Fälle",
                              empty_text="Noch keine Fälle. Mit eingeschalteter Prüfung entsteht je neuem "
                                         "Release ein Fall.",
                              choices=[("state", "Stand", list(REV_STATES))], placeholder="Asset, Person, Begründung")
             + reviewers)
-    return frame(ctx, "Prüfungen", body, "/admin/reviews")
+    return frame(ctx, "Freigaben", body, "/admin/reviews")
 
 
 def _case_release(ctx, r):
@@ -727,7 +847,7 @@ def render_review(ctx, r):
         facts.append(("Entschieden", f'{esc(r["decided_by"])}: {esc(r.get("summary") or "")}'))
     finds = "".join(f'<li>{af.badge(f["severity"], "err" if f["severity"] == "block" else "warn")} '
                     f'{esc(f["text"])}</li>' for f in r["findings_list"])
-    body = (af.back("/admin/reviews", "Zurück zu den Prüfungen") + _note(ctx) + _objhead(title, facts)
+    body = (af.back("/admin/reviews", "Zurück zu den Freigaben") + _note(ctx) + _objhead(title, facts)
             + af.card("Befunde", f"<ul>{finds}</ul>" if finds else af.empty("Keine Befunde.")))
     if r["kind"] == "entry" and a:
         rel = _case_release(ctx, r)
@@ -750,7 +870,7 @@ def render_review(ctx, r):
 
 def render_reviewer(ctx, r):
     title = f"Prüfer {r['principal']}"
-    body = (af.back("/admin/reviews", "Zurück zu den Prüfungen") + _note(ctx)
+    body = (af.back("/admin/reviews", "Zurück zu den Freigaben") + _note(ctx)
             + _objhead(title, [("Wer", f'{esc(KINDS.get(r["principal_kind"], r["principal_kind"]))}: '
                                        f'{esc(r["principal"])}')])
             + af.card("Entfernen", (
@@ -758,6 +878,45 @@ def render_reviewer(ctx, r):
                 '<input type="hidden" name="back" value="/admin/reviews">'
                 '<button class="danger">Als Prüfer entfernen</button></form>')))
     return frame(ctx, title, body, "/admin/reviews")
+
+
+# --------------------------------------------------------------- Meldungen ---
+def render_reports(ctx):
+    M = ctx.M
+    q = af.Query(_params(ctx), filters=("state",), default_sort="-id")
+    title = lambda r: _title(ctx, M.asset(r["asset"]))                            # noqa: E731
+    columns = [("Meldung", "id", lambda r: r["id"], ""), ("Asset", "asset", title, ""), ("Worum", "", None, ""),
+               ("Text", "text", lambda r: r["text"], ""), ("Seit", "at", lambda r: r["at"], ""), ("Stand", "", None, "")]
+
+    def row(r):
+        return _link_row(f"/admin/reports/{r['id']}", [
+            f'#{r["id"]}', esc(title(r)), esc(reports.KINDS.get(r["kind"], r["kind"])), esc(r["text"][:160]), _date(r["at"]),
+            af.badge(reports.STATES[r["state"]], {"open": "warn", "resolved": "ok"}.get(r["state"], ""))])
+    body = (_note(ctx) + af.pagehead("Fehlermeldungen")
+            + '<p class="oaap-muted">Was Leser an Assets melden. Der Urheber und seine KI lesen und beantworten die '
+              'Meldungen zu ihren Einträgen selbst; Sie sehen alle.</p>'
+            + af.list_report(q, reports.find(M, q.filters["state"] or None), columns, row, base="/admin/reports?",
+                             noun="Meldungen", empty_text="Noch keine Meldungen. „Fehler melden“ steht unten auf jeder Detailseite.",
+                             choices=[("state", "Stand", list(reports.STATES.items()))], placeholder="Asset oder Text"))
+    return frame(ctx, "Meldungen", body, "/admin/reports")
+
+
+def render_report(ctx, r):
+    a = ctx.M.asset(r["asset"])
+    title = f"Meldung #{r['id']}"
+    facts = [("Asset", f'<a href="/admin/assets/{quote(r["asset"])}">{esc(_title(ctx, a))}</a>'),
+             ("Version", esc(r["version"] or "–")), ("Worum", esc(reports.KINDS.get(r["kind"], r["kind"]))),
+             ("Von", esc(r["by"] or "ohne Anmeldung")), ("Seit", _date(r["at"])), ("Stand", esc(reports.STATES[r["state"]]))]
+    if r["decided_by"]:
+        facts.append(("Bearbeitet", f'{esc(r["decided_by"])}, {_date(r["decided_at"])}'))
+    opts = "".join(f'<option value="{k}"{" selected" if k == r["state"] else ""}>{esc(v)}</option>' for k, v in reports.STATES.items())
+    body = (af.back("/admin/reports", "Zurück zu den Meldungen") + _note(ctx) + _objhead(title, facts)
+            + af.card("Meldung", f'<p style="white-space:pre-wrap">{esc(r["text"])}</p>')
+            + af.card("Bearbeiten", (
+                f'<form class="oaap-form" method="post" action="/admin/reports/{r["id"]}"><label>Stand<select name="state">{opts}</select></label>'
+                f'<label>Vermerk (bei „kein Fehler“ nötig)<input type="text" name="answer" value="{esc(r["answer"] or "")}"></label>'
+                '<div><button class="primary">Speichern</button></div></form>')))
+    return frame(ctx, title, body, "/admin/reports", obj=f"Meldung:{r['id']}", obj_title=title)
 
 
 # --------------------------------------------------- Landschaften, Kategorien ---
@@ -857,6 +1016,11 @@ def render_settings(ctx):
                 f'{"" if s.get("public_pages") == "off" else " checked"}> Seiten ohne Anmeldung zeigen</label>'
                 '<span class="oaap-muted">Aus: Wer eine Seite öffnet, muss sich anmelden. Die öffentliche Lese-API '
                 '(/api/public/v1), ihre Bilder und Dateien bleiben erreichbar.</span>'
+                '<input type="hidden" name="reports_public_shown" value="1">'
+                '<label style="display:flex;gap:6px"><input type="checkbox" name="reports_public" value="1"'
+                f'{" checked" if s.get("reports_public") == "on" else ""}> Fehler melden auch ohne Anmeldung</label>'
+                '<span class="oaap-muted">Dann nimmt auch die öffentliche API Meldungen an, höchstens '
+                f'{reports.ANON_PER_ASSET} offene je Asset und {reports.ANON_PER_DAY} am Tag.</span>'
                 f'<label>Akzentfarbe der öffentlichen Seiten<input type="color" name="accent" '
                 f'value="{esc(s.get("accent") or "#2563eb")}"></label>'
                 '<label style="display:flex;gap:6px"><input type="checkbox" name="accent_reset" value="1"> '

@@ -21,19 +21,45 @@ Ein Benutzer gehört zu genau einem Urheber. Geben Sie einer KI nie die Rolle
 
 | Haken | aus (Vorgabe) | an |
 | --- | --- | --- |
-| Darf selbst veröffentlichen | Jede Fassung und jede Änderung am Profil wartet auf Sie | gilt sofort |
+| Darf selbst veröffentlichen | Jede Fassung und jede Änderung am Profil wartet auf Sie | gilt sofort, wenn die Qualitätsprüfung nichts findet |
+| Mindestens ein Bild verlangen | ein fehlendes Bild ist nur ein Hinweis | ohne Bild wartet die Fassung auf Sie |
 | Darf neue Kategorien anlegen | nimmt nur vorhandene | legt fehlende an |
+
+Dazu kommt der **Speicher** für Bilder und Dateien, Vorgabe 2048 MB.
+
+## Die Qualitätsprüfung
+
+Sie prüft bei jeder Fassung, was sich ohne Urteil prüfen lässt: Fehlt in einer
+Sprache Titel, Kurzbeschreibung oder Beschreibung? Fehlt die Kategorie? Nennt
+ein Text ein Bild, das es im Eintrag nicht gibt? Eine Fassung mit Befund wartet
+auf Sie, auch wenn der Urheber selbst veröffentlichen darf. Die KI liest die
+Befunde und kann nachbessern. Ob der Inhalt stimmt, prüft sie nicht. Dafür gibt
+es [Fehler melden](fehler-melden.md).
 
 ## Freigeben
 
-Wartende Fassungen stehen unter **Prüfungen**. Sie sehen alle Sprachen, Bilder
-und Dateien; was von der heutigen Fassung abweicht, trägt die Marke
-„geändert“. Bei einer Ablehnung liest die KI Ihre Begründung und kann
-nachbessern. Einträge geben nur Sie frei, keine Prüf-KI. Der Schalter
+Die Zahl am Reiter **Freigaben** nennt, was wartet. Dieselbe Liste steht auf der
+ersten Seite der Verwaltung und beim Urheber.
+
+- **Mehrere auf einmal:** ankreuzen, dann **Ausgewählte freigeben und
+  veröffentlichen**. Angekreuzt ist, was ohne Befund ist.
+- **Einzeln:** den Eintrag öffnen, Reiter **Wartet auf Freigabe**. Sie sehen alle
+  Sprachen, Bilder und Dateien; was von der heutigen Fassung abweicht, trägt die
+  Marke „geändert“. Ablehnen verlangt eine Begründung, die KI liest sie.
+
+Erlauben Sie das Veröffentlichen erst später, gilt es nicht rückwirkend: Was schon
+wartet, geben Sie frei, oder die KI veröffentlicht es noch einmal.
+
+Einträge geben nur Sie frei, keine Prüf-KI. Der Schalter
 `MARKET_REVIEW` gilt für Pakete und Dateien, nicht für Einträge.
 
 Eine Änderung am Profil steht beim Urheber selbst, zum Übernehmen oder
 Verwerfen.
+
+## Selbst berichtigen
+
+Am Eintrag im Reiter **Bearbeiten** ändern Sie Texte, Schlagworte und Kategorien.
+Sie arbeiten am selben Entwurf wie die KI. Bilder und Dateien pflegt der Urheber.
 
 ## Zurückziehen
 

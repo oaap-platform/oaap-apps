@@ -98,6 +98,12 @@ SCHEMA_4 = [
     """CREATE TABLE entry_blob(asset TEXT, sha256 TEXT, kind TEXT, media_type TEXT, size INTEGER,
          name TEXT, at REAL, by TEXT, PRIMARY KEY(asset, sha256))""",
 ]
+SCHEMA_5 = [                                      # §17: Qualität, Speicher, Meldungen
+    "ALTER TABLE vendor ADD COLUMN need_image INTEGER DEFAULT 0",
+    "ALTER TABLE vendor ADD COLUMN quota_mb INTEGER DEFAULT 2048",
+    """CREATE TABLE report(id INTEGER PRIMARY KEY, asset TEXT, version TEXT, kind TEXT, text TEXT,
+         by TEXT, at REAL, state TEXT, answer TEXT, decided_by TEXT, decided_at REAL)""",
+]
 OAAP_LANDSCAPE = {
     "en": {"title": "OAAP",
            "description": "Open Application & Automation Platform: apps, setup templates and "
@@ -157,6 +163,10 @@ class Market:
                 for stmt in SCHEMA_4:
                     con.execute(stmt)
                 con.execute("PRAGMA user_version=4")
+            if con.execute("PRAGMA user_version").fetchone()[0] < 5:
+                for stmt in SCHEMA_5:
+                    con.execute(stmt)
+                con.execute("PRAGMA user_version=5")
             try:
                 con.execute(FTS)
             except sqlite3.OperationalError as e:
@@ -804,7 +814,8 @@ class Market:
         for r in self._q(sql + " ORDER BY id DESC", args):
             r["findings_list"] = _loads(r.get("findings"), [])
             r["precheck_map"] = _loads(r.get("precheck"), {})
-            r["overdue"] = (r["state"] == "open"
+            # ein Eintrag wartet immer auf den Betreiber: da gibt es nichts zu eskalieren (§17)
+            r["overdue"] = (r["state"] == "open" and r["kind"] != "entry"
                             and r["created_at"] is not None
                             and now - float(r["created_at"]) > escalate_after_h * 3600)
             r["effective"] = "escalated" if r["overdue"] else r["state"]
@@ -813,6 +824,10 @@ class Market:
             out.append(r)
         return out
 
+    def waiting(self):
+        """Einträge, die auf die Freigabe des Betreibers warten (§17, D18), älteste zuerst."""
+        return [r for r in reversed(self.reviews()) if r["kind"] == "entry" and r["state"] == "open"]
+
     def review(self, rid):
         r = self._q("SELECT id FROM review WHERE id=?", (int(rid),))
         if not r:
@@ -820,7 +835,8 @@ class Market:
         return next((x for x in self.reviews() if x["id"] == int(rid)), None)
 
     def decide_review(self, rid, verdict, by, as_="reviewer", summary="", findings=None):
-        """approve | reject | escalate. Ein Listing-Fall, den der Prüfer ablehnt,
+        """approve | reject | escalate. as_: reviewer, admin oder auto (§17: der Urheber darf
+        selbst veröffentlichen und die Qualitätsprüfung hat nichts gefunden). Ein Listing-Fall, den der Prüfer ablehnt,
         geht an den Menschen (die Änderung ist ja schon sichtbar)."""
         r = self.review(rid)
         if not r or r["state"] not in ("open", "escalated"):
@@ -833,6 +849,8 @@ class Market:
             raise Refused(409, "Der Fall ist eskaliert; jetzt entscheidet ein Mensch (Betreiber).")
         if as_ == "admin" and verdict == "escalate":
             raise Refused(400, "Der Betreiber entscheidet: approve oder reject.")
+        if as_ == "admin" and r["kind"] == "entry" and verdict == "reject" and not (summary or "").strip():
+            raise Refused(400, "Eine Ablehnung braucht eine Begründung: Der Urheber und seine KI lesen sie.")
         clean = []
         for f in (findings or [])[:50]:
             if isinstance(f, dict):
