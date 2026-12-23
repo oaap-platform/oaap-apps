@@ -139,7 +139,10 @@ FILLERS = frozenset('''
     vom von vor war was welche welchen welcher welches wer wie wir wird wo zu zum zur zwischen
     a about an and any are around as at be by can could do does for from give has have i in into is it me my of on or
     our please show some that the there these this those to us was we what where which who with you your'''.split())
+FILLERS |= frozenset("idee ideen idea ideas suche suchen zeig zeige zeigen find finde finden".split())
 MAX_WORDS = 12
+ENDINGS = ("ern", "en", "er", "es", "em", "e", "n", "s")
+EXACT = 10.0                       # Vorsprung des Wortes selbst vor seiner gebeugten Form
 OAAP_LANDSCAPE = {
     "en": {"title": "OAAP",
            "description": "Open Application & Automation Platform: apps, setup templates and "
@@ -282,7 +285,7 @@ class Market:
         return self._decode(r[0]) if r else None
 
     def find(self, q):
-        """Was q trifft: ([(id, Zahl der getroffenen Wörter)], Zahl der Wörter), oder None = alle.
+        """Was q trifft: ([(id, getroffene Wörter)], alle Wörter), oder None = alle.
         Volltext mit Präfix je Wort, das Beste zuerst; Füllwörter zählen nicht. Ohne FTS5: Teilwortsuche.
         Wer davon was sehen darf und ob einzelne Wörter genügen, entscheidet views.search."""
         words = query_words(q)
@@ -290,10 +293,12 @@ class Market:
             return None
         hits = {}
         for w in words:
-            for aid, rank in self._word(w):
-                n, r = hits.get(aid, (0, 0.0))
-                hits[aid] = (n + 1, r + rank)
-        return [(aid, n) for aid, (n, _r) in sorted(hits.items(), key=lambda x: (-x[1][0], x[1][1], x[0]))], len(words)
+            exact = dict(self._word(w))
+            got = exact if stem(w) == w else dict(self._word(stem(w)))   # gebeugte Formen zählen mit
+            for aid, rank in got.items():
+                have, r = hits.get(aid, (frozenset(), 0.0))
+                hits[aid] = (have | {w}, r + rank - (EXACT if aid in exact else 0))
+        return [(aid, have) for aid, (have, _r) in sorted(hits.items(), key=lambda x: (-len(x[1][0]), x[1][1], x[0]))], words
 
     def _word(self, w):
         if self.fts:
@@ -308,7 +313,7 @@ class Market:
     def search_ids(self, q):
         """Ids, die JEDES Wort von q treffen, oder None = alle."""
         got = self.find(q)
-        return None if got is None else [aid for aid, n in got[0] if n == got[1]]
+        return None if got is None else [aid for aid, have in got[0] if len(have) == len(got[1])]
 
     @staticmethod
     def _all_text(a, field=None):
@@ -1018,6 +1023,13 @@ def query_words(q):
     """Die suchenden Wörter einer Eingabe. Besteht sie nur aus Füllwörtern, gelten diese."""
     words = list(dict.fromkeys(re.findall(r"\w+", (q or "").lower())))
     return ([w for w in words if w not in FILLERS] or words)[:MAX_WORDS]
+
+
+def stem(w):
+    """Ein Wort ohne eine Endung, wenn mindestens vier Zeichen bleiben: Handwerker, Fotos, Projekten.
+    Gesucht wird ohnehin nach dem Wortanfang; mehr Sprachkunde braucht es dafür nicht."""
+    e = next((e for e in ENDINGS if w.endswith(e)), "")
+    return w[:-len(e)] if e and len(w) - len(e) >= 4 else w
 
 
 def counts(release):

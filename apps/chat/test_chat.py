@@ -333,6 +333,9 @@ def _vg(self, body, a):
     if m == "tools/call":
         p_ = body["params"]
         VG_CALLS.append((p_["name"], p_["arguments"], self.headers.get("X-OAAP-Confirmed", ""), a))
+        if p_["arguments"].get("bild"):
+            return self.reply(200, {"jsonrpc": "2.0", "id": 2, "result": {
+                "content": [{"type": "image", "data": "A" * p_["arguments"]["bild"], "mimeType": "image/png"}]}})
         return self.reply(200, {"jsonrpc": "2.0", "id": 2, "result": {
             "content": [{"type": "text", "text": json.dumps({"nr": "V-1", "titel": "Drucker"})}],
             "structuredContent": {"nr": "V-1"}}})
@@ -950,6 +953,14 @@ n = len(VG_CALLS)
 st, v = req("POST", f"/api/conv/{cv['id']}/view-call", {"name": "nur_app", "arguments": {"x": 1}})
 check("0.4.0: die Ansicht ruft ein Tool nur für Ansichten -- als die Person, ohne Zustimmung (lesend)",
       st == 200 and VG_CALLS[-1][0] == "nur_app" and VG_CALLS[-1][2] == "" and VG_CALLS[-1][3].startswith("ZS-anna"), v)
+st, v = req("POST", f"/api/conv/{cv['id']}/view-call", {"name": "nur_app", "arguments": {"bild": 930_000}})
+check("0.38.0: ein Bild bis 700 KB kommt bei der Ansicht an",
+      st == 200 and len(v["result"]["content"][0].get("data", "")) == 930_000, str(v)[:200])
+check("... und liegt nicht im Gespräch", "AAAAAAAA" not in json.dumps(req("GET", f"/api/conv/{cv['id']}")[1]))
+st, v = req("POST", f"/api/conv/{cv['id']}/view-call", {"name": "nur_app", "arguments": {"bild": 1_200_000}})
+check("... ein größeres nicht", st == 200 and v["result"]["content"][0]["type"] == "text", str(v)[:200])
+check("... und im Gespräch bleibt es bei 60 KB", app.loop.raw_result([{"result": {"content": [
+      {"type": "image", "data": "A" * 70_000, "mimeType": "image/png"}]}}])["content"][0]["type"] == "text")
 st, v = req("POST", f"/api/conv/{cv['id']}/view-call", {"name": "nur_modell", "arguments": {}})
 check("... ein Tool nur für das Modell darf die Ansicht nicht rufen (403)", st == 403 and VG_CALLS[-1][0] != "nur_modell", v)
 st, v = req("POST", f"/api/conv/{cv['id']}/view-call", {"name": "gibtsnicht", "arguments": {}})

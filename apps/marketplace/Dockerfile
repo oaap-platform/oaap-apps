@@ -28,6 +28,8 @@ COPY static/ /srv/static/
 # Rahmen und MCP-Tür (Kopien aus lib/, RFC-0118)
 COPY appframe/ /srv/appframe/
 COPY mcpdoor/ /srv/mcpdoor/
+# Karten im Chat (RFC-0158 §9.1)
+COPY chatview/ /srv/chatview/
 
 USER 10001
 EXPOSE 8000

@@ -22,6 +22,7 @@ Wege (Manifest):
 Die App führt nichts Hochgeladenes aus und entpackt nichts außer dem Manifest
 eines OAAP-Pakets und den Textdateien, die die Sperre liest (im Speicher).
 """
+import base64
 import hashlib
 import json
 import os
@@ -39,6 +40,7 @@ import entries_api
 import formats
 import i18n
 import images
+import chatview
 import mcpdoor
 import multipart
 import profileinfo
@@ -48,7 +50,7 @@ import secretguard
 import views
 import zipinfo
 
-VERSION = "0.8.0"
+VERSION = "0.9.0"
 PORT = 8000
 DATA_DIR = os.environ.get("MARKET_DATA_DIR", "/data")
 APP_NAME = "Marktplatz"          # RFC-0118 §3: derselbe Name wie im Manifest
@@ -1595,11 +1597,12 @@ def _back(form, default, prefixes):
 # RFC-0118 §9, RFC-0073: lesen, was die Person auch auf den Seiten sieht.
 # Dieselbe Regel (access.py) wie Liste, Detailseite und „Meine Assets“;
 # keine Datei-Inhalte, keine Schlüssel. Schreibende Werkzeuge gibt es nicht.
-DOOR = mcpdoor.Door(
+DOOR = chatview.ViewDoor(
     "oaap-marketplace", VERSION,
-    "Der Marktplatz des Mandanten: Assets (OAAP-Apps, Aufbau-Vorlagen, Dateien) suchen und lesen, "
-    "so wie die Person sie im Katalog sieht. Betreiber und Partner sehen offene Freischalt-Anfragen; "
-    "entschieden wird in der Verwaltung, nicht hier.")
+    "Der Marktplatz des Mandanten: Einträge, Ideen und Assets (OAAP-Apps, Aufbau-Vorlagen, Dateien) suchen, lesen "
+    "und als Karten zeigen, so wie die Person sie im Katalog sieht. Betreiber und Partner sehen offene "
+    "Freischalt-Anfragen; entschieden wird in der Verwaltung, nicht hier.")
+MAX_HITS, MAX_ANSWER, MAX_SHOW = 25, 9000, 6      # der Chat schneidet bei 12000 Zeichen ab
 
 
 def _principal(who):
@@ -1609,37 +1612,209 @@ def _principal(who):
     return {"anon": False, "user": who["user"], "groups": frozenset(), "roles": frozenset(who.get("roles") or [])}
 
 
-def _short(v):
-    return {"id": v["id"], "title": v["title"], "summary": v["summary"], "type": v["type"],
-            "content": v["content"], "state": v["state"],
-            "versions": {ch: x["version"] for ch, x in v["channels"].items()},
-            "obtainable": sorted(ch for ch, x in v["channels"].items() if x["obtainable"]),
-            "landscapes": v["landscapes"], "categories": v["categories"], "tags": v["tags"],
-            "publisher": v["publisher"]}
+def _lang(args):
+    lang = str(args.get("sprache") or "de")[:2].lower()
+    return lang if db.LANG_RE.match(lang) else DEFAULT_LANG
 
 
-@DOOR.tool("marketplace_search", "Assets suchen",
-           "Sucht Assets im Marktplatz nach Wort, Landschaft, Kategorie oder Inhaltstyp. Liefert nur, "
-           "was die fragende Person im Katalog sehen darf, mit Version je Kanal und ob sie es laden darf.",
-           {"q": {"type": "string", "description": "Suchwort (Name, Beschreibung, Schlagwort); leer = alle"},
+def own_address():
+    """Die Adresse für Links in einer Chat-Antwort. Eine Anfrage an die Tür kommt vom Gateway, nicht vom
+    Browser: ihr Host taugt dafür nicht."""
+    fixed = (os.environ.get("MARKET_PUBLIC_URL") or "").strip().rstrip("/")
+    return fixed or (OWN_ORIGINS[0] if OWN_ORIGINS else "")      # der erste Name ist der kanonische
+
+
+def _title(row, lang):
+    return db.resolve(row.get("texts_map") or {}, lang).get("title") or row["id"]
+
+
+def _named(ids, lang):
+    """{Merkmal: [Werte]} mit Namen statt Kennungen -- so liest es das Modell und die Person."""
+    cats = {c["id"]: c for c in M.categories()}
+    facets = {f["id"]: f for f in M.facets()}
+    return {_title(facets[f], lang): [_title(cats[c], lang) for c in vals]
+            for f, vals in views.facet_groups(M, ids).items()}
+
+
+def _values(args):
+    """(Kennungen, unbekannte, mehrdeutige) aus `merkmale` (Kennung, Name oder „Merkmal: Wert“, jede Sprache)
+    und dem älteren `kategorie`."""
+    raw = args.get("merkmale")
+    raw = [str(x) for x in raw] if isinstance(raw, list) else str(raw or "").split(",")
+    raw += str(args.get("kategorie") or "").split(",")
+    facets = {f["id"]: {f["id"]} | {str(t.get("title") or "").lower() for t in f["texts_map"].values()} for f in M.facets()}
+    got, unknown, unclear = [], [], []
+    for w in [x.strip()[:80] for x in raw if x.strip()][:20]:
+        def match(low, facet=""):
+            return [c for c in M.categories() if (not facet or facet in facets.get(c["facet"], ()))
+                    and (c["id"] == low or low in {str(t.get("title") or "").lower() for t in c["texts_map"].values()})]
+        low = w.lower()
+        hit = match(low)
+        if not hit and ":" in low:
+            facet, _, val = low.partition(":")
+            hit = match(val.strip(), facet.strip())
+        if len(hit) == 1:
+            got.append(hit[0]["id"])
+        else:
+            (unclear if hit else unknown).append(w if not hit else f"{w}: " + ", ".join(c["id"] for c in hit))
+    return got, unknown, unclear
+
+
+def _short(p, a, ents, lang):
+    v = asset_view(p, a, ents, lang=lang, origin=own_address())
+    out = {"id": v["id"], "title": v["title"], "summary": v["summary"], "content": v["content"],
+           "merkmale": _named(v["categories"], lang), "publisher": v["publisher"], "tags": v["tags"],
+           "versions": {ch: x["version"] for ch, x in v["channels"].items()},
+           "obtainable": sorted(ch for ch, x in v["channels"].items() if x["obtainable"]), "state": v["state"]}
+    if own_address():
+        out["url"] = f"{own_address()}{'' if p['anon'] else '/my'}/assets/{quote(v['id'])}"
+        if v.get("preview_url"):
+            out["try_url"] = v["preview_url"]
+    return {k: x for k, x in out.items() if x not in ("", [], {})}
+
+
+@DOOR.tool("marketplace_search", "Marktplatz durchsuchen",
+           "Sucht Einträge, Ideen und Assets im Marktplatz. Gib als q die Worte der Frage weiter, gern die ganze "
+           "Frage; auch die Werte der Merkmale (z. B. Branche, Abteilung, Reifegrad) werden durchsucht. Liefert nur, "
+           "was die Person sehen darf. match=all: alle Suchwörter treffen zu, match=some: nur einige.",
+           {"q": {"type": "string", "description": "Suchwörter oder die ganze Frage; leer = alle"},
+            "merkmale": {"type": "array", "items": {"type": "string"},
+                         "description": "Meist weglassen. Nur setzen, wenn die Person „nur …“ sagt, mit genau ihrem Wort. "
+                                        "Werte desselben Merkmals sind Alternativen, verschiedene Merkmale gelten "
+                                        "zusammen. Welche es gibt, steht in der Antwort."},
             "landschaft": {"type": "string", "description": "Kennung einer Landschaft, z. B. oaap"},
-            "kategorie": {"type": "string", "description": "Kennung einer Kategorie oder eines anderen Merkmals, "
-                          "auch mehrere mit Komma: innerhalb eines Merkmals genügt eine, zwischen Merkmalen zählen alle"},
-            "inhalt": {"type": "string", "description": "app, template, pdf, json, image, text, archive oder file"},
+            "inhalt": {"type": "string", "description": "entry, app, template, pdf, json, image, text, archive oder file"},
             "sprache": {"type": "string", "description": "Sprache der Texte, z. B. de oder en"}})
 def _mcp_search(args, who):
-    p = _principal(who)
-    lang = str(args.get("sprache") or "de")[:2].lower()
-    lang = lang if db.LANG_RE.match(lang) else DEFAULT_LANG
-    chosen = chosen_of({"ls": [str(args.get("landschaft") or "")], "cat": [str(args.get("kategorie") or "")],
-                        "content": [str(args.get("inhalt") or "")]})
-    items, _facets, partial = views.search(M, p, str(args.get("q") or "")[:MAX_Q], chosen)
-    hits = [_short(asset_view(p, a, e, lang=lang)) for a, e in items[:50]]
-    out = {"count": len(items), "shown": len(hits), "assets": hits}
-    if partial:
-        out["hinweis"] = ("Kein Asset enthält alle Suchwörter. Diese enthalten einige davon, das beste zuerst; "
-                          "prüfe, ob sie wirklich passen.")
+    p, lang = _principal(who), _lang(args)
+    cats, unknown, unclear = _values(args)
+    chosen = dict(chosen_of({"ls": [str(args.get("landschaft") or "")], "content": [str(args.get("inhalt") or "")]}),
+                  **({"cat": cats} if cats else {}))
+    q = str(args.get("q") or "")[:MAX_Q]
+    items, facets, words = views.ranked(M, p, q, chosen)
+    loose, more = False, []
+    if cats and words:
+        # Ein kleines Modell rät gern Merkmale dazu; die Antwort sagt, was sie ausschließen.
+        found = views.ranked(M, p, q, {k: v for k, v in chosen.items() if k != "cat"})
+        if found[0] and not items:
+            (items, facets, words), loose = found, True
+        else:
+            have = {a["id"] for a, _e, _h in items}
+            more = [(a, e) for a, e, hit in found[0] if a["id"] not in have and hit >= found[2]["seen"]][:5]
+    cat_map = {c["id"]: c for c in M.categories()}
+    values = {}
+    for cid, n in facets["cat"]:
+        f = cat_map[cid]["facet"]
+        values.setdefault(_title(next(x for x in M.facets() if x["id"] == f), lang), {})[_title(cat_map[cid], lang)] = n
+    out = {"count": len(items), "shown": 0, "assets": []}
+    room = MAX_ANSWER - len(json.dumps(values, ensure_ascii=False)) - (2500 if more else 0)
+    for a, e, hit in items[:MAX_HITS]:
+        x = _short(p, a, e, lang)
+        if words:
+            x["match"] = "all" if hit >= words["seen"] else "some"
+        room -= len(json.dumps(x, ensure_ascii=False)) + 2
+        if room < 0 and out["assets"]:
+            break
+        out["assets"].append(x)
+    out["shown"] = len(out["assets"])
+    out["merkmale"] = values
+    said = []
+    if words:
+        gone = [w for w in words["all"] if w not in words["seen"]]
+        if gone:
+            out["not_found"] = gone
+            said.append("Zu den Wörtern in not_found gibt es nichts; sag das.")
+        if any(x["match"] == "some" for x in out["assets"]):
+            said.append("Treffer mit match=some enthalten nur einige davon; nenne sie nur, wenn sie wirklich passen.")
+    if loose:
+        out["without_merkmale"] = True
+        said.append("Mit " + " und ".join(_title(cat_map[c], lang) for c in cats) + " gibt es dazu nichts. Das hier sind die "
+                    "Treffer ohne diese Merkmale; hat die Person die Einschränkung verlangt, sag ihr das.")
+    if more:
+        out["excluded_by_merkmale"] = [{k: x[k] for k in ("id", "title", "merkmale", "url") if k in x}
+                                       for x in (_short(p, a, e, lang) for a, e in more)]
+        said.append("excluded_by_merkmale passt genauso zu den Suchworten und fehlt nur wegen der Merkmale; hat die Person "
+                    "diese Einschränkung nicht verlangt, gehört es zur Antwort.")
+    if unknown:
+        out["unknown"] = unknown
+        said.append("Die Werte in unknown gibt es nicht; danach wurde nicht gefiltert.")
+    if unclear:
+        out["ambiguous"] = unclear
+        said.append("Die Werte in ambiguous gibt es mehrfach; danach wurde nicht gefiltert, nimm eine Kennung.")
+    if len(items) > out["shown"]:
+        said.append(f"Es gibt {len(items) - out['shown']} weitere; enger suchen.")
+    if said:
+        out["hinweis"] = " ".join(said)
     return out
+
+
+def _seen(p, aid):
+    """(Asset, Berechtigungen) oder (None, []) -- verborgen heißt: gibt es nicht."""
+    a = M.asset(aid) if aid else None
+    ents = M.entitlements(aid) if a else []
+    return (a, ents) if a and access.can_see(p, a, ents) else (None, [])
+
+
+def _picture(p, a):
+    """(Prüfsumme, Typ) des Bildes für die Karte, wenn es durch den Chat passt, sonst (None, None)."""
+    for sha in (a.get("screenshots_list") or [])[:1]:
+        row, size = M.image_row(a["id"], sha), B.stat(sha)
+        if row and size and size <= entries.MAX_CHAT_IMAGE:
+            return sha, row["media_type"]
+    return None, None
+
+
+@DOOR.view_tool("marketplace_show", "Einträge als Karten zeigen",
+                "Zeigt der Person ausgewählte Einträge als Karten mit Bild, Merkmalen und Knöpfen zum Öffnen. Ruf es "
+                "nach marketplace_search einmal mit den Kennungen auf, die wirklich passen (höchstens "
+                f"{MAX_SHOW}, das Beste zuerst).",
+                {"ids": {"type": "array", "items": {"type": "string"}, "maxItems": MAX_SHOW,
+                         "description": "Kennungen (id) aus marketplace_search"},
+                 "sprache": {"type": "string", "description": "Sprache der Texte, z. B. de oder en"}},
+                required=("ids",), uri=chatview.CARDS)
+def _mcp_show(args, who):
+    p, lang = _principal(who), _lang(args)
+    ids = args.get("ids")
+    ids = [str(x) for x in ids] if isinstance(ids, list) else str(ids or "").split(",")
+    ids = list(dict.fromkeys(x.strip() for x in ids if x.strip()))
+    if not ids:
+        raise mcpdoor.Refused("ids fehlt: die Kennungen nennt marketplace_search.")
+    shown, gone = [], []
+    for aid in ids[:MAX_SHOW]:
+        a, ents = _seen(p, aid)
+        if not a:
+            gone.append(aid[:80])
+            continue
+        x = _short(p, a, ents, lang)
+        shown.append(dict({k: x[k] for k in ("id", "title", "summary", "merkmale", "publisher", "url", "try_url") if k in x},
+                          picture=bool(_picture(p, a)[0])))
+    if not shown:
+        raise mcpdoor.Refused("Keinen dieser Einträge gibt es für dich. Die Kennungen nennt marketplace_search.")
+    out = {"shown": shown, "hinweis": "Nenne jetzt je Eintrag den Titel als Link (url), den Reifegrad und in "
+                                      "einem Halbsatz, warum er passt. Beschreibungen nicht wiederholen: Zeigt der Chat "
+                                      "Karten, stehen sie dort."}
+    if gone:
+        out["unknown"] = gone
+    if len(ids) > MAX_SHOW:
+        out["left_out"] = ids[MAX_SHOW:MAX_SHOW + 20]
+    return out
+
+
+@DOOR.view_tool("marketplace_picture", "Bild einer Karte",
+                "Das erste Bild eines Eintrags für die Karten im Chat. Nur für die Ansicht, nicht für das Modell.",
+                {"id": {"type": "string", "description": "Kennung des Eintrags"}},
+                required=("id",), uri=chatview.CARDS, visibility=["app"])
+def _mcp_picture(args, who):
+    p = _principal(who)
+    a, _ents = _seen(p, str(args.get("id") or "").strip())
+    sha, media = _picture(p, a) if a else (None, None)
+    if not sha:
+        raise mcpdoor.Refused("Dazu gibt es kein Bild für dich.")
+    with B.open(sha) as f:
+        return chatview.Content([{"type": "image", "data": base64.b64encode(f.read()).decode("ascii"), "mimeType": media}])
+
+
+_mcp_picture.content = True
 
 
 @DOOR.tool("marketplace_read", "Asset lesen",
@@ -1651,13 +1826,10 @@ def _mcp_search(args, who):
 def _mcp_read(args, who):
     p = _principal(who)
     aid = str(args.get("id") or "").strip()
-    a = M.asset(aid) if aid else None
-    ents = M.entitlements(aid) if a else []
-    if not a or not access.can_see(p, a, ents):
+    a, ents = _seen(p, aid)
+    if not a:
         raise mcpdoor.Refused(f"Ein Asset „{aid[:80]}“ gibt es für dich nicht.")
-    lang = str(args.get("sprache") or "de")[:2].lower()
-    lang = lang if db.LANG_RE.match(lang) else DEFAULT_LANG
-    v = asset_view(p, a, ents, detail=True, lang=lang)
+    v = asset_view(p, a, ents, detail=True, lang=_lang(args), origin=own_address())
     v.pop("texts", None)                       # alle Sprachen: zu viel; die gewählte steht oben
     return v
 
@@ -1692,6 +1864,11 @@ DOOR.prompt("marketplace_find", "Asset finden",
             "Suche im Marktplatz mit marketplace_search nach Assets zu: {frage}. Nenne zu jedem Treffer "
             "Titel, Inhaltstyp, aktuelle Version und ob ich es laden darf. Lies bei Bedarf Details mit "
             "marketplace_read.", arguments=("frage",))
+DOOR.prompt("ideen", "Ideen finden",
+            "Sucht Ideen und Entwürfe zu einem Thema und zeigt die passenden als Karten.",
+            "Gibt es Ideen zu: {thema}? Suche mit marketplace_search nach diesen Worten, wähle aus, was wirklich "
+            "passt, und zeige es einmal mit marketplace_show. Sag dazu in ein bis drei Sätzen, warum es passt und "
+            "wie weit die Ideen sind. Findest du nichts, sag das.", arguments=("thema",))
 DOOR.prompt("marketplace_requests_review", "Offene Anfragen durchgehen",
             "Fasst die offenen Freischalt-Anfragen zusammen.",
             "Hole mit marketplace_requests die offenen Freischalt-Anfragen und fasse sie zusammen: wer, "

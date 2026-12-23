@@ -312,7 +312,7 @@ ok("Der Text einer gesperrten Datei ist nicht zu finden", ids("q=kolonnenplanung
 form("/admin/category", id="branche-bau", facet="branche", landscape="default", title_de="Baugewerbe")
 ok("Ein neuer Titel gilt sofort in der Suche", "ideen-bau" in ids("q=baugewerbe"))
 got = mk._mcp_search({"q": "Bau Raumfahrt", "kategorie": "branche-bau,branche-fertigung"}, {"user": "anna", "roles": ["user"]})
-ok("Das Werkzeug im Chat sagt, dass es nur einige Wörter sind", got["count"] >= 1 and "einige davon" in got["hinweis"], got)
+ok("Das Werkzeug im Chat sagt, zu welchem Wort es nichts gibt", got["count"] >= 1 and got["not_found"] == ["raumfahrt"], got)
 
 print("\n=== Ein Stand von 0.7 ===")
 import sqlite3                                                # noqa: E402
@@ -333,7 +333,7 @@ ok("Kategorien liegen im Merkmal „Kategorie“, die Suche läuft weiter",
    m.categories()[0]["facet"] == "category" and m.search_ids("altes ding") == ["alt"] and m.search_ids("muster") == ["alt"])
 ok("Neustart ändert nichts", db.Market(old).search_ids("altes") == ["alt"] and len(m.facets()) == 1)
 m.fts = False
-ok("Ohne Volltext geht die Suche auch", m.search_ids("alt muster") == ["alt"] and m.find("alt fehlt") == ([("alt", 1)], 2))
+ok("Ohne Volltext geht die Suche auch", m.search_ids("alt muster") == ["alt"] and m.find("alt fehlt") == ([("alt", {"alt"})], ["alt", "fehlt"]))
 
 ok("Endungen: Makros nie, auch nicht eingestellt", formats.extensions("html,pptm") == {"html"})
 print("\n" + ("ALLE PRUEFUNGEN BESTANDEN" if not fails else f"{fails} FEHLER"))

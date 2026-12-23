@@ -329,12 +329,20 @@ def facet_groups(M, ids):
 
 
 def search(M, p, q="", chosen=None):
-    """(Treffer, Facetten, nur teilweise?). Erst sichtbar, dann Suchtext, dann Facetten. Werte einer
+    """(Treffer, Facetten, nur teilweise?) für Seite und REST. Enthält nichts Sichtbares alle Wörter,
+    kommen die mit einigen davon, das Beste zuerst (§9)."""
+    items, facets, words = ranked(M, p, q, chosen, only_full=True)
+    return [(a, e) for a, e, _w in items], facets, bool(words) and words["partial"]
+
+
+def ranked(M, p, q="", chosen=None, only_full=False):
+    """([(Asset, Berechtigungen, getroffene Wörter)], Facetten, Wörter). Erst sichtbar, dann Suchtext, dann Facetten. Werte einer
     Facette: einer genügt; zwischen Facetten gelten alle. Eine Kategorie zählt in ihrem Merkmal
     (RFC-0158 §6). Die Zähler einer Facette rechnen alle ANDEREN gewählten Facetten mit.
 
-    Enthält nichts Sichtbares alle Wörter, kommen die mit einigen davon, das Beste zuerst (§9).
-    Entschieden wird das NACH den Rechten: sonst verriete eine leere Antwort, dass es Verborgenes gibt."""
+    `Wörter` ist None ohne Suchtext, sonst {all, seen: kommt in Sichtbarem vor, partial}. Ob etwas passt,
+    entscheidet sich NACH den Rechten: sonst verriete eine leere Antwort, dass es Verborgenes gibt.
+    only_full: gibt es Treffer mit allen Wörtern, dann nur diese."""
     facet_of = {c["id"]: c["facet"] for c in M.categories()}
     want = {}
     for k, vals in (chosen or {}).items():
@@ -352,18 +360,19 @@ def search(M, p, q="", chosen=None):
         if not access.can_see(p, a, ents):
             continue                                     # vor jedem Zählen
         pool.append((a, ents, _facet_values(M, a)))
+    hit, words = {}, None
     if order is not None:
         pool.sort(key=lambda x: order[x[0]["id"]])
-        words = dict(found[0])
-        full = [x for x in pool if words[x[0]["id"]] == found[1]]
-        partial, pool = bool(pool) and not full, full or pool
-    else:
-        partial = False
+        hit = dict(found[0])
+        full = [x for x in pool if len(hit[x[0]["id"]]) == len(found[1])]
+        words = {"all": found[1], "seen": frozenset().union(*(hit[x[0]["id"]] for x in pool)),
+                 "partial": bool(pool) and not full}
+        pool = (full or pool) if only_full else pool
 
     def passes(fv, skip=None):
         return all(vals & fv[g[0]] for g, vals in want.items() if g != skip and g[0] in fv)
 
-    items = [(a, e) for a, e, fv in pool if passes(fv)]
+    items = [(a, e, hit.get(a["id"], frozenset())) for a, e, fv in pool if passes(fv)]
     facets = {}
     for key, _label in FACETS:
         counts = {}
@@ -374,7 +383,7 @@ def search(M, p, q="", chosen=None):
                         if key != "cat" or facet_of.get(v, "") == group:
                             counts[v] = counts.get(v, 0) + 1
         facets[key] = sorted(counts.items(), key=lambda kv: (-kv[1], kv[0]))
-    return items, facets, partial
+    return items, facets, words
 
 
 def card(ctx, a, ents):

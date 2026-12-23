@@ -54,7 +54,7 @@ import store
 import workspace
 from sameorigin import OriginGuard
 
-VERSION = "0.37.1"
+VERSION = "0.38.0"
 PORT = int(os.environ.get("PORT", "8000"))
 DATA = os.environ.get("CHAT_DATA_DIR", "/data")
 CLIENT_KEY = (os.environ.get("OAAP_MCP_CLIENT_KEY") or "").strip()
@@ -537,10 +537,10 @@ class McpWay:
         return loop.result_text(self.rpc("tools/call", {"name": name, "arguments": args},
                                          confirmed))
 
-    def call_raw(self, name, args, confirmed=False):
+    def call_raw(self, name, args, confirmed=False, limit=loop.MAX_RAW):
         """(Text für das Modell, CallToolResult für eine Ansicht)."""
         msgs = self.rpc("tools/call", {"name": name, "arguments": args}, confirmed)
-        return loop.result_text(msgs), loop.raw_result(msgs)
+        return loop.result_text(msgs), loop.raw_result(msgs, limit)
 
     def read(self, uri):
         """resources/read als die Person -- das Gateway liefert nur Freigegebenes."""
@@ -2052,7 +2052,8 @@ class Handler(OriginGuard, BaseHTTPRequestHandler):
                     "name": name, "effect": eff, "arguments": args,
                     "destructive": (listed[name].get("annotations") or {}).get("destructiveHint") is True,
                     "says": loop.confirm_says(loop.tool_desc(listed[name]), args)}})
-            _text, raw = way.call_raw(name, args, confirmed=eff != "read")
+            # 0.38.0: das Ergebnis geht nur an die Ansicht, weder ans Modell noch ins Gespräch
+            _text, raw = way.call_raw(name, args, confirmed=eff != "read", limit=loop.MAX_RAW_CALL)
             return self.json(200, {"result": raw})
         except Stop as exc:
             return self.json(exc.status if exc.status in (400, 401, 403) else 502, {"error": exc.text})

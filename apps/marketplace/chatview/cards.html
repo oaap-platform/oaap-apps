@@ -1,0 +1,130 @@
+<!doctype html>
+<html lang="de">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Einträge</title>
+<style>
+:root{--ink:#1f2937;--muted:#5b6472;--line:#dfe3e8;--bg:#fff;--chip:#eef2ff;--chip-t:#27407f;--accent:#1d4ed8;--on:#fff;--err:#b91c1c}
+:root.dark{--ink:#e5e7eb;--muted:#a3abb8;--line:#374151;--bg:#1f2937;--chip:#27407f;--chip-t:#dbeafe;--accent:#93c5fd;--on:#0f172a;--err:#fca5a5}
+*{box-sizing:border-box}
+body{margin:0;padding:.7rem .7rem 0;font:14px/1.45 system-ui,sans-serif;color:var(--ink);background:var(--bg)}
+#cards{display:grid;grid-template-columns:repeat(auto-fill,minmax(15rem,1fr));gap:.7rem}
+article{border:1px solid var(--line);border-radius:.5rem;overflow:hidden;display:flex;flex-direction:column}
+.pic{aspect-ratio:16/9;background:var(--chip);color:var(--chip-t);display:flex;align-items:center;justify-content:center;font-size:2rem;font-weight:700}
+.pic img{width:100%;height:100%;object-fit:cover;object-position:top;display:block}
+.txt{padding:.6rem .7rem .7rem;display:flex;flex-direction:column;gap:.35rem;flex:1}
+h2{font-size:1rem;margin:0;overflow-wrap:anywhere;hyphens:auto}
+p{margin:0}
+.meta{color:var(--muted);font-size:.85rem}
+.chips{display:flex;flex-wrap:wrap;gap:.25rem}
+.chip{background:var(--chip);color:var(--chip-t);border-radius:999px;padding:.05rem .55rem;font-size:.8rem}
+.acts{display:flex;flex-wrap:wrap;gap:.4rem;margin-top:auto;padding-top:.3rem}
+button{font:inherit;min-height:2.2rem;padding:.3rem .8rem;border-radius:.3rem;border:1px solid var(--accent);background:transparent;color:var(--accent);cursor:pointer}
+button.main{background:var(--accent);color:var(--on)}
+button:focus-visible{outline:2px solid var(--accent);outline-offset:2px}
+.err{color:var(--err)}
+</style>
+</head>
+<body>
+<div id="note" class="meta" role="status">Einträge werden geladen …</div>
+<div id="cards"></div>
+<script>
+/* Karten des Marktplatzes im Chat (MCP Apps, Fassung 2026-01-26; RFC-0158 §9.1).
+ * Spricht nur mit dem Chat (window.parent) per JSON-RPC, lädt nichts von außen und setzt Texte
+ * ausschließlich als Text ein. Bilder holt der Chat über marketplace_picture; das Modell sieht sie nicht. */
+"use strict";
+let nextId = 1;
+const pending = new Map(), $ = id => document.getElementById(id);
+const PICS = /^image\/(png|jpeg|webp|svg\+xml)$/;
+
+function send(m) { window.parent.postMessage(m, "*"); }
+function request(method, params) {
+  const id = nextId++;
+  send({jsonrpc: "2.0", id, method, params});
+  return new Promise((ok, no) => pending.set(id, {ok, no}));
+}
+function el(tag, cls, text) {
+  const e = document.createElement(tag);
+  if (cls) e.className = cls;
+  if (text !== undefined) e.textContent = text;
+  return e;
+}
+function say(text, bad) { const n = $("note"); n.textContent = text; n.className = bad ? "err" : "meta"; n.hidden = !text; }
+// 12 px Reserve: Fällt der Rollbalken weg, werden die Karten breiter und die Bilder höher; ohne sie bliebe er stehen.
+function size() {
+  send({jsonrpc: "2.0", method: "ui/notifications/size-changed",
+        params: {width: document.documentElement.scrollWidth, height: Math.ceil(document.body.getBoundingClientRect().height) + 12}});
+}
+
+window.addEventListener("message", ev => {
+  if (ev.source !== window.parent) return;
+  const m = ev.data;
+  if (!m || m.jsonrpc !== "2.0") return;
+  if (m.id !== undefined && !m.method && pending.has(m.id)) {
+    const p = pending.get(m.id); pending.delete(m.id);
+    m.error ? p.no(new Error(m.error.message || "Fehler")) : p.ok(m.result);
+  } else if (m.method === "ui/notifications/tool-result") show(m.params);
+  else if (m.method === "ui/notifications/tool-cancelled") { say("Abgebrochen."); size(); }
+  else if (m.method === "ui/resource-teardown" && m.id !== undefined) send({jsonrpc: "2.0", id: m.id, result: {}});
+});
+
+function open(label, url, main) {
+  const b = el("button", main ? "main" : "", label); b.type = "button";
+  b.onclick = () => request("ui/open-link", {url}).catch(() => {});     // „Nein“ ist keine Störung
+  return b;
+}
+
+async function picture(box, id) {
+  try {
+    const r = await request("tools/call", {name: "marketplace_picture", arguments: {id}});
+    const c = ((r || {}).content || []).find(x => x && x.type === "image" && PICS.test(x.mimeType));
+    if (!c || r.isError) return;
+    const img = el("img"); img.alt = "";
+    img.onload = () => { box.replaceChildren(img); size(); };
+    img.src = "data:" + c.mimeType + ";base64," + c.data;
+  } catch (e) { /* ohne Bild bleibt der Anfangsbuchstabe */ }
+}
+
+async function show(result) {
+  const t = ((result || {}).content || []).find(x => x && x.type === "text");
+  let d = null;
+  try { d = JSON.parse(t.text); } catch (e) { /* unten */ }
+  if (!result || result.isError || !d || !Array.isArray(d.shown)) {
+    say(result && result.isError && t ? t.text : "Die Einträge ließen sich nicht zeigen.", true);
+    return size();
+  }
+  say("");
+  const jobs = [], grid = $("cards"); grid.replaceChildren();
+  for (const x of d.shown) {
+    const a = el("article"), pic = el("div", "pic", (x.title || "?").slice(0, 1).toUpperCase()), tx = el("div", "txt");
+    pic.setAttribute("aria-hidden", "true");
+    tx.append(el("h2", "", x.title || x.id));
+    if (x.summary) tx.append(el("p", "", x.summary));
+    const chips = el("div", "chips");
+    for (const vals of Object.values(x.merkmale || {})) for (const v of vals) chips.append(el("span", "chip", v));
+    if (chips.childNodes.length) tx.append(chips);
+    if (x.publisher) tx.append(el("p", "meta", "von " + x.publisher));
+    const acts = el("div", "acts");
+    if (x.try_url) acts.append(open("Ausprobieren", x.try_url, true));
+    if (x.url) acts.append(open("Öffnen", x.url, !x.try_url));
+    if (acts.childNodes.length) tx.append(acts);
+    a.append(pic, tx); grid.append(a);
+    if (x.picture) jobs.push([pic, x.id]);
+  }
+  size();
+  for (const [box, id] of jobs) await picture(box, id);              // nacheinander: der Chat bleibt bedienbar
+}
+
+new ResizeObserver(size).observe(document.body);
+(async () => {
+  try {
+    const r = await request("ui/initialize", {protocolVersion: "2026-01-26", appCapabilities: {availableDisplayModes: ["inline"]},
+                                              clientInfo: {name: "marketplace-cards", version: "1"}});
+    if (((r || {}).hostContext || {}).theme === "dark") document.documentElement.classList.add("dark");
+    send({jsonrpc: "2.0", method: "ui/notifications/initialized", params: {}});
+  } catch (e) { say("Der Chat hat die Ansicht nicht angenommen.", true); size(); }
+})();
+</script>
+</body>
+</html>

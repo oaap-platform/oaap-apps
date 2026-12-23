@@ -169,16 +169,17 @@ def ui_map(mcp_tools):
             if isinstance(t, dict) and isinstance(t.get("name"), str) and tool_ui(t)}
 
 
-MAX_RAW = 60_000
+MAX_RAW = 60_000                    # liegt im Gespräch
+MAX_RAW_CALL = 1_100_000            # geht nur an die Ansicht (0.38.0): Platz für ein Bild; das Gateway endet bei 1 MB
 
 
-def raw_result(msgs):
+def raw_result(msgs, limit=MAX_RAW):
     """Das CallToolResult einer Antwort, gekürzt -- für die Ansicht (tool-result)."""
     for m in msgs:
         res = m.get("result")
         if isinstance(res, dict):
             keep = {k: res[k] for k in ("content", "structuredContent", "isError") if k in res}
-            return keep if len(json.dumps(keep, ensure_ascii=False)) <= MAX_RAW else \
+            return keep if len(json.dumps(keep, ensure_ascii=False)) <= limit else \
                 {"content": [{"type": "text", "text": result_text(msgs)}], "isError": bool(res.get("isError"))}
         if "error" in m:
             return {"content": [{"type": "text", "text": result_text(msgs)}], "isError": True}

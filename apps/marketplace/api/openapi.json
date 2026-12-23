@@ -2,7 +2,7 @@
  "openapi": "3.1.0",
  "info": {
   "title": "Marktplatz, Lese-API",
-  "version": "0.8.0",
+  "version": "0.9.0",
   "description": "Einträge und Assets lesen und durchsuchen, ohne Anmeldung. Zeigt nur Veröffentlichtes. Aus dem Browser jeder Webseite nutzbar (CORS)."
  },
  "servers": [

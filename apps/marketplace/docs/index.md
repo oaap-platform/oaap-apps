@@ -49,6 +49,7 @@ der Seite ausprobieren.
 ## Anleitungen
 
 - [Ein Asset finden und laden](asset-finden.md)
+- [Im Chat nach Ideen fragen](ideen-im-chat.md)
 - [Eine Freischaltung anfragen](freischaltung-anfragen.md)
 - [Anfragen beantworten (Anbieter)](anfragen-beantworten.md)
 - [Assets verwalten (Betreiber)](assets-verwalten.md)

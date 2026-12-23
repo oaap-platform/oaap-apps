@@ -3,7 +3,8 @@
 1. Öffne den Marktplatz. Die Startseite zeigt Empfohlenes, die Landschaften
    (zum Beispiel OAAP), Neues und Meistgeladenes.
 2. Suche oben nach Wörtern aus Name, Beschreibung, Schlagwort oder Kategorie.
-   Wortanfänge genügen, eine ganze Frage geht auch. Enthält kein Eintrag alle
+   Wortanfänge genügen, Endungen zählen nicht (Fotos findet Foto), eine ganze Frage
+   geht auch. Enthält kein Eintrag alle
    Wörter, zeigt die Seite die mit einigen davon und sagt es.
 3. Grenze links ein: **Landschaft**, **Kategorie** und weitere Merkmale wie
    **Branche** oder **Reifegrad**, **Inhalt** (OAAP-App,

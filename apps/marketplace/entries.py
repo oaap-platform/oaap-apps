@@ -31,6 +31,7 @@ VENDOR_ID = re.compile(r"^[a-z0-9][a-z0-9-]{0,18}[a-z0-9]$")
 SHA = re.compile(r"^[0-9a-f]{64}$")
 MAX_IMAGES, MAX_FILES, MAX_BLOBS, MAX_TAGS, MAX_LINKS = 20, 10, 100, 20, 10
 CAPTION_MAX = 200
+MAX_CHAT_IMAGE = 700_000        # Bytes; das MCP-Gateway lässt je Antwort 1 MB durch, Base64 wächst um ein Drittel
 DOC = {"texts": {}, "landscapes": [], "categories": [], "tags": [], "links": [], "license": "",
        "icon": "", "images": [], "files": []}
 VENDOR_FIELDS = ("texts", "links", "logo")
@@ -331,6 +332,10 @@ def hints(M, doc, aid=None):
         out.append("keine Kategorie gesetzt")
     if not doc["images"]:
         out.append("kein Bild")
+    else:
+        first = blobs_of(M, aid).get(doc["images"][0]["sha256"]) if aid else None
+        if first and first["size"] > MAX_CHAT_IMAGE:
+            out.append(f"das erste Bild ist größer als {MAX_CHAT_IMAGE // 1000} KB: im Chat erscheint die Karte ohne Bild")
     for i, x in enumerate(doc["images"]):
         miss = [c for c in langs if c not in x["caption"]]
         if miss:

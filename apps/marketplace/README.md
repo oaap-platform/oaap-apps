@@ -191,6 +191,14 @@ Sicherheitshinweise, Bewertungen, Support, kaskadierende Marketplaces (Folge-RFC
 - **Suche** (`db.find`): Füllwörter fallen weg; passt nichts ganz, kommen Teiltreffer mit `match: some`. Entschieden
   wird das nach der Rechteprüfung, sonst verriete die Suche Verborgenes.
 
+## Seit 0.9: die Frage im Chat (RFC-0158 Stufe 2)
+
+- **`marketplace_search`** antwortet dem Modell knapp: Treffer mit `match` (`all`/`some`), Merkmale mit Zahlen, Wörter ohne
+  Treffer. **`marketplace_show`** zeigt ausgewählte Einträge als Karten (`chatview/cards.html`, `ui://marketplace/cards`).
+- **`marketplace_picture`** ist nur für die Ansicht (`visibility: ["app"]`): Das Bild geht am Modell vorbei. Bis 700 KB.
+- **`chatview.ViewDoor`** erweitert die gemeinsame Tür um Ansichten; `mcpdoor/` bleibt eine Kopie.
+- **Endungen** (`db.stem`): „Projekten“ findet Projekt; das Wort selbst steht vorn.
+
 ## Tests
 
 ```sh
@@ -200,6 +208,7 @@ python3 test_mvp.py        # §15.8: Sperre, Review, Sprachen, Landschaften, Tei
 python3 test_tools.py      # publish.py sync, review.py
 python3 test_entries.py    # 0.6: Einträge, Urheber, Lese-API, Schalter
 python3 test_quality.py    # 0.7: Freigaben, Qualitätsprüfung, Formate, Meldungen
+python3 test_chat.py       # 0.9: Werkzeuge und Karten im Chat
 python3 test_showroom.py   # 0.8: Merkmale, Vorschau, PowerPoint, Suche
 python3 test_frame.py      # 0.4: Rahmen, Listenberichte, Objektseiten, MCP-Tür
 ```

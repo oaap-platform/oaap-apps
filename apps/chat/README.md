@@ -615,6 +615,9 @@ Ansicht konnte sich selbst auf eine fremde Adresse setzen (in Chrome gemessen, `
 Adresse stehen da, „Öffnen“ geht nach 0,7 Sekunden, Esc und „Abbrechen“ heißen Nein. Adressen mit Namen oder
 Passwort vor dem `@` lehnt er ab. Vorher ging die Seite nach einem Klick in der Ansicht sofort auf.
 
+**0.38.0:** Ruft eine Ansicht selbst ein Werkzeug, darf dessen Antwort bis 1,1 MB groß sein, damit ein Bild hineinpasst.
+Sie geht nur an die Ansicht, nicht ans Modell und nicht in den Verlauf. Dort gilt weiter die Grenze von 60 KB.
+
 **0.37.1:** Eine Ansicht kommt nicht mehr über WebRTC nach draußen. Eine CSP sperrt WebRTC nicht, und auch nicht
 `preconnect` und `dns-prefetch`; gemessen in Chrome 159 und Firefox 162 (RFC-0158 §2a). Darum gibt es in einer Ansicht
 kein WebRTC mehr und nichts, was ein frisches Fenster mitbringt: keine `<iframe>`, `<object>`, `<embed>`, `<link>`, kein

@@ -202,17 +202,18 @@ ok("initialize", st == 200 and doc["result"]["serverInfo"]["name"] == "oaap-mark
    and "prompts" in doc["result"]["capabilities"])
 st, doc = mcp("tools/list", {}, ANNA)
 names = {t["name"] for t in doc["result"]["tools"]}
-ok("tools/list: drei Lesewerkzeuge", names == {"marketplace_search", "marketplace_read", "marketplace_requests"}, names)
+ok("tools/list: die Lesewerkzeuge", names == {"marketplace_search", "marketplace_read", "marketplace_requests",
+                                             "marketplace_show", "marketplace_picture"}, names)
 ok("alle lesend", all(t["annotations"]["readOnlyHint"] for t in doc["result"]["tools"]))
 st, doc = mcp("prompts/list", {}, ANNA)
-ok("prompts/list: zwei Vorlagen", len(doc["result"]["prompts"]) == 2)
+ok("prompts/list: drei Vorlagen", len(doc["result"]["prompts"]) == 3)
 ok("GET /mcp: 405", call("GET", "/mcp", ANNA)[0] == 405)
 
 err, res = tool("marketplace_search", {"q": "probe"}, ANNA)
 ids = {a["id"] for a in res["assets"]}
 ok("search: Anna sieht kein verborgenes Asset", not err and "probe-00" not in ids and res["count"] == 56, res.get("count"))
 err, res = tool("marketplace_search", {"q": "probe"}, ADMIN)
-ok("search: der Betreiber sieht alle 57", res["count"] == 57 and res["shown"] == 50, res.get("count"))
+ok("search: der Betreiber sieht alle 57", res["count"] == 57 and 0 < res["shown"] <= 25, res.get("count"))
 err, res = tool("marketplace_search", {"q": "probe"}, {})
 ok("search: ohne Person nur Öffentliches", "probe-00" not in {a["id"] for a in res["assets"]})
 err, res = tool("marketplace_read", {"id": "probe-00"}, ANNA)
