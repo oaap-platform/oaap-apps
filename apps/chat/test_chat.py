@@ -892,6 +892,13 @@ check("0.36.2: Chatseite erlaubt nur eigene Skripte, der Block passt zur Prüfsu
       and b64_.b64encode(hl_.sha256(blocks_[0].encode()).digest()).decode() in csp_, csp_)
 check("0.36.2: kein Skript in Attributen der Chatseite",
       not re_.search(r"<[a-z][^>]*\son[a-z]+\s*=\s*[\"']", page_.replace(blocks_[0], "")))
+_ol = blocks_[0].split('m.method === "ui/open-link"')[1].split("ui/message")[0]
+check("0.37.0: ui/open-link öffnet nichts selbst, erst nach der Rückfrage des Chats",
+      "window.open" not in _ol and "await askLink(" in _ol and _ol.index("linkOf(") < _ol.index("askLink("), _ol)
+_al = blocks_[0].split("function askLink(")[1].split("function toView(")[0]
+check("0.37.0: die Rückfrage zeigt die ganze Adresse, geöffnet wird nur im Klick auf Öffnen",
+      '$("linkurl").textContent = u.href' in _al and _al.count("window.open(") == 1
+      and "ok.onclick = () => { yes = true; window.open(u.href" in _al and 'id="linkdlg"' in page_)
 check("0.4.0: /ui-sandbox wird ohne Person ausgeliefert, mit den eigenen Adressen als erlaubten Eltern",
       st == 200 and '["https://chat.example.org", "https://chat.vuebung.node.example"]' in sbx
       and "__HOSTS__" not in sbx and "allow-same-origin" not in sbx.split("inner.setAttribute(\"sandbox\"")[1][:60], st)

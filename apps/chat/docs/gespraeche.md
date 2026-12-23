@@ -19,7 +19,8 @@ Gespräch – Du ergänzt sie und schickst sie selbst ab.
   *Ausführen* oder *Ablehnen*.
 - Antworten können Tabellen, Listen und Diagramme enthalten. Manche
   Werkzeuge bringen eine eigene Ansicht mit, die unter dem Ergebnis
-  erscheint.
+  erscheint. Will sie eine Webseite öffnen, zeigt der Chat Dir erst die
+  ganze Adresse und fragt.
 - Werkzeugkarten lassen sich in den **Einstellungen** ausblenden (etwa für
   Schulungen). Rückfragen vor dem Ändern bleiben immer sichtbar.
 

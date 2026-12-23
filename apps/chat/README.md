@@ -610,3 +610,7 @@ sonst die ganze Fläche (auf oaap-test gesehen).
 **0.36.3:** Die strenge Regel für eingebettete Ansichten kommt jetzt als Kopfzeile von `/ui-sandbox`, und
 in der Ansicht steht sie vor dem ersten Zeichen. Vorher lief ein Skript vor `<head>` ohne Regel, und die
 Ansicht konnte sich selbst auf eine fremde Adresse setzen (in Chrome gemessen, `test_chat.py` hält beides fest).
+
+**0.37.0:** Will eine Ansicht eine Webadresse öffnen (`ui/open-link`), fragt der Chat vorher: Ziel und ganze
+Adresse stehen da, „Öffnen“ geht nach 0,7 Sekunden, Esc und „Abbrechen“ heißen Nein. Adressen mit Namen oder
+Passwort vor dem `@` lehnt er ab. Vorher ging die Seite nach einem Klick in der Ansicht sofort auf.

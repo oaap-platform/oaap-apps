@@ -694,6 +694,16 @@ dialog input,dialog textarea,dialog select{width:100%}
   <div id="instbody"></div>
 </dialog>
 
+<!-- 0.37.0: eine Ansicht möchte eine Webadresse öffnen (ui/open-link) -->
+<dialog id="linkdlg">
+  <div class="dhead"><b>Webadresse öffnen?</b></div>
+  <p id="linkwho" style="font-size:.92rem"></p>
+  <p style="margin:.3rem 0">Ziel: <b id="linkhost" style="overflow-wrap:anywhere"></b></p>
+  <pre id="linkurl" style="white-space:pre-wrap;overflow-wrap:anywhere;max-height:14rem;overflow:auto;border:1px solid var(--line);border-radius:.3rem;padding:.5rem;margin:.3rem 0"></pre>
+  <p class="muted" style="font-size:.85rem" id="linkhint"></p>
+  <button type="button" id="linkno">Abbrechen</button> <button type="button" class="primary" id="linkok">Öffnen</button>
+</dialog>
+
 <!-- 0.30.0: Freigaben -- ein Werkzeug in einer Reichweite, bis du sie widerrufst -->
 <dialog id="grantdlg">
   <div class="dhead"><b>Deine Freigaben</b><button type="button" class="hbtn" id="grantclose">Schließen</button></div>
@@ -1907,6 +1917,32 @@ function viewFrame(m){
   FRAMES.push({frame: f, origin, conv: C.id, call: m.tool_call_id, name: m.name, doc: null, ready: false});
   return box;
 }
+// 0.37.0: ui/open-link nur nach Rückfrage des Chats. In der Adresse können Daten aus dem
+// Gespräch stehen, darum steht sie ganz da; das Ziel nennt der Browser (URL), nicht die Ansicht.
+function linkOf(raw){
+  let u; try { u = new URL(String(raw || "")); } catch (e) { return null; }
+  // Name und Passwort vor dem @ täuschen ein anderes Ziel vor
+  return (u.protocol === "https:" || u.protocol === "http:") && !u.username && !u.password ? u : null;
+}
+function askLink(u, from){
+  const d = $("linkdlg"), ok = $("linkok"), no = $("linkno");
+  if (d.open) return Promise.resolve(false);              // eine Frage zur Zeit
+  $("linkwho").textContent = "Die Ansicht " + from + " möchte eine Seite außerhalb des Chats öffnen.";
+  $("linkhost").textContent = u.host;
+  $("linkurl").textContent = u.href;
+  $("linkhint").textContent = (u.search || u.hash || u.href.length > 200 ?
+    "Die Adresse trägt weitere Angaben (" + u.href.length + " Zeichen). " : "") +
+    "Alles, was in der Adresse steht, erfährt die Gegenseite. Darin können Daten aus diesem Gespräch stehen.";
+  return new Promise(done => {
+    let yes = false;
+    // ein Klick, der noch der Ansicht galt, darf hier nichts öffnen
+    ok.disabled = true; const t = setTimeout(() => { ok.disabled = false; }, 700);
+    ok.onclick = () => { yes = true; window.open(u.href, "_blank", "noopener,noreferrer"); d.close(); };
+    no.onclick = () => d.close();
+    d.onclose = () => { clearTimeout(t); done(yes); };    // auch Esc heißt Nein
+    d.showModal(); no.focus();
+  });
+}
 function toView(st, msg){ st.frame.contentWindow.postMessage(msg, st.origin); }
 function reply(st, id, result){ toView(st, {jsonrpc: "2.0", id, result}); }
 function fail(st, id, code, message){ toView(st, {jsonrpc: "2.0", id, error: {code, message}}); }
@@ -1964,9 +2000,9 @@ window.addEventListener("message", async ev => {
     return r.error ? fail(st, m.id, -32000, r.error) : reply(st, m.id, r.result);
   }
   if (m.method === "ui/open-link") {
-    if (!/^https?:\/\//i.test(String(p.url || ""))) return fail(st, m.id, -32000, "Invalid URL");
-    window.open(p.url, "_blank", "noopener,noreferrer");
-    return reply(st, m.id, {});
+    const u = linkOf(p.url);
+    if (!u) return fail(st, m.id, -32000, "Invalid URL");
+    return await askLink(u, st.name) ? reply(st, m.id, {}) : fail(st, m.id, -32000, "Von dir abgelehnt.");
   }
   if (m.method === "ui/message") {
     // D5: der Vorschlag landet im Eingabefeld -- gesendet wird nur von dir.
