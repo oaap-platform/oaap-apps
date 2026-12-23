@@ -938,6 +938,8 @@ def rename_server(db, actor, old, new):
     (auch ein vorgeschlagenes `<server>_<name>`) -- Clients sehen nichts
     davon. Ein Server einer Quelle behält seine Herkunft (`source`) und wird
     beim Abgleich weiter gefunden. Messzeilen behalten den alten Namen.
+    Seit 0.58.1 (CS 1289) ziehen auch Ablagesysteme, Zielsysteme und deren Freigaben mit;
+    `test_rename.py` hält, dass keine Tabelle mit einer Spalte `server` vergessen wird.
     Gibt die betroffenen Sichten zurück."""
     valid_name(new, "eines Servers")
     row = server_row(db, old)
@@ -947,13 +949,21 @@ def rename_server(db, actor, old, new):
         return []
     if server_row(db, new):
         raise ValueError(f"Einen Server „{new}“ gibt es schon.")
-    views_hit = [r["view"] for r in db.execute(
-        "SELECT DISTINCT view FROM items WHERE server=? ORDER BY view", (old,))]
+    views_hit = views_reaching(db, old)
+    stores = [r["name"] for r in db.execute(
+        "SELECT name FROM store_systems WHERE server=? ORDER BY name", (old,))]
+    home = [r["system"] for r in db.execute("SELECT system FROM system_servers WHERE server=?", (old,))]
     db.execute("UPDATE servers SET name=?, updated=? WHERE name=?", (new, now(), old))
     db.execute("UPDATE catalog SET server=? WHERE server=?", (new, old))
     db.execute("UPDATE items SET server=? WHERE server=?", (new, old))
     db.execute("UPDATE personal_credentials SET server=? WHERE server=?", (new, old))
+    # OR REPLACE: unter dem neuen Namen kann ein Rest aus einem Umbenennen vor 0.58.1 liegen
+    db.execute("UPDATE OR REPLACE system_servers SET server=? WHERE server=?", (new, old))
+    db.execute("UPDATE system_items SET server=? WHERE server=?", (new, old))
+    db.execute("UPDATE store_systems SET server=? WHERE server=?", (new, old))
     log(db, actor, "server.rename", old, f"→ {new}; Sichten: {', '.join(views_hit) or 'keine'}"
+        + (f"; Zielsystem: {home[0]}" if home else "")
+        + (f"; Ablagen: {', '.join(stores)}" if stores else "")
         + (f"; Quelle {row['source']} bleibt" if row["source"] else ""))
     db.commit()
     return views_hit

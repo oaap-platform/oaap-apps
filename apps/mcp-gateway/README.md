@@ -1,5 +1,8 @@
 # MCP-Gateway
 
+**0.58.1:** Wird ein Server umbenannt, ziehen auch die Ablagesysteme, das Zielsystem und dessen
+Freigaben mit (CS 1289, `test_rename.py`). Vorher zeigten sie danach ins Leere.
+
 **0.58.0:** Fünf Regeln gelten jetzt auch auf dem zweiten Weg (CS 1288, `test_second_ways.py`):
 - Neben einer Sicht mit Webinhalt liest die Ablagetür nur.
 - Fremder Inhalt zählt auch an den weiteren Systemen einer Multi-System-Sicht.
@@ -402,7 +405,8 @@ Einträgen des SAP-Servers in bec mühsam (Jörg, 2026-11-18).
 ## Server umbenennen, Sichten für den Chat (0.14)
 
 - **Server umbenennen** (Seite des Servers): Katalog und Einträge in den
-  Sichten ziehen mit, die Freigaben bleiben (derselbe Fingerabdruck). Die
+  Sichten ziehen mit, die Freigaben bleiben (derselbe Fingerabdruck); seit
+  0.58.1 auch Ablagesysteme und das Zielsystem samt seinen Freigaben. Die
   Namen der Einträge in den Sichten bleiben, wie sie sind -- auch ein
   vorgeschlagenes `<server>_<name>`; Clients merken nichts. Ein Server aus
   der Quellenliste der Plattform behält seine Herkunft (`source` =

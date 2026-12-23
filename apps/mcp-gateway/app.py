@@ -69,7 +69,7 @@ from gwcore import report as greport
 from gwcore.vault import Vault, VaultError
 from authz_client import Authz
 
-VERSION = "0.58.0"
+VERSION = "0.58.1"
 PORT = 8000
 
 DATA_DIR = os.environ.get("MCPGW_DATA_DIR", "/data")
@@ -2584,7 +2584,7 @@ in einer Sicht liegt. Ein Tool oder Prompt bekommt dort einen Namen der Sicht �
 Servers, wenn er frei ist, sonst <code>&lt;server&gt;_&lt;name&gt;</code>. Die Wirkungsklasse vergibt der
 Betreiber; die Angaben des Servers sind nur ein Vorschlag.</p>
 {"".join(sections) or '<p class=muted>Noch nicht gelesen.</p>'}</div>
-{personal_card(s)}<div class="card"><h2>Umbenennen</h2><p class="hint">Katalog und Einträge in den Sichten ziehen mit;
+{personal_card(s)}<div class="card"><h2>Umbenennen</h2><p class="hint">Katalog, Einträge in den Sichten, Ablagen und Zielsystem ziehen mit;
 die Namen in den Sichten bleiben (Clients merken nichts). {"Der Server stammt aus der Quelle " + "<code>" + esc(s["source"]) + "</code>" + " und wird beim Abgleich weiter gefunden. " if s["source"] else ""}Messzeilen behalten
 den alten Namen.</p>
 <form class="grid" method="post" action="server-rename"><input type="hidden" name="name" value="{esc(name)}">
@@ -5048,7 +5048,7 @@ class Handler(OriginGuard, BodyGuard, BaseHTTPRequestHandler):
                 hit = books.rename_server(DB, user, old, new)
                 GUARDS.pop(old, None)
                 notice = (f"Server „{old}“ heißt jetzt „{new}“; Sichten: {', '.join(hit) or 'keine'}. "
-                          "Die Namen in den Sichten bleiben.")
+                          "Die Namen in den Sichten bleiben, Ablagen und Zielsystem ziehen mit.")
                 back = ("server", new)
             elif path == "/personal-delete":
                 gone = books.personal_delete(DB, form.get("iss", ""), form.get("sub", ""),

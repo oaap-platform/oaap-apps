@@ -38,5 +38,5 @@ Werkzeuge, Ressourcen und Prompts – und in welchen Sichten sie schon liegen.
 
 ## Ändern, umbenennen, löschen
 
-Alles auf der Seite des Servers. Beim Umbenennen ziehen Katalog und
-Einträge mit; die Namen in den Sichten bleiben, Clients merken nichts.
+Alles auf der Seite des Servers. Beim Umbenennen ziehen Katalog,
+Einträge, Ablagen und Zielsystem mit; die Namen in den Sichten bleiben, Clients merken nichts.
