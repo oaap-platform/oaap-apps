@@ -158,7 +158,8 @@ class Api:
                        "description": db.TEXT_MAX["description"], "caption": en.CAPTION_MAX,
                        "images": en.MAX_IMAGES, "files": en.MAX_FILES, "uploads": en.MAX_BLOBS,
                        "tags": en.MAX_TAGS, "links": en.MAX_LINKS, "image_mb": images.MAX_IMAGE_BYTES >> 20,
-                       "file_mb": self.t["max_bytes"] >> 20, "file_types": sorted(self.t["extensions"]),
+                       "file_mb": self.t["max_bytes"] >> 20, "raw_mb": self.t["raw_mb"],
+                       "file_types": sorted(self.t["extensions"]),
                        "image_types": ["jpeg", "png", "svg", "webp"]}})
 
     def vendors(self, p, method, rest):

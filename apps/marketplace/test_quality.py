@@ -194,6 +194,24 @@ for n, has in (("a.yaml", '<span class="k-key">name</span>: &lt;b&gt;'), ("d.jso
     ok(f"{n}: dargestellt und roh", has in x and 'class=raw' not in x and "class=raw" in y, x[-600:])
 ok("Datei eines anderen Eintrags, ZIP, Unsinn: 404", {call("GET", p)[0] for p in (
     f"/assets/bdt-e2/files/{F['a.yaml']}", f"/assets/bdt-e0/files/{F['z.zip']}", "/assets/bdt-e0/files/x", "/assets/bdt-e0/x", "/raw/x", f"/raw/{F['z.zip']}")} == {404})
+big = b"\xef\xbb\xbf" + b'{"a":"' + b"x" * (3 << 20) + "ü\"}".encode()
+over = b'{"a":"' + b"y" * (mk.RAW_BYTES + 1) + b'"}'
+entry("bdt-gross")
+G = {n: up("bdt-gross", n, d)[1]["sha256"] for n, d in {"gross.json": big, "riesig.json": over}.items()}
+ok("große Datei vor der Veröffentlichung: 404", {call("GET", f"/raw/{x}")[0] for x in G.values()} == {404})
+publish("bdt-gross")
+gs = {x["name"]: x for x in call("GET", "/api/public/v1/assets/bdt-gross")[1]["files"]}
+c, b, h = call("GET", f"/raw/{G['gross.json']}")
+ok("über 2 MB: andere Web-Apps bekommen sie ganz (D26)", c == 200 and h["Access-Control-Allow-Origin"] == "*"
+   and h["Content-Type"].startswith("text/plain") and "sandbox" in h["Content-Security-Policy"]
+   and int(h["Content-Length"]) == len(big) - 3 and (b if isinstance(b, dict) else json.loads(b))["a"].endswith("xü"), dict(h))
+ok("HEAD nennt die Größe", call("HEAD", f"/raw/{G['gross.json']}")[2]["Content-Length"] == str(len(big) - 3))
+ok("die Ansicht auf der Seite bleibt bei 2 MB", "raw_url" in gs["gross.json"] and "html_url" not in gs["gross.json"]
+   and call("GET", f"/raw/{G['gross.json']}?as=html")[0] == 404 and call("GET", f"/assets/bdt-gross/files/{G['gross.json']}")[0] == 404)
+c, b, h = call("GET", f"/raw/{G['riesig.json']}")
+ok("über der Grenze: 413 mit Grund, keine raw_url, Laden geht", c == 413 and "20 MB" in str(b) and h["Access-Control-Allow-Origin"] == "*"
+   and "raw_url" not in gs["riesig.json"] and call("HEAD", f"/d/{G['riesig.json']}")[0] == 200, (c, str(b)[:200]))
+ok("GET /me nennt die Grenze", call("GET", "/api/v1/me", BDT)[1]["limits"]["raw_mb"] == 20)
 ok("Zeichenwerkzeug wird ausgeliefert, sonst nichts daneben", call("GET", "/static/md/mermaid.min.js")[0] == 200
    and call("GET", "/static/md/../../app.py")[0] == 404)
 ok("eigene Endungen des Betreibers gelten", formats.extensions("pdf, .YAML") == {"pdf", "yaml"} and "yaml" in formats.extensions(""))

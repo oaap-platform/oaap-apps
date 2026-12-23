@@ -86,6 +86,7 @@ folgt dem Feed (siehe `apps/package-catalog/README.md`).
 |---|---|---|
 | `MARKET_NAME` | leer | Name im Kopf und im Feed; leer = „Marktplatz“ (englische Seiten: „Marketplace“) |
 | `MARKET_MAX_FILE_MB` | `256` | größte Datei |
+| `MARKET_MAX_RAW_MB` | `20` | größte Textdatei, die `/raw/` an andere Web-Apps liefert (1 bis 32); darüber `413` |
 | `MARKET_CHANNELS` | `stable,beta` | Kanäle |
 | `MARKET_TYPES` | `oaap-app,oaap-profile,file` | eingeschaltete Typen |
 | `MARKET_FILE_EXTENSIONS` | siehe Manifest | Endungen für `file` |

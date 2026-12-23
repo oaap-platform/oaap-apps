@@ -2,7 +2,7 @@
  "openapi": "3.1.0",
  "info": {
   "title": "Marktplatz, Lese-API",
-  "version": "0.7.1",
+  "version": "0.7.2",
   "description": "Einträge und Assets lesen und durchsuchen, ohne Anmeldung. Zeigt nur Veröffentlichtes. Aus dem Browser jeder Webseite nutzbar (CORS)."
  },
  "servers": [
@@ -292,11 +292,11 @@
      },
      "raw_url": {
       "type": "string",
-      "description": "Nur bei Textformaten bis 2 MB: der Inhalt als text/plain, aus jeder Webseite lesbar"
+      "description": "Nur bei Textformaten bis zur Grenze des Betreibers (Vorgabe 20 MB): der Inhalt als text/plain, aus jeder Webseite lesbar. Größer: fehlt, der Abruf antwortet 413; laden über url"
      },
      "html_url": {
       "type": "string",
-      "description": "Dargestellt als HTML-Ausschnitt. <div class=\"mermaid-src\" data-src> und svg-src tragen Diagramme als Quelltext."
+      "description": "Nur bis 2 MB. Dargestellt als HTML-Ausschnitt. <div class=\"mermaid-src\" data-src> und svg-src tragen Diagramme als Quelltext."
      }
     }
    },

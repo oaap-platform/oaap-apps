@@ -3,7 +3,7 @@ oaap_manifest: "0.20"
 app:
   id: marketplace
   name: Marktplatz
-  version: 0.7.1
+  version: 0.7.2
   type: native
   class: frontend
   description: "Digitale Assets anbieten und beziehen: OAAP-Apps, Aufbau-Vorlagen und Dateien mit Kanälen (stable, beta), Sichtbarkeit und Berechtigungen. Ein Katalog mit Landschaften, Kategorien, Suche und Detailseite (Teilen mit QR-Code), Texte je Sprache. Eine Sperre prüft vor jedem Speichern auf Geheimnisse; mit Prüfung zählt ein Release erst nach der Freigabe durch eine zweite Person oder eine Prüf-KI. Einträge von Urhebern (z. B. Musterprojekte) pflegt eine KI über REST: Entwurf, Bilder, Fassungen, auf Wunsch mit Freigabe; lesen und suchen geht ohne Anmeldung. Markdown (mit Mermaid und SVG), YAML und JSON liest man auf der Seite, und jeder kann einen Fehler melden. Paketkataloge der Knoten beziehen OAAP-Apps über einen Feed."
@@ -61,6 +61,9 @@ config:
   - key: MARKET_MAX_FILE_MB
     label: "Größte Datei in MB (ein Paketkatalog nimmt höchstens 256 MB an)"
     default: "256"
+  - key: MARKET_MAX_RAW_MB
+    label: "Größte Textdatei (z. B. JSON), die andere Web-Apps abrufen dürfen, in MB (1 bis 32); die Ansicht auf der Seite endet bei 2 MB"
+    default: "20"
   - key: MARKET_CHANNELS
     label: "Kanäle, kommagetrennt (global für alle Assets, D12)"
     default: "stable,beta"

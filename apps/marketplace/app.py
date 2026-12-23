@@ -48,7 +48,7 @@ import secretguard
 import views
 import zipinfo
 
-VERSION = "0.7.1"
+VERSION = "0.7.2"
 PORT = 8000
 DATA_DIR = os.environ.get("MARKET_DATA_DIR", "/data")
 APP_NAME = "Marktplatz"          # RFC-0118 §3: derselbe Name wie im Manifest
@@ -59,6 +59,13 @@ try:
 except ValueError:
     MAX_MB = 256
 MAX_BYTES = MAX_MB * 1024 * 1024
+# D26: so große Textdateien darf eine andere Web-App abrufen (/raw/). Die Ansicht
+# auf der Seite bleibt bei formats.MAX_SHOW; mehr als MAX_TEXT kommt nie herein.
+try:
+    RAW_MB = max(1, min(formats.MAX_TEXT >> 20, int(os.environ.get("MARKET_MAX_RAW_MB") or 20)))
+except ValueError:
+    RAW_MB = 20
+RAW_BYTES = RAW_MB * 1024 * 1024
 CHANNELS = [c.strip() for c in (os.environ.get("MARKET_CHANNELS") or "stable,beta").split(",")
             if c.strip()]
 KNOWN_TYPES = {"oaap-app", "oaap-profile", "file"}
@@ -210,9 +217,9 @@ def file_entry(way, x, label):
     """Eine Datei in der Lese-API: laden, und bei Textformaten roh oder dargestellt lesen (§17)."""
     out = {"url": f"{way}/d/{x['sha256']}", "name": x["name"], "size": x["size"], "sha256": x["sha256"],
            "label": label, "format": formats.kind(x["name"]) or formats.ext(x["name"])}
-    if formats.kind(x["name"]) and x["size"] <= formats.MAX_SHOW:
+    if formats.kind(x["name"]) and x["size"] <= RAW_BYTES:
         out["raw_url"] = f"{way}/raw/{x['sha256']}"
-        if formats.kind(x["name"]) != "text":
+        if formats.kind(x["name"]) != "text" and x["size"] <= formats.MAX_SHOW:
             out["html_url"] = out["raw_url"] + "?as=html"
     return out
 
@@ -345,7 +352,7 @@ class Handler(BaseHTTPRequestHandler):
 
     def entries_api(self):
         return entries_api.Api(self, M, B, {"leak": leak, "check_file": check_file, "paging": paging,
-                                            "date": _date, "lang": DEFAULT_LANG, "max_bytes": MAX_BYTES,
+                                            "date": _date, "lang": DEFAULT_LANG, "max_bytes": MAX_BYTES, "raw_mb": RAW_MB,
                                             "extensions": EXTENSIONS})
 
     def redirect(self, where, msg):
@@ -681,20 +688,46 @@ class Handler(BaseHTTPRequestHandler):
         with B.open(sha) as f:
             return {"sha": sha, "name": name, "text": f.read().decode("utf-8-sig", "replace"), "asset": a, "size": size}
 
-    def readable(self, p, sha, aid=None):
-        """Wie text_of, aber nur, was diese Person auch laden darf."""
+    def may_read(self, p, sha, aid=None):
+        """(Asset, Dateiname), wenn diese Person die Datei laden darf, sonst (None, None)."""
         a, r = file_obtainable(p, sha) if blobs.SHA_RE.match(sha or "") else (None, None)
         if not a or (aid and all(x["asset"] != aid for x in M.releases_with_file(sha))):
-            return None
-        return self.text_of(sha, next(x["name"] for x in r["files"] if x["sha256"] == sha), a)
+            return None, None
+        return a, next(x["name"] for x in r["files"] if x["sha256"] == sha)
+
+    def readable(self, p, sha, aid=None):
+        """Wie text_of, aber nur, was diese Person auch laden darf."""
+        a, name = self.may_read(p, sha, aid)
+        return self.text_of(sha, name, a) if a else None
+
+    def send_text(self, sha, extra):
+        """Eine geprüfte Textdatei in Stücken: so belegt eine große keinen Speicher."""
+        with B.open(sha) as f:
+            size, bom = os.fstat(f.fileno()).st_size, f.read(3) == b"\xef\xbb\xbf"
+            f.seek(3 if bom else 0)
+            self.send_response(200)
+            for k, v in dict({"Content-Type": "text/plain; charset=utf-8", "Content-Length": str(size - 3 * bom),
+                              "Cache-Control": "no-store", "X-Content-Type-Options": "nosniff",
+                              "Content-Security-Policy": SANDBOX}, **extra).items():
+                self.send_header(k, v)
+            self.end_headers()
+            if self.command != "HEAD":
+                for block in iter(lambda: f.read(1 << 20), b""):
+                    self.wfile.write(block)
 
     def raw(self, p, sha, as_html):
+        cors = CORS if p["anon"] else {}
+        if not as_html:
+            a, name = self.may_read(p, sha)
+            size = B.stat(sha) if a and formats.kind(name) else None
+            if size is None:
+                return self.not_found(api=True)
+            if size > RAW_BYTES:                  # sagt nur, was die Lese-API ohnehin nennt
+                return self.json(413, {"error": f"Größer als {RAW_MB} MB; über /d/ laden.", "max_mb": RAW_MB}, cors)
+            return self.send_text(sha, cors)
         f = self.readable(p, sha)
         if not f:
             return self.not_found(api=True)
-        cors = CORS if p["anon"] else {}
-        if not as_html:
-            return self.send(200, f["text"], "text/plain; charset=utf-8", dict(cors, **{"Content-Security-Policy": SANDBOX}))
         way = self.origin() + ("" if p["anon"] else "/my") + "/img/"
         out = formats.rendered(f["name"], f["text"], views.images_of(M, f["asset"], way))
         if out is None:

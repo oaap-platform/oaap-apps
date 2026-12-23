@@ -45,7 +45,10 @@ Beschreibung liefert `GET /api/v1/openapi.json`.
 `content=entry`, `lang`, `sort`, `limit`, `offset`, `facets=1`),
 `GET /api/public/v1/assets/{id}` liest einen Eintrag, mit `html=1` auch die
 fertig dargestellte Beschreibung. Je Datei nennt die Antwort `raw_url` (Rohtext)
-und `html_url` (dargestellt). Eine frühere Fassung liest
+und `html_url` (dargestellt, nur bis 2 MB). `raw_url` ist der Weg für andere
+Web-Apps: Er geht aus jeder Webseite und endet bei der Grenze, die der Betreiber
+im Portal einstellt (`MARKET_MAX_RAW_MB`, Vorgabe 20 MB; `GET /api/v1/me` nennt sie
+als `raw_mb`). Darüber fehlt `raw_url`, und der Abruf antwortet `413`. Eine frühere Fassung liest
 `GET /api/public/v1/assets/{id}/versions/{version}`. Beschreibung:
 `GET /api/public/v1/openapi.json`. Der Weg geht auch, wenn die Seiten ohne
 Anmeldung abgeschaltet sind.

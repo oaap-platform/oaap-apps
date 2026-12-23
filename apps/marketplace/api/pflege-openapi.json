@@ -2,7 +2,7 @@
  "openapi": "3.1.0",
  "info": {
   "title": "Marktplatz, Einträge pflegen",
-  "version": "0.7.1",
+  "version": "0.7.2",
   "description": "Einträge eines Urhebers schreiben: Entwurf, Bilder, Dateien, Fassungen. Der Schlüssel gehört einem Maschinenbenutzer, den der Betreiber einem Urheber zugeordnet hat. Fremdes ist 404. Listen werden als Ganzes ersetzt, Texte je Feld."
  },
  "servers": [
