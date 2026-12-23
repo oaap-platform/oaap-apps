@@ -991,10 +991,19 @@ def views_for_person(db, groups, wildcard, why_not, see_all=False):
 
 
 def delete_server(db, actor, name):
+    """Löscht einen Server, den nichts mehr braucht. Eine Sicht oder (0.58.2, CS 1291) ein Ablagesystem,
+    auch ein abgeschaltetes, hält ihn: sonst zeigte es ins Leere, und ein späterer Server
+    gleichen Namens bekäme es ungefragt. Zuordnung und Freigaben am Zielsystem gehen mit."""
     used = [r["view"] for r in db.execute("SELECT DISTINCT view FROM items WHERE server=?", (name,))]
     if used:
         raise ValueError(f"Server „{name}“ steht noch in Sichten: {', '.join(used)}.")
+    stores = [r["name"] for r in db.execute("SELECT name FROM store_systems WHERE server=? ORDER BY name",
+                                            (name,))]
+    if stores:
+        raise ValueError(f"Über Server „{name}“ laufen noch Ablagen: {', '.join(stores)}. Erst auf der Seite "
+                         "„Ablagen“ löschen oder auf einen anderen Server umstellen.")
     db.execute("DELETE FROM system_servers WHERE server=?", (name,))   # 0.32
+    db.execute("DELETE FROM system_items WHERE server=?", (name,))
     db.execute("DELETE FROM servers WHERE name=?", (name,))
     db.execute("DELETE FROM catalog WHERE server=?", (name,))
     gone = db.execute("DELETE FROM personal_credentials WHERE server=?", (name,)).rowcount

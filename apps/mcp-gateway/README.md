@@ -1,5 +1,9 @@
 # MCP-Gateway
 
+**0.58.2:** Ein Server, über den noch eine Ablage läuft, lässt sich nicht mehr löschen; die Meldung nennt
+die Ablage (CS 1291, `test_delete_server.py`). Vorher zeigte sie danach ins Leere, und ein späterer Server
+gleichen Namens hätte sie übernommen.
+
 **0.58.1:** Wird ein Server umbenannt, ziehen auch die Ablagesysteme, das Zielsystem und dessen
 Freigaben mit (CS 1289, `test_rename.py`). Vorher zeigten sie danach ins Leere.
 

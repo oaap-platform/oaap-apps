@@ -40,3 +40,5 @@ Werkzeuge, Ressourcen und Prompts – und in welchen Sichten sie schon liegen.
 
 Alles auf der Seite des Servers. Beim Umbenennen ziehen Katalog,
 Einträge, Ablagen und Zielsystem mit; die Namen in den Sichten bleiben, Clients merken nichts.
+
+Löschen geht erst, wenn keine Sicht und keine Ablage den Server mehr nutzt; die Meldung nennt sie.
