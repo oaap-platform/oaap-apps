@@ -39,10 +39,12 @@ import entries
 import entries_api
 import formats
 import i18n
+import ideas
 import images
 import chatview
 import mcpdoor
 import multipart
+import people
 import profileinfo
 import render
 import reports
@@ -50,7 +52,7 @@ import secretguard
 import views
 import zipinfo
 
-VERSION = "0.9.1"
+VERSION = "0.10.0"
 PORT = 8000
 DATA_DIR = os.environ.get("MARKET_DATA_DIR", "/data")
 APP_NAME = "Marktplatz"          # RFC-0118 §3: derselbe Name wie im Manifest
@@ -109,7 +111,7 @@ CORS = {"Access-Control-Allow-Origin": "*"}
 # Bilder (auch SVG) und dargestellte Dateien, falls sie jemand direkt öffnet: kein Skript, nichts von außen.
 SANDBOX = "default-src 'none'; style-src 'unsafe-inline'; img-src 'self' data:; sandbox"
 STATIC = {"/static/md/view.js": "md/view.js", "/static/md/mermaid.min.js": "md/mermaid.min.js",
-          "/static/preview.js": "preview.js"}
+          "/static/preview.js": "preview.js", "/static/ideas.js": "ideas.js"}
 HERE = os.path.dirname(os.path.abspath(__file__))
 SAFE_INLINE = {"application/pdf", "image/png", "image/jpeg", "text/plain"}
 
@@ -240,6 +242,9 @@ def asset_view(p, a, ents, detail=False, lang=None, origin=""):
                       ] if any(x["obtainable"] for x in per.values()) else []
         if preview_on() and not p["anon"] and any(x["format"] == "html" for x in v["files"]):
             v["preview_url"] = f"{origin}/my/assets/{quote(a['id'])}/preview"
+        v["references"] = live.get("references", [])
+        if not p["anon"]:                      # nie in einer öffentlichen Antwort (RFC-0158 §7)
+            v["contacts"] = people.contacts_of(M, a["id"], live)
     if detail:
         v["description"] = t.get("description") or ""
         v["texts"] = a.get("texts_map") or {}
@@ -279,7 +284,9 @@ def edition_view(p, a, r, origin):
     names = {s: n for n, s in entries.image_names(M, a["id"], doc).items()}
     sizes = {x["sha256"]: x for x in r["files"]}
     free = any(access.can_obtain(p, a, ch, M.entitlements(a["id"])) for ch in r["channels"])
-    return {"id": a["id"], "version": r["version"], "date": _date(r["created_at"]), "notes_i18n": r["notes_map"],
+    named = {} if p["anon"] else {"contacts": people.contacts_of(M, a["id"], doc)}
+    return {**named, "references": doc["references"],
+            "id": a["id"], "version": r["version"], "date": _date(r["created_at"]), "notes_i18n": r["notes_map"],
             "texts": doc["texts"], "categories": doc["categories"], "landscapes": doc["landscapes"],
             "tags": doc["tags"], "links": doc["links"], "license": doc["license"],
             "icon_url": f"{way}/img/{doc['icon']}" if doc["icon"] else None,
@@ -456,6 +463,9 @@ class Handler(BaseHTTPRequestHandler):
             out[k] = v[0] if len(v) == 1 else v
         return out
 
+    def idea_limits(self):
+        return {"max_mb": MAX_MB, "types": extensions()}
+
     def box(self):
         """Die Adresse der Vorschau zu der Adresse, unter der die Seite gerade offen ist, oder ""."""
         proto, _, host = self.origin().partition("://")
@@ -543,6 +553,10 @@ class Handler(BaseHTTPRequestHandler):
                 return self.send(200, f.read(), "application/json; charset=utf-8", CORS)
         p = self.who(path)
         try:
+            if path == "/my" or path.startswith(("/my/", "/admin")):
+                people.remember(M, p)
+            if path == "/my/ideas" or path.startswith("/my/ideas/"):
+                return ideas.get(self, M, p, path, one, self.idea_limits())
             if (path == "/" or path.startswith("/assets/")) and not public_pages():
                 # Die Seiten gibt es dann nur angemeldet; Lese-API, Bilder und Dateien bleiben.
                 return self.send(303, "", extra={"Location": "/my" + path + (f"?{u.query}" if u.query else "")})
@@ -628,9 +642,10 @@ class Handler(BaseHTTPRequestHandler):
             if path == "/api/public/v1/vendors" or path.startswith("/api/public/v1/vendors/"):
                 api, key = self.entries_api(), unquote(path[len("/api/public/v1/vendors"):]).strip("/")
                 if not key:
-                    return self.json(200, {"vendors": [api.vendor_view(v, False) for v in entries.vendors(M)]})
+                    return self.json(200, {"vendors": [api.vendor_view(v, False) for v in entries.vendors(M)
+                                                       if not v["person"]]})
                 v = entries.vendor(M, key)
-                return self.json(200, api.vendor_view(v, False)) if v else self.not_found(api=True)
+                return self.json(200, api.vendor_view(v, False)) if v and not v["person"] else self.not_found(api=True)
             if path in ("/api/public/v1/taxonomy", "/api/v1/taxonomy"):
                 return self.json(200, {
                     "landscapes": [{"id": x["id"], "texts": x["texts_map"], "fixed": bool(x["fixed"])}
@@ -1013,6 +1028,8 @@ class Handler(BaseHTTPRequestHandler):
                 return self.asset_write(p, method, path[len("/api/v1/assets/"):].strip("/").split("/"))
             if path.startswith("/my/assets/") and path.endswith("/request") and method == "POST":
                 return self.request_access(p, unquote(path[len("/my/assets/"):-len("/request")]))
+            if path.startswith("/my/ideas/") and method == "POST":
+                return ideas.post(self, M, B, p, path, {"max_bytes": MAX_BYTES, "check_file": check_file}, self.idea_limits())
             if path.startswith("/my/manage/") and method == "POST":
                 return self.manage_form(p, path)
             if path.startswith("/admin/") and method == "POST":
@@ -1454,6 +1471,8 @@ class Handler(BaseHTTPRequestHandler):
                 M.set_setting("accent", form["accent"], p["user"])
             if form.get("reports_public_shown"):
                 M.set_setting("reports_public", "on" if form.get("reports_public") else "off", p["user"])
+            if form.get("people_add") in people.MODES:
+                M.set_setting("people_add", form["people_add"], p["user"])
             if form.get("html_preview_shown"):
                 M.set_setting("html_preview", "on" if form.get("html_preview") else "off", p["user"])
             rows = [r.strip() for r in form.get("rows", "").split(",") if r.strip() in views.ROWS]
@@ -1670,6 +1689,7 @@ def _short(p, a, ents, lang):
         out["url"] = f"{own_address()}{'' if p['anon'] else '/my'}/assets/{quote(v['id'])}"
         if v.get("preview_url"):
             out["try_url"] = v["preview_url"]
+    out["contacts"] = [x["name"] + (f" ({x['role']})" if x["role"] else "") for x in v.get("contacts") or []]
     return {k: x for k, x in out.items() if x not in ("", [], {})}
 
 
@@ -1786,7 +1806,7 @@ def _mcp_show(args, who):
             gone.append(aid[:80])
             continue
         x = _short(p, a, ents, lang)
-        shown.append(dict({k: x[k] for k in ("id", "title", "summary", "merkmale", "publisher", "url", "try_url") if k in x},
+        shown.append(dict({k: x[k] for k in ("id", "title", "summary", "merkmale", "publisher", "contacts", "url", "try_url") if k in x},
                           picture=bool(_picture(p, a)[0])))
     if not shown:
         raise mcpdoor.Refused("Keinen dieser Einträge gibt es für dich. Die Kennungen nennt marketplace_search.")
@@ -1830,6 +1850,8 @@ def _mcp_read(args, who):
     if not a:
         raise mcpdoor.Refused(f"Ein Asset „{aid[:80]}“ gibt es für dich nicht.")
     v = asset_view(p, a, ents, detail=True, lang=_lang(args), origin=own_address())
+    if "contacts" in v:                        # Name und Rolle; der Weg zur Person steht auf der Seite
+        v["contacts"] = [{"name": x["name"], "role": x["role"]} for x in v["contacts"]]
     v.pop("texts", None)                       # alle Sprachen: zu viel; die gewählte steht oben
     return v
 

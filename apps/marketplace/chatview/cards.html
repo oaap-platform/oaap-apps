@@ -105,6 +105,7 @@ async function show(result) {
     for (const vals of Object.values(x.merkmale || {})) for (const v of vals) chips.append(el("span", "chip", v));
     if (chips.childNodes.length) tx.append(chips);
     if (x.publisher) tx.append(el("p", "meta", "von " + x.publisher));
+    if ((x.contacts || []).length) tx.append(el("p", "meta", "Ansprechpartner: " + x.contacts.join(", ")));
     const acts = el("div", "acts");
     if (x.try_url) acts.append(open("Ausprobieren", x.try_url, true));
     if (x.url) acts.append(open("Öffnen", x.url, !x.try_url));

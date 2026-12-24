@@ -12,6 +12,7 @@ nicht, siehe `principal()`).
 import fnmatch
 import json
 import time
+from urllib.parse import unquote
 
 ADMIN_ROLES = {"admin", "server_admin"}
 ANON = {"anon": True, "user": "", "groups": frozenset(), "roles": frozenset()}
@@ -31,7 +32,9 @@ def principal(headers, public):
     # Client geschickt (gemessen 17.11.2026). Eine Gruppen-Berechtigung
     # bleibt gespeichert, trifft aber niemanden, bis es eine echte Quelle
     # gibt. Das Gateway entfernt die Kopfzeile inzwischen auch (0.1.296).
-    return {"anon": False, "user": user,
+    # Der Anzeigename kommt prozentkodiert (RFC-0040 D4) und ist frei wählbar: zum Zeigen, nie zum Entscheiden.
+    name = "".join(c for c in unquote(headers.get("X-OAAP-Display-Name") or "") if c.isprintable()).strip()[:80]
+    return {"anon": False, "user": user, "name": name,
             "groups": frozenset(),
             "roles": split(headers.get("X-OAAP-Roles"))}
 

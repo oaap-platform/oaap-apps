@@ -199,6 +199,14 @@ Sicherheitshinweise, Bewertungen, Support, kaskadierende Marketplaces (Folge-RFC
 - **`chatview.ViewDoor`** erweitert die gemeinsame Tür um Ansichten; `mcpdoor/` bleibt eine Kopie.
 - **Endungen** (`db.stem`): „Projekten“ findet Projekt; das Wort selbst steht vorn.
 
+## Seit 0.10: Ideen im Browser (RFC-0158 Stufe 3)
+
+- Schalter **Ideen von Angemeldeten** (`people_add`: `off`, `review`, `on`; Vorgabe `off`). Seiten in `ideas.py`,
+  Regeln in `people.py`.
+- Eine Person ist ein Urheber mit `vendor.person`. Kennung gewürfelt, Name wie im Portal, 200 MB, nie in der öffentlichen Liste.
+- Entwürfe bekommen `contacts` und `references`. Ansprechpartner stehen in keiner öffentlichen Antwort; der Chat bekommt Name und Rolle.
+- Eine App hat kein Personenverzeichnis: Vorgeschlagen wird, wer den Marktplatz schon geöffnet hat. Benachrichtigt wird nur in der App.
+
 ## Tests
 
 ```sh
@@ -209,6 +217,7 @@ python3 test_tools.py      # publish.py sync, review.py
 python3 test_entries.py    # 0.6: Einträge, Urheber, Lese-API, Schalter
 python3 test_quality.py    # 0.7: Freigaben, Qualitätsprüfung, Formate, Meldungen
 python3 test_chat.py       # 0.9: Werkzeuge und Karten im Chat
+python3 test_ideas.py      # 0.10: Ideen im Browser, Ansprechpartner, Verweise
 python3 test_showroom.py   # 0.8: Merkmale, Vorschau, PowerPoint, Suche
 python3 test_frame.py      # 0.4: Rahmen, Listenberichte, Objektseiten, MCP-Tür
 ```

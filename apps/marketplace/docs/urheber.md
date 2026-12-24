@@ -66,6 +66,21 @@ Sie arbeiten am selben Entwurf wie die KI. Bilder und Dateien pflegt der Urheber
 Unter **Assets** den Eintrag öffnen, Reiter **Fassungen**. Danach gilt die
 nächstältere freigegebene Fassung, sonst ist der Eintrag weg.
 
+## Ideen von Angemeldeten
+
+**Einstellungen → Ideen von Angemeldeten** erlaubt jeder angemeldeten Person,
+selbst Ideen einzustellen ([so geht es](idee-einstellen.md)): sofort sichtbar oder
+erst nach Ihrer Freigabe. Vorgabe ist *nein*.
+
+- Mit der ersten Idee entsteht ein Urheber mit dem Namen der Person. Er hat 200 MB
+  Speicher; mehr geben Sie ihm am Urheber.
+- Solche Ideen sehen nur Angemeldete, auch die öffentliche Lese-API nennt sie nicht.
+  Im Reiter **Zugang** können Sie das für eine Idee ändern.
+- Der Marktplatz merkt sich dafür Anmelde- und Anzeigenamen derer, die ihn öffnen,
+  und zeigt sie allen, die Ideen einstellen dürfen.
+- Schalten Sie es wieder ab, bleiben die Ideen stehen. Ihre Autoren können sie noch
+  zurückziehen, aber nichts Neues veröffentlichen.
+
 ## Seiten ohne Anmeldung abschalten
 
 **Einstellungen → Seiten ohne Anmeldung zeigen.** Ohne den Haken führt jede

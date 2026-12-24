@@ -18,6 +18,7 @@ import db
 import entries
 import formats
 import i18n
+import people
 import render
 import reports
 
@@ -94,7 +95,7 @@ STYLE = """<style>
   dl.facts dt{color:var(--muted)} dl.facts dd{margin:0;min-width:0}
   .objhead{display:grid;grid-template-columns:auto 1fr auto;gap:1.2rem;align-items:start}
   @media (max-width: 760px){.objhead{grid-template-columns:auto 1fr}.objhead .acts{grid-column:1 / -1}}
-  .objhead .acts{display:flex;flex-direction:column;gap:.5rem;align-items:stretch;min-width:13rem}
+  .objhead .acts .btn{text-align:center} .objhead .acts{display:flex;flex-direction:column;gap:.5rem;align-items:stretch;min-width:13rem}
   .chips{display:flex;gap:.35rem;flex-wrap:wrap;margin:.4rem 0}
   .anchors{position:sticky;top:0;z-index:2;background:var(--bg);display:flex;gap:1.4rem;padding:.6rem .2rem;
            border-bottom:1px solid var(--border);margin-bottom:1rem;overflow-x:auto}
@@ -184,6 +185,11 @@ def page(ctx, title, body):
         nav.append(f'<a href="/my{esc(ctx.path if ctx.path != "/" else "/")}">{ctx.t("sign_in")}</a>')
     else:
         nav.append(f'<a href="/my/">{ctx.t("overview")}</a>')
+        add, mine, n = people.visible(ctx.M, ctx.p)
+        if add:
+            nav.append(f'<a href="/my/ideas/new">{ctx.t("id_new")}</a>')
+        if mine:
+            nav.append(f'<a href="/my/ideas">{ctx.t("my_ideas")}{f" <span class=badge>{n}</span>" if n else ""}</a>')
         pubs = ctx.M.publishers()
         if not ctx.admin and any(access.can_manage(ctx.p, a["id"], pubs) for a in ctx.M.assets()):
             nav.append(f'<a href="/my/manage">{ctx.t("manage")}</a>')
@@ -581,6 +587,26 @@ def _linkify(text):
                   lambda m: f'<a href="{m.group(1)}" rel="noopener noreferrer" target=_blank>{m.group(1)}</a>', out)
 
 
+def people_box(ctx, a, doc):
+    """Ansprechpartner (nur Angemeldeten) und Verweise (RFC-0158 §7)."""
+    out = ""
+    for x in people.contacts_of(ctx.M, a["id"], doc) if ctx.signed else []:
+        reach = x.get("reach") or ""
+        reach = f'<a href="mailto:{esc(reach)}">{esc(reach)}</a>' if people.MAIL.match(reach) else _linkify(reach)
+        out += f'<li>{esc(x["name"])}{" – " + esc(x["role"]) if x["role"] else ""}{" · " + reach if reach else ""}</li>'
+    if out:
+        out = f'<section id=contacts class=card><h2>{ctx.t("contacts")}</h2><ul>{out}</ul></section>'
+    refs = ""
+    for x in (doc or {}).get("references") or []:
+        name = (f'<a href="{esc(x["url"], quote=True)}" rel="noopener noreferrer" target=_blank>{esc(x["name"])}</a>'
+                if x["url"] else esc(x["name"]))
+        refs += f'<li><span class=muted>{ctx.t("ref_" + x["kind"])}:</span> {name}{" – " + esc(x["note"]) if x["note"] else ""}</li>'
+    if refs:
+        out += (f'<section id=references class=card><h2>{ctx.t("references")}</h2>'
+                f'<p class="muted small">{ctx.t("refs_note")}</p><ul>{refs}</ul></section>')
+    return out
+
+
 def report_box(ctx, a):
     """Fehler melden (§17, D20)."""
     aid = quote(a["id"])
@@ -741,6 +767,9 @@ def render_detail(ctx, a, ents, msg="", ok=True):
                        f'<button>{ctx.t("req_send")}</button></form></div>')
             if not actions:
                 actions.append(f'<a class="btn big" href="#request">{ctx.t("request")}</a>')
+    me = people.own(M, p["user"]) if is_entry else None
+    if me and me["id"] == a["vendor"]:
+        actions.append(f'<a class="btn quiet" href="/my/ideas/{quote(a["id"])}">{ctx.t("id_edit")}</a>')
     actions.append(share_box(ctx, canonical, "share_hint_entry" if is_entry else "share_hint"))
     ls_map = {r["id"]: r for r in M.landscapes()}
     cat_map = {r["id"]: r for r in M.categories()}
@@ -813,6 +842,7 @@ def render_detail(ctx, a, ents, msg="", ok=True):
                  f'{f["size"] / 1024:.0f} KB{" · " + note if note else ""}</span></li>')
     if rows:
         overview += f'<section id=files class=card><h2>{ctx.t("read_files")}</h2><ul>{rows}</ul></section>'
+    overview += people_box(ctx, a, entry_doc)
     # Versionen
     hist = []
     can_mng = access.is_admin(p) or access.can_manage(p, a["id"], M.publishers())

@@ -8,7 +8,8 @@ fest (`release.doc`). Das Schaufenster liest weiter die Spalten des Assets;
 
 Regeln, die hier und nur hier gelten:
 
-- Ein Benutzer gehört zu genau einem Urheber und pflegt nur dessen Einträge.
+- Ein Benutzer gehört zu höchstens einem Urheber und pflegt nur dessen Einträge -- dazu die eigenen,
+  wenn der Betreiber Ideen von Angemeldeten annimmt (RFC-0158 §8.1, people.py).
 - Eine Kennung beginnt mit der Kennung des Urhebers (`bdt-…`).
 - Ein Entwurf ist nirgends öffentlich, auch seine Bilder nicht.
 - Ob eine Fassung sofort gilt oder auf die Freigabe des Betreibers wartet,
@@ -24,6 +25,7 @@ from urllib.parse import unquote
 import access
 import db
 import formats
+import people
 import render
 
 ENTRY_ID = re.compile(r"^[a-z0-9][a-z0-9-]{1,62}[a-z0-9]$")
@@ -33,7 +35,7 @@ MAX_IMAGES, MAX_FILES, MAX_BLOBS, MAX_TAGS, MAX_LINKS = 20, 10, 100, 20, 10
 CAPTION_MAX = 200
 MAX_CHAT_IMAGE = 700_000        # Bytes; das MCP-Gateway lässt je Antwort 1 MB durch, Base64 wächst um ein Drittel
 DOC = {"texts": {}, "landscapes": [], "categories": [], "tags": [], "links": [], "license": "",
-       "icon": "", "images": [], "files": []}
+       "icon": "", "images": [], "files": [], "contacts": [], "references": []}
 VENDOR_FIELDS = ("texts", "links", "logo")
 
 
@@ -71,12 +73,23 @@ def members(M, vid):
     return M._q("SELECT * FROM vendor_member WHERE vendor=? ORDER BY principal", (vid,))
 
 
-def vendor_of(M, p):
-    """Der Urheber, für den diese Person oder Maschine arbeitet, oder None."""
+def vendors_of(M, p):
+    """Für wen jemand pflegt: der Urheber, für den er arbeitet, und die Person selbst."""
     if p["anon"]:
-        return None
+        return []
     r = M._q("SELECT vendor FROM vendor_member WHERE principal=?", (p["user"],))
-    return vendor(M, r[0]["vendor"]) if r else None
+    me = people.own(M, p["user"])
+    return [vendor(M, x) for x in [r[0]["vendor"] for _ in r[:1]] + [me["id"] for _ in [me] if me]]
+
+
+def vendor_of(M, p):
+    """Der Urheber, für den diese Person oder Maschine arbeitet, sonst sie selbst, sonst None."""
+    return next(iter(vendors_of(M, p)), None)
+
+
+def may_publish(M, p, v):
+    """Gilt eine neue Fassung sofort? Bei Personen entscheidet der Schalter, nicht der Urheber."""
+    return access.is_admin(p) or (people.mode(M) == "on" if v and v["person"] else bool(v and v["may_publish"]))
 
 
 def add_vendor(M, vid, texts, by):
@@ -114,6 +127,8 @@ def used_bytes(M, vid):
 
 def add_member(M, vid, name, by):
     name = (name or "").strip()
+    if vendor(M, vid)["person"]:
+        raise db.Refused(409, "Das ist eine Person; ihre Ideen pflegt nur sie selbst.")
     if not name:
         raise db.Refused(400, "Bitte einen Benutzer nennen.")
     old = M._q("SELECT vendor FROM vendor_member WHERE principal=?", (name,))
@@ -146,6 +161,8 @@ def profile(v):
 def save_profile(M, vid, patch, by, direct):
     """Profil ändern. direct=False: wartet auf den Betreiber. -> True, wenn es schon gilt."""
     v = vendor(M, vid)
+    if v["person"]:
+        raise db.Refused(409, "Dieser Urheber ist eine Person. Er heißt wie ihr Anzeigename im Portal.")
     bad = [k for k in patch if k not in VENDOR_FIELDS]
     if bad:
         raise db.Refused(400, f"„{bad[0]}“ ist kein Feld des Profils (erlaubt: texts, links, logo).")
@@ -274,6 +291,10 @@ def clean_doc(M, aid, cur, patch):
             doc[k] = _refs(M, aid, k, [v], "image", 1)[0]["sha256"] if v else ""
         elif k == "links":
             doc[k] = clean_links(M, v)
+        elif k == "contacts":
+            doc[k] = people.clean_contacts(M, v)
+        elif k == "references":
+            doc[k] = people.clean_references(v)
         elif k == "license":
             if len(str(v or "")) > 120:
                 raise db.Refused(400, "license: höchstens 120 Zeichen.")
@@ -323,6 +344,10 @@ def hints(M, doc, aid=None):
         if f["id"] != db.DEFAULT_FACET and f["id"] in values.values() \
                 and not any(values.get(c) == f["id"] for c in doc["categories"]):
             out.append(f"kein Wert aus dem Merkmal „{f['id']}“")
+    if aid and doc["contacts"]:
+        gone = {u for u, s in people.answers(M, aid).items() if s == "out"}
+        out += [f"„{people.names(M).get(x['user'], x['user'])}“ hat sich als Ansprechpartner ausgetragen und erscheint nicht"
+                for x in doc["contacts"] if x.get("user") in gone]
     langs = sorted(doc["texts"])
     for lang in langs:
         for k in ("title", "summary", "description"):
@@ -384,6 +409,8 @@ def problems(M, aid, doc, need_image=False):
 
 def problems_of(M, a, doc):
     v = vendor(M, a["vendor"])
+    if v and v["person"]:           # ein Mensch gibt Titel, Satz und Datei; mehr verlangt niemand (RFC-0158 §8.1)
+        return []
     return problems(M, a["id"], full(doc), bool(v and v["need_image"]))
 
 
@@ -399,12 +426,12 @@ def entry(M, aid):
 def may_edit(M, p, a):
     if access.is_admin(p):
         return True
-    v = vendor_of(M, p)
-    return bool(v) and bool(a.get("vendor")) and a["vendor"] == v["id"]
+    return bool(a.get("vendor")) and a["vendor"] in {v["id"] for v in vendors_of(M, p)}
 
 
 def create(M, aid, vid, patch, by):
-    if not vendor(M, vid):
+    v = vendor(M, vid)
+    if not v:
         raise db.Refused(400, f"Den Urheber „{vid}“ gibt es nicht.")
     if not ENTRY_ID.match(aid or "") or not aid.startswith(vid + "-"):
         raise db.Refused(400, f"id: Kleinbuchstaben, Ziffern, Bindestriche, höchstens 64 Zeichen, "
@@ -415,7 +442,7 @@ def create(M, aid, vid, patch, by):
         doc = clean_doc(M, aid, {}, patch)
         M._x([("INSERT INTO asset(id, type, visibility, free_channels, created_at, created_by, vendor, "
                "draft, draft_rev, draft_at, draft_by) VALUES (?,'entry',?,?,?,?,?,'{}',0,0,'')",
-               (aid, json.dumps({"mode": "anyone", "principals": []}), json.dumps(M.channels[:1]),
+               (aid, json.dumps({"mode": "signed-in" if v["person"] else "anyone", "principals": []}), json.dumps(M.channels[:1]),
                 time.time(), by, vid))])
         M.event("entry", aid, principal=by, detail=vid)
         _store_draft(M, aid, doc, by)

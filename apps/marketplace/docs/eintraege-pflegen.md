@@ -55,6 +55,18 @@ Abteilung, Reifegrad, Ideentyp) und ihre Werte. Ein Eintrag trägt die Kennungen
 seiner Werte in `categories`. Bei `multi: false` ist nur ein Wert erlaubt. Merkmale
 legt der Betreiber an; Werte auch ein Urheber mit dem Recht dazu.
 
+## Ansprechpartner und Verweise
+
+- `contacts`: Wer den Marktplatz schon angemeldet geöffnet hat, steht mit `user`
+  (Anmeldename) und `role` darin und kann sich selbst austragen. Das gibt es nur,
+  wenn der Betreiber Ideen von Angemeldeten annimmt. Alle anderen brauchen `name`,
+  `reach` (Mail, Telefon) und `agreed: true`, also das Einverständnis der Person.
+  Bitte nie erfinden oder ohne Auftrag eintragen.
+- `references`: `kind` (`partner`, `product`, `customer`, `other`), `name`, dazu
+  freiwillig `url` und `note`.
+
+Ansprechpartner sehen nur Angemeldete; Verweise stehen auch in der Lese-API.
+
 ## Lesen ohne Anmeldung
 
 `GET /api/public/v1/assets` sucht und blättert (`q`, `vendor`, `cat`, `tag`,

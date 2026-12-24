@@ -2,7 +2,7 @@
  "openapi": "3.1.0",
  "info": {
   "title": "Marktplatz, Einträge pflegen",
-  "version": "0.9.1",
+  "version": "0.10.0",
   "description": "Einträge eines Urhebers schreiben: Entwurf, Bilder, Dateien, Fassungen. Der Schlüssel gehört einem Maschinenbenutzer, den der Betreiber einem Urheber zugeordnet hat. Fremdes ist 404. Listen werden als Ganzes ersetzt, Texte je Feld."
  },
  "servers": [
@@ -166,6 +166,22 @@
          }
         }
        ]
+      }
+     },
+     "contacts": {
+      "type": "array",
+      "maxItems": 10,
+      "description": "Ansprechpartner. Eine Person des Mandanten, die den Marktplatz schon angemeldet geöffnet hat: user. Jede andere: name, reach und agreed=true (sie ist einverstanden). Öffentliche Antworten nennen sie nie.",
+      "items": {
+       "$ref": "#/components/schemas/Contact"
+      }
+     },
+     "references": {
+      "type": "array",
+      "maxItems": 10,
+      "description": "Worum es geht: Partner, Produkte, Kunden. Ein Verweis behauptet keine Vereinbarung.",
+      "items": {
+       "$ref": "#/components/schemas/Reference"
       }
      }
     }
@@ -354,6 +370,10 @@
      },
      "used_mb": {
       "type": "number"
+     },
+     "person": {
+      "type": "boolean",
+      "description": "Der Urheber ist eine Person, die im Browser einstellt"
      }
     }
    },
@@ -421,6 +441,62 @@
       "additionalProperties": {
        "$ref": "#/components/schemas/Text"
       }
+     }
+    }
+   },
+   "Reference": {
+    "type": "object",
+    "required": [
+     "name"
+    ],
+    "properties": {
+     "kind": {
+      "type": "string",
+      "enum": [
+       "partner",
+       "product",
+       "customer",
+       "other"
+      ]
+     },
+     "name": {
+      "type": "string",
+      "maxLength": 120
+     },
+     "url": {
+      "type": "string",
+      "maxLength": 500,
+      "description": "http oder https"
+     },
+     "note": {
+      "type": "string",
+      "maxLength": 300
+     }
+    }
+   },
+   "Contact": {
+    "type": "object",
+    "properties": {
+     "user": {
+      "type": "string",
+      "description": "Anmeldename"
+     },
+     "name": {
+      "type": "string",
+      "maxLength": 120
+     },
+     "reach": {
+      "type": "string",
+      "maxLength": 200,
+      "description": "Mail, Telefon oder Adresse"
+     },
+     "role": {
+      "type": "string",
+      "maxLength": 60,
+      "description": "z. B. Fachlich"
+     },
+     "agreed": {
+      "type": "boolean"
      }
     }
    }

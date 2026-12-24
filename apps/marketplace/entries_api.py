@@ -10,6 +10,7 @@ import entries as en
 import formats
 import images
 import multipart
+import people
 import reports
 import secretguard
 
@@ -100,7 +101,7 @@ class Api:
         out = {"id": v["id"], "texts": v["texts_map"], "links": v["links_list"],
                "logo_url": f"{o}/logo/{v['logo']}" if v.get("logo") else None}
         if own:
-            out.update(may_publish=bool(v["may_publish"]), may_categorize=bool(v["may_categorize"]),
+            out.update(person=bool(v["person"]), may_publish=en.may_publish(self.M, access.ANON, v), may_categorize=bool(v["may_categorize"]),
                        need_image=bool(v["need_image"]), quota_mb=v["quota_mb"],
                        used_mb=round(en.used_bytes(self.M, v["id"]) / 1048576, 1),
                        pending=v["pending_map"] or None)
@@ -168,17 +169,18 @@ class Api:
                        "image_types": ["jpeg", "png", "svg", "webp"]}})
 
     def vendors(self, p, method, rest):
-        M, admin, mine = self.M, access.is_admin(p), en.vendor_of(self.M, p)
+        M, admin, mine = self.M, access.is_admin(p), {v["id"] for v in en.vendors_of(self.M, p)}
         if not rest and method == "GET":
             return self.h.json(200, {"vendors": [
-                self.vendor_view(v, admin or bool(mine and mine["id"] == v["id"])) for v in en.vendors(M)]})
+                self.vendor_view(v, admin or v["id"] in mine) for v in en.vendors(M)
+                if admin or v["id"] in mine or not v["person"]]})
         v = en.vendor(M, rest[0]) if rest else None
-        own = bool(v) and (admin or bool(mine and mine["id"] == v["id"]))
-        if v and len(rest) == 1 and method == "GET":
+        own = bool(v) and (admin or v["id"] in mine)
+        if v and len(rest) == 1 and method == "GET" and (own or not v["person"]):
             return self.h.json(200, self.vendor_view(v, own))
         if not own:
             return self.missing()
-        direct = admin or bool(v["may_publish"])
+        direct = en.may_publish(M, p, v)
         if len(rest) == 1 and method == "PUT":
             doc = self.body()
             if "logo" in doc and doc["logo"]:
@@ -232,8 +234,9 @@ class Api:
                 doc = self.body()
                 aid = str(doc.pop("id", "") or "").strip()
                 vid = str(doc.pop("vendor", "") or (mine or {}).get("id") or "")
-                if not admin and vid != mine["id"]:
+                if not admin and vid not in {v["id"] for v in en.vendors_of(M, p)}:
                     raise db.Refused(403, f"Sie pflegen nur „{mine['id']}“.")
+                people.check_open(M, p, en.vendor(M, vid))
                 return self.h.json(201, self.entry_view(en.create(M, aid, vid, doc, p["user"])))
             return self.missing()
         a = en.entry(M, rest[0])
@@ -270,7 +273,8 @@ class Api:
         if tail == ["publish"] and method == "POST":
             doc = self.body()
             v = en.vendor(M, a["vendor"])
-            direct = admin or bool(v and v["may_publish"])
+            people.check_open(M, p, v)
+            direct = en.may_publish(M, p, v)
             rel, new = en.publish(M, aid, doc.get("version"), doc.get("notes"), user, direct, gate=not admin)
             out = self.entry_view(en.entry(M, aid))
             waits = (rel.get("review") or "approved") == "pending"
@@ -344,7 +348,7 @@ class Api:
 
     def reports(self, p, method, rest):
         """Der Urheber sieht die Meldungen zu seinen Einträgen, der Betreiber alle."""
-        M, admin, mine = self.M, access.is_admin(p), en.vendor_of(self.M, p)
+        M, admin, mine = self.M, access.is_admin(p), en.vendor_of(self.M, p)      # wer beides ist: die des Urhebers
         if not (admin or mine):
             return self.missing()
         vid = None if admin else mine["id"]

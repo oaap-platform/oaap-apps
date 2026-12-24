@@ -111,6 +111,12 @@ SCHEMA_6 = [                                      # RFC-0158 §6: Merkmale; §5:
     "ALTER TABLE entry_blob ADD COLUMN info TEXT DEFAULT ''",
     "DROP TABLE IF EXISTS asset_fts",             # neue Spalte; gefüllt wird der Index bei jedem Start
 ]
+SCHEMA_7 = [                                      # RFC-0158 §8.1: Personen stellen ein, Ansprechpartner
+    "ALTER TABLE vendor ADD COLUMN person TEXT DEFAULT ''",
+    "CREATE TABLE person(principal TEXT PRIMARY KEY, name TEXT, seen REAL)",
+    """CREATE TABLE contact_answer(asset TEXT, principal TEXT, state TEXT, at REAL,
+         PRIMARY KEY(asset, principal))""",
+]
 DEFAULT_FACET = "category"                        # die Kategorien, wie es sie vor den Merkmalen gab
 # Vorschlag für einen Showroom (RFC-0158 §6, D5): Kennung, mehrere Werte?, Titel, Werte.
 SHOWROOM_FACETS = [
@@ -212,6 +218,10 @@ class Market:
                 con.execute("INSERT INTO facet(id, sort, texts, fixed) VALUES (?,50,?,1)", (DEFAULT_FACET, json.dumps(
                     {"en": {"title": "Category"}, "de": {"title": "Kategorie"}})))
                 con.execute("PRAGMA user_version=6")
+            if con.execute("PRAGMA user_version").fetchone()[0] < 7:
+                for stmt in SCHEMA_7:
+                    con.execute(stmt)
+                con.execute("PRAGMA user_version=7")
             try:
                 con.execute(FTS)
             except sqlite3.OperationalError as e:
@@ -334,12 +344,14 @@ class Market:
                    self._all_text(a, "description"), self._words_of(a), self._file_words(a)))])
 
     def _words_of(self, a):
-        """Schlagworte, Werte der Merkmale (jede Sprache) und Urheber -- für die Suche."""
+        """Schlagworte, Werte der Merkmale (jede Sprache), Urheber und Verweise -- für die Suche."""
         a = self._decode(dict(a))
         ids = set(a["categories_list"])
         titles = [str(t.get("title") or "") for c in (self.categories() if ids else []) if c["id"] in ids
                   for t in c["texts_map"].values()]
-        return " ".join(a["tags_list"] + titles + [self._vendor_words(a.get("vendor"))])
+        r = self._q("SELECT doc FROM release WHERE asset=? AND version=?", (a["id"], a["live"])) if a.get("live") else []
+        refs = [x["name"] for x in (_loads(r[0]["doc"], {}).get("references") or [] if r else [])]
+        return " ".join(a["tags_list"] + titles + refs + [self._vendor_words(a.get("vendor"))])
 
     def _file_words(self, a):
         """Der Text der Folien (RFC-0158 §5) -- nur, wenn jeder, der den Eintrag sieht, die Datei auch

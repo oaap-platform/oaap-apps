@@ -2,7 +2,7 @@
  "openapi": "3.1.0",
  "info": {
   "title": "Marktplatz, Lese-API",
-  "version": "0.9.1",
+  "version": "0.10.0",
   "description": "Einträge und Assets lesen und durchsuchen, ohne Anmeldung. Zeigt nur Veröffentlichtes. Aus dem Browser jeder Webseite nutzbar (CORS)."
  },
  "servers": [
@@ -180,6 +180,14 @@
        "items": {
         "type": "string"
        }
+      }
+     },
+     "references": {
+      "type": "array",
+      "maxItems": 10,
+      "description": "Worum es geht: Partner, Produkte, Kunden. Ein Verweis behauptet keine Vereinbarung.",
+      "items": {
+       "$ref": "#/components/schemas/Reference"
       }
      }
     }
@@ -359,6 +367,14 @@
       "items": {
        "type": "string"
       }
+     },
+     "references": {
+      "type": "array",
+      "maxItems": 10,
+      "description": "Worum es geht: Partner, Produkte, Kunden. Ein Verweis behauptet keine Vereinbarung.",
+      "items": {
+       "$ref": "#/components/schemas/Reference"
+      }
      }
     }
    },
@@ -379,6 +395,36 @@
       "additionalProperties": {
        "$ref": "#/components/schemas/Text"
       }
+     }
+    }
+   },
+   "Reference": {
+    "type": "object",
+    "required": [
+     "name"
+    ],
+    "properties": {
+     "kind": {
+      "type": "string",
+      "enum": [
+       "partner",
+       "product",
+       "customer",
+       "other"
+      ]
+     },
+     "name": {
+      "type": "string",
+      "maxLength": 120
+     },
+     "url": {
+      "type": "string",
+      "maxLength": 500,
+      "description": "http oder https"
+     },
+     "note": {
+      "type": "string",
+      "maxLength": 300
      }
     }
    }

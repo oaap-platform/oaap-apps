@@ -48,7 +48,7 @@ m = db.Market(mig)
 ok("Stand 0.5 kommt mit: Asset, Release, Herausgeber", m.current("alt", "stable")["version"] == "1.0.0"
    and m.asset("alt")["vendor"] == "" and m.asset("alt")["publisher"] == "Frei")
 db.Market(mig)
-ok("zweiter Start ändert nichts", m._q("PRAGMA user_version")[0]["user_version"] == 6)
+ok("zweiter Start ändert nichts", m._q("PRAGMA user_version")[0]["user_version"] == 7)
 
 # ---------------------------------------------------------------- Server -----
 DATA = tempfile.mkdtemp(prefix="market-ent-")

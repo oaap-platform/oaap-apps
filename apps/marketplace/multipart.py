@@ -87,12 +87,14 @@ def _headers(raw):
     return name, filename
 
 
-def parse(stream, content_type, content_length, limit, tmpdir=None):
+def parse(stream, content_type, content_length, limit, tmpdir=None, repeat=False):
     """Lies ein `multipart/form-data`-Formular.
 
     Rückgabe: `(fields, files)` — `fields` bildet Feldname auf Text ab,
     `files` Feldname auf `{"filename", "path", "bytes"}`. Die temporären
     Dateien gehören danach dem Aufrufer; er muss sie löschen.
+    repeat: Ein Feld darf mehrfach kommen (mehrere Dateien, Haken); dann ist jeder
+    Wert von `fields` und `files` eine Liste.
     """
     if content_length is None or content_length <= 0:
         raise MultipartError("Der Upload kam ohne Inhalt an.")
@@ -172,16 +174,17 @@ def parse(stream, content_type, content_length, limit, tmpdir=None):
                     out.close()
 
             if filename is not None:
-                files[name] = {"filename": os.path.basename(filename),
-                               "path": path, "bytes": written}
+                got = {"filename": os.path.basename(filename), "path": path, "bytes": written}
+                if repeat:
+                    files.setdefault(name, []).append(got)
+                else:
+                    files[name] = got
+            elif repeat:
+                fields.setdefault(name, []).append(collected.decode("utf-8", "replace"))
             else:
                 fields[name] = collected.decode("utf-8", "replace")
     except Exception:
-        for f in files.values():
-            try:
-                os.remove(f["path"])
-            except OSError:
-                pass
+        cleanup(files)
         body.drain()
         raise
     body.drain()
@@ -190,7 +193,7 @@ def parse(stream, content_type, content_length, limit, tmpdir=None):
 
 def cleanup(files):
     """Temporäre Dateien wegräumen — in jedem Ausgang eines Handlers."""
-    for f in (files or {}).values():
+    for f in [x for v in (files or {}).values() for x in (v if isinstance(v, list) else [v])]:
         try:
             os.remove(f["path"])
         except (OSError, TypeError, KeyError):
