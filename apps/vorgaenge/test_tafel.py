@@ -320,12 +320,12 @@ S2 = store.Store(old)
 n0 = S2.create(kind="internal", title="alt", body="", reporter="u", reporter_name="U", attested={})["number"]
 S2.db.close()
 db = sqlite3.connect(old)
-for t in ("board_card_new", "board_card_set", "board_card_off", "board_set"):
+for t in ("board_card_new", "board_card_set", "board_card_off", "board_card_moved", "board_set"):
     db.execute(f"DROP TRIGGER {t}")
 db.execute("DROP INDEX cases_board")
-for col in ("board", "phase", "phase_since", "round", "unit", "priority", "category", "due", "asset"):
+for col in ("board", "phase", "phase_since", "round", "unit", "priority", "category", "due", "asset", "public_text", "screened"):
     db.execute(f"ALTER TABLE cases DROP COLUMN {col}")
-db.executescript("DROP TABLE boards; DROP TABLE board_log;")
+db.executescript("DROP TABLE boards; DROP TABLE board_log; DROP TABLE boards_gone;")
 db.commit()
 db.close()
 S3 = store.Store(old)

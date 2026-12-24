@@ -43,6 +43,7 @@ Ein Vorgang hat eigene Reiter: **Überblick**, **Verlauf**, **Intern** (nur Bear
 - [Schritte von Spezialisten freigeben](freigeben.md)
 - [Bereiche einrichten](bereiche-einrichten.md)
 - [Tafeln](tafeln.md)
+- [Bildschirm in der Halle](bildschirm.md)
 - [Prozesse](prozesse.md)
 - [An einen Partner übergeben](partner.md)
 - [Häufige Fragen](faq.md)

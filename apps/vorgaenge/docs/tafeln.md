@@ -8,9 +8,9 @@ geöffnet haben, sofort, ohne neu zu laden. Jede Karte ist ein ganz normaler Vor
 
 1. Reiter **Tafeln**, dann die Tafel anklicken. Der Reiter erscheint, wenn es eine Tafel gibt,
    deren Bereich Sie lesen dürfen.
-2. Unter **Ansicht** zwischen **Spalten** und **Vier Felder** wählen. Das gilt nur für Sie in
+2. Unter **Ansicht** zwischen **Spalten**, **Vier Felder** und **Halle** (große Schrift, blättert von selbst) wählen. Das gilt nur für Sie in
    diesem Browser.
-3. **Vollbild** ist für den großen Bildschirm gedacht.
+3. **Vollbild** ist für den großen Bildschirm gedacht. Ohne Anmeldung geht es mit einem [Bildschirm in der Halle](bildschirm.md).
 
 Neben dem Titel steht, ob die Tafel aktuell ist:
 
@@ -33,7 +33,7 @@ nicht sehen. Eine Tafel gibt niemandem ein Leserecht dazu.
 - **Fertig:** in *Act* auf die Karte klicken, **✓ Fertig**. Der Vorgang wird geschlossen; die Karte
   bleibt 14 Tage sichtbar.
 - **Ablehnen:** nur bei Vorschlägen und nur mit Begründung.
-- **Ändern:** Kategorie, Priorität, Termin, Maschine / Objekt, Verantwortliche und Wiedervorlage in
+- **Ändern:** Titel, Kategorie, Priorität, Termin, Maschine / Objekt, Verantwortliche und Wiedervorlage in
   den Details der Karte.
 - **Von der Tafel nehmen:** Der Vorgang bleibt, nur die Karte verschwindet.
 

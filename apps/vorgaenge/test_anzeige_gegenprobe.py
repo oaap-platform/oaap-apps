@@ -1,0 +1,63 @@
+"""Gegenproben zu test_anzeige.py (RFC-0159 §14.8): Ohne die Regel muss der Test fallen.
+
+    python3 apps/vorgaenge/test_anzeige_gegenprobe.py
+
+Jede Probe nimmt in einer Kopie der App genau eine Regel heraus.
+"""
+import os
+import shutil
+import subprocess
+import sys
+import tempfile
+from concurrent.futures import ThreadPoolExecutor
+
+HERE = os.path.dirname(os.path.abspath(__file__))
+PROBEN = [
+    ("Sperre bei GET", "app.py", "        if self.is_display():\n            # RFC", "        if False:\n            # RFC"),
+    ("Sperre bei POST", "app.py", "        if self.is_display():\n            return self.display_post", "        if False:\n            return self.display_post"),
+    ("Kopfzeile nur von der Plattform", "anzeige.py", 'return "x-oaap-terminal" in', 'return True or "x-oaap-terminal" in'),
+    ("Schalter je Tafel", "anzeige.py", 'b if b and b["settings"]["display"]["on"] else None', "b"),
+    ("feste Feldliste", "anzeige.py", '"fertig": c["status"] in ENDED}', '"fertig": c["status"] in ENDED, "body": c["body"]}'),
+    ("Kennung statt Nummer", "anzeige.py", 'hashlib.sha256(("anzeige:" + c["id"]).encode()).hexdigest()[:16]', 'c["number"]'),
+    ("Name nur wenn erlaubt", "anzeige.py", 'if b["settings"]["display"]["names"] and shows("responsible")', 'if shows("responsible")'),
+    ("ausgeblendete Felder", "anzeige.py", 'return f[k] != "hidden"', "return True"),
+    ("nur Gesichtetes", "anzeige.py", 'cards(b["id"]) if c["screened"] and c["status"] != "rejected"]\n        names', 'cards(b["id"]) if c["status"] != "rejected"]\n        names'),
+    ("Vorschau gibt kein Leserecht", "anzeige.py", "[c for c in rows if who is None or R.can_see(who, c)]", "rows"),
+    ("Herkunft eines Vorschlags", "anzeige.py", "if not self.same_origin():", "if False:"),
+    ("Strom ohne Nummern", "tafel_web.py", "if kurz and (nrs or nrs is None):", "if False:"),
+    ("Zugewiesene sichten nicht", "tafel_web.py", 'seen=f.get("from"),\n                        screened=who.may("triage", c["queue"]))', 'seen=f.get("from"), screened=True)'),
+    ("Kommentierende sichten nicht", "tafel_web.py", 'screened=who.may("triage", b["queue"]))', "screened=True)"),
+    ("Freigabe gilt für den gelesenen Titel", "tafel_web.py", 'if f.get("title", "") != c["title"] or', "if"),
+    ("anderer Bereich nimmt die Sichtung", "tafel.py", "UPDATE cases SET screened='' WHERE id=NEW.id;", "SELECT 1;"),
+    ("Grenze je Bildschirm und Stunde", "tafel.py", "if hour >= SUG_HOUR or n >= SUG_OPEN:", "if n >= SUG_OPEN:"),
+    ("Grenze je Tafel", "tafel.py", "if hour >= SUG_HOUR or n >= SUG_OPEN:", "if hour >= SUG_HOUR:"),
+    ("Grenze auch gleichzeitig", "tafel.py", "        with self.sug_lock:\n", "        import time as t\n        if True:\n"),
+    ("Kennung kommt nicht wieder", "tafel.py", "INSERT OR IGNORE INTO boards_gone (id) VALUES (?)", "DELETE FROM boards_gone WHERE id=?"),
+]
+
+
+def probe(p):
+    name, datei, alt, neu = p
+    ziel = os.path.join(tempfile.mkdtemp(prefix="gegenprobe-"), "app")
+    shutil.copytree(HERE, ziel, ignore=shutil.ignore_patterns("__pycache__"))
+    weg = os.path.join(ziel, datei)
+    with open(weg, encoding="utf-8") as fh:
+        s = fh.read()
+    if s.count(alt) != 1:
+        return name, None, f"Stelle {s.count(alt)}-mal gefunden"
+    with open(weg, "w", encoding="utf-8") as fh:
+        fh.write(s.replace(alt, neu))
+    r = subprocess.run([sys.executable, os.path.join(ziel, "test_anzeige.py")], capture_output=True, text=True,
+                       encoding="utf-8", errors="replace", timeout=300, env=dict(os.environ, PYTHONIOENCODING="utf-8"))
+    shutil.rmtree(os.path.dirname(ziel), ignore_errors=True)
+    rot = [z[6:] for z in r.stdout.splitlines() if z.startswith("FAIL")]
+    return name, bool(rot), "; ".join(rot[:2]) or (r.stderr.strip().splitlines() or ["alles grün"])[-1]
+
+
+with ThreadPoolExecutor(10) as ex:
+    erg = list(ex.map(probe, PROBEN))
+for name, fiel, text in erg:
+    print(f"{'PASS' if fiel else 'FAIL'}  ohne „{name}“ fällt der Test: {text[:150]}")
+fehler = sum(not f for _, f, _ in erg)
+print("\nALLES GRÜN" if not fehler else f"\n{fehler} FEHLER")
+sys.exit(1 if fehler else 0)

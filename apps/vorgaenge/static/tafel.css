@@ -26,7 +26,7 @@
 
 .oaap-app button.t-karte.t-karte{display:block;width:100%;text-align:left;font:inherit;background:var(--oaap-color-surface);color:var(--oaap-color-text);
   border:1px solid var(--oaap-color-border);border-left:5px solid var(--k,var(--oaap-color-border));border-radius:8px;padding:.6rem .7rem;
-  box-shadow:0 1px 2px rgb(0 0 0/.08);cursor:pointer;overflow-wrap:anywhere}
+  box-shadow:0 1px 2px rgb(0 0 0/.08);cursor:pointer;overflow-wrap:anywhere;hyphens:auto}
 .oaap-app button.t-karte.t-karte:hover{border-color:var(--oaap-color-primary);border-left-color:var(--k,var(--oaap-color-primary))}
 .oaap-app button.t-karte.t-karte:focus-visible{outline:3px solid var(--oaap-color-primary);outline-offset:1px}
 .oaap-app button.t-karte.t-karte[draggable=true]{cursor:grab}
@@ -74,3 +74,19 @@
 .t-dialog h2 + form{border:0;margin:0;padding:0}
 .t-dialog h2:not(:first-child){margin-top:1.2rem;border-top:1px solid var(--oaap-color-border);padding-top:.9rem}
 .t-dialog .t-knoepfe .oaap-btn{min-height:44px;display:inline-flex;align-items:center;box-sizing:border-box}
+
+/* Halle (§14.6): große Schrift, feste Höhe, jede Spalte blättert. Höhe und Blatt setzt karte.js. */
+.t-karte[hidden]{display:none!important}
+.t-spalte h2 .t-seite{margin-left:auto;margin-right:.7em;font-size:.8em}
+.t-raster.hall{grid-template-columns:repeat(5,minmax(0,1fr));align-items:stretch;font-size:clamp(1rem,1.15vw,2.6rem)}
+.t-raster.hall.compact{font-size:clamp(.85rem,.9vw,2rem)} .t-raster.hall.large{font-size:clamp(1.1rem,1.45vw,3.2rem)}
+.t-raster.hall .t-spalte{display:flex;flex-direction:column;min-height:0;overflow:hidden}
+.t-raster.hall .t-spalte h2{font-size:1.2em}
+.t-raster.hall .t-karten{flex:1;min-height:0;overflow:hidden;gap:.6em}
+.oaap-app .t-raster.hall button.t-karte.t-karte{font-size:1em;padding:.6em .8em;flex-shrink:0;border-left-width:.45em}
+.t-raster.hall .t-karte b{font-size:1.2em;display:-webkit-box;-webkit-line-clamp:4;-webkit-box-orient:vertical;overflow:hidden}
+.t-raster.hall .t-oben,.t-raster.hall .t-unten{font-size:.85em}
+@media (min-width:900px) and (orientation:portrait){.t-raster.hall{grid-template-columns:repeat(2,minmax(0,1fr));grid-auto-rows:minmax(0,1fr)}
+  .t-raster.hall .t-spalte[data-phase=suggestion]{grid-column:1/-1} .t-raster.hall{font-size:clamp(1rem,2vw,2.6rem)}}
+@media (max-width:899px){.t-raster.hall{grid-template-columns:minmax(0,1fr)}}
+.t-titelliste{margin:0;padding-left:1.1rem;font-size:.92rem;overflow-wrap:anywhere}

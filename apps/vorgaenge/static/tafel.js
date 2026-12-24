@@ -2,56 +2,7 @@
 "use strict";
 (() => {
 const $ = i => document.getElementById(i);
-const el = (t, x, c) => { const e = document.createElement(t); if (x != null) e.textContent = x; if (c) e.className = c; return e; };
-const datum = s => s.split("-").reverse().join(".");
-const heute = (t = Date.now()) => { const d = new Date(t); return new Date(d.getFullYear(), d.getMonth(), d.getDate()).getTime(); };
-const tagISO = t => { const d = new Date(t); return [d.getFullYear(), String(d.getMonth() + 1).padStart(2, "0"), String(d.getDate()).padStart(2, "0")].join("-"); };
-const zeit = t => new Date(t).toLocaleTimeString("de-DE", {hour: "2-digit", minute: "2-digit"});
-let uhr = 0;                                  // Uhr des Servers minus eigene, Sekunden
-const jetzt = () => Date.now() + uhr * 1000;
-const tage = k => Math.max(0, Math.round((heute(jetzt()) - heute(k.seit * 1000)) / 86400000));   // Kalendertage
-
-// ---- eine Karte: für jedes Feld [Klasse, Text], leer = nichts zu zeigen
-function feld(cfg, k, f) {
-  if (f === "category") {
-    if (!k.category) return null;
-    const c = cfg.kategorien.find(x => x.name === k.category) || {color: "neutral", symbol: "●"};
-    return ["t-marke c-" + c.color, c.symbol + " " + k.category];
-  }
-  if (f === "priority") return k.priority === "high" ? ["t-marke c-err", "↑ Priorität hoch"] : k.priority === "low" ? ["", "↓ Priorität niedrig"] : null;
-  if (f === "age") {
-    if (k.seit == null || k.fertig) return null;
-    const t = tage(k), w = cfg.warn[k.phase], alt = w && t >= w;
-    return [alt ? "t-warnt" : "", (alt ? "⚠ " : "") + (t === 0 ? "seit heute hier" : t === 1 ? "1 Tag hier" : t + " Tage hier")];
-  }
-  if (f === "due") {
-    if (!k.due) return null;
-    const h = tagISO(jetzt()), alt = k.due < h && !k.fertig;
-    return [alt ? "t-warnt" : "", alt ? "⚠ überfällig seit " + datum(k.due) : k.due === h ? "heute fällig" : "bis " + datum(k.due)];
-  }
-  if (f === "resubmit") return k.resubmit ? [k.resubmit <= tagISO(jetzt()) ? "t-warnt" : "", "Wiedervorlage " + datum(k.resubmit)] : null;
-  if (f === "responsible") return k.responsible ? ["", k.responsible] : null;
-  if (f === "round") return k.round ? ["t-marke", "Runde " + k.round] : null;
-  if (f === "number") return ["", k.nr];
-  return k[f] ? ["", k[f]] : null;
-}
-const OBEN = ["category", "priority", "round"];
-function karte(cfg, k) {
-  const a = el("button", null, "t-karte" + (k.fertig ? " fertig" : ""));
-  a.type = "button"; a.dataset.nr = k.nr;
-  const kat = cfg.kategorien.find(x => x.name === k.category);
-  if (kat && cfg.felder.category === "card") a.classList.add("c-" + kat.color);
-  const oben = el("span", null, "t-oben"), unten = el("span", null, "t-unten");
-  if (k.fertig) unten.append(el("span", (k.status === "closed" ? "✓ " : "✕ ") + k.status_text));
-  else if (k.prozess) unten.append(el("span", "folgt einem Prozess"));
-  for (const f of Object.keys(cfg.namen)) {
-    if (cfg.felder[f] !== "card") continue;
-    const x = feld(cfg, k, f);
-    if (x) (OBEN.includes(f) ? oben : unten).append(el("span", x[1], x[0]));
-  }
-  a.append(oben, el("b", k.titel), unten);
-  return a;
-}
+const {el, tagISO, zeit, feld, karte} = Tafelkarte;
 
 // ---- Vorschau beim Einrichten
 const form = $("t-form");
@@ -78,43 +29,37 @@ if (form) {
 const wurzel = $("tafel");
 if (!wurzel) return;
 const cfg = JSON.parse(wurzel.dataset.cfg), basis = "/tafel/" + encodeURIComponent(cfg.id) + "/";
+const VERSION = cfg.v;                       // die Version, mit der DIESE Seite geladen wurde
 const PH = cfg.phasen, NAME = Object.fromEntries(PH), HERZ = cfg.herz * 1000, NACHFRAGE = 15000;
 const MERKER = "oaap-tafel-ansicht-" + cfg.id;
 const karten = new Map();
 let stand = "", quelle = null, zuletzt = 0, frisch = 0, warten = 0, versuch = 0, art = "–", zieht = null;
 try { const m = localStorage.getItem(MERKER); if (m && [...$("t-layout").options].some(o => o.value === m)) $("t-layout").value = m; } catch { /* ohne Speicher gilt die Vorgabe */ }
 
+const kopf = () => $("t-spalten").firstChild;
 function zeichne(neu = new Set()) {
   if (zieht) return;                          // beim Ziehen nichts unter der Hand wegnehmen
-  const fokus = document.activeElement?.dataset?.nr, raster = el("div", null, "t-raster " + $("t-layout").value + " " + cfg.design);
-  for (const [p, n] of PH) {
-    const s = el("section", null, "t-spalte"), h = el("h2", n), ks = [...karten.values()].filter(k => k.phase === p);
-    s.dataset.phase = p; s.setAttribute("aria-label", n);
-    h.append(el("span", ks.filter(k => !k.fertig).length)); s.append(h);
-    ks.sort((a, b) => a.fertig - b.fertig || (b.priority === "high") - (a.priority === "high") || (a.seit || 0) - (b.seit || 0) || (a.nr < b.nr ? -1 : 1));
-    const box = el("div", null, "t-karten");
-    for (const k of ks) {
-      const a = karte(cfg, k);
-      if (neu.has(k.nr)) a.classList.add("neu");
-      a.onclick = () => details(k.nr);
-      if (k.darf && !k.prozess) {
-        a.draggable = true;
-        a.ondragstart = e => { zieht = k; a.classList.add("zieht"); e.dataTransfer.setData("text/plain", k.nr); e.dataTransfer.effectAllowed = "move"; };
-        a.ondragend = () => { zieht = null; zeichne(); };
-      }
-      box.append(a);
-    }
-    s.append(ks.length ? box : el("p", "Keine Karten", "t-leer"));
-    const passt = () => zieht && zieht.phase !== p && p !== "suggestion";
-    s.ondragover = e => { if (passt()) { e.preventDefault(); s.classList.add("ziel"); } };
-    s.ondragleave = e => { if (!s.contains(e.relatedTarget)) s.classList.remove("ziel"); };
-    s.ondrop = e => { if (!passt()) return; e.preventDefault(); const k = zieht; zieht = null; schieben(k, p); };
-    raster.append(s);
-  }
-  const quer = $("t-spalten").firstChild?.scrollLeft || 0;
+  const fokus = document.activeElement?.dataset?.nr, ansicht = $("t-layout").value;
+  const raster = Tafelkarte.raster(cfg, ansicht, cfg.design, [...karten.values()], neu, {
+    klick: k => { Tafelkarte.ruhe(); details(k.nr); },
+    karte: (a, k) => {
+      if (!k.darf || k.prozess) return;
+      a.draggable = true;
+      a.ondragstart = e => { zieht = k; a.classList.add("zieht"); e.dataTransfer.setData("text/plain", k.nr); e.dataTransfer.effectAllowed = "move"; };
+      a.ondragend = () => { zieht = null; zeichne(); };
+    },
+    spalte: (s, p) => {
+      const passt = () => zieht && zieht.phase !== p && p !== "suggestion";
+      s.ondragover = e => { if (passt()) { e.preventDefault(); s.classList.add("ziel"); } };
+      s.ondragleave = e => { if (!s.contains(e.relatedTarget)) s.classList.remove("ziel"); };
+      s.ondrop = e => { if (!passt()) return; e.preventDefault(); const k = zieht; zieht = null; schieben(k, p); };
+    }});
+  const quer = kopf()?.scrollLeft || 0;
   $("t-spalten").replaceChildren(raster); raster.scrollLeft = quer;
+  if (ansicht === "hall") Tafelkarte.blaettern(raster);
   if (fokus) raster.querySelector(`[data-nr="${CSS.escape(fokus)}"]`)?.focus({preventScroll: true});
 }
+Tafelkarte.halle(kopf);
 
 // ---- Dialoge
 function dialog(titel) {
@@ -133,6 +78,12 @@ function eingabe(name, label, typ, wert, wahl) {
   e.value = wert || ""; w.append(l, e); return w;
 }
 function meldung(text) { const d = dialog("Nicht möglich"); d.append(el("p", text)); const z = el("div", null, "t-knoepfe"); z.append(knopf("Schließen", () => d.close(), "primary")); d.append(z); }
+// Was auf einem Bildschirm in der Halle zu lesen ist, sagt die Eingabe dazu
+const HALLE = "Steht auf dem Bildschirm in der Halle. Bitte keine Namen.";
+const hallentext = w => {
+  const e = eingabe("public_text", "Text für den Bildschirm (optional)", "textarea", w.public_text);
+  e.lastChild.maxLength = 500; e.append(el("p", HALLE, "muted")); return e;
+};
 const kartenfelder = w => [
   eingabe("category", "Kategorie", "select", w.category, [["", "–"], ...cfg.kategorien.map(c => [c.name, c.symbol + " " + c.name]),
     ...(w.category && !cfg.kategorien.some(c => c.name === w.category) ? [[w.category, w.category]] : [])]),
@@ -176,24 +127,32 @@ async function details(nr) {
   zeile("Spalte", NAME[k.phase]); zeile("Status", k.status_text);
   for (const f in cfg.namen) { const x = cfg.felder[f] !== "hidden" && feld(cfg, k, f); if (x) zeile(cfg.namen[f], x[1], x[0] === "t-warnt" ? "t-warnt" : ""); }
   d.append(dl); if (k.body) d.append(el("p", k.body, "t-text"));
+  if (k.public_text) d.append(el("p", "Auf dem Bildschirm: " + k.public_text, "t-text"));
+  if (k.ungesichtet) d.append(el("p", "Noch nicht gesichtet: Der Bildschirm zählt diese Karte nur. Mit „Auf die Tafel“, oder sobald ihr sie verschiebt, zeigt er den Titel"
+    + (k.public_text ? " und den Text für den Bildschirm" : "") + ". Namen bitte vorher herausnehmen.", "muted"));
   for (const v of k.verlauf) if (v.grund) d.append(el("p", `${v.von} → ${v.nach}, ${v.wer}: ${v.grund}`, "muted"));
   const mach = async (a, x) => { const f = await tun(a, {number: k.nr, ...x}); if (f) fehler.textContent = f; else d.close(); };
   const z = el("div", null, "t-knoepfe");
+  if (k.ungesichtet && k.ablehnen) z.append(knopf("Auf die Tafel", () => mach("freigeben", {title: k.titel, text: k.public_text}), "primary"));
   if (k.darf && !k.prozess) {
     const i = PH.findIndex(x => x[0] === k.phase);
     for (const [p, n] of PH.slice(1)) if (p !== k.phase)
-      z.append(knopf((PH.findIndex(x => x[0] === p) > i ? "→ " : "← ") + n, () => { d.close(); schieben(k, p); }, PH[i + 1]?.[0] === p ? "primary" : ""));
+      z.append(knopf((PH.findIndex(x => x[0] === p) > i ? "→ " : "← ") + n, () => { d.close(); schieben(k, p); }, PH[i + 1]?.[0] === p && !k.ungesichtet ? "primary" : ""));
     if (k.phase === "act" && k.schliessen) z.append(knopf("✓ Fertig", () => mach("fertig", {}), "primary"));
     if (k.phase === "suggestion" && k.ablehnen) z.append(knopf("Ablehnen", async () => {
-      const g = await grund("Vorschlag ablehnen", "Begründung (die vorschlagende Person sieht sie)", "Ablehnen"); if (g !== null) mach("ablehnen", {reason: g}); }));
+      const g = await grund("Vorschlag ablehnen", "Begründung (steht im Vorgang; wer ihn mit Anmeldung gemeldet hat, sieht sie)", "Ablehnen"); if (g !== null) mach("ablehnen", {reason: g}); }));
   }
   d.append(z);
   if (k.werte) {
-    const w = k.werte, f = el("form"), g = el("div", null, "t-felder"); g.append(...kartenfelder(w));
+    const w = k.werte, f = el("form"), g = el("div", null, "t-felder"), t = eingabe("title", "Titel", "text", w.title);
+    t.lastChild.required = true; t.lastChild.maxLength = 200;
+    if (cfg.bildschirm) t.append(el("p", HALLE, "muted"));
+    f.append(t); g.append(...kartenfelder(w));
     if ("responsible" in w) g.append(eingabe("responsible", "Verantwortlich", "select", w.responsible, [["", "– niemand –"], ...k.personen.map(p => [p.id, p.name])]));
     if ("resubmit" in w) g.append(eingabe("resubmit", "Wiedervorlage", "date", w.resubmit));
     const y = el("div", null, "t-knoepfe"); y.append(el("button", "Speichern"));
     if (k.ablehnen) y.append(knopf("Von der Tafel nehmen", () => mach("abnehmen", {})));
+    if (cfg.bildschirm || w.public_text) f.append(hallentext(w));
     f.append(g, y); f.onsubmit = e => { e.preventDefault(); mach("karte", Object.fromEntries(new FormData(f))); };
     d.append(el("h2", "Ändern"), f);
   }
@@ -206,12 +165,16 @@ function neueKarte() {
   t.lastChild.required = true; t.lastChild.maxLength = 200; b.lastChild.maxLength = 10000;
   g.append(eingabe("phase", "Spalte", "select", "suggestion", cfg.neu === "triage" ? PH : PH.slice(0, 1)), ...kartenfelder({}));
   const z = el("div", null, "t-knoepfe"), los = el("button", "Anlegen", "primary"); z.append(los, knopf("Abbrechen", () => d.close()));
-  f.append(t, b, g, fehler, z); d.append(f); t.lastChild.focus();
+  f.append(t);
+  if (cfg.bildschirm && cfg.neu === "triage") { t.append(el("p", HALLE, "muted")); f.append(hallentext({})); }
+  f.append(b, g, fehler, z); d.append(f); t.querySelector("input").focus();
   f.onsubmit = async e => { e.preventDefault(); los.disabled = true; const x = await tun("neu", Object.fromEntries(new FormData(f))); los.disabled = false; if (x) fehler.textContent = x; else d.close(); };
 }
 
 // ---- Echtzeit
 function lage(alt, text) { const l = $("t-lage"); l.className = alt ? "alt" : art === "strom" ? "live" : ""; if (l.textContent !== text) l.textContent = text; }
+// Die App wurde erneuert: diese Seite lädt sich neu, aber nicht unter einer offenen Eingabe
+function version(v) { if (v && v !== VERSION && !document.querySelector("dialog[open]") && !zieht) location.reload(); }
 // Ganze Tafel oder einzelne Karten. true = aktuell, "aus" = Zugang beendet
 async function laden(nrs) {
   let r, d;
@@ -221,7 +184,7 @@ async function laden(nrs) {
     if (!r.ok) return false;
     d = await r.json();
   } catch { return false; }
-  uhr = d.zeit - Date.now() / 1000;
+  version(d.v); Tafelkarte.uhr(d.zeit);
   const vorher = new Map([...karten].map(([n, k]) => [n, JSON.stringify(k)])), erst = !frisch, da = new Map(d.karten.map(k => [k.nr, k]));
   for (const n of nrs || [...karten.keys()]) if (!da.has(n)) karten.delete(n);
   for (const [n, k] of da) karten.set(n, k);
@@ -242,7 +205,7 @@ async function verbinden() {
   const q = quelle = new EventSource(basis + "strom?ab=" + encodeURIComponent(stand)); let offen = false;
   const merke = e => { zuletzt = frisch = Date.now(); if (e.lastEventId) stand = e.lastEventId; };
   q.onopen = () => { offen = true; art = "strom"; zuletzt = Date.now(); };
-  q.addEventListener("herz", merke);
+  q.addEventListener("herz", e => { merke(e); version(JSON.parse(e.data).v); });
   q.addEventListener("karten", async e => { merke(e); const x = await laden(JSON.parse(e.data).nr); if (x === "aus") beendet(); else if (!x) spaeter(1000); });
   q.addEventListener("alles", e => { merke(e); einstellungen(); spaeter(0); });
   q.addEventListener("ende", e => { merke(e); spaeter(Math.random() * 1000); });
@@ -267,6 +230,7 @@ setInterval(() => {
 document.addEventListener("visibilitychange", () => document.hidden ? trennen() : verbinden());
 setInterval(() => zeichne(), 600000);          // die Tage zählen auch ohne Änderung weiter
 $("t-layout").onchange = () => { try { localStorage.setItem(MERKER, $("t-layout").value); } catch { /* gilt dann nur jetzt */ } zeichne(); };
+document.addEventListener("fullscreenchange", () => zeichne());
 $("t-voll").onclick = () => document.fullscreenElement ? document.exitFullscreen() : wurzel.requestFullscreen?.();
 if ($("t-neu")) $("t-neu").onclick = neueKarte;
 verbinden();

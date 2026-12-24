@@ -1,0 +1,22 @@
+/* Der Bildschirm in der Halle (RFC-0159 §14.6). Er erreicht /platform/theme.css nicht; deshalb
+   stehen die Farben der Plattform hier noch einmal. Karten und Spalten: tafel.css. */
+:root{--oaap-color-bg:#f4f6fa;--oaap-color-surface:#fff;--oaap-color-text:#1f2937;--oaap-color-text-muted:#6b7280;--oaap-color-primary:#2563eb;
+  --oaap-color-primary-text:#fff;--oaap-color-accent-soft:#dbeafe;--oaap-color-border:#e5e7eb;--oaap-color-danger:#b91c1c;--oaap-color-success:#15803d;
+  --oaap-badge-ok-bg:#dcfce7;--oaap-badge-ok:#166534;--oaap-badge-warn-bg:#fef3c7;--oaap-badge-warn:#92400e;--oaap-badge-err-bg:#fee2e2;--oaap-badge-err:#991b1b;
+  --oaap-badge-info-bg:#dbeafe;--oaap-badge-info:#1e40af;--oaap-badge-test-bg:#fef3c7;--oaap-badge-test:#92400e;--oaap-badge-neutral-bg:#f3f4f6;--oaap-badge-neutral:#374151}
+@media (prefers-color-scheme:dark){:root{color-scheme:dark;--oaap-color-bg:#0f172a;--oaap-color-surface:#1e293b;--oaap-color-text:#e5e7eb;--oaap-color-text-muted:#9ca3af;
+  --oaap-color-primary:#60a5fa;--oaap-color-primary-text:#0f172a;--oaap-color-accent-soft:#1e3a8a;--oaap-color-border:#334155;--oaap-color-danger:#f87171;--oaap-color-success:#4ade80;
+  --oaap-badge-ok-bg:#14532d;--oaap-badge-ok:#bbf7d0;--oaap-badge-warn-bg:#78350f;--oaap-badge-warn:#fde68a;--oaap-badge-err-bg:#7f1d1d;--oaap-badge-err:#fecaca;
+  --oaap-badge-info-bg:#1e3a8a;--oaap-badge-info:#bfdbfe;--oaap-badge-test-bg:#78350f;--oaap-badge-test:#fde68a;--oaap-badge-neutral-bg:#334155;--oaap-badge-neutral:#e5e7eb}}
+[hidden]{display:none!important}
+body{margin:0;background:var(--oaap-color-bg);color:var(--oaap-color-text);font:15px/1.45 system-ui,-apple-system,"Segoe UI",Roboto,sans-serif}
+#anzeige{padding:1rem}
+.t-kopf h1{font-size:1.8rem;line-height:1.2} .muted{color:var(--oaap-color-text-muted)} .err{color:var(--oaap-color-danger)}
+#a-ort{font-size:1.1rem} #a-uhr{font-size:1.5rem;font-variant-numeric:tabular-nums} #a-offen{color:var(--oaap-color-text-muted)}
+#a-vorschau{margin:0;padding:.5rem 1rem;background:var(--oaap-badge-warn-bg);color:var(--oaap-badge-warn)} #a-vorschau a{color:inherit}
+.a-aus{font-size:1.4rem;color:var(--oaap-color-text-muted);text-align:center;margin-top:20vh}
+button{font:inherit;min-height:44px;padding:.4rem 1rem;border-radius:6px;border:1px solid var(--oaap-color-border);background:var(--oaap-color-surface);color:var(--oaap-color-text);cursor:pointer}
+button.primary{background:var(--oaap-color-primary);border-color:var(--oaap-color-primary);color:var(--oaap-color-primary-text);font-weight:600}
+label{display:block;margin:.8rem 0 .2rem;color:var(--oaap-color-text-muted)}
+input,textarea,select{font:inherit;width:100%;box-sizing:border-box;padding:.6rem;border-radius:6px;border:1px solid var(--oaap-color-border);background:var(--oaap-color-bg);color:inherit}
+textarea{min-height:8rem} dialog.t-dialog{font-size:1.15rem}

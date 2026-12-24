@@ -110,8 +110,8 @@ print("\n=== Paket ===")
 import yaml  # noqa: E402
 m = yaml.safe_load(open(os.path.join(HERE, "oaap-app.yaml"), encoding="utf-8"))
 pub = m["events"]["publishes"][0]
-ok("Manifest 0.21 erklaert den Typ adressiert, Schema liegt im Paket",
-   m["oaap_manifest"] == "0.21" and pub["audience"] == "addressed"
+ok("Manifest ab 0.21 erklaert den Typ adressiert, Schema liegt im Paket",
+   int(m["oaap_manifest"].split(".")[1]) >= 21 and pub["audience"] == "addressed"
    and pub["type"] == store.Store.EVENT_TYPE and os.path.isfile(os.path.join(HERE, pub["schema"])))
 sch = json.load(open(os.path.join(HERE, pub["schema"]), encoding="utf-8"))
 ok("das Schema verlangt Nummer und Ziel, sonst nichts", sch["required"] == ["case", "to"]

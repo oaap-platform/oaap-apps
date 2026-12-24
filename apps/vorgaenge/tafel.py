@@ -1,4 +1,4 @@
-"""Tafeln: eine Sicht auf Vorgänge, PDCA als erste Vorlage (RFC-0159 Stufe 1).
+"""Tafeln: eine Sicht auf Vorgänge, PDCA als erste Vorlage (RFC-0159 Stufen 1 und 2b).
 
 Regeln und Ablage; die Seiten stehen in tafel_web.py. Wer etwas DARF, prüft wie bei
 store.py der Aufrufer. Hier steht, was GEHT:
@@ -9,6 +9,8 @@ store.py der Aufrufer. Hier steht, was GEHT:
   der Datenbank, nicht die Aufrufer: Seite, Chat, MCP, Prozesse und Löschfrist können es
   damit nicht vergessen (§7.1).
 - Der Strom trägt nur Nummern (§7.2); Inhalte gibt es allein über cards() und can_see.
+- `screened` = gesichtet (§14.6): Ohne das Merkmal zählt ein Bildschirm eine Karte nur. Es fällt weg,
+  wenn der Vorgang in einen anderen Bereich geht: dort hat niemand den Titel für die Halle gelesen.
 """
 import json
 import re
@@ -21,7 +23,7 @@ import store as S
 PHASES = (("suggestion", "Vorschläge"), ("plan", "Plan"), ("do", "Do"), ("check", "Check"), ("act", "Act"))
 PHASE_LABEL = dict(PHASES)
 PRIORITIES = (("high", "hoch"), ("normal", "normal"), ("low", "niedrig"))
-LAYOUTS = (("columns", "Spalten"), ("fields", "Vier Felder"))
+LAYOUTS = (("columns", "Spalten"), ("fields", "Vier Felder"), ("hall", "Halle"))
 DESIGNS = (("compact", "kompakt"), ("standard", "normal"), ("large", "groß"))
 # §6: je Tafel auf der Karte, in den Details oder ausgeblendet
 FIELDS = (("category", "Kategorie"), ("priority", "Priorität"), ("age", "Verweildauer"), ("due", "Termin"),
@@ -39,11 +41,15 @@ CATEGORIES = [{"name": "Sicherheit", "color": "err", "symbol": "▲"}, {"name": 
 CATEGORIES_MAX = 12
 DONE_DAYS = 14                 # §4.1: so lange bleibt eine fertige Karte zu sehen
 CARDS_MAX = 500
+PUBLIC_MAX = 500               # §14.6: der Text für den Bildschirm
+SUG_TITLE, SUG_TEXT = 120, 2000            # Vorschlag ohne Namen
+SUG_HOUR, SUG_OPEN = 10, 30    # je Bildschirm und Stunde; ungesichtet je Tafel
+SUG_FULL = "Es liegen schon viele Vorschläge vor. Bitte sprich das Team an."
 LOG_KEEP = 2000                # so viele Änderungen lassen sich nachholen, davor lädt die Seite alles
 
 # Welche Spalten eines Vorgangs eine Karte verändern
 WATCHED = ("board, phase, phase_since, round, unit, priority, category, due, asset, title, status, queue, "
-           "responsible, assignee, resubmit, reporter")
+           "responsible, assignee, resubmit, reporter, public_text, screened")
 
 
 def slug(title):
@@ -63,10 +69,15 @@ def _day(v, word):
     return v
 
 
+class Full(S.Refused):
+    """Grenze der Vorschläge erreicht."""
+
+
 class Boards:
     def __init__(self, store):
         self.s = store
         self.hub = Hub(self)
+        self.sug_lock = threading.Lock()
         with store.lock, store.db:
             self._schema(store.db)
 
@@ -76,13 +87,18 @@ class Boards:
                          ("phase_since", "TEXT NOT NULL DEFAULT ''"), ("round", "INTEGER NOT NULL DEFAULT 1"),
                          ("unit", "TEXT NOT NULL DEFAULT ''"), ("priority", "TEXT NOT NULL DEFAULT 'normal'"),
                          ("category", "TEXT NOT NULL DEFAULT ''"), ("due", "TEXT NOT NULL DEFAULT ''"),
-                         ("asset", "TEXT NOT NULL DEFAULT ''")):
+                         ("asset", "TEXT NOT NULL DEFAULT ''"), ("public_text", "TEXT NOT NULL DEFAULT ''"),
+                         ("screened", "TEXT NOT NULL DEFAULT ''")):
             if col not in have:
                 db.execute(f"ALTER TABLE cases ADD COLUMN {col} {ddl}")
+        if "screened" not in have:       # aus 0.38: was nicht mehr Vorschlag ist, hat ein Zuständiger bewegt
+            db.execute("UPDATE cases SET screened=phase_since WHERE board<>'' AND phase<>'suggestion'")
         db.execute("CREATE INDEX IF NOT EXISTS cases_board ON cases(board)")
         db.execute("CREATE TABLE IF NOT EXISTS boards (id TEXT PRIMARY KEY, title TEXT NOT NULL, queue TEXT NOT NULL, "
                    "unit TEXT NOT NULL DEFAULT '', template TEXT NOT NULL DEFAULT 'pdca', settings TEXT NOT NULL, "
                    "created TEXT NOT NULL, created_by TEXT NOT NULL)")
+        # Eine Kennung kommt nie wieder: sonst zeigte der Bildschirm einer gelöschten Tafel die nächste
+        db.execute("CREATE TABLE IF NOT EXISTS boards_gone (id TEXT PRIMARY KEY)")
         # case = '' heißt: die Tafel selbst (Einstellungen)
         db.execute("CREATE TABLE IF NOT EXISTS board_log (seq INTEGER PRIMARY KEY AUTOINCREMENT, "
                    "board TEXT NOT NULL, number TEXT NOT NULL)")
@@ -93,6 +109,8 @@ class Boards:
                  "INSERT INTO board_log (board, number) VALUES (NEW.board, NEW.number);"),
                 ("board_card_off", "AFTER UPDATE OF board ON cases WHEN OLD.board <> '' AND OLD.board <> NEW.board",
                  "INSERT INTO board_log (board, number) VALUES (OLD.board, NEW.number);"),
+                ("board_card_moved", "AFTER UPDATE OF queue ON cases WHEN NEW.board <> '' AND NEW.queue <> OLD.queue",
+                 "UPDATE cases SET screened='' WHERE id=NEW.id;"),
                 ("board_set", "AFTER UPDATE ON boards", "INSERT INTO board_log (board, number) VALUES (NEW.id, '');")):
             db.execute(f"DROP TRIGGER IF EXISTS {name}")     # eine neue Version bringt ihre Fassung mit
             db.execute(f"CREATE TRIGGER {name} {when} BEGIN {body} END")
@@ -122,7 +140,8 @@ class Boards:
                 raise S.Refused("Diesen Bereich gibt es nicht.")
             base = bid = slug(title)
             n = 1
-            while self.s.db.execute("SELECT 1 FROM boards WHERE id=?", (bid,)).fetchone():
+            while self.s.db.execute("SELECT 1 FROM boards WHERE id=? UNION SELECT 1 FROM boards_gone WHERE id=?",
+                                    (bid, bid)).fetchone():
                 n += 1
                 bid = f"{base}-{n}"
             self.s.db.execute("INSERT INTO boards (id, title, queue, unit, settings, created, created_by) "
@@ -152,6 +171,7 @@ class Boards:
                 raise S.Refused(f"Auf der Tafel liegen noch {n} offene Karten. Bitte zuerst abnehmen oder fertig melden.")
             self.s.db.execute("UPDATE cases SET board='' WHERE board=?", (bid,))
             self.s.db.execute("DELETE FROM boards WHERE id=?", (bid,))
+            self.s.db.execute("INSERT OR IGNORE INTO boards_gone (id) VALUES (?)", (bid,))
 
     # ------------------------------------------------------------ Karten
     def cards(self, bid, numbers=None, now=None):
@@ -202,8 +222,10 @@ class Boards:
         elif phase in ("do", "check", "act") and c["status"] in ("new", "triage"):
             self._status(c, "in_progress", actor, actor_name)
 
-    def put(self, c, board, phase, actor, actor_name):
-        """Einen Vorgang auf eine Tafel legen (oder von einer anderen hierher)."""
+    def put(self, c, board, phase, actor, actor_name, title=None, screened=True):
+        """Einen Vorgang auf eine Tafel legen (oder von einer anderen hierher). Ein neuer Titel
+        gilt in derselben Transaktion: Ein Bildschirm bekommt den alten nie zu sehen."""
+        title = check_card({"title": title}, board)["title"] if title is not None else c["title"]
         if phase not in PHASE_LABEL:
             raise S.Refused("Diese Spalte gibt es nicht.")
         if c["status"] in S.ENDED:
@@ -212,10 +234,13 @@ class Boards:
             raise S.Refused("Der Vorgang liegt schon auf dieser Tafel.")
         with self.s.lock, self.s.db:
             if not self.s.db.execute(
-                    "UPDATE cases SET board=?, phase=?, phase_since=?, round=1, unit=?, category='' "
+                    "UPDATE cases SET board=?, phase=?, phase_since=?, round=1, unit=?, category='', title=?, screened=? "
                     "WHERE id=? AND board=?",
-                    (board["id"], phase, S._now(), board["unit"], c["id"], c.get("board") or "")).rowcount:
+                    (board["id"], phase, S._now(), board["unit"], title, S._now() if screened else "", c["id"],
+                     c.get("board") or "")).rowcount:
                 raise S.Refused("Der Vorgang wurde inzwischen geändert. Bitte noch einmal.")
+            if title != c["title"]:
+                self.s._entry(c["id"], actor, actor_name, "card", "", {"changes": {"title": [c["title"], title]}}, internal=True)
             self.s._entry(c["id"], actor, actor_name, "board", board["title"],
                           {"event": "put", "board": board["id"], "phase": phase}, internal=True)
             if not (c.get("tech") or {}).get("process"):
@@ -223,12 +248,12 @@ class Boards:
 
     def take_off(self, c, actor, actor_name):
         with self.s.lock, self.s.db:
-            if not self.s.db.execute("UPDATE cases SET board='', phase='', phase_since='' WHERE id=? AND board=? "
+            if not self.s.db.execute("UPDATE cases SET board='', phase='', phase_since='', screened='' WHERE id=? AND board=? "
                                      "AND board<>''", (c["id"], c.get("board") or "")).rowcount:
                 raise S.Refused("Der Vorgang liegt nicht mehr auf der Tafel.")
             self.s._entry(c["id"], actor, actor_name, "board", "", {"event": "off", "board": c["board"]}, internal=True)
 
-    def move(self, c, phase, actor, actor_name, reason="", seen=None):
+    def move(self, c, phase, actor, actor_name, reason="", seen=None, screened=False):
         """In eine andere Spalte. `seen` ist die Spalte, die die Person gesehen hat: hat
         jemand die Karte inzwischen bewegt, gewinnt nicht der zweite Klick."""
         reason = S._clip((reason or "").strip(), 2000)
@@ -246,13 +271,27 @@ class Boards:
         if back and not reason:
             raise S.Refused("Von Check zurück nach Plan: bitte kurz schreiben, was nicht gewirkt hat.")
         with self.s.lock, self.s.db:
-            if not self.s.db.execute("UPDATE cases SET phase=?, phase_since=?, round=round+? "
+            if not self.s.db.execute("UPDATE cases SET phase=?, phase_since=?, round=round+?, "
+                                     "screened=CASE WHEN screened='' THEN ? ELSE screened END "
                                      "WHERE id=? AND board=? AND phase=?",
-                                     (phase, S._now(), 1 if back else 0, c["id"], c["board"], old)).rowcount:
+                                     (phase, S._now(), 1 if back else 0, S._now() if screened else "",
+                                      c["id"], c["board"], old)).rowcount:
                 raise S.Refused("Die Karte wurde inzwischen bewegt. Bitte noch einmal.")
             self.s._entry(c["id"], actor, actor_name, "phase", reason,
                           {"from": old, "to": phase, "round": c["round"] + (1 if back else 0)}, internal=True)
             self._follow(c, phase, actor, actor_name)
+
+    def screen(self, c, actor, actor_name):
+        """„Auf die Tafel“: ab jetzt zeigt auch der Bildschirm diese Karte. Gelesen wurde der
+        Titel, den die Person sah; hat ihn inzwischen jemand geändert, gilt der Klick nicht."""
+        if c["status"] in S.ENDED:
+            raise S.Refused("Diese Karte ist fertig.")
+        with self.s.lock, self.s.db:
+            if not self.s.db.execute("UPDATE cases SET screened=? WHERE id=? AND board=? AND screened='' AND title=? "
+                                     "AND public_text=? AND queue=?",
+                                     (S._now(), c["id"], c["board"], c["title"], c["public_text"], c["queue"])).rowcount:
+                raise S.Refused("Die Karte wurde inzwischen geändert oder ist schon freigegeben.")
+            self.s._entry(c["id"], actor, actor_name, "board", "", {"event": "screened", "board": c["board"]}, internal=True)
 
     def done(self, c, actor, actor_name):
         """„Fertig“ in Act schließt den Vorgang (§4.1)."""
@@ -268,7 +307,7 @@ class Boards:
             self._status(c, "closed", actor, actor_name)
 
     def set_card(self, c, board, changes, actor, actor_name):
-        """Priorität, Kategorie, Termin, Objekt. Nur was sich ändert, steht im Verlauf."""
+        """Titel, Text für den Bildschirm, Priorität, Kategorie, Termin, Objekt. Nur was sich ändert, steht im Verlauf."""
         if c["status"] in S.ENDED:
             raise S.Refused("Diese Karte ist fertig.")
         new = check_card(changes, board)
@@ -280,15 +319,44 @@ class Boards:
             self.s._entry(c["id"], actor, actor_name, "card", "",
                           {"changes": {k: [c.get(k), v] for k, v in new.items()}}, internal=True)
 
-    def create(self, board, phase, title, body, changes, reporter, reporter_name, attested):
-        """Eine neue Karte ist ein neuer Vorgang im Bereich der Tafel."""
+    def create(self, board, phase, title, body, changes, reporter, reporter_name, attested, screened=False):
+        """Eine neue Karte ist ein neuer Vorgang im Bereich der Tafel. `screened`: angelegt von
+        jemandem, der den Bereich bearbeitet."""
         new = check_card(changes, board)
         made = self.s.create(kind="internal", title=title, body=body, reporter=reporter, reporter_name=reporter_name,
                              queue=board["queue"], attested=attested)
         c = self.s.get(made["number"])
-        self.put(c, board, phase, reporter, reporter_name)
+        self.put(c, board, phase, reporter, reporter_name, screened=screened)
         self.set_card(self.s.get(made["number"]), board, new, reporter, reporter_name)
         return made["number"]
+
+    def suggest(self, board, key, place, title, text, category=""):
+        """Ein Vorschlag ohne Namen vom Bildschirm `key` (§14.6). Prüfen und Anlegen in einer
+        Sperre: zwei gleichzeitige Absender kommen nicht beide unter die Grenze."""
+        title, text = (title or "").strip(), (text or "").strip()
+        if not title:
+            raise S.Refused("Bitte schreib kurz, worum es geht.")
+        if len(title) > SUG_TITLE or len(text) > SUG_TEXT:
+            raise S.Refused(f"Höchstens {SUG_TITLE} Zeichen für die Überschrift und {SUG_TEXT} für den Text.")
+        with self.sug_lock:
+            with self.s.lock:
+                hour = self.s.db.execute("SELECT COUNT(*) FROM cases WHERE reporter LIKE 'board:%' AND created>=? "
+                                         "AND json_extract(tech, '$.attested.display')=?",
+                                         (S._iso(time.time() - 3600), key)).fetchone()[0]
+                n = self._unscreened(board["id"])
+            if hour >= SUG_HOUR or n >= SUG_OPEN:
+                raise Full(SUG_FULL)
+            return self.create(board, "suggestion", title, text, {"category": category} if category else {},
+                               f"board:{board['id']}", f"Ohne Namen ({place})" if place else "Ohne Namen",
+                               {"app": "vorgaenge", "via": "display", "display": key})
+
+    def _unscreened(self, bid):
+        return self.s.db.execute("SELECT COUNT(*) FROM cases WHERE board=? AND screened='' AND status NOT IN "
+                                 f"({','.join('?' * len(S.ENDED))})", (bid, *S.ENDED)).fetchone()[0]
+
+    def unscreened(self, bid):
+        with self.s.lock:
+            return self._unscreened(bid)
 
     # ------------------------------------------------------------ Stand und Strom
     def stamp(self):
@@ -392,13 +460,25 @@ def clean_settings(d):
             cats.append({"name": name, "color": pick(x.get("color"), COLORS, "neutral"),
                          "symbol": S._clip(str(x.get("symbol") or "").strip(), 2) or "●"})
     f = d.get("fields") or {}
+    x = d.get("display") if isinstance(d.get("display"), dict) else {}
     return {"layout": pick(d.get("layout"), LAYOUTS, "columns"), "design": pick(d.get("design"), DESIGNS, "standard"),
             "warn": warn, "categories": cats,
+            # §14.6: aus, bis jemand den Bildschirm einschaltet; nur echtes True zählt
+            "display": {"layout": pick(x.get("layout"), LAYOUTS, "hall"), "design": pick(x.get("design"), DESIGNS, "standard"),
+                        **{k: x.get(k) is True for k in ("on", "names", "suggest")}},
             "fields": {k: pick(f.get(k), PLACES, FIELD_DEFAULT[k]) for k, _ in FIELDS}}
 
 
 def check_card(d, board):
     out = {}
+    if "title" in d:
+        out["title"] = (d["title"] or "").strip()
+        if not out["title"] or len(out["title"]) > S.TITLE_MAX:
+            raise S.Refused(f"Ein Titel ist nötig, höchstens {S.TITLE_MAX} Zeichen.")
+    if "public_text" in d:
+        out["public_text"] = (d["public_text"] or "").replace("\r\n", "\n").strip()
+        if len(out["public_text"]) > PUBLIC_MAX:
+            raise S.Refused(f"Der Text für den Bildschirm hat höchstens {PUBLIC_MAX} Zeichen.")
     if "priority" in d:
         if d["priority"] not in dict(PRIORITIES):
             raise S.Refused("Priorität: hoch, normal oder niedrig.")

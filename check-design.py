@@ -65,6 +65,8 @@ NO_TEMPLATE = {
 # Eigene Oberfläche, aber kein Rahmen: der Chat ordnet selbst an (Typ A).
 NO_FRAME = {"chat"}
 
+# Ein Bildschirm ohne Anmeldung erreicht /platform/theme.css nicht (RFC-0159 §14.6)
+NO_KIT = {("vorgaenge", "static/anzeige.css")}
 BRAND_DEFS = re.compile(r"--oaap-(blue-\d{3}|bg|surface)\s*:|#2f6fed|#1e3a8a|#172554")
 FOLDED = re.compile(r"\b(fuer|gehoer\w*|aender\w*|Aender\w*|loesch\w*|Loesch\w*|moecht\w*|koenn\w*|"
                     r"muess\w*|Pruef\w*|pruef\w*|zurueck|Zurueck|Gultig|Verknupf\w*|Aktivitat)\b")
@@ -122,7 +124,8 @@ def check(app):
             errs.append("frame: Kit (/platform/theme.css) und Rahmen (/platform/app.js) fehlen (§4)")
     for p, s in src:
         # views/ sind MCP-Apps-Ansichten im Sandkasten: dort gibt es kein Kit
-        if kind in ("B", "C") and not p.startswith("views") and BRAND_DEFS.search(s):
+        if kind in ("B", "C") and not p.startswith("views") \
+                and (app, p.replace("\\", "/")) not in NO_KIT and BRAND_DEFS.search(s):
             errs.append(f"palette: {p} setzt Markenfarben selbst ({BRAND_DEFS.search(s).group(0)})")
         for hit in sorted(set(FOLDED.findall(s)))[:5]:
             hints.append(f"words: {p}: „{hit}“")

@@ -650,7 +650,7 @@ Die Frist ist je Instanz einstellbar, also je Mandant:
 `VORGAENGE_RETENTION_MONTHS`, ganze Monate ab 1, Vorgabe 12. Die App prüft
 beim Start und alle sechs Stunden.
 
-## Tafeln (RFC-0159 Stufe 1, 0.38.0)
+## Tafeln (RFC-0159, seit 0.38.0)
 
 Eine Tafel (`tafel.py`, `tafel_web.py`, `static/tafel.js`) zeigt Vorgänge als Karten. Die Phase steht
 neben dem Status, eine Karte liegt auf höchstens einer Tafel, und die Tafel gibt kein Leserecht:
@@ -660,6 +660,18 @@ SQLite-Trigger schreiben jede Änderung an einer Karte in `board_log`, egal auf 
 Ein Faden liest den Zähler alle 0,2 s und weckt die offenen Ströme (`/tafel/<id>/strom`, SSE). Der
 Strom trägt nur Nummern; den Inhalt holt der Browser über `/karten`, mit seinen eigenen Rechten.
 Höchstens 100 Ströme je Instanz und 10 je Person, danach 503 und Nachfrage alle 15 s.
+
+### Bildschirm ohne Anmeldung (Stufe 2b, 0.39.0, Plattform ab 0.1.554)
+
+`anzeige.py`, `static/anzeige.js`, `static/anzeige.css`. Ein gekoppelter Bildschirm kommt mit
+`X-OAAP-Terminal: display:<Schlüssel>`. `do_GET` und `do_POST` prüfen das vor allem anderen: Er erreicht nur
+`/anzeige/<Tafel>` mit `karten`, `strom`, `vorschlag` und `static/`, sonst 404. Steht die Kopfzeile nicht in
+`OAAP_IDENTITY_HEADERS`, erreicht er gar nichts.
+
+- Was hinausgeht, steht in `display_card()`. Ein neues Feld am Vorgang kommt nur auf den Bildschirm, wenn es dort steht.
+- `screened` (gesichtet): Ohne das Merkmal zählt der Bildschirm eine Karte nur.
+- Ein Vorschlag ohne Namen hat als Melder `board:<Tafel>`. Höchstens 10 je Bildschirm und Stunde, 30 ungesichtete je Tafel.
+- Dieselbe Adresse zeigt einer angemeldeten Person die Vorschau.
 
 ## Ablage
 
@@ -675,6 +687,8 @@ python3 apps/vorgaenge/test_stage2.py   # zwei Mandanten, Übergabe und Antwort,
 python3 apps/vorgaenge/test_gate.py     # Lieferungen durch ein Tor (RFC-0135)
 python3 apps/vorgaenge/test_tasks.py    # Aufträge eines Leiters (RFC-0134 Stufe 2)
 python3 apps/vorgaenge/test_close_review.py   # Schließen durch den Leiter, Prüfung (Stufe 3)
+python3 apps/vorgaenge/test_tafel.py     # Tafeln (RFC-0159)
+python3 apps/vorgaenge/test_anzeige.py   # Bildschirm ohne Anmeldung; test_anzeige_gegenprobe.py: Regel aus, Test fällt
 python3 apps/vorgaenge/test_desk.py      # Schreibtisch im Chat (RFC-0138)
 python3 apps/vorgaenge/test_prozess.py   # Prozesse im Vorgang (RFC-0152 Stufe 1)
 python3 apps/vorgaenge/test_stufe4.py    # parallele Wege, Fristen, Ansicht (RFC-0152 Stufe 4)

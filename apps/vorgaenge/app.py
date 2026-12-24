@@ -61,6 +61,7 @@ import re
 import urllib.error
 import urllib.request
 
+import anzeige
 import appframe as af
 import authz_client
 # 0.21.0 (RFC-0135): Feldliste und Pruefung eines Tors -- Kopie aus oaap-reference
@@ -75,7 +76,7 @@ from store import (ACCEPT_DAYS, BUTTON_KINDS, DEFAULT_QUEUE, ENDED, KIND_LABEL, 
                    MARK_LABEL, NEXT, OPEN, QUEUE_ID, RETENTION_MONTHS, REVIEW_REASON, REVIEW_RESULT,
                    STATUS_LABEL, SUBSTATUS, TASKS_MAX, Refused, Store, canonical)
 
-VERSION = "0.38.0"
+VERSION = "0.39.0"
 APP_ID = "vorgaenge"
 PORT = 8000
 DATA_DIR = os.environ.get("VORGAENGE_DATA_DIR", "/data")
@@ -472,6 +473,8 @@ def next_statuses(who, c):
     for s in NEXT.get(c["status"], ()):
         if s in MANUAL_EXCLUDED:
             continue
+        if s == "waiting_reporter" and c["reporter"].startswith("board:"):
+            continue               # 0.39.0: ein Vorschlag ohne Namen -- niemand könnte antworten
         if s == "closed":
             # 0.9.0 (D10): die meldende Person schließt mit „Lösung passt“, nicht hier --
             # sonst fehlte die Markierung accepted. 0.10.0: die Zugewiesene auch nicht.
@@ -739,7 +742,7 @@ def case_table(rows, queues):
 
 # ------------------------------------------------------------------ HTTP
 
-class Handler(tafel_web.BoardPages, BaseHTTPRequestHandler):
+class Handler(anzeige.DisplayPages, tafel_web.BoardPages, BaseHTTPRequestHandler):
     server_version = f"vorgaenge/{VERSION}"
 
     # Ablage und Rechte haengen am Server, nicht am Modul: so laufen im Test
@@ -766,7 +769,7 @@ class Handler(tafel_web.BoardPages, BaseHTTPRequestHandler):
         self.send_header("Content-Type", ctype)
         self.send_header("Content-Length", str(len(data)))
         self.send_header("Cache-Control", "no-store")
-        if ctype.startswith("text/html"):
+        if ctype.startswith("text/html") and "Content-Security-Policy" not in (headers or {}):
             self.send_header("Content-Security-Policy", CSP)
         for k, v in (headers or {}).items():
             self.send_header(k, v)
@@ -852,6 +855,9 @@ class Handler(tafel_web.BoardPages, BaseHTTPRequestHandler):
         _REQ.who = _REQ.store = None
         u = urlparse(self.path)
         p = u.path
+        if self.is_display():
+            # RFC-0159 §14.6: vor allem anderen, auch vor der Person -- ein Bildschirm ist keine
+            return self.display_get(p, parse_qs(u.query))
         if p == "/healthz":
             return self.send(200, "ok", "text/plain")
         if p in STATIC:
@@ -882,7 +888,9 @@ class Handler(tafel_web.BoardPages, BaseHTTPRequestHandler):
             return self.home(who, q)
         if p == "/neu":
             return self.new_form(who, q=q)
-        if p == "/tafeln" or p.startswith("/tafel/") or p in tafel_web.STATIC:
+        if p.startswith("/anzeige/"):
+            return self.display_preview(who, p, q)
+        if p in ("/tafeln", "/tafeln/bildschirm") or p.startswith("/tafel/") or p in tafel_web.STATIC:
             return self.board_get(who, p, q)
         if p == "/bereiche":
             return self.queues_page(who)
@@ -910,6 +918,8 @@ class Handler(tafel_web.BoardPages, BaseHTTPRequestHandler):
         p = urlparse(self.path).path
         if not self.read_body():
             return self.send(413, "")
+        if self.is_display():
+            return self.display_post(p)
         if p == "/platform/feedback":
             return self.feedback_post()
         if p.startswith("/platform/feedback/mine/"):
@@ -938,6 +948,8 @@ class Handler(tafel_web.BoardPages, BaseHTTPRequestHandler):
             return self.spez_post(who, p[len("/api/spez/"):])
         if not self.same_origin():
             return self.send(403, page("Abgelehnt", "<p>Dieses Formular kam nicht von dieser Seite.</p>"))
+        if p.startswith("/anzeige/"):
+            return self.json(403, {"fehler": "Das ist die Vorschau. Vorschläge nimmt hier nur der Bildschirm an."})
         if p == "/prozesse":
             return self.processes_post(who)
         try:
@@ -3639,7 +3651,7 @@ MCP_RULES = mcp_door.Rules(
 
 
 # 0.38.0: die Seiten der Tafeln prüfen mit genau diesen Regeln
-tafel_web.R.__dict__.update(page=page, can_see=can_see, can_read_internal=can_read_internal, can_lead=can_lead,
+tafel_web.R.__dict__.update(version=VERSION, page=page, can_see=can_see, can_read_internal=can_read_internal, can_lead=can_lead,
                             can_set_roles=can_set_roles, is_assignee=is_assignee, visible_entries=visible_entries)
 
 
