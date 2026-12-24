@@ -615,6 +615,13 @@ Ansicht konnte sich selbst auf eine fremde Adresse setzen (in Chrome gemessen, `
 Adresse stehen da, „Öffnen“ geht nach 0,7 Sekunden, Esc und „Abbrechen“ heißen Nein. Adressen mit Namen oder
 Passwort vor dem `@` lehnt er ab. Vorher ging die Seite nach einem Klick in der Ansicht sofort auf.
 
+**0.44.0 (RFC-0102 Stufe 5, CS 1334):** „Als Datei speichern“ an Tabelle, Codeblock, Diagramm und SVG (`POST /api/conv/<id>/keep`:
+Antwort und Nummer des Blocks). Den Inhalt liest der Server aus der Antwort (`keep.py`, zählt wie `static/md/markdown.js`); die Datei liegt
+neben den Dokumenten, das Modell erfährt nichts davon. Tabellen werden CSV mit Semikolon, Zellen mit `= + - @` am Anfang werden Text. SVG und
+Mermaid bleiben Markdown mit Codeblock. „Nicht zufrieden“ bietet dazu die Ansichten der Runde an, als Daten
+(`GET /api/conv/<id>/view-data?call=…`), die Argumente mit eigenem Haken. Behoben: Eine eingerückt beginnende Liste ließ die Seite
+einfrieren (`lib/mdview`, auch Vorgänge und Marktplatz).
+
 **0.43.0 (RFC-0102 Stufe 4, CS 1333):** „Nicht zufrieden“ zeigt die Anlagen der Frage, jede mit eigenem Haken, zunächst aus. Mit Haken
 nennt der Vorgang Name, Art, Größe und Prüfsumme; danach holt der Browser die Bytes hier ab und bringt sie mit dem Einmal-Schlüssel der App
 Vorgänge an `/platform/feedback/attachments/<schlüssel>`. Ohne Haken steht im Vorgang nur die Zahl. Nimmt die App Vorgänge noch keine Anlagen

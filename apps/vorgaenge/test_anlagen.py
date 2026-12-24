@@ -184,6 +184,34 @@ ok("KÖDER: eine interne Anlage sieht die Meldende nicht, der Bereich schon", st
    and call("GET", f"/v/{N}/anlage/{iid}", ANNA)[0] == 404 and "nur-intern" in page(CHEF)
    and call("GET", f"/v/{N}/anlage/{iid}", CHEF)[1] == b"geheim", (st, r))
 
+# --- 0.44.0: aus einer KI-Antwort, Ansicht als Daten (RFC-0102 Stufe 5)
+VT = anlagen.VIEW
+enc = lambda d: json.dumps(d, sort_keys=True).encode()  # noqa: E731
+V1 = enc({"tool": "zeige<b>", "view": "ui://x/y", "result": {"structuredContent": {"rows": [{"Teil": "<script>x()</script>", "Preis": 5}, {"Teil": "Tür"}]}},
+          "arguments": {"nr": "Köder-Arg"}})
+V2 = enc({"tool": "t", "view": "ui://x/y", "result": {"content": [{"type": "text", "text": "kein JSON"}]}})
+FALSCH = enc({"tool": "t", "view": "https://x", "result": {}})
+CSVT = "Teil;Preis\nTür;5".encode()
+row = lambda n, t, b, **k: dict({"name": n, "type": t, "size": len(b), "sha256": sha(b)}, **k)  # noqa: E731
+st, r = report([row("Ansicht zeige.json", VT, V1), row("Ansicht t.json", VT, V2), row("f.json", VT, FALSCH),
+                row("Tabelle.csv", "text/csv", CSVT, origin="ai", by="codes@3<i>")])
+NV, tok = r["number"], {a["sha256"]: a["token"] for a in r["attachments"]}
+got = [bring(tok[sha(b)], b)[0] for b in (V1, V2, CSVT)]
+ok("Ansichten und eine KI-Datei kommen an", got == [200] * 3, got)
+ok("was keine Ansicht ist, geht nicht als eine durch", bring(tok[sha(FALSCH)], FALSCH)[0] == 400)
+pv = call("GET", f"/v/{NV}", ANNA)[1].decode()
+ok("KÖDER: Daten der Ansicht erscheinen als Tabelle, nie als HTML", "<th>Teil</th>" in pv and "&lt;script&gt;x()" in pv and "<script>x()" not in pv
+   and "zeige&lt;b&gt;" in pv and "Köder-Arg" in pv, pv[-1500:])
+ok("ohne Tabelle steht das Ergebnis als JSON da", "kein JSON" in pv)
+ok("die Herkunft aus einer KI-Antwort steht dabei, als Angabe der Meldung", "laut Meldung aus einer KI-Antwort (codes@3&lt;i&gt;)" in pv)
+fv = {x["name"]: x for x in files(NV)}
+ok("eine Ansicht lässt sich nur herunterladen", call("GET", f"/v/{NV}/anlage/{fv['Ansicht zeige.json']['id']}", ANNA)[1] == V1
+   and anlagen.download_name("Ansicht zeige.json", VT) == "Ansicht zeige.json")
+ok("lange und krumme Listen: gekürzt oder als JSON", anlagen.view_table({"structuredContent": [{"a": i} for i in range(101)]})[2] == 101
+   and len(anlagen.view_table({"structuredContent": [{"a": i} for i in range(101)]})[1]) == 100
+   and all(anlagen.view_table(x) is None for x in ({}, {"structuredContent": [1]}, {"structuredContent": {"a": [{}], "b": [{}]}}, {"content": "x"},
+           {"content": [1]}, {"content": [{"type": "text"}]}, {"structuredContent": [{str(i): 1 for i in range(13)}]})))
+
 # --- Rückfrage, Mengen, Löschfrist
 c = app.STORE.get(N)
 app.STORE.db.execute("UPDATE cases SET status='waiting_reporter' WHERE id=?", (c["id"],))

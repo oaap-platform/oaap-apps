@@ -684,6 +684,13 @@ in `tafel_web.py` nehmen dieselben Regeln wie die Seite (`board_doc`, `card_to_c
   bearbeitet, mit eindeutigem Namen; sonst nennt die Ablehnung die Namen.
 - Zahlen je Person gibt es nicht.
 
+### Ansichten und KI-Dateien (0.44.0, RFC-0102 Stufe 5)
+
+- Typ `application/vnd.oaap.view+json`, nur aus einer Meldung: `{tool, view, result[, arguments]}`. Die Seite zeigt das Ergebnis als
+  Tabelle (Liste gleichartiger Sätze, bis 100 Zeilen und 12 Spalten) oder als JSON. HTML einer Ansicht liegt nie vor und läuft hier nie.
+- `origin: ai` mit `by` (Assistent und Revision) steht an der Anlage als „laut Meldung aus einer KI-Antwort“: eine Angabe, kein Beleg.
+- Behoben: Ein Kommentar mit einer eingerückt beginnenden Liste ließ die Seite einfrieren (`lib/mdview`).
+
 ### Anlagen (0.43.0, RFC-0102 Stufe 4)
 
 `anlagen.py`, `static/anlage.js`, `filecheck/` (Kopie aus `lib/`, dieselbe im Chat). Jede Anlage ist ein Eintrag `attachment` und eine Zeile

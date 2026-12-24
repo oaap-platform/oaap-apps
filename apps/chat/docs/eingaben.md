@@ -106,3 +106,14 @@ Kleine Modelle greifen sonst manchmal nicht zum Werkzeug.
 
 Wirkt ein Haken nicht, hat die Verwaltung diese Art für den ganzen Chat
 abgeschaltet.
+
+## Etwas aus einer Antwort als Datei speichern
+
+Unter jeder Tabelle, jedem Codeblock und jedem Diagramm einer Antwort steht
+**Als Datei speichern**. Die Datei erscheint unter der Antwort. Dort kannst Du sie
+ansehen, herunterladen oder mit ✕ wieder entfernen.
+
+- Eine Tabelle wird eine CSV-Datei mit Semikolon, die sich in Excel öffnen lässt.
+- Diagramme und SVG-Grafiken werden als Markdown mit ihrem Quelltext gespeichert.
+- Speichern kannst nur Du, nicht der Assistent. Ihm sagt der Chat davon nichts.
+- Ein Gespräch trägt höchstens 40 solche Dateien. Sie gehen mit dem Gespräch.

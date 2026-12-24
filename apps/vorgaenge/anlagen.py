@@ -16,9 +16,11 @@ from filecheck import MAX_SIDE, Refused as BadFile, clean, lines, read  # noqa: 
 
 PICTURES = {"image/png": "png", "image/jpeg": "jpg", "image/webp": "webp"}
 TEXTS = {"text/plain": "txt", "text/markdown": "md", "text/csv": "csv", "application/json": "json"}
-ENDS = {**PICTURES, **TEXTS, "application/pdf": "pdf"}
+VIEW = "application/vnd.oaap.view+json"      # 0.44.0 (§6): die Daten einer Ansicht aus dem Chat
+ENDS = {**PICTURES, **TEXTS, "application/pdf": "pdf", VIEW: "json"}
 WORDS = {"image/png": "Bild", "image/jpeg": "Bild", "image/webp": "Bild", "application/pdf": "PDF",
-         "text/plain": "Text", "text/markdown": "Markdown", "text/csv": "CSV", "application/json": "JSON"}
+         "text/plain": "Text", "text/markdown": "Markdown", "text/csv": "CSV", "application/json": "JSON",
+         VIEW: "Ansicht"}
 MAX_BYTES = 10_000_000              # D2: je Datei
 MAX_TEXT = 2_000_000                # ein Text wird Zeichen für Zeichen gesäubert
 CASE_BYTES = 50_000_000             # je Vorgang
@@ -26,6 +28,7 @@ MAX_COUNT = 40                      # je Vorgang
 ANNOUNCE = 10                       # je Meldung aus einer App
 TICKET_SECONDS = 900
 NAME = 200
+VIEW_ROWS, VIEW_COLUMNS = 100, 12
 HEX = re.compile(r"[0-9a-f]{64}")
 
 
@@ -70,6 +73,38 @@ def check(data, name):
     return text.encode("utf-8"), kind
 
 
+def view_of(data):
+    """Die Daten einer Ansicht oder None, wenn das keine sind."""
+    try:
+        d = json.loads(data)
+    except (ValueError, RecursionError):
+        return None
+    ok = (isinstance(d, dict) and {"tool", "view", "result"} <= set(d) <= {"tool", "view", "result", "arguments"}
+          and isinstance(d["tool"], str) and isinstance(d["view"], str) and d["view"].startswith("ui://")
+          and isinstance(d["result"], dict))
+    return d if ok else None
+
+
+def view_table(result):
+    """(Kopf, Zeilen, Zahl aller Zeilen), wenn das Ergebnis eine Liste gleichartiger Sätze ist, sonst None."""
+    got = result.get("structuredContent")
+    if got is None:
+        try:
+            got = json.loads(next(p["text"] for p in result.get("content") or [] if p.get("type") == "text"))
+        except (StopIteration, ValueError, RecursionError, AttributeError, KeyError, TypeError):
+            return None
+    if isinstance(got, dict):
+        lists = [v for v in got.values() if isinstance(v, list) and v]
+        got = lists[0] if len(lists) == 1 else None
+    if not isinstance(got, list) or not got or not all(isinstance(r, dict) for r in got):
+        return None
+    head = list(dict.fromkeys(k for r in got[:VIEW_ROWS] for k in r))
+    if not head or len(head) > VIEW_COLUMNS:
+        return None
+    cell = lambda v: "" if v is None else v if isinstance(v, str) else json.dumps(v, ensure_ascii=False)  # noqa: E731
+    return head, [[cell(r.get(k)) for k in head] for r in got[:VIEW_ROWS]], len(got)
+
+
 def download_name(name, kind):
     """Die Endung kommt vom geprüften Typ: aus „x.html“ mit Text darin wird „x.html.txt“."""
     end = ENDS.get(kind, "bin")
@@ -94,6 +129,8 @@ class Files:
                 until REAL NOT NULL DEFAULT 0);
             CREATE INDEX IF NOT EXISTS attachments_case ON attachments(case_id);
             """)
+            if "origin" not in {r[1] for r in store.db.execute("PRAGMA table_info(attachments)")}:
+                store.db.execute("ALTER TABLE attachments ADD COLUMN origin TEXT NOT NULL DEFAULT ''")
 
     def _path(self, cid, sha):
         return os.path.join(self.root, cid, sha)
@@ -101,7 +138,7 @@ class Files:
     def rows_in(self, cid):
         """In der Sperre: {Eintrag: Zeile}."""
         return {r["entry"]: dict(r) for r in self.s.db.execute(
-            "SELECT id, case_id, entry, actor, sha256, name, type, size, state, until FROM attachments "
+            "SELECT id, case_id, entry, actor, sha256, name, type, size, state, until, origin FROM attachments "
             "WHERE case_id=? ORDER BY id", (cid,))}
 
     def _room_in(self, cid, size, count=1):
@@ -127,10 +164,10 @@ class Files:
                       internal=internal)
         seq = self.s.db.execute("SELECT MAX(seq) FROM entries WHERE case_id=?", (cid,)).fetchone()[0]
         self.s.db.execute(
-            "INSERT INTO attachments (case_id, entry, actor, sha256, name, type, size, state, ticket, until) "
-            "VALUES (?,?,?,?,?,?,?,?,?,?)",
+            "INSERT INTO attachments (case_id, entry, actor, sha256, name, type, size, state, ticket, until, origin) "
+            "VALUES (?,?,?,?,?,?,?,?,?,?,?)",
             (cid, seq, actor, row["sha256"], row["name"], row["type"], row["size"], row["state"],
-             row.get("ticket", ""), row.get("until", 0)))
+             row.get("ticket", ""), row.get("until", 0), row.get("origin", "")))
 
     def add(self, c, actor, actor_name, raw_name, data, internal=False):
         """Eine Anlage von der Seite des Vorgangs. Kommt sie von der meldenden Person auf eine
@@ -159,7 +196,9 @@ class Files:
             if not (isinstance(a, dict) and a.get("type") in ENDS and HEX.fullmatch(str(a.get("sha256") or ""))
                     and type(a.get("size")) is int and 0 < a["size"] <= MAX_BYTES):
                 raise self.refused("Eine angekündigte Anlage ist unvollständig oder von einer Art, die hier nicht geht.")
-            out.append({"name": name_of(a.get("name")), "type": a["type"], "size": a["size"], "sha256": a["sha256"]})
+            out.append({"name": name_of(a.get("name")), "type": a["type"], "size": a["size"], "sha256": a["sha256"],
+                        # §5: nur eine Angabe der App, aus der die Meldung kommt
+                        "origin": name_of(a.get("by") or "KI")[:80] if a.get("origin") == "ai" else ""})
         if len({a["sha256"] for a in out}) != len(out):
             raise self.refused("Eine Anlage steht doppelt in der Meldung.")
         if sum(a["size"] for a in out) > CASE_BYTES:
@@ -191,6 +230,8 @@ class Files:
             data, kind = check(data, "x." + ENDS[row["type"]])
         except BadFile as e:
             raise self.refused(str(e)) from None
+        if row["type"] == VIEW and view_of(data):
+            kind = VIEW
         if (hashlib.sha256(data).hexdigest(), len(data), kind) != (row["sha256"], row["size"], row["type"]):
             raise self.refused("Das ist nicht die angekündigte Anlage.")
         with self.s.lock, self.s.db:

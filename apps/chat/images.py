@@ -90,7 +90,7 @@ def drop(person_dir, cid):
 
 def named(conv):
     return {p["id"] for m in (conv or {}).get("messages") or []
-            for p in (m.get("images") or []) + (m.get("documents") or [])}
+            for p in (m.get("images") or []) + (m.get("documents") or []) + (m.get("kept") or [])}
 
 
 def sweep(person_dir, cid, conv, age=UNUSED):

@@ -2250,8 +2250,74 @@ check("0.43.0: mit Haken genau diese eine, mit Prüfsumme; Unbekanntes zählt ni
       and "1 mitgegeben, 1 zurückgehalten" in r["case"]["body"], r)
 st, r = req("GET", f"/api/conv/{did}/unhappy", person="bert")
 check("0.43.0: KÖDER 3: für Bert gibt es Annas Gespräch und seine Anlagen nicht", st == 404 and "files" not in r, (st, r))
-_rf = app.round_files({"id": did}, {"documents": [dict(_d1, name="angebot.pdf", type="pdf", chars=5, total=9)]}, app.person_dir("id-anna"))
+_rf = app.round_files({"id": did}, [{"documents": [dict(_d1, name="angebot.pdf", type="pdf", chars=5, total=9)]}], app.person_dir("id-anna"))
 check("0.43.0: von einer PDF reist nur der Text, und so heißt sie dann", _rf[0]["name"] == "angebot.pdf (Text, Auszug)" and _rf[0]["type"] == "text/plain", _rf)
+# ------------------------------------------------ 0.44.0: Block als Datei, Ansicht als Daten (RFC-0102 Stufe 5)
+import keep  # noqa: E402
+_svg = '<svg xmlns="http://www.w3.org/2000/svg"><script>alert(1)</script></svg>'
+_text = ("Hier:\n\n```python\nprint('ä')\n```\n\n| Teil | Preis |\n|---|---|\n| **Tür** | -5,00 € |\n| =1+1 | a;b |\n\n"
+         "```svg\n" + _svg + "\n```\n\n> ```mermaid\n> graph TD\n> ```\n\n```json\n{kaputt\n```\n\n```\n   \n```")
+_c44 = app.load_conv("id-anna", did)
+_i44 = _u["index"]
+_c44["messages"][_i44]["content"] = _text
+_raw = {"content": [{"type": "text", "text": "Öl"}], "structuredContent": {"rows": [{"a": 1}]}}
+_c44["messages"].insert(_i44, {"role": "tool", "tool_call_id": "v|1", "name": "zeige", "content": "Öl", "view": "ui://x/y",
+                               "raw": _raw, "arguments": {"geheim": "Köder-Argument"}})
+_i44 += 1
+_c44["messages"][0]["content"] = "```\nvon der Person\n```"        # ein Block, aber keine Antwort
+app.save_conv("id-anna", _c44)
+kp = lambda n, i=None, **k: req("POST", f"/api/conv/{did}/keep", {"index": _i44 if i is None else i, "block": n, **{x: y for x, y in k.items() if x != "person"}}, person=k.get("person", "anna"))
+st, r = kp(1)
+_k = r["messages"][_i44]["kept"][0]
+check("0.44.0: eine Tabelle wird CSV mit Semikolon, ohne Auszeichnung; nichts darin rechnet", st == 200 and _k["name"] == "Tabelle.csv" and _k["type"] == "csv"
+      and text_of(did, _k["id"])[1] == "Teil;Preis\nTür;-5,00 €\n'=1+1;\"a;b\"", (st, r.get("error"), text_of(did, _k["id"])))
+_n = {n: kp(n)[1]["messages"][_i44]["kept"][-1] for n in (0, 2, 3, 4)}
+check("0.44.0: Code, SVG, Diagramm im Zitat und JSON bekommen Name und Art", [_n[n]["name"] for n in (0, 2, 3, 4)] == ["Code (python).txt", "Grafik.md", "Diagramm.md", "Daten.json"], _n)
+check("0.44.0: KÖDER: ein SVG bleibt Markdown mit Codeblock und geht nur als Text heraus", text_of(did, _n[2]["id"])[1] == "```svg\n" + _svg + "\n```"
+      and text_of(did, _n[2]["id"])[2]["Content-Type"].startswith("text/plain"), None)
+check("0.44.0: zweimal derselbe Block ist eine Datei", len(kp(1)[1]["messages"][_i44]["kept"]) == 5, None)
+check("0.44.0: leere, unbekannte und fremde Stellen mit Satz abgelehnt", [kp(5)[0], kp(6)[0], kp(-1)[0], kp(True)[0], kp("0")[0], kp(0, 0)[0], kp(0, 999)[0], kp(0, True)[0]] == [400] * 8, None)
+check("0.44.0: KÖDER 3: Bert speichert nichts in Annas Gespräch", kp(0, person="bert")[0] == 404 and text_of(did, _k["id"], "bert")[0] == 404, None)
+_m = app.load_conv("id-anna", did)["messages"]
+check("0.44.0: das Modell erfährt nichts vom Speichern", not any(x in json.dumps(loop.for_model(_m), ensure_ascii=False) for x in ("Tabelle.csv", "kept")), None)
+os.utime(os.path.join(DATA, "people", "id-anna", "files", did, _k["id"][7:] + ".txt"), (1, 1))
+images.sweep(app.person_dir("id-anna"), did, app.load_conv("id-anna", did))
+check("0.44.0: aufgeräumt wird eine gespeicherte Datei nicht", text_of(did, _k["id"])[0] == 200, None)
+_u = req("GET", f"/api/conv/{did}/unhappy?index={_i44}")[1]
+_f = {f["name"]: f for f in _u["files"]}
+check("0.44.0: der Dialog nennt Gespeichertes und Ansichten; kaputtes JSON ist Text", _f["Tabelle.csv"]["origin"] == "ai" and _f["Daten.json"]["type"] == "text/plain"
+      and _f["Ansicht zeige.json"]["type"] == keep.VIEW_TYPE and "Köder-Argument" not in json.dumps(_u["files"], ensure_ascii=False), _u["files"])
+_v = _f["Ansicht zeige.json"]
+_b44 = dict(_b43, index=_i44)
+st, r = req("POST", f"/api/conv/{did}/unhappy", _b44)
+check("0.44.0: KÖDER 4: auch Gespeichertes und Ansichten gehen ohne Haken nicht mit", st == 200 and "attachments" not in r["case"] and "Tabelle.csv" not in json.dumps(r["case"]["fields"]), r)
+st, r = req("POST", f"/api/conv/{did}/unhappy", dict(_b44, share_files=[_v["id"], _k["id"]]))
+_s = {a["name"]: a for a in r["case"]["attachments"]}
+check("0.44.0: mit Haken: Herkunft und Assistent mit Revision, die Ansicht ohne Argumente", len(_s) == 2 and _s["Tabelle.csv"]["origin"] == "ai" and _s["Tabelle.csv"]["by"].startswith(_c44["assistant"])
+      and _s["Ansicht zeige.json"]["sha256"] == _v["id"][7:], r["case"].get("attachments"))
+st, r = req("POST", f"/api/conv/{did}/unhappy", dict(_b44, share_view_args=[_v["id"]]))
+check("0.44.0: der Haken der Argumente allein schickt nichts", "attachments" not in r["case"], r)
+st, r = req("POST", f"/api/conv/{did}/unhappy", dict(_b44, share_files=[_v["id"]], share_view_args=[_v["id"]]))
+check("0.44.0: mit beiden Haken die Fassung mit Argumenten", r["case"]["attachments"][0]["sha256"] == _v["with_args"]["id"][7:] != _v["id"][7:], r)
+_vd = [urllib.request.urlopen(urllib.request.Request(BASE + f"/api/conv/{did}/view-data?call=v%7C1" + x, headers={"X-OAAP-User-Id": "id-anna"})).read()
+       for x in ("", "&args=1")]
+check("0.44.0: die Bytes der Ansicht passen zur Prüfsumme, nur ASCII", [hashlib.sha256(x).hexdigest() for x in _vd] == [_v["id"][7:], _v["with_args"]["id"][7:]]
+      and _vd[0].isascii() and b"geheim" not in _vd[0] and b"geheim" in _vd[1], _vd)
+check("0.44.0: KÖDER 3: Annas Ansicht bekommt Bert nicht, und nur echte Ansichten", req("GET", f"/api/conv/{did}/view-data?call=v%7C1", person="bert")[0] == 404
+      and req("GET", f"/api/conv/{did}/view-data?call=x")[0] == 404 and req("GET", f"/api/conv/{did}/view-data")[0] == 404, None)
+r = kp(1, remove=True)[1]
+check("0.44.0: Entfernen nimmt genau diese Datei weg", [x["block"] for x in r["messages"][_i44]["kept"]] == [0, 2, 3, 4], None)
+try:
+    _js = ("const m=require(process.argv[1]);const t=JSON.parse(process.argv[2]);console.log(JSON.stringify(t.map(x=>(m.render(x)"
+           ".replace(/<div class=.(mermaid|svg)-src[^>]*><pre><code>/g,'<$1>').match(/<mermaid>|<svg>|<pre><code|<table>/g)||[]))))")
+    _tx = [_text, "Text\n\n  - eins\n  - zwei\n```js\nx", "- a\n  ```\n  b\n```\nc\n```", "a | b\n--- | ---\n1 | 2\n\n> | a |\n> |---|", "```a b\n|x|\n|---|"]
+    _r = _sp.run(["node", "-e", _js, os.path.join(HERE, "static", "md", "markdown.js"), json.dumps(_tx)], capture_output=True, text=True, timeout=20)
+    _w = [[{"mermaid": "<mermaid>", "svg": "<svg>", "table": "<table>"}.get(a, "<pre><code") for a, _ in keep.blocks(x)] for x in _tx]
+    check("0.44.0: Server und Seite zählen dieselben Blöcke; eine eingerückte Liste endet", _r.returncode == 0 and json.loads(_r.stdout) == _w, (_r.stdout, _r.stderr[:300], _w))
+except FileNotFoundError:
+    print("SKIP  node fehlt -- Blockzählung nicht verglichen")
+except _sp.TimeoutExpired:
+    check("0.44.0: Server und Seite zählen dieselben Blöcke; eine eingerückte Liste endet", False, "Endlosschleife")
 SEES.pop("oaap_vision")
 _t = "Eintrag"
 _, c = req("POST", "/api/conv", {"assistant": "projekte"})

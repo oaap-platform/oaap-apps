@@ -49,6 +49,7 @@ import authz_client
 import codes
 import documents
 import images
+import keep
 import kipunkte
 import loop
 import panel
@@ -58,7 +59,7 @@ import store
 import workspace
 from sameorigin import OriginGuard
 
-VERSION = "0.43.0"
+VERSION = "0.44.0"
 PORT = int(os.environ.get("PORT", "8000"))
 DATA = os.environ.get("CHAT_DATA_DIR", "/data")
 CLIENT_KEY = (os.environ.get("OAAP_MCP_CLIENT_KEY") or "").strip()
@@ -1728,9 +1729,11 @@ def doc_pages(answer, msgs):
     return out[:20]
 
 
-def round_files(conv, m, base):
+def round_files(conv, rnd, base):
     """0.43.0 (RFC-0102 §7): die Anlagen, die die Person mit der Frage der Runde schickte. Von einem
-    Dokument gibt es hier nur den Text (D23), und so heißt es dann auch."""
+    Dokument gibt es hier nur den Text (D23), und so heißt es dann auch.
+    0.44.0 (§5, §6): dazu, was sie aus der Antwort gespeichert hat, und die Ansichten der Runde."""
+    m, ans = rnd[0], rnd[-1]
     out, seen = [], set()
     for p in m.get("images") or []:
         out.append({"id": p["id"], "name": p["name"], "type": p["type"], "kind": "image", "size": p["size"]})
@@ -1741,13 +1744,69 @@ def round_files(conv, m, base):
         cut = d["total"] > d["chars"]
         note = " (" + ("Text" if d["type"] == "pdf" else "") + (", " if d["type"] == "pdf" and cut else "") \
                + ("Auszug" if cut else "") + ")" if d["type"] == "pdf" or cut else ""
-        out.append({"id": d["id"], "name": d["name"][:180] + note, "type": FILE_TYPES[d["type"]], "kind": "document",
-                    "size": len(text.encode("utf-8"))})
+        out.append({"id": d["id"], "name": d["name"][:180] + note, "type": file_type(d["type"], text),
+                    "kind": "document", "size": len(text.encode("utf-8"))})
+    who = str(conv.get("assistant") or "") + (f"@{ans['rev']}" if ans.get("rev") else "")
+    for d in ans.get("kept") or []:
+        text = documents.get(base, conv["id"], d["id"])
+        if text is not None:
+            out.append({"id": d["id"], "name": d["name"], "type": file_type(d["type"], text), "kind": "document",
+                        "size": len(text.encode("utf-8")), "origin": "ai", "by": who})
+    for x in rnd:
+        if x.get("role") == "tool" and x.get("view"):
+            e = keep.view_entry(x, False)
+            f = {"id": "sha256:" + e["sha256"], "name": f"Ansicht {x.get('name') or ''}.json", "type": keep.VIEW_TYPE,
+                 "kind": "view", "size": e["size"], "origin": "view", "call": x.get("tool_call_id")}
+            if x.get("arguments"):
+                e = keep.view_entry(x, True)
+                f["with_args"] = {"id": "sha256:" + e["sha256"], "size": e["size"]}
+            out.append(f)
     return [f for f in out if not (f["id"] in seen or seen.add(f["id"]))]
 
 
 FILE_TYPES = {"text": "text/plain", "pdf": "text/plain", "markdown": "text/markdown", "csv": "text/csv",
               "json": "application/json"}
+
+
+def file_type(typ, text):
+    """Der Typ, zu dem auch die App Vorgänge kommt: „.json“ ohne lesbares JSON ist Text."""
+    if typ == "json":
+        try:
+            json.loads(text)
+        except (ValueError, RecursionError):
+            typ = "text"
+    return FILE_TYPES[typ]
+
+
+def keep_block(conv, body, base, quota):
+    """0.44.0 (RFC-0102 §5): legt einen Block einer Antwort als Datei ab oder nimmt sie wieder weg.
+    Der Browser nennt nur Antwort und Nummer; der Inhalt kommt aus der Antwort selbst. -> Satz"""
+    i, n, msgs = body.get("index"), body.get("block"), conv["messages"]
+    if type(i) is not int or not 0 <= i < len(msgs) or not final_answer(msgs[i]):
+        return "Diese Antwort gibt es in diesem Gespräch nicht."
+    kept = msgs[i].get("kept") or []
+    if body.get("remove") is True:
+        msgs[i]["kept"] = [k for k in kept if k["block"] != n]
+        return ""
+    found = keep.blocks(str(msgs[i]["content"]))
+    if type(n) is not int or not 0 <= n < len(found):
+        return "Diesen Block gibt es in der Antwort nicht."
+    if any(k["block"] == n for k in kept):
+        return ""
+    if sum(len(m.get("kept") or []) for m in msgs) >= keep.MAX_KEPT:
+        return f"Ein Gespräch trägt höchstens {keep.MAX_KEPT} gespeicherte Dateien. Entferne eine, die du nicht mehr brauchst."
+    name, typ, text = keep.file_of(*found[n])
+    text = documents.clean(text)
+    if not text:
+        return "In diesem Block steht kein Text."
+    raw = text.encode("utf-8")
+    sha = hashlib.sha256(raw).hexdigest()
+    images.store(base, conv["id"], sha + ".txt", raw, quota)
+    names = {k["name"] for m in msgs for k in m.get("kept") or []}
+    stem, end = name.rsplit(".", 1)
+    name = next(x for x in [name] + [f"{stem} {c}.{end}" for c in range(2, keep.MAX_KEPT + 2)] if x not in names)
+    msgs[i]["kept"] = kept + [{"id": "sha256:" + sha, "name": name, "type": typ, "block": n, "at": now()}]
+    return ""
 
 
 def unhappy_prefill(conv, index, base):
@@ -1762,7 +1821,7 @@ def unhappy_prefill(conv, index, base):
     return {"index": i, "round": sum(1 for m in msgs[:i] if m.get("role") == "user"),
             "question": codes.said(msgs[u]) if msgs[u].get("role") == "user" else "",
             "answer": str(ans.get("content") or ""),
-            "files": round_files(conv, msgs[u], base),
+            "files": round_files(conv, rnd, base),
             "tools": round_tools(conv, rnd), "doc_pages": doc_pages(ans.get("content"), rnd),
             "rev": ans.get("rev") or None, "model": ans.get("model") or "",
             "light": ans.get("light") or conv_light(conv),
@@ -1797,8 +1856,14 @@ def unhappy_case(conv, a, gw_name, body, base):
         tools.append(x)
     # §7: ohne Haken geht keine Anlage mit; wie viele fehlen, steht im Vorgang, welche nicht
     ticked = {str(x) for x in body["share_files"]} if isinstance(body.get("share_files"), list) else set()
-    files = [{"name": f["name"], "type": f["type"], "size": f["size"], "sha256": f["id"][7:]}
-             for f in pre["files"] if f["id"] in ticked]
+    # §6: die Argumente einer Ansicht nur mit eigenem Haken
+    wide = {str(x) for x in body["share_view_args"]} if isinstance(body.get("share_view_args"), list) else set()
+    files = []
+    for f in pre["files"]:
+        if f["id"] in ticked:
+            g = f["with_args"] if f["id"] in wide and f.get("with_args") else f
+            files.append({"name": f["name"], "type": f["type"], "size": g["size"], "sha256": g["id"][7:],
+                          **{k: f[k] for k in ("origin", "by") if f.get(k)}})
     gap = body.get("doc_gap") is True
     fields = {"assistant": a["id"], "rev": pre["rev"], "model": pre["model"], "light": pre["light"],
               "view": a.get("view") or "", "gateway": gw_name, "scope": "answer",
@@ -1818,7 +1883,7 @@ def unhappy_case(conv, a, gw_name, body, base):
     text = (f"Frage:\n{q or '(weggelassen)'}\n\nAntwort:\n{ans or '(weggelassen)'}\n\n"
             f"Erwartet:\n{exp}")
     if pre["files"]:
-        text += f"\n\nAnlagen der Frage: {len(files)} mitgegeben, {len(pre['files']) - len(files)} zurückgehalten."
+        text += f"\n\nAnlagen der Runde: {len(files)} mitgegeben, {len(pre['files']) - len(files)} zurückgehalten."
     doc = {"kind": "question", "subkind": "chat-answer", "title": title, "body": text,
            "object": {"kind": "conversation", "id": conv["id"]}, "fields": fields}
     if files:
@@ -1925,7 +1990,7 @@ def view_of(conv):
     used = kipunkte.per_answer(conv["messages"])
     for i, m in enumerate(conv["messages"]):
         x = {k: m[k] for k in ("role", "content", "name", "confirmed", "seconds", "at", "command",
-                               "tool_call_id", "stars", "codes", "images", "documents") if k in m}
+                               "tool_call_id", "stars", "codes", "images", "documents", "kept") if k in m}
         if rateable(m):
             x["rate"] = True
         if m.get("view"):
@@ -2205,6 +2270,18 @@ class Handler(OriginGuard, BaseHTTPRequestHandler):
                 return self.json(200, doc)
             return self.json(st if st in (400, 403, 404) else 502,
                              {"error": (doc or {}).get("error") or " ".join(gw_errors(st, doc))})
+        m = re.match(r"^/api/conv/([a-z0-9]{12})/view-data$", path)
+        if m:
+            # 0.44.0 (RFC-0102 §6): eine Ansicht des eigenen Gesprächs als Daten, wie sie in einen Vorgang geht
+            q = url_qs(url_parse(self.path).query)
+            call = (q.get("call") or [""])[0]
+            hit = next((x for x in (load_conv(person, m.group(1)) or {}).get("messages") or []
+                        if call and x.get("role") == "tool" and x.get("view") and x.get("tool_call_id") == call), None)
+            if hit is None:
+                return self.json(404, {"error": "Diese Ansicht gibt es nicht."})
+            return self.send(200, "text/plain; charset=utf-8", keep.view_file(hit, q.get("args") == ["1"]),
+                             [("Content-Security-Policy", "default-src 'none'; sandbox"),
+                              ("X-Content-Type-Options", "nosniff")])
         m = re.match(r"^/api/conv/([a-z0-9]{12})(/commands|/view|/unhappy)?$", path)
         if m:
             conv = load_conv(person, m.group(1))
@@ -2534,7 +2611,7 @@ class Handler(OriginGuard, BaseHTTPRequestHandler):
                 gw_name = ""
             doc, err = unhappy_case(conv, a, gw_name, body, person_dir(person))
             return self.json(400, {"error": err}) if doc is None else self.json(200, {"case": doc})
-        m = re.match(r"^/api/conv/([a-z0-9]{12})/(send|step|press|delete|rename|light|rate|case|status|model)$", path)
+        m = re.match(r"^/api/conv/([a-z0-9]{12})/(send|step|press|delete|rename|light|rate|keep|case|status|model)$", path)
         if not m:
             return self.send(404, "text/plain", "nicht hier")
         cid, action = m.groups()
@@ -2578,6 +2655,15 @@ class Handler(OriginGuard, BaseHTTPRequestHandler):
                 return self.json(200, view_of(conv))
             if action == "rate":
                 return self.rate(person, who, conv, body)
+            if action == "keep":
+                try:
+                    err = keep_block(conv, body, person_dir(person), FILES_QUOTA)
+                except images.Refused as exc:
+                    err = str(exc)
+                if err:
+                    return self.json(400, {"error": err})
+                save_conv(person, conv)
+                return self.json(200, view_of(conv))
             if action == "model":
                 return self.set_model(person, conv, assertion, body)
             if action == "case":

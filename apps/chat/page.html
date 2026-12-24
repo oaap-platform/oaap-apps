@@ -251,6 +251,7 @@ form.send textarea{flex:1;resize:none;max-height:12rem;line-height:1.4}
 /* 0.42.0 (RFC-0102 Stufe 3): Dokumente */
 .codechip .doc,.docs button{font:inherit;color:inherit;text-align:left;padding:0;display:inline-flex;gap:.4rem;align-items:center;min-width:0;max-width:100%}
 .codechip .doc{border:0;background:none;color:inherit} .codechip .cut{color:var(--warn)}
+.keepbar{display:flex;justify-content:flex-end;margin:-.35rem 0 .6rem} .keepbar button{font-size:.8rem} .kept[hidden]{display:none} .keptone{display:inline-flex;gap:.25rem;max-width:100%;flex-wrap:wrap} .kept .keptone button:nth-child(n+2){flex:none} .kept .keptone .muted{white-space:nowrap}
 .docs{display:flex;flex-wrap:wrap;gap:.4rem;margin-top:.35rem} .docs:first-child{margin-top:0}
 .docs button{border:1px solid var(--line);background:var(--tool);color:var(--ink);border-radius:.5rem;padding:.3rem .55rem;cursor:pointer;font-size:.88rem}
 .docs svg,.codechip .doc svg{width:1.05rem;height:1.05rem;flex:none} .docs b,.codechip .doc b{overflow:hidden;text-overflow:ellipsis;white-space:nowrap;font-weight:600}
@@ -1595,24 +1596,33 @@ async function openSad(index){
 $("sadclose").onclick = () => $("saddlg").close();
 // 0.43.0 (RFC-0102 Stufe 4): Anlagen der Frage, jede mit eigenem Haken, zunächst aus. Die Bytes holt
 // der Browser hier ab und gibt sie der App Vorgänge -- mit dem Schlüssel, den sie dafür nennt.
-const fileUrl = f => "api/conv/" + C.id + "/" + f.kind + "/" + String(f.id).slice(7);
+const viewUrl = (f, args) => "api/conv/" + C.id + "/view-data?call=" + encodeURIComponent(f.call) + (args ? "&args=1" : "");
+const fileUrl = f => f.kind === "view" ? viewUrl(f) : "api/conv/" + C.id + "/" + f.kind + "/" + String(f.id).slice(7);
 const fileSize = n => n >= 1e6 ? (n / 1e6).toLocaleString("de-DE", {maximumFractionDigits: 1}) + " MB" : Math.max(1, Math.round(n / 1000)) + " KB";
 function sadFiles(list){
   const box = $("sadfiles"); box.textContent = "";
   if (!list.length) return;
-  box.appendChild(el("label", "", "Anlagen dieser Runde, von dir hochgeladen"));
+  box.appendChild(el("label", "", "Anlagen dieser Runde"));
   if (!CASEFILES) { box.appendChild(el("p", "muted", "Die App Vorgänge nimmt hier noch keine Anlagen an. Sie bleiben im Chat.")); return; }
   for (const f of list) {
     const c = el("div", "tcard"), lab = el("label"), cb = el("input"), see = el("button", "hbtn", "ansehen");
     cb.type = "checkbox"; cb.dataset.id = f.id; see.type = "button";
-    lab.append(cb, f.name + " · " + fileSize(f.size) + " mitgeben");
-    const src = fileUrl(f);
+    lab.append(cb, f.name + " · " + fileSize(f.size) + (f.origin === "ai" ? " · aus der Antwort" : "") + " mitgeben");
+    let src = fileUrl(f), wide = null;
+    if (f.with_args) {
+      const l = el("label", "muted"), w = wide = el("input"); w.type = "checkbox"; w.dataset.args = f.id;
+      l.append(w, "auch die Angaben, mit denen das Werkzeug aufgerufen wurde");
+      w.onchange = () => { src = viewUrl(f, w.checked); if (w.checked) cb.checked = true; const p = c.querySelector("pre"); if (p) p.remove(); };
+      cb.onchange = () => { if (!cb.checked && w.checked) { w.checked = false; w.onchange(); } };
+      wide = l;
+    }
     see.onclick = async () => {
       if (f.kind === "image") { $("picname").textContent = f.name; $("picbig").src = src; $("picbig").alt = f.name; $("picdlg").showModal(); return; }
-      try { const r = await fetch(src); if (!r.ok) throw 0; const pre = c.querySelector("pre") || c.appendChild(el("pre")); pre.textContent = await r.text(); }
+      try { const r = await fetch(src); if (!r.ok) throw 0; const pre = c.querySelector("pre") || c.appendChild(el("pre")); const t = await r.text(); pre.textContent = f.kind === "view" ? JSON.stringify(JSON.parse(t), null, 1) : t; }
       catch (e) { toast("Dieses Dokument lässt sich gerade nicht laden."); }
     };
-    c.append(lab, " ", see); box.appendChild(c);
+    c.append(lab, " ", see); if (f.kind === "view") c.appendChild(el("div", "muted", "Es gehen nur die Daten der Ansicht mit, nicht ihr Aussehen.")); if (wide) c.appendChild(wide);
+    box.appendChild(c);
   }
 }
 async function sadCarry(files, tickets, srcs){
@@ -1679,9 +1689,10 @@ $("sadsend").onclick = async () => {
   if (!SAD || !C) return;
   const cid = C.id, index = SAD.index;
   const share = [...$("sadtools").querySelectorAll("input[type=checkbox]")].filter(x => x.checked).map(x => x.dataset.id);
-  const share_files = [...$("sadfiles").querySelectorAll("input[type=checkbox]")].filter(x => x.checked).map(x => x.dataset.id);
-  const srcs = Object.fromEntries((SAD.files || []).map(f => [f.id.slice(7), fileUrl(f)]));
-  const b = await api("POST", "api/conv/" + cid + "/unhappy", {share_files, index, question: $("sadq").value, answer: $("sada").value,
+  const share_files = [...$("sadfiles").querySelectorAll("input[data-id]")].filter(x => x.checked).map(x => x.dataset.id);
+  const share_view_args = [...$("sadfiles").querySelectorAll("input[data-args]")].filter(x => x.checked).map(x => x.dataset.args);
+  const srcs = Object.fromEntries((SAD.files || []).flatMap(f => [[f.id.slice(7), fileUrl(f)]].concat(f.with_args ? [[f.with_args.id.slice(7), viewUrl(f, true)]] : [])));
+  const b = await api("POST", "api/conv/" + cid + "/unhappy", {share_files, share_view_args, index, question: $("sadq").value, answer: $("sada").value,
     expected: $("sade").value, doc_gap: $("sadgap").checked, share_tools: share});
   if (b.error) { $("saderr").textContent = b.error; return; }
   let r;
@@ -1950,8 +1961,10 @@ function msgNodes(m, i){
     out.push(pressNode(m));
     return out;
   } else if (m.role === "assistant" && m.content) {
-    const d = mdEl(m.content);
-    out.push(withCtx(d, m.content, d.innerHTML));
+    const d = mdEl(m.content), html = d.innerHTML, mine = typeof i === "number" && C && !m.calls && m.by !== "chat";
+    if (mine) keepButtons(d, i);
+    out.push(withCtx(d, m.content, html));
+    if (mine) out.push(keptNode(m, i));
     if (m.usage) out.push(ptsNode(m.usage));
     // 0.29.0: an der Rundengrenze eine Pause -- „Weitermachen“ gibt die nächsten Schritte frei
     if (m.pause && C && typeof i === "number" && i === C.messages.length - 1) {
@@ -2725,6 +2738,44 @@ async function uploadDocs(docs, parts, cid){
     out.push({id: doc.id, name: d.name, type: d.type, pages: d.pages, total: docCut(d, parts[i]) ? Math.max(d.total, d.text.length) : 0});
   }
   return {documents: out};
+}
+// 0.44.0 (RFC-0102 §5): ein Block der Antwort als Datei. Die Seite nennt nur seine Nummer, gezählt
+// wie im Server (keep.py); was gespeichert wird, liest der Server aus der Antwort.
+function keepButtons(d, i){
+  [...d.querySelectorAll("pre, .mermaid-src, .svg-src, table")].filter(x => !(x.tagName === "PRE" && x.parentNode.matches(".mermaid-src, .svg-src")))
+    .forEach((x, n) => {
+      const bar = el("div", "keepbar"), b = el("button", "hbtn", "Als Datei speichern"); b.type = "button"; b.dataset.block = n;
+      b.onclick = () => keepAct(i, n, false, b); bar.appendChild(b); x.after(bar);
+    });
+}
+async function keepAct(i, n, remove, b){
+  const cid = C.id; b.disabled = true;
+  const r = await api("POST", "api/conv/" + cid + "/keep", {index: i, block: n, remove});
+  b.disabled = false;
+  if (r.error) { toast(r.error); return; }
+  if (!C || C.id !== cid) return;
+  C.messages[i].kept = r.messages[i].kept;
+  const old = document.querySelector('.kept[data-i="' + i + '"]'); if (old) old.replaceWith(keptNode(C.messages[i], i));
+  const k = (r.messages[i].kept || []).find(x => x.block === n);
+  toast(remove ? "Datei entfernt" : "Gespeichert als " + (k ? k.name : "Datei"));
+}
+function keptNode(m, i){
+  const box = el("div", "docs kept"), list = m.kept || []; box.dataset.i = i; box.hidden = !list.length;
+  for (const k of list) {
+    const cid = C.id, one = el("span", "keptone"), see = el("button"), load = el("button", "", "Herunterladen"), no = el("button", "", "✕");
+    see.type = load.type = no.type = "button"; see.title = k.name + " ansehen"; no.title = "Diese Datei entfernen"; no.setAttribute("aria-label", k.name + " entfernen");
+    see.append(DOCSVG(), el("b", "", k.name), el("span", "muted", "aus dieser Antwort"));
+    const text = async () => { const r = await fetch("api/conv/" + cid + "/document/" + String(k.id).slice(7)); if (!r.ok) throw 0; return r.text(); };
+    see.onclick = async () => { try { const t = await text(); $("docname").textContent = k.name; $("docsay").textContent = "Von dir aus dieser Antwort gespeichert (" + num(t.length) + " Zeichen).";
+      $("doctext").textContent = t; $("docagain").hidden = true; $("docdlg").showModal(); $("doctext").scrollTop = 0; } catch (e) { toast("Diese Datei lässt sich gerade nicht laden."); } };
+    load.onclick = async () => { try {
+      // das Zeichen vorn sagt einer Tabellenkalkulation, dass die Umlaute UTF-8 sind
+      const u = URL.createObjectURL(new Blob([k.type === "csv" ? "\ufeff" : "", await text()], {type: "application/octet-stream"})), a = el("a"); a.href = u; a.download = k.name; a.click(); setTimeout(() => URL.revokeObjectURL(u), 10000);
+    } catch (e) { toast("Diese Datei lässt sich gerade nicht laden."); } };
+    no.onclick = () => keepAct(i, k.block, true, no);
+    one.append(see, load, no); box.appendChild(one);
+  }
+  return box;
 }
 function docsNode(list, cid){
   const box = el("div", "docs");

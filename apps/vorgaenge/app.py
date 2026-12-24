@@ -78,7 +78,7 @@ from store import (ACCEPT_DAYS, BUTTON_KINDS, DEFAULT_QUEUE, ENDED, KIND_LABEL, 
                    MARK_LABEL, NEXT, OPEN, QUEUE_ID, RETENTION_MONTHS, REVIEW_REASON, REVIEW_RESULT,
                    STATUS_LABEL, SUBSTATUS, TASKS_MAX, Refused, Store, canonical)
 
-VERSION = "0.43.0"
+VERSION = "0.44.0"
 APP_ID = "vorgaenge"
 PORT = 8000
 DATA_DIR = os.environ.get("VORGAENGE_DATA_DIR", "/data")
@@ -1386,11 +1386,34 @@ class Handler(anzeige.DisplayPages, tafel_web.BoardPages, BaseHTTPRequestHandler
                           "Content-Disposition": ("inline" if show else "attachment")
                           + "; filename*=UTF-8''" + quote(name, safe="")})
 
+    @staticmethod
+    def view_card(data):
+        """0.44.0 (RFC-0102 §6, D7): eine Ansicht als Daten. Ihr HTML liegt nicht vor und läuft hier nie."""
+        d = anlagen.view_of(data or b"")
+        if d is None:
+            return ""
+        pre = lambda v: ("<pre style='max-height:24rem;overflow:auto;white-space:pre-wrap'>"  # noqa: E731
+                         f"{esc(json.dumps(v, ensure_ascii=False, indent=1))}</pre>")
+        t = anlagen.view_table(d["result"])
+        if t:
+            head, rows, n = t
+            body = ("<div style='overflow:auto;max-height:24rem'><table><tr>" + "".join(f"<th>{esc(h)}</th>" for h in head)
+                    + "</tr>" + "".join("<tr>" + "".join(f"<td>{esc(v)}</td>" for v in r) + "</tr>" for r in rows)
+                    + "</table></div>"
+                    + (f"<p class=muted>{len(rows)} von {n} Zeilen, alle in der Datei.</p>" if n > len(rows) else ""))
+        else:
+            body = pre(d["result"])
+        args = f"<p class=muted>Angaben beim Aufruf</p>{pre(d['arguments'])}" if "arguments" in d else ""
+        return (f"<details><summary class=muted>Ansehen: Ergebnis des Werkzeugs {esc(d['tool'])}</summary>"
+                f"<p class=muted>Die Daten der Ansicht {esc(d['view'])}, ohne ihr Aussehen.</p>{body}{args}</details>")
+
     def file_card(self, c, row, left):
         """Eine Anlage im Verlauf. `left`: so viele Zeichen Text zeigt die Seite noch."""
         meta = f"{anlagen.WORDS.get(row['type'], 'Datei')}, {anlagen.size_word(row['size'])}"
         if row["state"] == "removed":
             return f"<div class=muted>Anlage ({esc(meta)}), mit der Löschfrist entfernt</div>", left
+        if row["origin"]:
+            meta += f", laut Meldung aus einer KI-Antwort ({row['origin']})"
         head = f"<div><b>{esc(row['name'])}</b> <span class=muted>{esc(meta)}</span>"
         if row["state"] == "announced":
             late = row["until"] < time.time()
@@ -1400,6 +1423,8 @@ class Handler(anzeige.DisplayPages, tafel_web.BoardPages, BaseHTTPRequestHandler
         if row["type"] in anlagen.PICTURES:
             return (head + f"<a href='{href}' target=_blank rel=noopener><img src='{href}' loading=lazy "
                     f"alt='{esc(row['name'])}' style='max-width:100%;max-height:20rem;margin-top:.4rem'></a>"), left
+        if row["type"] == anlagen.VIEW and row["size"] <= left:
+            return head + self.view_card(self.store.files.bytes_of(row)), left - row["size"]
         if row["type"] in anlagen.TEXTS and row["size"] <= left:
             text = (self.store.files.bytes_of(row) or b"").decode("utf-8", "replace")
             if row["type"] == "application/json":
