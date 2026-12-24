@@ -103,11 +103,11 @@ ok("initialize: Version und Name", st == 200 and d["result"]["serverInfo"]["name
    and d["result"]["protocolVersion"] == "2025-11-25", d)
 st, d = rpc("anna", "tools/list")
 tools = {t["name"]: t for t in d["result"]["tools"]}
-ok("elf Werkzeuge (0.24.0: my_desk, 0.27.0: step_form, step_complete, 0.40.0: board_read, card_move); lesende mit readOnlyHint, schreibende ohne",
+ok("vierzehn Werkzeuge (0.24.0: my_desk, 0.27.0: step_form, step_complete, 0.40.0: board_read, card_move, 0.41.0: meeting_read, card_change, card_finish); lesende mit readOnlyHint, schreibende ohne",
    set(tools) == {"list_cases", "search_cases", "get_case", "list_queues", "create_case", "comment_case", "my_desk",
-                   "step_form", "step_complete", "board_read", "card_move"}
-   and all(tools[n]["annotations"]["readOnlyHint"] for n in ("list_cases", "search_cases", "get_case", "list_queues", "my_desk", "step_form", "board_read"))
-   and not any(tools[n]["annotations"]["readOnlyHint"] for n in ("create_case", "comment_case", "step_complete", "card_move")), tools)
+                   "step_form", "step_complete", "board_read", "card_move", "meeting_read", "card_change", "card_finish"}
+   and all(tools[n]["annotations"]["readOnlyHint"] for n in ("list_cases", "search_cases", "get_case", "list_queues", "my_desk", "step_form", "board_read", "meeting_read"))
+   and not any(tools[n]["annotations"]["readOnlyHint"] for n in ("create_case", "comment_case", "step_complete", "card_move", "card_change", "card_finish")), tools)
 st, _ = raw("POST", person("anna"), {"jsonrpc": "2.0", "method": "notifications/initialized"})
 ok("Benachrichtigung: 202 ohne Rumpf", st == 202, st)
 
@@ -216,7 +216,7 @@ st, d = rpc("anna", "tools/list")
 _tl = (d.get("result") or {}).get("tools") or []
 _create = next((t for t in _tl if t["name"] == "create_case"), {})
 ok("0.33.1 (RFC-0154): jedes Werkzeug und jedes Feld trägt einen Titel für die Bestätigungskarte",
-   len(_tl) == 11 and all(t.get("title") for t in _tl)
+   len(_tl) == 14 and all(t.get("title") for t in _tl)
    and all(p.get("title") for t in _tl for p in t["inputSchema"].get("properties", {}).values())
    and _create.get("title") == "Vorgang melden"
    and _create["inputSchema"]["properties"]["title"]["title"] == "Betreff", _tl)

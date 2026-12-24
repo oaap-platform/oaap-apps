@@ -669,6 +669,18 @@ in `tafel_web.py` nehmen dieselben Regeln wie die Seite (`board_doc`, `card_to_c
 - `card_move` verlangt Titel und Spalte. Beides steht auf der Bestätigungskarte; stimmt es nicht, passiert nichts.
 - Verschieben im Chat setzt `screened` nicht: Kein Titel kommt so auf den Bildschirm in der Halle.
 
+### Die Teamrunde (0.41.0, RFC-0163 Teil 1)
+
+`runde.py`: `meeting_read` (lesen), `card_change` und `card_finish` (schreiben, mit Bestätigungskarte), dazu die Vorlage
+`assistants/vorgaenge-teamrunde.json`. Der Server wählt die Karten und zählt, das Modell spricht.
+
+- Gründe in dieser Reihenfolge: überfällig, zu lange in der Spalte, aus Check zurück, in Check, neuer Vorschlag, niemand
+  verantwortlich. Höchstens zwölf Karten. Was die Tafel ausblendet, ist kein Grund; Karten in einem Prozess kommen nicht dran.
+- „Seit der letzten Runde“ heißt immer: in den letzten sieben Tagen. Das Abschließen einer Runde ist Teil 2.
+- `card_change` ist alles oder nichts (`Boards.change`, eine Transaktion). Verantwortlich wird nur, wer den Bereich
+  bearbeitet, mit eindeutigem Namen; sonst nennt die Ablehnung die Namen.
+- Zahlen je Person gibt es nicht.
+
 ### Bildschirm ohne Anmeldung (Stufe 2b, 0.39.0, Plattform ab 0.1.554)
 
 `anzeige.py`, `static/anzeige.js`, `static/anzeige.css`. Ein gekoppelter Bildschirm kommt mit
@@ -698,6 +710,7 @@ python3 apps/vorgaenge/test_gate.py     # Lieferungen durch ein Tor (RFC-0135)
 python3 apps/vorgaenge/test_tasks.py    # Aufträge eines Leiters (RFC-0134 Stufe 2)
 python3 apps/vorgaenge/test_close_review.py   # Schließen durch den Leiter, Prüfung (Stufe 3)
 python3 apps/vorgaenge/test_tafel.py     # Tafeln (RFC-0159)
+python3 apps/vorgaenge/test_runde.py     # Teamrunde im Chat (RFC-0163)
 python3 apps/vorgaenge/test_tafel_chat.py # Tafeln über die MCP-Tür
 python3 apps/vorgaenge/test_anzeige.py   # Bildschirm ohne Anmeldung; test_anzeige_gegenprobe.py: Regel aus, Test fällt
 python3 apps/vorgaenge/test_desk.py      # Schreibtisch im Chat (RFC-0138)

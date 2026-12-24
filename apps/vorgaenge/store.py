@@ -1043,23 +1043,27 @@ class Store:
         if uid == c.get(role, ""):
             raise Refused(f"Das ist schon so ({self.ROLE_WORD[role]}).")
         with self.lock, self.db:
-            name = ""
-            if uid:
-                r = self.db.execute("SELECT name FROM people WHERE uid=?", (uid,)).fetchone()
-                if not r:
-                    raise Refused("Diese Person kennt die App noch nicht. Sie öffnet die App "
-                                  "Vorgänge einmal, danach steht sie in der Auswahl.")
-                name = r["name"]
-            if not self.db.execute(f"UPDATE cases SET {role}=? WHERE id=? AND {role}=?",
-                                   (uid, c["id"], c.get(role, ""))).rowcount:
-                raise Refused("Der Vorgang wurde inzwischen geändert. Bitte neu laden.")
-            if uid:
-                self.db.execute("INSERT OR IGNORE INTO involved VALUES (?,?,?,?)",
-                                (c["id"], uid, role, _now()))
-            # intern: wer bearbeitet, ist Sache der Bearbeitenden (die Meldende sieht auch die
-            # Zeile „Verantwortlich / Zugewiesen“ nicht)
-            self._entry(c["id"], actor, actor_name, "role", name,
-                        {"role": role, "from": c.get(role, ""), "to": uid}, internal=True)
+            self._role(c, role, uid, actor, actor_name)
+
+    def _role(self, c, role, uid, actor, actor_name):
+        """In der Sperre (auch aus tafel.Boards.change: Rolle und Felder in einer Transaktion)."""
+        name = ""
+        if uid:
+            r = self.db.execute("SELECT name FROM people WHERE uid=?", (uid,)).fetchone()
+            if not r:
+                raise Refused("Diese Person kennt die App noch nicht. Sie öffnet die App "
+                              "Vorgänge einmal, danach steht sie in der Auswahl.")
+            name = r["name"]
+        if not self.db.execute(f"UPDATE cases SET {role}=? WHERE id=? AND {role}=?",
+                               (uid, c["id"], c.get(role, ""))).rowcount:
+            raise Refused("Der Vorgang wurde inzwischen geändert. Bitte neu laden.")
+        if uid:
+            self.db.execute("INSERT OR IGNORE INTO involved VALUES (?,?,?,?)",
+                            (c["id"], uid, role, _now()))
+        # intern: wer bearbeitet, ist Sache der Bearbeitenden (die Meldende sieht auch die
+        # Zeile „Verantwortlich / Zugewiesen“ nicht)
+        self._entry(c["id"], actor, actor_name, "role", name,
+                    {"role": role, "from": c.get(role, ""), "to": uid}, internal=True)
 
     # ------------------------------ Spezialisten (0.13.0, RFC-0105 Stufe 1)
     SPEC_KINDS = ("note", "tool", "end", "plan", "draft")

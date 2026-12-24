@@ -1,4 +1,4 @@
-"""Gegenproben zu test_anzeige.py (RFC-0159 §14.8) und test_tafel_chat.py (§10): Ohne die Regel muss der Test fallen.
+"""Gegenproben zu test_anzeige.py (RFC-0159 §14.8) und test_tafel_chat.py (§10), test_runde.py (RFC-0163): Ohne die Regel muss der Test fallen.
 
     python3 apps/vorgaenge/test_anzeige_gegenprobe.py
 
@@ -32,7 +32,9 @@ PROBEN = [
     ("anderer Bereich nimmt die Sichtung", "tafel.py", "UPDATE cases SET screened='' WHERE id=NEW.id;", "SELECT 1;"),
     ("Grenze je Bildschirm und Stunde", "tafel.py", "if hour >= SUG_HOUR or n >= SUG_OPEN:", "if n >= SUG_OPEN:"),
     ("Grenze je Tafel", "tafel.py", "if hour >= SUG_HOUR or n >= SUG_OPEN:", "if hour >= SUG_HOUR:"),
-    ("Grenze auch gleichzeitig", "tafel.py", "        with self.sug_lock:\n", "        import time as t\n        if True:\n"),
+    # die Pause trifft das Zeitfenster auch unter Last
+    ("Grenze auch gleichzeitig", "tafel.py", '        with self.sug_lock:\n            with self.s.lock:\n                hour = self.s.db.execute("SELECT COUNT(*) FROM cases WHERE reporter LIKE \'board:%\' AND created>=? "\n                                         "AND json_extract(tech, \'$.attested.display\')=?",\n                                         (S._iso(time.time() - 3600), key)).fetchone()[0]\n                n = self._unscreened(board["id"])\n',
+     '        if True:\n            with self.s.lock:\n                hour = self.s.db.execute("SELECT COUNT(*) FROM cases WHERE reporter LIKE \'board:%\' AND created>=? "\n                                         "AND json_extract(tech, \'$.attested.display\')=?",\n                                         (S._iso(time.time() - 3600), key)).fetchone()[0]\n                n = self._unscreened(board["id"])\n            time.sleep(0.2)\n'),
     ("Kennung kommt nicht wieder", "tafel.py", "INSERT OR IGNORE INTO boards_gone (id) VALUES (?)", "DELETE FROM boards_gone WHERE id=?"),
 ]
 CHAT = [
@@ -44,11 +46,26 @@ CHAT = [
     ("Chat: Spalte muss stimmen", "tafel_web.py", "reason, seen=seen, screened=False)", "reason, screened=False)"),
     ("Chat: gibt nichts für die Halle frei", "tafel_web.py", "reason, seen=seen, screened=False)", "reason, seen=seen, screened=True)"),
 ]
+RUNDE = [
+    ("Runde: nur eigene Tafeln", "tafel_web.py", "boards, wanted = visible_boards(who, store)", "boards, wanted = store.boards.all()"),
+    ("Runde: nur lesbare Karten", "runde.py", "[c for c in rows if W.R.can_see(who, c)]", "rows"),
+    ("Runde: Prozess nicht dabei", "runde.py", 'if ende or c["tech"].get("process"):', "if ende:"),
+    ("Runde: höchstens zwölf", "runde.py", "KARTEN = 12", "KARTEN = 99"),
+    ("Runde: ausgeblendet ist kein Grund", "runde.py", """and b["settings"]["fields"]["responsible"] != "hidden" and""", "and"),
+    ("Runde: Person nur aus dem Bereich", "runde.py", 'if passt(p) and who_is(p["uid"]).may("triage", queue)]', "if passt(p)]"),
+    ("Runde: mehrere heißt fragen", "runde.py", "    if len(hit) == 1:\n", "    if hit:\n"),
+    ("Runde: Vergangenes ablehnen", "runde.py", 'if due and new["due"] < _tag(time.time()):', "if False:"),
+    ("Runde: Verantwortliche nur von Zuständigen", "runde.py", "if not W.R.can_set_roles(who, c):", "if False:"),
+    ("Runde: fertig nur von Zuständigen", "runde.py", 'if not who.may("close", c["queue"]):', "if False:"),
+    ("Runde: Titel muss stimmen", "tafel_web.py", 'if " ".join((title or "").split()) != " ".join(c["title"].split()):', "if False:"),
+    ("Runde: alles oder nichts", "tafel.py", "                self._card(c, new, actor, actor_name, screens)\n            if role:",
+     "                self._card(c, new, actor, actor_name, screens)\n                self.s.db.commit()\n            if role:"),
+]
 
 
 def probe(p):
     name, datei, alt, neu = p
-    test = "test_tafel_chat.py" if p in CHAT else "test_anzeige.py"
+    test = "test_tafel_chat.py" if p in CHAT else "test_runde.py" if p in RUNDE else "test_anzeige.py"
     ziel = os.path.join(tempfile.mkdtemp(prefix="gegenprobe-"), "app")
     shutil.copytree(HERE, ziel, ignore=shutil.ignore_patterns("__pycache__"))
     weg = os.path.join(ziel, datei)
@@ -66,7 +83,7 @@ def probe(p):
 
 
 with ThreadPoolExecutor(10) as ex:
-    erg = list(ex.map(probe, PROBEN + CHAT))
+    erg = list(ex.map(probe, PROBEN + CHAT + RUNDE))
 for name, fiel, text in erg:
     print(f"{'PASS' if fiel else 'FAIL'}  ohne „{name}“ fällt der Test: {text[:150]}")
 fehler = sum(not f for _, f, _ in erg)

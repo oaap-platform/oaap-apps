@@ -71,12 +71,13 @@ import gates
 import mcp_door
 # 0.26.0 (RFC-0152 Stufe 1): Prozesse als BPMN -- Leser und Gang durchs Modell
 import prozess
+import runde
 import tafel_web
 from store import (ACCEPT_DAYS, BUTTON_KINDS, DEFAULT_QUEUE, ENDED, KIND_LABEL, KINDS, MANUAL_EXCLUDED,
                    MARK_LABEL, NEXT, OPEN, QUEUE_ID, RETENTION_MONTHS, REVIEW_REASON, REVIEW_RESULT,
                    STATUS_LABEL, SUBSTATUS, TASKS_MAX, Refused, Store, canonical)
 
-VERSION = "0.40.2"
+VERSION = "0.41.0"
 APP_ID = "vorgaenge"
 PORT = 8000
 DATA_DIR = os.environ.get("VORGAENGE_DATA_DIR", "/data")
@@ -1183,7 +1184,7 @@ class Handler(anzeige.DisplayPages, tafel_web.BoardPages, BaseHTTPRequestHandler
         except ValueError:
             return self.json(400, {"jsonrpc": "2.0", "id": None,
                                    "error": {"code": -32700, "message": "Parse error"}})
-        out = mcp_door.answer(self.store, who, MCP_RULES, msg)
+        out = mcp_door.answer(self.store, who, MCP_RULES, msg, self.target_who)
         if out is None:
             return self.send(202, "", "text/plain")
         return self.json(200, out)
@@ -3648,7 +3649,8 @@ MCP_RULES = mcp_door.Rules(
     attest=lambda who: {"app": APP_ID, "version": VERSION, "user_id": who.id, "via": "mcp"},
     my_desk=lambda store, who, all_areas: desk_summary(store, who, all_areas),
     can_do_step=can_do_step, can_lead=can_lead,
-    board_read=tafel_web.chat_board, card_move=tafel_web.chat_move)
+    board_read=tafel_web.chat_board, card_move=tafel_web.chat_move,
+    meeting_read=runde.meeting, card_change=runde.change, card_finish=runde.finish)
 
 
 # 0.38.0: die Seiten der Tafeln prüfen mit genau diesen Regeln

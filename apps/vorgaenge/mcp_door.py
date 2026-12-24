@@ -142,6 +142,33 @@ TOOLS = [
          "to": {"type": "string", "enum": ["plan", "do", "check", "act"], "description": "Zielspalte"},
          "reason": {"type": "string", "maxLength": 2000, "description": "Begründung, steht im Verlauf"}}},
      "annotations": {"readOnlyHint": False, "destructiveHint": False}},
+    # 0.41.0 (RFC-0163): die Teamrunde an der Tafel
+    {"name": "meeting_read",
+     "description": "Die Tagesordnung einer Teamrunde an der Tafel: was in den letzten Tagen fertig, neu und bewegt wurde, und "
+                    "agenda = die Karten, über die zu reden ist, höchstens zwölf, in fester Reihenfolge und mit Grund (why). "
+                    "Reihenfolge, Zahlen und Gründe übernehmen, nichts auslassen. dates nennt zu jedem Wochentag das Datum. "
+                    "Nur zu Beginn einer Runde aufrufen. Ohne board: die einzige Tafel, bei mehreren deren Liste.",
+     "inputSchema": {"type": "object", "properties": {
+         "board": {"type": "string", "maxLength": 80, "description": "Kennung oder Titel der Tafel"}}},
+     "annotations": {"readOnlyHint": True}},
+    {"name": "card_change",
+     "description": "An EINER Karte festhalten, wer verantwortlich ist, bis wann und wie dringend: alles, was die Person zu dieser "
+                    "Karte gesagt hat, in einem Aufruf; was sie nicht nennt, weglassen. number und title genau wie gelesen. "
+                    "Stimmt etwas nicht, ändert sich nichts.",
+     "inputSchema": {"type": "object", "required": ["number", "title"], "properties": {
+         "number": {"type": "string", "description": "z. B. V-2026-0042"},
+         "title": {"type": "string", "maxLength": 200, "description": "Titel der Karte, wörtlich"},
+         "responsible": {"type": "string", "maxLength": 120, "description": "Name der Person, wie genannt"},
+         "due": {"type": "string", "description": "Datum JJJJ-MM-TT; für einen Wochentag aus dates von meeting_read"},
+         "priority": {"type": "string", "enum": ["high", "normal", "low"]}}},
+     "annotations": {"readOnlyHint": False, "destructiveHint": False}},
+    {"name": "card_finish",
+     "description": "Eine Karte in Act fertig melden: Der Vorgang wird geschlossen. Nur wenn die Person ausdrücklich sagt, dass "
+                    "sie fertig ist; nie als Folge von card_move. „Hat gewirkt“ heißt nicht fertig.",
+     "inputSchema": {"type": "object", "required": ["number", "title"], "properties": {
+         "number": {"type": "string", "description": "z. B. V-2026-0042"},
+         "title": {"type": "string", "maxLength": 200, "description": "Titel der Karte, wörtlich"}}},
+     "annotations": {"readOnlyHint": False, "destructiveHint": False}},
 ]
 
 # 0.33.1 (RFC-0154 §2.2, V27): Titel für Werkzeuge und Felder -- die Bestätigungskarte des Chats
@@ -163,6 +190,10 @@ TITLES = {
     "board_read": ("Tafel lesen", {"board": "Tafel", "column": "Spalte"}),
     "card_move": ("Karte verschieben", {"number": "Vorgang", "title": "Karte", "from": "Von", "to": "Nach",
                                         "reason": "Begründung"}),
+    "meeting_read": ("Tagesordnung der Teamrunde lesen", {"board": "Tafel"}),
+    "card_change": ("Karte ändern", {"number": "Vorgang", "title": "Karte", "responsible": "Verantwortlich",
+                                     "due": "Termin", "priority": "Priorität"}),
+    "card_finish": ("Karte fertig melden", {"number": "Vorgang", "title": "Karte"}),
 }
 # 0.34.0 (RFC-0154 Stufe 2): der Satz der Karte für die schreibenden Werkzeuge; der Chat füllt
 # ihn nur aus den Argumenten. „Art“ zeigt Wörter statt Kennungen.
@@ -171,9 +202,12 @@ CONFIRM = {
     "comment_case": "Vorgang {number} kommentieren",
     "step_complete": "Einen Schritt in Vorgang {number} erledigen",
     "card_move": "Karte „{title}“ von {from} nach {to} verschieben",
+    "card_change": "Karte „{title}“ ändern",
+    "card_finish": "Karte „{title}“ fertig melden, der Vorgang wird geschlossen",
 }
 VALUES = {"create_case": {"kind": dict(_store.KIND_LABEL)},
-          "card_move": {"from": dict(tafel.PHASES), "to": dict(tafel.PHASES)}}
+          "card_move": {"from": dict(tafel.PHASES), "to": dict(tafel.PHASES)},
+          "card_change": {"priority": dict(tafel.PRIORITIES)}}
 for _t in TOOLS:
     _title, _fields = TITLES[_t["name"]]
     _t["title"] = _title
@@ -191,7 +225,7 @@ class Rules:
     def __init__(self, can_see, can_comment, refused, kinds, kind_label, status_label,
                  default_queue, open_statuses, attest, can_read_internal=lambda who, c: False,
                  my_desk=None, can_do_step=lambda who, c, step=None: False, can_lead=lambda who, c: False,
-                 board_read=None, card_move=None):
+                 board_read=None, card_move=None, meeting_read=None, card_change=None, card_finish=None):
         self.can_see, self.can_comment, self.refused = can_see, can_comment, refused
         self.can_read_internal = can_read_internal
         self.kinds, self.kind_label, self.status_label = kinds, kind_label, status_label
@@ -200,6 +234,7 @@ class Rules:
         self.my_desk = my_desk
         self.can_do_step, self.can_lead = can_do_step, can_lead
         self.board_read, self.card_move = board_read, card_move
+        self.meeting_read, self.card_change, self.card_finish = meeting_read, card_change, card_finish
 
 
 def case_number(raw):
@@ -343,7 +378,7 @@ def _step_complete(store, who, rules, c, args):
     return dict(step_state(store, who, rules, store.get(c["number"])), done=True)
 
 
-def _tool(store, who, rules, name, args):
+def _tool(store, who, rules, name, args, who_is=None):
     queues = store.queues()
     qt = {q["id"]: q["title"] for q in queues}
     if name == "list_queues":
@@ -354,6 +389,8 @@ def _tool(store, who, rules, name, args):
         return rules.my_desk(store, who, bool(args.get("all_areas")))
     if name == "board_read":
         return rules.board_read(store, who, str(args.get("board") or ""), str(args.get("column") or ""))
+    if name == "meeting_read":
+        return rules.meeting_read(store, who, str(args.get("board") or ""))
     if name == "search_cases":
         words = str(args.get("query") or "").lower().split()[:20]
         if not words:
@@ -389,13 +426,17 @@ def _tool(store, who, rules, name, args):
                 out.append(_short(c, qt, rules))
         out.sort(key=lambda x: x["updated"], reverse=True)
         return {"count": len(out), "cases": out[:MAX_LIST]}
-    if name in ("get_case", "comment_case", "step_form", "step_complete", "card_move"):
+    if name in ("get_case", "comment_case", "step_form", "step_complete", "card_move", "card_change", "card_finish"):
         c = store.get(case_number(args.get("number")))
         if not c or not rules.can_see(who, c):
             raise rules.refused("Diesen Vorgang gibt es nicht, oder er liegt nicht in einem "
                                 "deiner Bereiche.")
         if name == "card_move":
             return rules.card_move(store, who, c, *(str(args.get(k) or "") for k in ("title", "from", "to", "reason")))
+        if name == "card_change":
+            return rules.card_change(store, who, c, args, who_is)
+        if name == "card_finish":
+            return rules.card_finish(store, who, c, str(args.get("title") or ""))
         if name in ("step_form", "step_complete"):
             # der Prozess ist intern: die meldende Person als solche sieht ihn nicht (wie die Seite)
             if not rules.can_read_internal(who, c):
@@ -448,8 +489,9 @@ def _tool(store, who, rules, name, args):
     raise rules.refused("unbekanntes Werkzeug")
 
 
-def answer(store, who, rules, msg):
-    """Die JSON-RPC-Antwort auf eine Nachricht; None bei einer Benachrichtigung."""
+def answer(store, who, rules, msg, who_is=None):
+    """Die JSON-RPC-Antwort auf eine Nachricht; None bei einer Benachrichtigung. `who_is`: die Rechte
+    einer anderen Person (für „verantwortlich“)."""
     if not isinstance(msg, dict) or msg.get("jsonrpc") != "2.0" or not msg.get("method"):
         return {"jsonrpc": "2.0", "id": None, "error": {"code": -32600, "message": "Invalid Request"}}
     if "id" not in msg:
@@ -491,7 +533,7 @@ def answer(store, who, rules, msg):
             return err(-32602, "Unknown tool")
         args = params.get("arguments") if isinstance(params.get("arguments"), dict) else {}
         try:
-            text, failed = json.dumps(_tool(store, who, rules, name, args), ensure_ascii=False), False
+            text, failed = json.dumps(_tool(store, who, rules, name, args, who_is), ensure_ascii=False), False
         except rules.refused as e:
             text, failed = str(e), True
         return ok({"content": [{"type": "text", "text": text}], "isError": failed})

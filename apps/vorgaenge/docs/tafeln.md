@@ -50,11 +50,33 @@ Er sieht dieselben Karten wie Sie auf der Seite.
 **Ausführen** bewegt er sie, unter Ihrem Namen. Alle offenen Tafeln zeigen es sofort. Zurück von Check nach Plan fragt
 er, was nicht gewirkt hat. Hat jemand die Karte inzwischen bewegt, passiert nichts.
 
-Neue Karten, *Fertig* und *Ablehnen* gehen nur auf der Tafel, ebenso das Freigeben für den
+Neue Karten und *Ablehnen* gehen nur auf der Tafel, ebenso das Freigeben für den
 [Bildschirm in der Halle](bildschirm.md).
 
 Den Assistenten legt der Administrator im Portal unter **Assistenten** aus der Vorlage *Offene Vorgänge* an. Damit er
 verschieben kann, muss dort *Karten auf Tafeln verschieben* angehakt sein.
+
+## Die Teamrunde
+
+Der Assistent **Teamrunde** führt ein Team Karte für Karte durch seine Tafel. Die Tafel hängt an der Wand, eine Person hat
+den Chat offen und tippt für alle.
+
+1. „Teamrunde“ schreiben. Der Assistent sagt, was in den letzten sieben Tagen fertig, neu und bewegt wurde.
+2. Er nennt die Karten einzeln, höchstens zwölf: überfällige zuerst, dann solche, die zu lange liegen, aus Check
+   zurückkamen oder in Check stehen, dann neue Vorschläge und Karten ohne Verantwortliche. Dazu sagt er, warum sie dran sind.
+3. Antworten Sie, wie Sie es sagen würden: „Lars macht das bis Freitag“, „Hat gewirkt“, „Weiter“ oder „Überspringen“.
+   Jede Änderung zeigt der Chat zum Bestätigen; erst nach **Ausführen** steht sie auf der Tafel.
+4. Am Ende sagt er, was geändert wurde und was offen blieb.
+
+Gut zu wissen:
+
+- Im Verlauf steht die Person, deren Chat offen ist, nicht, wer es gesagt hat. Wer dabei war, wird nicht festgehalten.
+- Verantwortlich kann nur werden, wer den Bereich bearbeitet. Passen mehrere Namen, fragt der Assistent nach.
+- **Fertig** geht wie auf der Tafel nur in *Act*.
+- Einen Termin oder Verantwortliche ganz entfernen und die Wiedervorlage setzen Sie auf der Tafel.
+
+Der Administrator legt den Assistenten im Portal unter **Assistenten** aus der Vorlage *Moderator der Teamrunde* an und hakt
+einzeln an, was er darf. Nehmen Sie ein schnelles Modell: Das Team wartet auf jede Antwort.
 
 ## Eine Tafel einrichten
 

@@ -63,7 +63,7 @@ def _day(v, word):
     v = (v or "").strip()
     if v:
         try:
-            time.strptime(v, "%Y-%m-%d")
+            v = time.strftime("%Y-%m-%d", time.strptime(v, "%Y-%m-%d"))     # „2026-1-5“ vergliche sich falsch
         except ValueError:
             raise S.Refused(f"{word}: ein Datum (JJJJ-MM-TT).")
     return v
@@ -316,11 +316,47 @@ class Boards:
         new = {k: v for k, v in new.items() if v != c.get(k)}
         if not new:
             return
-        unread = ", screened=''" if not screens and new.keys() & {"title", "public_text", "asset"} else ""
         with self.s.lock, self.s.db:
-            self.s.db.execute(f"UPDATE cases SET {', '.join(k + '=?' for k in new)}{unread} WHERE id=?", (*new.values(), c["id"]))
-            self.s._entry(c["id"], actor, actor_name, "card", "",
-                          {"changes": {k: [c.get(k), v] for k, v in new.items()}}, internal=True)
+            self._card(c, new, actor, actor_name, screens)
+
+    def change(self, c, board, changes, responsible, actor, actor_name, *, screens):
+        """Felder und verantwortliche Person (None = bleibt) in EINER Transaktion: alles oder nichts
+        (RFC-0163 §4). Gibt an, ob sich etwas geändert hat."""
+        if c["status"] in S.ENDED:
+            raise S.Refused("Diese Karte ist fertig.")
+        new = {k: v for k, v in check_card(changes, board).items() if v != c.get(k)}
+        role = responsible is not None and responsible != c["responsible"]
+        with self.s.lock, self.s.db:
+            if new:
+                self._card(c, new, actor, actor_name, screens)
+            if role:
+                self.s._role(c, "responsible", responsible, actor, actor_name)
+        return bool(new or role)
+
+    def _card(self, c, new, actor, actor_name, screens):
+        """In der Sperre: die geänderten Felder schreiben, mit Eintrag im Verlauf."""
+        unread = ", screened=''" if not screens and new.keys() & {"title", "public_text", "asset"} else ""
+        self.s.db.execute(f"UPDATE cases SET {', '.join(k + '=?' for k in new)}{unread} WHERE id=?", (*new.values(), c["id"]))
+        self.s._entry(c["id"], actor, actor_name, "card", "",
+                      {"changes": {k: [c.get(k), v] for k, v in new.items()}}, internal=True)
+
+    def happened(self, bid, ids, since):
+        """Was mit diesen Karten seit `since` geschah, aus dem Verlauf (RFC-0163 §3): (aufgelegt, bewegt,
+        von Check zurück nach Plan), je als Menge von Vorgängen."""
+        put, moved, back = set(), set(), set()
+        with self.s.lock:
+            for i in range(0, len(ids), 400):
+                part = ids[i:i + 400]
+                for e in self.s.db.execute("SELECT case_id, type, data FROM entries WHERE type IN ('phase', 'board') AND at>=? "
+                                           f"AND case_id IN ({','.join('?' * len(part))})", (since, *part)):
+                    d = json.loads(e["data"] or "{}")
+                    if e["type"] == "phase":
+                        moved.add(e["case_id"])
+                        if (d.get("from"), d.get("to")) == ("check", "plan"):
+                            back.add(e["case_id"])
+                    elif d.get("event") == "put" and d.get("board") == bid:
+                        put.add(e["case_id"])
+        return put, moved, back
 
     def create(self, board, phase, title, body, changes, reporter, reporter_name, attested, screened=False):
         """Eine neue Karte ist ein neuer Vorgang im Bereich der Tafel. `screened`: angelegt von

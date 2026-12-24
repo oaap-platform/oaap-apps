@@ -77,47 +77,58 @@ def card_doc(who, c, b, names):
 
 
 # ---------------------------------------------------------------- im Chat (§10): board_read, card_move
-def chat_board(store, who, wanted="", column=""):
-    """Eine Tafel als Text für ein Modell: dieselben Karten und Felder wie auf der Seite. Ohne Angabe die
-    einzige Tafel der Person, bei mehreren deren Liste."""
+def one_board(store, who, wanted=""):
+    """(Tafel, None) -- ohne Angabe die einzige Tafel der Person; bei mehreren oder keiner (None, Liste)."""
     boards, wanted = visible_boards(who, store), (wanted or "").strip()
     if wanted:
         low = wanted.lower()
         hit = [b for b in boards if b["id"] == wanted] or [b for b in boards if b["title"].lower() == low]
         if not hit:
-            raise Refused("Diese Tafel gibt es nicht, oder sie gehört zu keinem deiner Bereiche. Ohne board nennt "
-                          "board_read deine Tafeln.")
+            raise Refused("Diese Tafel gibt es nicht, oder sie gehört zu keinem deiner Bereiche. Ohne board "
+                          "kommt die Liste deiner Tafeln.")
     else:
         hit = boards
     if len(hit) != 1:
-        return {"boards": [{"id": b["id"], "title": b["title"], "unit": b["unit"]} for b in hit],
-                "note": "Mehrere Tafeln: board_read mit einer Kennung aufrufen." if hit
-                else "Keine Tafel für die Bereiche dieser Person."}
+        return None, {"boards": [{"id": b["id"], "title": b["title"], "unit": b["unit"]} for b in hit],
+                      "note": "Mehrere Tafeln: mit einer Kennung als board noch einmal aufrufen." if hit
+                      else "Keine Tafel für die Bereiche dieser Person."}
+    return hit[0], None
+
+
+def card_facts(d, b, today):
+    """Eine Karte (card_doc) für ein Modell, mit dem, was es nicht selbst rechnen soll."""
+    k = {"number": d["nr"], "title": d["titel"], "status": d["status_text"], "may_move": d["darf"] and not d["prozess"]}
+    if d["fertig"]:
+        k["finished"] = True
+    if d["prozess"]:
+        k["in_process"] = True
+    if d.get("ungesichtet"):
+        k["not_screened"] = True
+    if "seit" in d:
+        k["days_in_column"] = max(0, int(time.time() // 86400 - d["seit"] // 86400))
+        limit = b["settings"]["warn"][d["phase"]]
+        if limit and k["days_in_column"] >= limit and not d["fertig"]:
+            k["too_long"] = True
+    if d.get("due") and d["due"] < today and not d["fertig"]:
+        k["overdue"] = True
+    k.update({x: d[x] for x in ("category", "due", "resubmit", "responsible", "asset", "unit", "round") if d.get(x)})
+    if d.get("priority"):
+        k["priority"] = dict(T.PRIORITIES).get(d["priority"], d["priority"])
+    return k
+
+
+def chat_board(store, who, wanted="", column=""):
+    """Eine Tafel als Text für ein Modell: dieselben Karten und Felder wie auf der Seite."""
+    b, liste = one_board(store, who, wanted)
+    if not b:
+        return liste
     if column and column not in T.PHASE_LABEL:
         raise Refused("Diese Spalte gibt es nicht: " + ", ".join(T.PHASE_LABEL) + ".")
-    b = hit[0]
-    doc, pr = BoardPages.board_doc(SimpleNamespace(store=store), who, b), dict(T.PRIORITIES)
+    doc = BoardPages.board_doc(SimpleNamespace(store=store), who, b)
     today = time.strftime("%Y-%m-%d", time.gmtime())          # die Seite rechnet in der Zeit des Browsers
     cols = {k: [] for k, _ in T.PHASES}
     for d in doc["karten"]:
-        k = {"number": d["nr"], "title": d["titel"], "status": d["status_text"], "may_move": d["darf"] and not d["prozess"]}
-        if d["fertig"]:
-            k["finished"] = True
-        if d["prozess"]:
-            k["in_process"] = True
-        if d.get("ungesichtet"):
-            k["not_screened"] = True
-        if "seit" in d:
-            k["days_in_column"] = max(0, int(time.time() // 86400 - d["seit"] // 86400))
-            limit = b["settings"]["warn"][d["phase"]]
-            if limit and k["days_in_column"] >= limit and not d["fertig"]:
-                k["too_long"] = True
-        if d.get("due") and d["due"] < today and not d["fertig"]:
-            k["overdue"] = True
-        k.update({x: d[x] for x in ("category", "due", "resubmit", "responsible", "asset", "unit", "round") if d.get(x)})
-        if d.get("priority"):
-            k["priority"] = pr.get(d["priority"], d["priority"])
-        cols[d["phase"]].append(k)
+        cols[d["phase"]].append(card_facts(d, b, today))
     # Zahlen immer für alle Spalten: das Modell soll nicht selbst zählen
     out = {"board": {"id": b["id"], "title": b["title"], "unit": b["unit"]}, "url": f"/tafel/{quote(b['id'])}",
            "columns": []}
@@ -135,15 +146,21 @@ def chat_board(store, who, wanted="", column=""):
     return out
 
 
-def chat_move(store, who, c, title, seen, to, reason):
-    """Eine Karte verschieben. Titel und Spalte stehen auf der Bestätigungskarte des Chats, und die füllt das
-    Modell: stimmen sie nicht, hat die Person etwas anderes bestätigt, und es passiert nichts."""
+def chat_card(store, who, c, title):
+    """Die Tafel der Karte, wenn die Person sie im Chat ändern darf. Der Titel steht auf der Bestätigungskarte, und
+    die füllt das Modell: stimmt er nicht, hat die Person etwas anderes bestätigt, und es passiert nichts."""
     b = store.boards.get(c["board"]) if c and c.get("board") else None
     if not b or not board_visible(who, b):
         raise Refused("Dieser Vorgang liegt auf keiner Tafel, die du siehst.")
     card_to_change(who, c, b)
     if " ".join((title or "").split()) != " ".join(c["title"].split()):
         raise Refused(f"Titel und Nummer passen nicht zusammen. {c['number']} heißt „{c['title']}“.")
+    return b
+
+
+def chat_move(store, who, c, title, seen, to, reason):
+    """Eine Karte verschieben. Auch die Spalte steht auf der Bestätigungskarte und muss stimmen."""
+    b = chat_card(store, who, c, title)
     if seen not in T.PHASE_LABEL:
         raise Refused("from fehlt: die Spalte, in der die Karte jetzt liegt (board_read).")
     # screened=False: Verschieben im Chat gibt nichts für die Halle frei. Den Text für den Bildschirm
