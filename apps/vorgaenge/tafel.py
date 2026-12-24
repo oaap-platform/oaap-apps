@@ -29,6 +29,8 @@ DESIGNS = (("compact", "kompakt"), ("standard", "normal"), ("large", "groß"))
 FIELDS = (("category", "Kategorie"), ("priority", "Priorität"), ("age", "Verweildauer"), ("due", "Termin"),
           ("resubmit", "Wiedervorlage"), ("responsible", "Verantwortlich"), ("asset", "Maschine / Objekt"),
           ("round", "Runde"), ("unit", "Team / Ort"), ("number", "Nummer"))
+MEETING_DAYS = 365                 # RFC-0163 D8: so lange bleibt eine abgeschlossene Teamrunde stehen
+CHANGES = ("board", "phase", "card", "role", "status", "resubmit", "move")      # Einträge, die eine Karte ändern
 PLACES = (("card", "auf der Karte"), ("details", "in den Details"), ("hidden", "ausgeblendet"))
 FIELD_DEFAULT = {"category": "card", "priority": "card", "age": "card", "due": "card", "resubmit": "details",
                  "responsible": "card", "asset": "card", "round": "card", "unit": "details", "number": "details"}
@@ -102,7 +104,13 @@ class Boards:
         # case = '' heißt: die Tafel selbst (Einstellungen)
         db.execute("CREATE TABLE IF NOT EXISTS board_log (seq INTEGER PRIMARY KEY AUTOINCREMENT, "
                    "board TEXT NOT NULL, number TEXT NOT NULL)")
+        # Eine abgeschlossene Teamrunde (RFC-0163 §5): Zeiten, wer abschloss, Notiz. Was vereinbart wurde, steht nur im
+        # Verlauf der Vorgänge; `lo` < entries.seq <= `hi` sagt, welche Einträge dazugehören.
+        db.execute("CREATE TABLE IF NOT EXISTS meetings (id INTEGER PRIMARY KEY AUTOINCREMENT, board TEXT NOT NULL, "
+                   "started TEXT NOT NULL, ended TEXT NOT NULL, closed_by TEXT NOT NULL, closed_name TEXT NOT NULL, "
+                   "note TEXT NOT NULL DEFAULT '', lo INTEGER NOT NULL, hi INTEGER NOT NULL)")
         for name, when, body in (
+                ("board_met", "AFTER INSERT ON meetings", "INSERT INTO board_log (board, number) VALUES (NEW.board, '');"),
                 ("board_card_new", "AFTER INSERT ON cases WHEN NEW.board <> ''",
                  "INSERT INTO board_log (board, number) VALUES (NEW.board, NEW.number);"),
                 ("board_card_set", f"AFTER UPDATE OF {WATCHED} ON cases WHEN NEW.board <> ''",
@@ -171,6 +179,7 @@ class Boards:
                 raise S.Refused(f"Auf der Tafel liegen noch {n} offene Karten. Bitte zuerst abnehmen oder fertig melden.")
             self.s.db.execute("UPDATE cases SET board='' WHERE board=?", (bid,))
             self.s.db.execute("DELETE FROM boards WHERE id=?", (bid,))
+            self.s.db.execute("DELETE FROM meetings WHERE board=?", (bid,))
             self.s.db.execute("INSERT OR IGNORE INTO boards_gone (id) VALUES (?)", (bid,))
 
     # ------------------------------------------------------------ Karten
@@ -340,23 +349,78 @@ class Boards:
         self.s._entry(c["id"], actor, actor_name, "card", "",
                       {"changes": {k: [c.get(k), v] for k, v in new.items()}}, internal=True)
 
-    def happened(self, bid, ids, since):
-        """Was mit diesen Karten seit `since` geschah, aus dem Verlauf (RFC-0163 §3): (aufgelegt, bewegt,
-        von Check zurück nach Plan), je als Menge von Vorgängen."""
-        put, moved, back = set(), set(), set()
+    def happened(self, bid, ids, since, after=0):
+        """Was mit diesen Karten seit `since` und nach dem Eintrag `after` geschah, aus dem Verlauf (RFC-0163 §3):
+        (aufgelegt, bewegt, von Check zurück nach Plan, geschlossen), je als Menge von Vorgängen."""
+        put, moved, back, closed = set(), set(), set(), set()
         with self.s.lock:
             for i in range(0, len(ids), 400):
                 part = ids[i:i + 400]
-                for e in self.s.db.execute("SELECT case_id, type, data FROM entries WHERE type IN ('phase', 'board') AND at>=? "
-                                           f"AND case_id IN ({','.join('?' * len(part))})", (since, *part)):
+                for e in self.s.db.execute("SELECT case_id, type, data FROM entries WHERE type IN ('phase', 'board', 'status') AND at>=? "
+                                           f"AND seq>? AND case_id IN ({','.join('?' * len(part))})", (since, after, *part)):
                     d = json.loads(e["data"] or "{}")
                     if e["type"] == "phase":
                         moved.add(e["case_id"])
                         if (d.get("from"), d.get("to")) == ("check", "plan"):
                             back.add(e["case_id"])
+                    elif e["type"] == "status":
+                        if d.get("to") == "closed":
+                            closed.add(e["case_id"])
                     elif d.get("event") == "put" and d.get("board") == bid:
                         put.add(e["case_id"])
-        return put, moved, back
+        return put, moved, back, closed
+
+    # ------------------------------------------------------------ abgeschlossene Teamrunden (RFC-0163 §5)
+    def _meeting(self, bid):
+        r = self.s.db.execute("SELECT * FROM meetings WHERE board=? ORDER BY id DESC LIMIT 1", (bid,)).fetchone()
+        return dict(r) if r else None
+
+    def meeting(self, bid):
+        """Die letzte abgeschlossene Runde dieser Tafel, oder None."""
+        with self.s.lock:
+            return self._meeting(bid)
+
+    def close_meeting(self, bid, started, note, actor, actor_name):
+        with self.s.lock, self.s.db:
+            if not self.s.db.execute("SELECT 1 FROM boards WHERE id=?", (bid,)).fetchone():
+                raise S.Refused("Diese Tafel gibt es nicht.")
+            last = self._meeting(bid)
+            if last and started <= last["ended"]:
+                raise S.Refused("Seit diesem Beginn wurde an der Tafel schon eine Runde abgeschlossen.")
+            lo = self.s.db.execute("SELECT COALESCE(MAX(seq), 0) FROM entries WHERE at<?", (started,)).fetchone()[0]
+            hi = self.s.db.execute("SELECT COALESCE(MAX(seq), 0) FROM entries").fetchone()[0]
+            self.s.db.execute("INSERT INTO meetings (board, started, ended, closed_by, closed_name, note, lo, hi) VALUES (?,?,?,?,?,?,?,?)",
+                              (bid, started, S._now(), actor, S._clip(actor_name, 120), note, max(lo, last["hi"] if last else 0), hi))
+            return self._meeting(bid)
+
+    def forget_meetings(self, now=None):
+        """D8: nach einem Jahr. Die Änderungen selbst bleiben im Verlauf der Vorgänge."""
+        with self.s.lock, self.s.db:
+            return self.s.db.execute("DELETE FROM meetings WHERE ended<?", (S._iso((now or time.time()) - MEETING_DAYS * 86400),)).rowcount
+
+    def meeting_entries(self, m):
+        """{Nummer: [(Art, Text, Daten)]}: jede Änderung an Karten, solange sie auf dieser Tafel lagen, wer immer sie
+        machte und wo. Ob eine Karte dort lag, sagt ihr Verlauf: Heute kann sie woanders sein."""
+        out = {}
+        with self.s.lock:
+            ids = [r[0] for r in self.s.db.execute(
+                f"SELECT case_id FROM entries WHERE seq>? AND seq<=? AND type IN ({','.join('?' * len(CHANGES))}) "
+                "GROUP BY case_id ORDER BY MIN(seq)", (m["lo"], m["hi"], *CHANGES))]
+            for cid in ids:
+                da, got = False, []
+                for e in self.s.db.execute("SELECT seq, type, text, data FROM entries WHERE case_id=? AND seq<=? AND "
+                                           f"(type='board' OR (seq>? AND type IN ({','.join('?' * len(CHANGES))}))) ORDER BY seq",
+                                           (cid, m["hi"], m["lo"], *CHANGES)):
+                    d, vorher = json.loads(e["data"] or "{}"), da
+                    if e["type"] == "board" and d.get("event") in ("put", "off"):
+                        da = d["event"] == "put" and d.get("board") == m["board"]
+                    if e["seq"] > m["lo"] and (da or vorher):
+                        got.append(("off", "", {}) if vorher and not da else (e["type"], e["text"], d))
+                if got:
+                    r = self.s.db.execute("SELECT number FROM cases WHERE id=?", (cid,)).fetchone()
+                    if r:
+                        out[r["number"]] = got
+        return out
 
     def create(self, board, phase, title, body, changes, reporter, reporter_name, attested, screened=False):
         """Eine neue Karte ist ein neuer Vorgang im Bereich der Tafel. `screened`: angelegt von

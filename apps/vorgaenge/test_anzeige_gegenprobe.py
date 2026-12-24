@@ -60,6 +60,17 @@ RUNDE = [
     ("Runde: Titel muss stimmen", "tafel_web.py", 'if " ".join((title or "").split()) != " ".join(c["title"].split()):', "if False:"),
     ("Runde: alles oder nichts", "tafel.py", "                self._card(c, new, actor, actor_name, screens)\n            if role:",
      "                self._card(c, new, actor, actor_name, screens)\n                self.s.db.commit()\n            if role:"),
+    ("Abschluss: nur von Zuständigen", "runde.py", 'if not who.may("triage", b["queue"]):', "if False:"),
+    ("Abschluss: nicht aus der Zukunft", "runde.py", "if _epoch(started) > now:", "if False:"),
+    ("Abschluss: höchstens zwölf Stunden", "runde.py", "if _epoch(started) < now - RUNDE_STD * 3600:", "if False:"),
+    ("Abschluss: nicht zweimal", "tafel.py", 'if last and started <= last["ended"]:', "if False:"),
+    ("Abschluss: fremde Karten nur als Zahl", "runde.py", "        if W.R.can_see(who, c) and W.R.can_read_internal(who, c):\n            out.append", "        if True:\n            out.append"),
+    ("Abschluss: nur, solange sie auf dieser Tafel lag", "tafel.py", 'da = d["event"] == "put" and d.get("board") == m["board"]', 'da = True'),
+    ("Abschluss: nichts von vor dem Beginn", "tafel.py", 'max(lo, last["hi"] if last else 0), hi))', "0, hi))"),
+    ("Abschluss: nichts von danach", "tafel.py", "WHERE case_id=? AND seq<=? AND ", "WHERE case_id=? AND seq<=?+99999 AND "),
+    ("Abschluss: ausgeblendete Felder bleiben weg", "runde.py", 'if neu[k] != alt[k] and felder.get(k) != "hidden"}', "if neu[k] != alt[k]}"),
+    ("Abschluss: die Notiz ist Text", "runde.py", """f"<p>{e(m['note'])}</p>\"""", """f"<p>{m['note']}</p>\""""),
+    ("Abschluss: die nächste Runde beginnt dort", "runde.py", 'since = last["ended"] if last else', "since ="),
 ]
 
 

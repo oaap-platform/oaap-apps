@@ -318,6 +318,7 @@ class BoardPages:
         doc = {"stand": stand, "v": R.version, "zeit": time.time(), "karten": [card_doc(who, c, b, names) for c in seen]}
         if numbers is None:
             doc["verdeckt"] = len(rows) - len(seen)
+            doc["runde"] = (self.store.boards.meeting(b["id"]) or {"id": 0})["id"]
         return doc
 
     def card_details(self, who, b, number):
@@ -414,7 +415,7 @@ class BoardPages:
                 "<label class=t-ansicht>Ansicht <select id=t-layout>" + options(T.LAYOUTS, b["settings"]["layout"]) + "</select></label>"
                 + ("<button type=button class=primary id=t-neu>Neue Karte</button>" if cfg["neu"] else "")
                 + f"<button type=button id=t-voll>Vollbild</button>{setup}</div><div id=t-spalten></div>"
-                "<p id=t-verdeckt class=muted></p><noscript>Die Tafel braucht JavaScript. Die Vorgänge stehen auch in der "
+                f"<p id=t-verdeckt class=muted></p>{R.meeting_section(self.store, who, b)}<noscript>Die Tafel braucht JavaScript. Die Vorgänge stehen auch in der "
                 "<a href='/'>Übersicht</a>.</noscript></div>")
         return self.send(200, R.page(b["title"], body, "boards", h1=False, obj=f"Tafel:{b['id']}", obj_title=b["title"]))
 

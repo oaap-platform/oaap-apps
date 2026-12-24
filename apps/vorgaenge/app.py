@@ -77,7 +77,7 @@ from store import (ACCEPT_DAYS, BUTTON_KINDS, DEFAULT_QUEUE, ENDED, KIND_LABEL, 
                    MARK_LABEL, NEXT, OPEN, QUEUE_ID, RETENTION_MONTHS, REVIEW_REASON, REVIEW_RESULT,
                    STATUS_LABEL, SUBSTATUS, TASKS_MAX, Refused, Store, canonical)
 
-VERSION = "0.41.0"
+VERSION = "0.42.0"
 APP_ID = "vorgaenge"
 PORT = 8000
 DATA_DIR = os.environ.get("VORGAENGE_DATA_DIR", "/data")
@@ -320,6 +320,10 @@ def retention_loop(months, days=ACCEPT_DAYS):
                 print(f"Ohne Rückmeldung geschlossen: {', '.join(done)}", flush=True)
         except Exception as e:      # noqa: BLE001
             print(f"Schließen ohne Rückmeldung: Lauf fehlgeschlagen: {e}", flush=True)
+        try:
+            STORE.boards.forget_meetings()      # RFC-0163 D8: nach einem Jahr
+        except Exception as e:      # noqa: BLE001
+            print(f"Teamrunden: Lauf fehlgeschlagen: {e}", flush=True)
         time.sleep(RETENTION_CHECK_SECONDS)
 
 esc = html.escape
@@ -3650,12 +3654,13 @@ MCP_RULES = mcp_door.Rules(
     my_desk=lambda store, who, all_areas: desk_summary(store, who, all_areas),
     can_do_step=can_do_step, can_lead=can_lead,
     board_read=tafel_web.chat_board, card_move=tafel_web.chat_move,
-    meeting_read=runde.meeting, card_change=runde.change, card_finish=runde.finish)
+    meeting_read=runde.meeting, card_change=runde.change, card_finish=runde.finish, meeting_close=runde.close)
 
 
 # 0.38.0: die Seiten der Tafeln prüfen mit genau diesen Regeln
 tafel_web.R.__dict__.update(version=VERSION, page=page, can_see=can_see, can_read_internal=can_read_internal, can_lead=can_lead,
-                            can_set_roles=can_set_roles, is_assignee=is_assignee, visible_entries=visible_entries)
+                            can_set_roles=can_set_roles, is_assignee=is_assignee, visible_entries=visible_entries,
+                            meeting_section=runde.section)
 
 
 class Server(ThreadingHTTPServer):

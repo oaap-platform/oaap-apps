@@ -669,14 +669,17 @@ in `tafel_web.py` nehmen dieselben Regeln wie die Seite (`board_doc`, `card_to_c
 - `card_move` verlangt Titel und Spalte. Beides steht auf der Bestätigungskarte; stimmt es nicht, passiert nichts.
 - Verschieben im Chat setzt `screened` nicht: Kein Titel kommt so auf den Bildschirm in der Halle.
 
-### Die Teamrunde (0.41.0, RFC-0163 Teil 1)
+### Die Teamrunde (0.41.0 und 0.42.0, RFC-0163 Teile 1 und 2)
 
-`runde.py`: `meeting_read` (lesen), `card_change` und `card_finish` (schreiben, mit Bestätigungskarte), dazu die Vorlage
+`runde.py`: `meeting_read` (lesen), `card_change`, `card_finish` und `meeting_close` (schreiben, mit Bestätigungskarte), dazu die Vorlage
 `assistants/vorgaenge-teamrunde.json`. Der Server wählt die Karten und zählt, das Modell spricht.
 
 - Gründe in dieser Reihenfolge: überfällig, zu lange in der Spalte, aus Check zurück, in Check, neuer Vorschlag, niemand
   verantwortlich. Höchstens zwölf Karten. Was die Tafel ausblendet, ist kein Grund; Karten in einem Prozess kommen nicht dran.
-- „Seit der letzten Runde“ heißt immer: in den letzten sieben Tagen. Das Abschließen einer Runde ist Teil 2.
+- Die Tagesordnung beginnt an der letzten abgeschlossenen Runde; gibt es keine, vor sieben Tagen.
+- `meeting_close` hält in `meetings` nur Beginn, Ende, wer abschloss und eine Notiz fest (0.42.0). Was vereinbart wurde, liest
+  `agreed()` jedes Mal aus dem Verlauf: `lo` < `entries.seq` <= `hi`, nur solange die Karte auf dieser Tafel lag, je Karte das
+  Ergebnis. Die Tafel zeigt es unter „Letzte Teamrunde“. Runden verfallen nach einem Jahr und mit ihrer Tafel.
 - `card_change` ist alles oder nichts (`Boards.change`, eine Transaktion). Verantwortlich wird nur, wer den Bereich
   bearbeitet, mit eindeutigem Namen; sonst nennt die Ablehnung die Namen.
 - Zahlen je Person gibt es nicht.

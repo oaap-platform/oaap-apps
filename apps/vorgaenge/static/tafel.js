@@ -188,7 +188,8 @@ async function laden(nrs) {
   const vorher = new Map([...karten].map(([n, k]) => [n, JSON.stringify(k)])), erst = !frisch, da = new Map(d.karten.map(k => [k.nr, k]));
   for (const n of nrs || [...karten.keys()]) if (!da.has(n)) karten.delete(n);
   for (const [n, k] of da) karten.set(n, k);
-  if (!nrs) { stand = d.stand; $("t-verdeckt").textContent = d.verdeckt ? (d.verdeckt === 1 ? "1 weitere Karte darfst" : d.verdeckt + " weitere Karten darfst") + " du nicht lesen." : ""; }
+  if (!nrs) { stand = d.stand; $("t-verdeckt").textContent = d.verdeckt ? (d.verdeckt === 1 ? "1 weitere Karte darfst" : d.verdeckt + " weitere Karten darfst") + " du nicht lesen." : "";
+    if (String(d.runde) !== $("t-runde")?.dataset.nr) einstellungen(); }
   frisch = Date.now();
   const neu = new Set(erst ? [] : [...da].filter(([n, k]) => vorher.get(n) !== JSON.stringify(k)).map(([n]) => n));
   if (erst || neu.size || vorher.size !== karten.size || [...vorher.keys()].some(n => !karten.has(n))) zeichne(neu);
@@ -211,12 +212,20 @@ async function verbinden() {
   q.addEventListener("ende", e => { merke(e); spaeter(Math.random() * 1000); });
   q.onerror = () => { if (quelle !== q) return; if (offen) return spaeter(500 + Math.random() * 1500); art = "nachfrage"; spaeter(NACHFRAGE); };
 }
+// „Letzte Teamrunde“ (RFC-0163): kommt fertig vom Server; hier nur der Austausch und die Ortszeit
+function runde(neu) {
+  const alt = $("t-runde");
+  if (neu && alt) { neu.open = alt.open; alt.replaceWith(neu); }
+  const t = $("t-runde")?.querySelector("time");
+  if (t) t.textContent = new Date(t.dataset.t).toLocaleString("de-DE", {weekday: "long", day: "2-digit", month: "2-digit", year: "numeric", hour: "2-digit", minute: "2-digit"}) + " Uhr";
+}
+runde();
 // Die Tafel wurde neu eingerichtet: Aussehen aus der Seite holen, ohne neu zu laden
 async function einstellungen() {
   try {
     const t = await fetch(location.pathname, {redirect: "manual", signal: AbortSignal.timeout(10000)}).then(r => r.ok ? r.text() : "");
     const n = new DOMParser().parseFromString(t, "text/html").getElementById("tafel");
-    if (n) { Object.assign(cfg, JSON.parse(n.dataset.cfg)); wurzel.querySelector("h1").textContent = n.querySelector("h1").textContent; zeichne(); }
+    if (n) { Object.assign(cfg, JSON.parse(n.dataset.cfg)); wurzel.querySelector("h1").textContent = n.querySelector("h1").textContent; runde(n.querySelector("#t-runde")); zeichne(); }
   } catch { /* beim nächsten Mal */ }
 }
 setInterval(() => {

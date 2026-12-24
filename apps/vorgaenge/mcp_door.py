@@ -169,6 +169,16 @@ TOOLS = [
          "number": {"type": "string", "description": "z. B. V-2026-0042"},
          "title": {"type": "string", "maxLength": 200, "description": "Titel der Karte, wörtlich"}}},
      "annotations": {"readOnlyHint": False, "destructiveHint": False}},
+    # 0.42.0 (RFC-0163 Teil 2)
+    {"name": "meeting_close",
+     "description": "Eine Teamrunde abschließen: Die Tafel zeigt sie danach als „Letzte Teamrunde“, und die nächste Tagesordnung "
+                    "beginnt hier. Nur wenn die Person die Runde abschließen will. changed in der Antwort ist die Liste der "
+                    "Änderungen aus dem Verlauf; nichts hinzufügen.",
+     "inputSchema": {"type": "object", "required": ["board", "started"], "properties": {
+         "board": {"type": "string", "maxLength": 80, "description": "Titel der Tafel, wörtlich"},
+         "started": {"type": "string", "maxLength": 20, "description": "started aus meeting_read, wörtlich"},
+         "note": {"type": "string", "maxLength": 80, "description": "nur was die Person als Notiz diktiert, sonst weglassen"}}},
+     "annotations": {"readOnlyHint": False, "destructiveHint": False}},
 ]
 
 # 0.33.1 (RFC-0154 §2.2, V27): Titel für Werkzeuge und Felder -- die Bestätigungskarte des Chats
@@ -194,6 +204,7 @@ TITLES = {
     "card_change": ("Karte ändern", {"number": "Vorgang", "title": "Karte", "responsible": "Verantwortlich",
                                      "due": "Termin", "priority": "Priorität"}),
     "card_finish": ("Karte fertig melden", {"number": "Vorgang", "title": "Karte"}),
+    "meeting_close": ("Teamrunde abschließen", {"board": "Tafel", "started": "Beginn (Weltzeit)", "note": "Notiz"}),
 }
 # 0.34.0 (RFC-0154 Stufe 2): der Satz der Karte für die schreibenden Werkzeuge; der Chat füllt
 # ihn nur aus den Argumenten. „Art“ zeigt Wörter statt Kennungen.
@@ -204,6 +215,7 @@ CONFIRM = {
     "card_move": "Karte „{title}“ von {from} nach {to} verschieben",
     "card_change": "Karte „{title}“ ändern",
     "card_finish": "Karte „{title}“ fertig melden, der Vorgang wird geschlossen",
+    "meeting_close": "Teamrunde an der Tafel „{board}“ abschließen",
 }
 VALUES = {"create_case": {"kind": dict(_store.KIND_LABEL)},
           "card_move": {"from": dict(tafel.PHASES), "to": dict(tafel.PHASES)},
@@ -225,7 +237,8 @@ class Rules:
     def __init__(self, can_see, can_comment, refused, kinds, kind_label, status_label,
                  default_queue, open_statuses, attest, can_read_internal=lambda who, c: False,
                  my_desk=None, can_do_step=lambda who, c, step=None: False, can_lead=lambda who, c: False,
-                 board_read=None, card_move=None, meeting_read=None, card_change=None, card_finish=None):
+                 board_read=None, card_move=None, meeting_read=None, card_change=None, card_finish=None,
+                 meeting_close=None):
         self.can_see, self.can_comment, self.refused = can_see, can_comment, refused
         self.can_read_internal = can_read_internal
         self.kinds, self.kind_label, self.status_label = kinds, kind_label, status_label
@@ -234,6 +247,7 @@ class Rules:
         self.my_desk = my_desk
         self.can_do_step, self.can_lead = can_do_step, can_lead
         self.board_read, self.card_move = board_read, card_move
+        self.meeting_close = meeting_close
         self.meeting_read, self.card_change, self.card_finish = meeting_read, card_change, card_finish
 
 
@@ -391,6 +405,8 @@ def _tool(store, who, rules, name, args, who_is=None):
         return rules.board_read(store, who, str(args.get("board") or ""), str(args.get("column") or ""))
     if name == "meeting_read":
         return rules.meeting_read(store, who, str(args.get("board") or ""))
+    if name == "meeting_close":
+        return rules.meeting_close(store, who, args)
     if name == "search_cases":
         words = str(args.get("query") or "").lower().split()[:20]
         if not words:

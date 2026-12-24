@@ -1,4 +1,4 @@
-"""Die Teamrunde an der Tafel (RFC-0163 Teil 1, 0.41.0): meeting_read, card_change, card_finish über die MCP-Tür.
+"""Die Teamrunde an der Tafel (RFC-0163, 0.42.0): meeting_read, card_change, card_finish, meeting_close über die MCP-Tür.
 
     python3 apps/vorgaenge/test_runde.py
 
@@ -269,6 +269,117 @@ err, d = fertig(SPAET2)
 ok("in Act: der Vorgang ist geschlossen", not err and d["finished"] and S.get(SPAET2)["status"] == "closed", d)
 ok("und nicht mehr in der Tagesordnung", "Kran prüfen" not in titel(lies()) and "Kran prüfen" in lies()["happened"]["finished"]["titles"])
 ok("ein zweites Mal geht nicht", fertig(SPAET2)[0] and aend(SPAET2, due=tag(3))[0])
+# --- Runde abschließen (Teil 2)
+def seite(uid, pfad):
+    h = {"X-OAAP-User-Id": uid, "X-OAAP-User": uid[2:], "X-OAAP-Display-Name": uid[2:].title(), "X-OAAP-Roles": "user"}
+    with urllib.request.urlopen(urllib.request.Request(BASE + pfad, headers=h), timeout=8) as r:
+        return r.read().decode()
+
+
+def letzte(uid="u-hanna"):
+    return seite(uid, "/tafel/uebungsteam").split("id=t-runde", 1)[1].split("<noscript>")[0]
+
+
+def zu(started, uid="u-hanna", board="Übungsteam", **a):
+    return tool(uid, "meeting_close", board=board, started=started, **a)
+
+
+def vor(sek):
+    return store._iso(time.time() - sek)
+
+
+ok("ohne abgeschlossene Runde zeigt die Seite nichts", "Letzte Teamrunde" not in letzte())
+d = lies()
+ok("vor der ersten Runde: die letzten sieben Tage", d["since_text"] == "in den letzten 7 Tagen" and d["may_close"] is True, d)
+ok("wer nur liest, schließt nicht ab und erfährt das vorher", lies("u-otto")["may_close"] is False and "Zuständigen" in zu(vor(60), "u-otto")[1])
+for name, a, wort in (("Beginn in der Zukunft", dict(started=vor(-120)), "Zukunft"), ("vor mehr als zwölf Stunden", dict(started=vor(12 * 3600 + 60)), "12 Stunden"),
+                      ("kein Zeitpunkt", dict(started="vorhin"), "meeting_read"), ("kein Beginn", dict(started=""), "meeting_read"),
+                      ("Notiz länger als die Bestätigungskarte zeigt", dict(started=vor(60), note="x" * 81), "80 Zeichen"),
+                      ("ohne Tafel", dict(started=vor(60), board=""), "welche Tafel"), ("fremde Tafel", dict(started=vor(60), uid="u-emil"), "gibt es nicht")):
+    err, d = zu(**a)
+    ok(f"{name}: abgelehnt, nichts festgehalten", err and wort in d and S.boards.meeting(A["id"]) is None, d)
+S.db.execute("UPDATE entries SET at=?", (vor(3600),))      # alles bis hier geschah vor der Runde
+S.db.commit()
+weiter = karte("Leiter fehlt", "do")
+fertig_ = karte("Kabel liegt frei", "act")
+hin = karte("Hin und her", "do")
+FORT = karte("Kommt weg", "plan")
+vor_ab = karte("Vorher bewegt", "plan")
+S.boards.move(S.get(vor_ab), "do", "u-hanna", "Hanna")
+S.db.execute("UPDATE entries SET at=? WHERE at>?", (vor(3000), vor(3500)))
+S.db.commit()
+beginn = lies()["started"]
+aend(weiter, responsible="Mia Vogt (mia)", due=tag(4))
+aend(weiter, responsible="Lars", due=tag(2))                       # verbessert: nur das Letzte zählt
+S.boards.move(S.get(weiter), "check", "u-hanna", "Hanna")
+S.boards.move(S.get(weiter), "plan", "u-jo", "Jo", "Sprosse gebrochen")     # auf der Seite, von jemand anderem
+fertig(fertig_)
+S.boards.move(S.get(hin), "check", "u-hanna", "Hanna")
+S.boards.move(S.get(hin), "do", "u-hanna", "Hanna")
+NEU2 = karte("In der Runde angelegt", "suggestion")
+S.boards.take_off(S.get(FORT), "u-hanna", "Hanna")
+aend(OHNE, priority="low")
+S.db.execute("UPDATE cases SET due=? WHERE number=?", (tag(9), RUHIG))      # nicht im Verlauf: zählt nicht
+SB = S.boards.add("Andere", "team-a", "", "x")
+WEG = S.get(LANG)
+S.boards.put(WEG, S.boards.get(SB), "plan", "u-hanna", "Hanna")
+S.boards.move(S.get(LANG), "do", "u-hanna", "Hanna")               # schon auf der anderen Tafel
+S.set_resubmit(S.get(SPAET), tag(3), "", "u-hanna", "Hanna")
+S.db.execute("UPDATE cases SET queue='team-a' WHERE number=?", (FREMD,))
+S.boards.move(S.get(FREMD), "plan", "u-hanna", "Hanna")
+S.db.execute("UPDATE cases SET queue='team-b' WHERE number=?", (FREMD,))
+S.db.commit()
+stamp = S.boards.stamp()
+err, d = zu(beginn, note="Freitag kommt der Prüfer")
+ist = {x["title"]: x["changes"] for x in d["changed"]} if not err else d
+soll = {"Leiter fehlt": ["von Do nach Plan, Grund: Sprosse gebrochen", "verantwortlich: Lars Meier", "Termin: " + app.runde._datum(tag(2))],
+        "Kabel liegt frei": ["fertig"], "In der Runde angelegt": ["neu auf der Tafel, in Vorschläge"], "Kommt weg": ["von der Tafel genommen"],
+        "Regal wackelt": ["Priorität: niedrig"], "Tor klemmt": ["von der Tafel genommen"], "Ölspur an der Presse": ["Wiedervorlage: " + app.runde._datum(tag(3))]}
+ok("die Liste ist, was wirklich geändert wurde: im Ergebnis, auch von der Seite, ohne Früheres und ohne Hin und Her", ist == soll,
+   {k: (ist.get(k), soll.get(k)) for k in {*ist, *soll} if ist.get(k) != soll.get(k)} if isinstance(ist, dict) else ist)
+ok("mit Zahl und Notiz; eine fremde Karte nur als Zahl", d["changed_count"] == 7 and d["note"] == "Freitag kommt der Prüfer" and d["hidden_cards"] == 1 and "Fremder" not in json.dumps(d), d)
+ok("wer es geändert hat, steht nicht dabei", '"Jo' not in json.dumps(d, ensure_ascii=False) and "Hanna" not in json.dumps(d, ensure_ascii=False), d)
+ok("offene Tafeln erfahren davon", S.boards.changes(A["id"], stamp)[0] is None and json.loads(seite("u-hanna", "/tafel/uebungsteam/karten"))["runde"] == S.boards.meeting(A["id"])["id"])
+h = letzte()
+ok("die Seite zeigt dieselbe Liste, die Notiz und wer abschloss", all(x in h for x in ("Letzte Teamrunde", "7 Karten geändert", "Sprosse gebrochen", "Freitag kommt der Prüfer", "Abgeschlossen von Hanna", "Leiter fehlt")), h[:600])
+ok("Text wird Text, nicht HTML", (S.db.execute("UPDATE meetings SET note='<b>x'"), S.db.commit(), "&lt;b&gt;x" in letzte() and "<b>x" not in letzte())[2])
+ok("kein Name von Teilnehmenden im Datensatz", set(S.boards.meeting(A["id"])) == {"id", "board", "started", "ended", "closed_by", "closed_name", "note", "lo", "hi"})
+err, x = zu(beginn)
+ok("dieselbe Runde ein zweites Mal: abgelehnt", err and "schon eine Runde" in x, x)
+S.db.execute("UPDATE meetings SET started=?, ended=?", (vor(90), vor(30)))
+S.db.commit()
+ok("ein Beginn vor dem Ende der letzten Runde: abgelehnt", zu(vor(60))[0])
+aend(OHNE, priority="high")                                          # nach der Runde
+ok("was nach dem Abschluss geschieht, kommt nicht in die alte Liste", "niedrig" in letzte() and "Priorität: hoch" not in letzte())
+f = S.boards.get(A["id"])["settings"]
+S.boards.save(A["id"], A["title"], A["unit"], dict(f, fields=dict(f["fields"], responsible="hidden", due="hidden")))
+ok("ausgeblendete Felder stehen auch hier nicht", "Lars" not in letzte() and "Termin:" not in letzte() and "Sprosse" in letzte())
+S.boards.save(A["id"], A["title"], A["unit"], f)
+S.boards.move(S.get(NEU2), "plan", "u-hanna", "Hanna")
+d = lies(board="uebungsteam")
+ok("die nächste Tagesordnung beginnt an der letzten Runde", d["since_text"].startswith("seit der letzten Teamrunde am ") and d["happened"]["finished"]["count"] == 0
+   and d["happened"]["new"]["count"] == 0 and d["happened"]["moved"]["titles"] == ["In der Runde angelegt"], (d["since_text"], d["happened"]))
+S.db.execute("UPDATE meetings SET started=?, ended=?, hi=lo", (vor(20 * 86400), vor(20 * 86400)))
+S.db.execute("UPDATE cases SET ended=? WHERE number=?", (vor(18 * 86400), fertig_))
+S.db.execute("UPDATE entries SET at=? WHERE type='status' AND case_id=(SELECT id FROM cases WHERE number=?)", (vor(18 * 86400), fertig_))
+S.db.commit()
+ok("lange keine Runde: auch zählt, was die Tafel nicht mehr zeigt", "Kabel liegt frei" in lies(board="uebungsteam")["happened"]["finished"]["titles"], lies(board="uebungsteam")["happened"])
+time.sleep(1.1)
+err, d = zu(vor(0))
+ok("eine Runde ohne Änderungen ist auch eine", not err and d["changed_count"] == 0 and "keine Karte geändert" in letzte(), d)
+time.sleep(1.1)
+gleich, erg = lies(board="uebungsteam")["started"], []
+ts = [threading.Thread(target=lambda: erg.append(zu(gleich)[0])) for _ in range(4)]
+[t.start() for t in ts], [t.join() for t in ts]
+ok("gleichzeitig abgeschlossen: nur eine gilt", erg.count(False) == 1, erg)
+S.db.execute("UPDATE meetings SET ended=? WHERE id=(SELECT MIN(id) FROM meetings)", (vor(366 * 86400),))
+S.db.commit()
+n0 = S.db.execute("SELECT COUNT(*) FROM meetings").fetchone()[0]
+ok("nach einem Jahr ist die Runde weg, jüngere bleiben", S.boards.forget_meetings() == 1 and S.db.execute("SELECT COUNT(*) FROM meetings").fetchone()[0] == n0 - 1 > 0)
+S.boards.close_meeting(SB, vor(1), "", "u-hanna", "Hanna")
+S.boards.take_off(S.get(LANG), "u-hanna", "Hanna")
+S.boards.remove(SB)
+ok("mit der Tafel gehen ihre Runden", not S.db.execute("SELECT 1 FROM meetings WHERE board=?", (SB,)).fetchone())
 print("\nALLES GRÜN" if not fails else f"\n{fails} FEHLER")
 srv.shutdown()
 sys.exit(bool(fails))

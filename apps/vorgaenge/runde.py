@@ -1,17 +1,21 @@
-"""Die Teamrunde an der Tafel (RFC-0163 Teil 1): Tagesordnung, Karte ändern, Karte fertig melden -- für den Chat.
+"""Die Teamrunde an der Tafel (RFC-0163 Teile 1 und 2): Tagesordnung, Karte ändern, fertig melden, Runde abschließen.
 
 Der Server wählt die Karten und zählt, das Modell spricht, ein Mensch bestätigt jede Änderung. Rechte
 und Felder kommen von der Tafel (tafel_web.py): Hier steht kein zweiter Maßstab. Zahlen je Person gibt es nicht.
 """
 import calendar
+import re
 import time
 
 import tafel as T
 import tafel_web as W
-from store import ENDED, Refused, _iso
+from store import ENDED, Refused, _epoch, _iso
 
-SEIT_TAGE = 7                      # ohne abgeschlossene Runde (Teil 2) reicht der Blick so weit zurück
+SEIT_TAGE = 7                      # ohne abgeschlossene Runde reicht der Blick so weit zurück
+RUNDE_STD = 12                     # älter darf der Beginn beim Abschließen nicht sein
+NOTIZ = 80                         # so viel zeigt die Bestätigungskarte ganz
 KARTEN = 12
+LISTE = 40                         # geänderte Karten in der Antwort beim Abschließen
 TITEL = 5                          # Titel je Zahl in „seit der letzten Runde“
 TAGE = 14                          # Kalender: „Freitag“ wird nachgeschlagen, nicht gerechnet
 WOCHENTAG = ("Montag", "Dienstag", "Mittwoch", "Donnerstag", "Freitag", "Samstag", "Sonntag")
@@ -62,16 +66,19 @@ def meeting(store, who, wanted=""):
     if not b:
         return liste
     now = time.time()
-    since = _iso(now - SEIT_TAGE * 86400)
-    rows = store.boards.cards(b["id"])
+    last = store.boards.meeting(b["id"])
+    since = last["ended"] if last else _iso(now - SEIT_TAGE * 86400)
+    # was seitdem fertig wurde, auch wenn die Tafel es nicht mehr zeigt
+    rows = store.boards.cards(b["id"], now=min(now, _epoch(since) + T.DONE_DAYS * 86400))
     seen = [c for c in rows if W.R.can_see(who, c)]
     names = {p["uid"]: p["name"] for p in store.people()}
-    put, moved, back = store.boards.happened(b["id"], [c["id"] for c in seen if W.R.can_read_internal(who, c)], since)
+    put, moved, back, closed = store.boards.happened(b["id"], [c["id"] for c in seen if W.R.can_read_internal(who, c)],
+                                                     since, last["hi"] if last else 0)
     was, offen = {"finished": [], "new": [], "moved": []}, []
     for c in seen:
         ende = c["status"] in ENDED
         # jede Karte zählt einmal
-        art = ("finished" if c["status"] == "closed" and c["ended"] >= since else "" if ende
+        art = ("finished" if c["status"] == "closed" and (c["id"] in closed if last else c["ended"] >= since) else "" if ende
                else "new" if c["id"] in put else "moved" if c["id"] in moved else "")
         if art:
             was[art].append(c["title"])
@@ -95,7 +102,7 @@ def meeting(store, who, wanted=""):
             x["may_finish"] = True
         agenda.append(x)
     out = {"board": {"id": b["id"], "title": b["title"], "unit": b["unit"]}, "since": since[:10],
-           "since_text": f"in den letzten {SEIT_TAGE} Tagen",
+           "since_text": f"seit der letzten Teamrunde am {_datum(since[:10])}" if last else f"in den letzten {SEIT_TAGE} Tagen",
            "happened": {a: {"count": len(t), "titles": t[:TITEL]} for a, t in was.items()},
            "agenda_count": len(agenda), "agenda": agenda}
     if len(offen) > KARTEN:
@@ -104,6 +111,7 @@ def meeting(store, who, wanted=""):
         out["hidden_cards"] = len(rows) - len(seen)
     out["dates"] = {_datum(_tag(now + n * 86400)): _tag(now + n * 86400) for n in range(TAGE)}
     out["started"] = _iso(now)
+    out["may_close"] = who.may("triage", b["queue"])
     return out
 
 
@@ -163,3 +171,129 @@ def finish(store, who, c, title):
         raise Refused("Fertig melden die Zuständigen des Bereichs.")
     store.boards.done(c, who.id, who.name)
     return {"number": c["number"], "title": c["title"], "finished": True}
+
+
+# ---------------------------------------------------------------- Runde abschließen (Teil 2)
+def _worte(b, entries, names):
+    """Was sich an einer Karte im Ergebnis geändert hat, als Sätze. Zweimal geändert zählt das Letzte; was am Ende
+    wieder wie vorher ist, steht nicht da. Ausgeblendete Felder der Tafel bleiben weg."""
+    alt, neu, grund, weg = {}, {}, "", False
+    def merk(k, a, z):
+        alt.setdefault(k, a or "")
+        neu[k] = z or ""
+    for art, text, d in entries:
+        if art == "off":
+            weg = True
+        elif art == "board" and d.get("event") == "put":
+            merk("auf", "", "1")
+            merk("phase", "", d.get("phase"))
+            weg = False
+        elif art == "phase":
+            merk("phase", d.get("from"), d.get("to"))
+            grund = text
+        elif art == "status":
+            merk("status", d.get("from"), d.get("to"))
+        elif art == "card":
+            for k, (a, z) in (d.get("changes") or {}).items():
+                merk(k, a, z)
+        elif art == "role" and d.get("role") == "responsible":
+            merk("responsible", d.get("from"), d.get("to"))
+        elif art == "resubmit" and d.get("event") != "due":
+            merk("resubmit", "?", d.get("date"))         # der alte Tag steht nicht im Verlauf
+        elif art == "move":
+            merk("bereich", d.get("from"), d.get("to"))
+            if d.get("responsible_cleared"):
+                merk("responsible", d["responsible_cleared"], "")
+    felder = b["settings"]["fields"]
+    anders = {k for k in neu if neu[k] != alt[k] and felder.get(k) != "hidden"}
+    out = []
+    def sag(k, mit, ohne=""):
+        if k in anders:
+            out.append(mit if neu[k] else ohne)
+    if "auf" in anders:
+        out.append(f"neu auf der Tafel, in {T.PHASE_LABEL.get(neu['phase'], '?')}")
+    elif "phase" in anders:
+        out.append(f"von {T.PHASE_LABEL.get(alt['phase'], '?')} nach {T.PHASE_LABEL.get(neu['phase'], '?')}"
+                   + (f", Grund: {grund[:200]}" if grund else ""))
+    if "status" in anders:
+        if neu["status"] in ENDED:
+            out.append("fertig" if neu["status"] == "closed" else "abgelehnt")
+        elif alt["status"] in ENDED:
+            out.append("wieder geöffnet")
+    sag("responsible", f"verantwortlich: {names.get(neu.get('responsible'), '?')}", "niemand mehr verantwortlich")
+    sag("due", f"Termin: {_datum(neu['due'])}" if neu.get("due") else "", "Termin entfernt")
+    sag("priority", f"Priorität: {dict(T.PRIORITIES).get(neu.get('priority'), '?')}")
+    sag("category", f"Kategorie: {neu.get('category')}", "Kategorie entfernt")
+    sag("asset", f"Maschine / Objekt: {neu.get('asset')}", "Maschine / Objekt entfernt")
+    sag("resubmit", f"Wiedervorlage: {_datum(neu['resubmit'])}" if neu.get("resubmit") else "", "keine Wiedervorlage mehr")
+    sag("title", "Titel geändert")
+    sag("public_text", "Text für den Bildschirm geändert", "Text für den Bildschirm entfernt")
+    sag("bereich", "an einen anderen Bereich gegeben")
+    if weg:
+        out.append("von der Tafel genommen")
+    return out
+
+
+def agreed(store, who, b, m):
+    """(Karten mit ihren Änderungen, Zahl der geänderten Karten, die die Person nicht lesen darf). Der Server liest das aus
+    dem Verlauf (D6); wer etwas geändert hat, steht nicht dabei."""
+    names, out, verdeckt = {p["uid"]: p["name"] for p in store.people()}, [], 0
+    for nr, entries in store.boards.meeting_entries(m).items():
+        worte = _worte(b, entries, names)
+        if not worte:
+            continue
+        c = store.get(nr)
+        if W.R.can_see(who, c) and W.R.can_read_internal(who, c):
+            out.append({"number": nr, "title": c["title"], "changes": worte})
+        else:
+            verdeckt += 1
+    return out, verdeckt
+
+
+def close(store, who, args):
+    """Die Runde festhalten: Zeiten, wer abschloss, Notiz. Mehr nicht; wer dabei war, wird nicht gefragt."""
+    wanted, started = str(args.get("board") or "").strip(), str(args.get("started") or "").strip()
+    note = " ".join(str(args.get("note") or "").split())
+    if not wanted:
+        raise Refused("Es fehlt, welche Tafel: board.")
+    b, _ = W.one_board(store, who, wanted)
+    if not b:
+        raise Refused("Mehrere Tafeln heißen so. Bitte mit der Kennung.")
+    if not who.may("triage", b["queue"]):
+        raise Refused("Eine Teamrunde schließen die Zuständigen des Bereichs ab.")
+    if not re.fullmatch(r"\d{4}-\d\d-\d\dT\d\d:\d\d:\d\dZ", started) or not _epoch(started):
+        raise Refused("started fehlt oder stimmt nicht: der Wert started aus meeting_read, wörtlich.")
+    now = time.time()
+    if _epoch(started) > now:
+        raise Refused("Der Beginn liegt in der Zukunft. started ist der Wert aus meeting_read, wörtlich.")
+    if _epoch(started) < now - RUNDE_STD * 3600:
+        raise Refused(f"Der Beginn liegt mehr als {RUNDE_STD} Stunden zurück. Diese Runde lässt sich nicht mehr abschließen; "
+                      "die Änderungen stehen in den Vorgängen.")
+    if len(note) > NOTIZ:
+        raise Refused(f"Die Notiz hat höchstens {NOTIZ} Zeichen.")
+    m = store.boards.close_meeting(b["id"], started, note, who.id, who.name)
+    karten, verdeckt = agreed(store, who, b, m)
+    out = {"board": b["title"], "closed": True, "changed_count": len(karten), "changed": karten[:LISTE]}
+    if len(karten) > LISTE:
+        out["not_listed"] = len(karten) - LISTE
+    if verdeckt:
+        out["hidden_cards"] = verdeckt
+    if note:
+        out["note"] = note
+    return out
+
+
+def section(store, who, b):
+    """„Letzte Teamrunde“ auf der Seite der Tafel. Die Uhrzeit setzt der Browser ein (data-t)."""
+    m, e = store.boards.meeting(b["id"]), W.esc
+    if not m:
+        return "<div id=t-runde data-nr=0></div>"
+    karten, verdeckt = agreed(store, who, b, m)
+    zahl = "keine Karte geändert" if not karten else "1 Karte geändert" if len(karten) == 1 else f"{len(karten)} Karten geändert"
+    li = "".join(f"<li><a href='/v/{e(k['number'])}'>{e(k['title'])}</a> <span class=muted>{e(k['number'])}</span><br>"
+                 f"{e('; '.join(k['changes']))}</li>" for k in karten)
+    return (f"<details id=t-runde data-nr={m['id']}><summary>Letzte Teamrunde: <time data-t='{e(m['ended'])}'>{e(_datum(m['ended'][:10]))}</time>, {zahl}</summary>"
+            + (f"<p>{e(m['note'])}</p>" if m["note"] else "") + (f"<ul>{li}</ul>" if li else "")
+            + (f"<p class=muted>Weitere geänderte Karten, die du nicht lesen darfst: {verdeckt}.</p>" if verdeckt else "")
+            + f"<p class=muted>Abgeschlossen von {e(m['closed_name'])}. Die Liste kommt aus dem Verlauf der Vorgänge und nennt, was während der "
+              "Runde an den Karten geändert wurde, auch auf der Tafel.</p></details>")

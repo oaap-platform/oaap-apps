@@ -49,6 +49,9 @@
 .oaap-app .compact button.t-karte.t-karte{padding:.35rem .55rem} .compact .t-karte b{font-size:.88rem} .compact .t-oben,.compact .t-unten{font-size:.72rem;margin-block:.15rem}
 .oaap-app .large button.t-karte.t-karte{padding:.9rem 1rem} .large .t-karte b{font-size:1.25rem} .large .t-oben,.large .t-unten{font-size:.95rem}
 
+details#t-runde{margin-top:1rem;border:1px solid var(--oaap-color-border);border-radius:10px;padding:.6rem .9rem;background:var(--oaap-color-surface);max-width:60rem}
+#t-runde summary{cursor:pointer;font-weight:600;min-height:1.8rem} #t-runde li{margin:.45rem 0;overflow-wrap:anywhere}
+
 .oaap-app dialog.t-dialog{width:min(40rem,calc(100vw - 2rem));max-height:calc(100dvh - 2rem);overflow:auto;border:1px solid var(--oaap-color-border);
   border-radius:12px;background:var(--oaap-color-surface);color:var(--oaap-color-text);padding:1.2rem}
 .t-dialog::backdrop{background:rgb(0 0 0/.45)}

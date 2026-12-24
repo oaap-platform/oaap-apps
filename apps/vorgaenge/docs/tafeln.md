@@ -61,16 +61,23 @@ verschieben kann, muss dort *Karten auf Tafeln verschieben* angehakt sein.
 Der Assistent **Teamrunde** führt ein Team Karte für Karte durch seine Tafel. Die Tafel hängt an der Wand, eine Person hat
 den Chat offen und tippt für alle.
 
-1. „Teamrunde“ schreiben. Der Assistent sagt, was in den letzten sieben Tagen fertig, neu und bewegt wurde.
+1. „Teamrunde“ schreiben. Der Assistent sagt, was seit der letzten abgeschlossenen Runde fertig, neu und
+   bewegt wurde; gab es noch keine, in den letzten sieben Tagen.
 2. Er nennt die Karten einzeln, höchstens zwölf: überfällige zuerst, dann solche, die zu lange liegen, aus Check
    zurückkamen oder in Check stehen, dann neue Vorschläge und Karten ohne Verantwortliche. Dazu sagt er, warum sie dran sind.
 3. Antworten Sie, wie Sie es sagen würden: „Lars macht das bis Freitag“, „Hat gewirkt“, „Weiter“ oder „Überspringen“.
    Jede Änderung zeigt der Chat zum Bestätigen; erst nach **Ausführen** steht sie auf der Tafel.
 4. Am Ende sagt er, was geändert wurde und was offen blieb.
+5. „Runde abschließen“ schreiben, auf Wunsch mit einer kurzen Notiz (höchstens 80 Zeichen), und bestätigen. Er nennt, was
+   vereinbart ist. Unter der Tafel steht es danach als **Letzte Teamrunde**; ein Klick klappt die Liste auf.
 
 Gut zu wissen:
 
 - Im Verlauf steht die Person, deren Chat offen ist, nicht, wer es gesagt hat. Wer dabei war, wird nicht festgehalten.
+- Von einer abgeschlossenen Runde bleiben ein Jahr lang Beginn, Ende, die Notiz und wer sie abgeschlossen hat.
+- Die Liste der Vereinbarungen kommt aus dem Verlauf der Vorgänge, nicht vom Modell. Sie enthält auch, was während der Runde
+  auf der Tafel selbst geändert wurde, und zeigt je Karte das Ergebnis.
+- Schließt niemand ab, geht nichts verloren: Die Änderungen stehen in den Vorgängen. Abschließen geht bis zwölf Stunden nach dem Beginn.
 - Verantwortlich kann nur werden, wer den Bereich bearbeitet. Passen mehrere Namen, fragt der Assistent nach.
 - **Fertig** geht wie auf der Tafel nur in *Act*.
 - Einen Termin oder Verantwortliche ganz entfernen und die Wiedervorlage setzen Sie auf der Tafel.
