@@ -1,5 +1,9 @@
 # MCP-Gateway
 
+**0.61.0 (RFC-0161 Stufe 2, CS 1335):** Ein Assistent, der aus einer Vorlage entstanden ist, lässt sich im Portal unter
+**Einrichten**, **Eigene Inhalte** als Vorlage speichern (Einrichtungstür, Art `content-export`). Schreibrechte und Ampeln
+gehen nie mit. Braucht die Plattform ab 0.1.560.
+
 **0.60.0 (RFC-0102 Stufe 1, CS 1320):** Ein Assistent kann erlauben, was außer Text in eine Nachricht darf (Feld `inputs`,
 `oaap.ai.assistants` 0.13): `codes`, `images`, `photos`, `documents`. Fehlt ein Schalter, heißt das nein. Zuerst dieses
 Gateway aktualisieren, dann den Chat ab 0.40.0.

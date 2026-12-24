@@ -208,6 +208,19 @@ Eine App kann einen fertigen Flow mitbringen, zum Beispiel die Workshop-Halle. E
 - Dieselbe Dashboard-Seite gibt es je Instanz nur einmal.
 - Eine Produktionsinstanz mit Freigabeweg nimmt keine Flows an; sie kommen in die Testinstanz.
 
+## Einen eigenen Reiter als Vorlage speichern (ab 0.8.0)
+
+Im Portal unter **Einrichten**, Abschnitt **Eigene Inhalte**, lässt sich ein Reiter als Vorlage speichern, als Datei holen und
+in einem anderen Mandanten wieder hochladen und einrichten.
+
+- Gespeichert wird, was übernommen ist (**Deploy**). Mit gehen auch die Konfigurationsknoten, die der Reiter benutzt.
+- **Zugangsdaten gehen nie mit.** Steht ein Kennwort in einem Funktionsknoten, wird nichts gespeichert; die Meldung nennt den Knoten.
+- Hört der Flow auf eine andere App über MQTT, fragt die Einrichtung nach der Instanz im neuen Mandanten. Die Freigabe dafür
+  (`mqtt-read`, `mqtt-write`) braucht es vorher; ohne sie hält schon die Vorschau an.
+- Umgebungsvariablen des Reiters werden zu Werten, die man beim Einrichten ändern kann.
+- Nicht möglich sind Subflows und Verweise auf andere Reiter. Gruppen im Editor fallen weg, die Knoten bleiben.
+- Ein Flow ist ein Programm. Der Betreiber erlaubt eigene Flows deshalb einmal je Mandant (Portal, **Aufbau**).
+
 ## Ein Modell für Flows ohne Person
 
 Für den Knoten „oaap ai“ in Flows ohne angemeldete Person ordnest Du der

@@ -69,7 +69,7 @@ from gwcore import report as greport
 from gwcore.vault import Vault, VaultError
 from authz_client import Authz
 
-VERSION = "0.60.0"
+VERSION = "0.61.0"
 PORT = 8000
 
 DATA_DIR = os.environ.get("MCPGW_DATA_DIR", "/data")
@@ -4936,6 +4936,9 @@ class Handler(OriginGuard, BodyGuard, BaseHTTPRequestHandler):
             if "kind" not in query and "id" not in query:
                 self.send_json(200, {"v": 1, "kinds": list(SETUP_KINDS)})
                 return
+            if query.get("kind") == "content-export":
+                self.send_json(200, setup_export(query.get("id", "")))
+                return
             if "id" not in query and query.get("kind") in SETUP_KINDS:
                 self.send_json(200, {"v": 1, "kind": query["kind"],
                                      "items": setup_items(query["kind"])})
@@ -6200,6 +6203,28 @@ def setup_state(kind, sid):
     view_ok = not assistant_view_problem(obs["doc"])
     return ("present", obs["state"] == "active" and view_ok,
             f"@{obs['rev']}, {obs['state']}" + ("" if view_ok else ", Sicht fehlt"))
+
+
+def setup_export(aid):
+    """GET ?kind=content-export (0.61.0, RFC-0161 Stufe 2): Assistenten, die sich als
+    eigene Vorlage speichern lassen; mit `id` das Stück, die Austauschdatei des
+    Assistenten. Ohne Vorlage (`from`) geht es nicht: Nur eine Vorlage weiß, welche
+    Sicht und welche Freigaben der Assistent am neuen Ort braucht."""
+    kind, ohne = "content-export", "nicht aus einer Vorlage angelegt"
+    if not aid:
+        return {"v": 1, "kind": kind, "items": [
+            {"id": x["id"], "type": "assistant-template", "title": re.sub(r" \(@[^()]*\)$", "", x["title"]) or x["id"],
+             "can": bool(books.ORIGIN.match(books.assistant_row(DB, x["id"])["origin"] or "")),
+             "note": "" if books.ORIGIN.match(books.assistant_row(DB, x["id"])["origin"] or "") else ohne}
+            for x in setup_items("assistant")]}
+    doc = books.assistant_export(DB, aid) if aid in {x["id"] for x in setup_items("assistant")} else None
+    if not doc:
+        return {"v": 1, "kind": kind, "id": aid, "note": "Diesen Assistenten gibt es nicht."}
+    if not doc["assistants"][0].get("from"):
+        return {"v": 1, "kind": kind, "id": aid, "note": "Der Assistent wurde " + ohne + "; das geht nur mit einer Vorlage."}
+    return {"v": 1, "kind": kind, "id": aid, "piece": {
+        "title": doc["assistants"][0].get("title") or aid, "params": {}, "body": doc}, "notes": [
+        "Schreibrechte und Ampeln stehen nicht in der Vorlage; sie werden beim Anlegen gewählt."]}
 
 
 def setup_items(kind):

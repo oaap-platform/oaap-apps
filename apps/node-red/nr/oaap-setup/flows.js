@@ -89,11 +89,15 @@ function resolveTrees(item, env) {
   try { grants = JSON.parse(env.OAAP_MQTT_GRANTS || "[]"); } catch (e) { /* keine */ }
   if (!Array.isArray(grants)) grants = [];
   const missing = [];
+  // Ein Mensch nennt die Instanz, wie er sie sieht („saal“); im Thema steht sie mit dem Mandanten davor
+  // („verein-saal“). Der kurze Name gilt, wenn er unter den Freigaben genau eine Instanz meint.
+  const names = [...new Set(grants.filter((g) => g && typeof g.filter === "string").map((g) => g.filter.replace(/\/#$/, "").split("/")).filter((s) => s.length === 3).map((s) => s[2]))];
+  const full = (v) => { const hits = names.includes(v) ? [v] : names.filter((n) => v && n.endsWith("-" + v)); return hits.length === 1 ? hits[0] : v; };
   for (const [name, needs] of Object.entries(item.body.mqtt_trees || {})) {
     let tree = "";
     for (const access of needs) {
       const hit = grants.filter((g) => g && g.access === access && typeof g.filter === "string")
-        .map((g) => g.filter.replace(/\/#$/, "")).find((f) => { const s = f.split("/"); return s.length === 3 && s[2] === values[name]; });
+        .map((g) => g.filter.replace(/\/#$/, "")).find((f) => { const s = f.split("/"); return s.length === 3 && s[2] === full(values[name]); });
       if (!hit) missing.push(`mqtt-${access} ${values[name]}`);
       else tree = hit;
     }
@@ -212,14 +216,16 @@ async function apply(item, ctx) {
   if (bad) return row(item, "", "refused", bad);
   if (ctx.readOnly) return row(item, "", "refused", "Diese Produktionsinstanz nimmt Flows nur über eine Freigabe aus ihrer Testinstanz");
   const types = await ctx.api.types();
-  const lacks = [...new Set(item.body.nodes.concat(item.body.configs).map((n) => n.type))].filter((t) => !types.has(t));
+  const lacks = [...new Set(item.body.nodes.concat(item.body.configs).map((n) => n.type))].filter((t) => t !== "junction" && !types.has(t));
   if (lacks.length) return row(item, "", "refused", "Diese Instanz kennt die Knoten nicht: " + lacks.join(", "));
   const [values, missing] = resolveTrees(item, ctx.env);
   const want = sha(JSON.stringify(canonical([item.version, values, item.body])));
   const about = describe(item.body);
   const old = ctx.memory.made()[memKey(item.id)];
   const now = old ? await ctx.api.get(old.tab) : null;
-  if (missing.length && !ctx.dry) return row(item, "", "refused", "Zuerst freigeben (Rechte je Instanz): " + missing.join(", "));
+  // Bei der Einrichtung einer App gibt ein früherer Schritt die Rechte; einen eigenen Inhalt (@eigen)
+  // richtet niemand sonst ein, darum hält schon die Vorschau an.
+  if (missing.length && (!ctx.dry || /@eigen$/.test(item.id))) return row(item, "", "refused", "Zuerst freigeben (Rechte je Instanz): " + missing.join(", "));
   const later = missing.length ? "; braucht vorher die Freigabe " + missing.join(", ") : "";
 
   if (now && digest(now) !== old.digest) {
@@ -307,4 +313,109 @@ async function list(ctx, id) {
   return out;
 }
 
-module.exports = { TYPE, check, resolveTrees, build, digest, describe, Kept, apply, remove, list };
+// --- „Als Vorlage speichern“ (RFC-0161 Stufe 2): GET ?kind=content-export ----------------------------
+// Ein Reiter wird zum Inhalt. Zugangsdaten gibt Node-RED nicht her; was sonst ein Kennwort sein könnte,
+// prüft die Plattform, bevor sie speichert.
+
+// Die Reiter dieser Instanz, die man speichern könnte.
+async function pieces(ctx) {
+  const all = await ctx.api.all();
+  return all.filter((n) => n.type === "tab").map((t) => {
+    const mine = all.filter((n) => n.z === t.id), sub = mine.some((n) => n.type.startsWith("subflow:"));
+    return { id: t.id, type: TYPE, title: t.label || t.id, can: mine.length > 0 && !sub,
+             note: sub ? "enthält Subflows, das geht nicht" : mine.length ? "" : "leer" };
+  });
+}
+
+// Alles, worauf ein Knoten verweist: jede Zeichenkette, die eine Knotenkennung ist.
+function refs(v, ids, out, field) {
+  if (typeof v === "string") { if (ids.has(v) && !FREE_TEXT.has(field)) out.add(v); }
+  else if (Array.isArray(v)) v.forEach((x) => refs(x, ids, out, field));
+  else if (isObject(v)) for (const [k, x] of Object.entries(v)) if (k !== "id" && k !== "z" && k !== "g") refs(x, ids, out, k);
+}
+
+const treeOf = (filter) => { const f = String(filter || "").replace(/\/#$/, "").split("/"); return f.length === 3 ? f.join("/") : ""; };
+
+// -> {piece: {title, params, body}, notes} oder {note: warum nicht}
+async function exportOne(ctx, id) {
+  const all = await ctx.api.all(), tab = all.find((n) => n.type === "tab" && n.id === id);
+  if (!tab) return { note: "Diesen Reiter gibt es nicht mehr." };
+  const byId = new Map(all.map((n) => [n.id, n])), ids = new Set(byId.keys()), notes = [];
+  const take = new Map(all.filter((n) => n.z === id && n.type !== "group").map((n) => [n.id, n]));
+  const isNode = (n) => Array.isArray(n.wires);
+  // Konfigurationsknoten, die für alle Reiter gelten, kommen mit -- auch die, auf die sie selbst verweisen.
+  const todo = [...take.values()];
+  while (todo.length) {
+    const found = new Set();
+    refs(todo.pop(), ids, found, "");
+    for (const r of found) {
+      const n = byId.get(r);
+      if (take.has(r) || n.type === "tab" || n.type === "group") continue;
+      if (n.type === "subflow") return { note: "Der Reiter benutzt einen Subflow; das kann ein Inhalt nicht." };
+      if (n.z || isNode(n)) return { note: `Der Reiter hängt mit einem anderen zusammen (Knoten „${n.name || n.type}“ auf „${(byId.get(n.z) || {}).label || "?"}“); ein Inhalt ist genau ein Reiter.` };
+      take.set(r, n);
+      todo.push(n);
+    }
+  }
+  const list = [...take.values()];
+  if (list.some((n) => n.type.startsWith("subflow:"))) return { note: "Der Reiter enthält Subflows; das kann ein Inhalt nicht." };
+  if (all.some((n) => n.z === id && n.type === "group")) notes.push("Gruppierungen im Editor gehen nicht mit; die Knoten bleiben, wie sie sind.");
+
+  // Kam der Reiter selbst aus einem Inhalt, dessen Werte wieder zu Werten machen.
+  const made = ctx.memory.made(), key = Object.keys(made).find((k) => k.startsWith("content:") && made[k].tab === id);
+  const src = key ? ctx.kept.read(key.slice(8), "cur") : null, params = {}, trees = {}, known = new Map();
+  for (const e of tab.env || []) {
+    if (e.type !== "str" || !NAME.test(e.name || "") || e.name.startsWith("OAAP_") || e.name.startsWith("NR_")) {
+      notes.push(`Die Variable ${e.name} des Reiters geht nicht mit (nur Texte in Großbuchstaben).`);
+      continue;
+    }
+    const t = src && src.body.mqtt_trees && src.body.mqtt_trees[e.name];
+    params[e.name] = { kind: "text", label: e.name, default: t ? "" : String(e.value || "") };
+    if (t) { trees[e.name] = t; if (e.value) known.set(String(e.value), e.name); }
+  }
+  // Themen im Bereich einer App (RFC-0162) gehören diesem Mandanten: Aus dem Bereich wird ein Wert.
+  let grants = [];
+  try { grants = JSON.parse(ctx.env.OAAP_MQTT_GRANTS || "[]"); } catch (e) { /* keine */ }
+  const own = [...new Set((Array.isArray(grants) ? grants : []).map((g) => treeOf(g && g.filter)).filter(Boolean))].concat([...known.keys()]);
+  const under = (topic, tree) => topic === tree || topic.startsWith(tree + "/");
+  const topics = new Map();
+  for (const n of list) {
+    const tree = typeof n.topic === "string" && own.find((t) => under(n.topic, t));
+    if (!tree) continue;
+    if (!known.has(tree)) {
+      let name = "THEMA", i = 2;
+      while (params[name]) name = "THEMA_" + i++;
+      known.set(tree, name);
+      trees[name] = [];
+    }
+    const name = known.get(tree), access = n.type === "mqtt in" ? "read" : "write";
+    if (trees[name] && !trees[name].includes(access)) trees[name].push(access);
+    topics.set(n.id, "${" + name + "}" + n.topic.slice(tree.length));
+  }
+  for (const name of Object.keys(trees)) params[name] = { kind: "text", label: "Instanz der App, deren MQTT-Bereich der Flow benutzt" + (name === "THEMA" ? "" : ` (${name})`) };
+  for (const [tree] of known) if (list.some((n) => typeof n.func === "string" && n.func.includes(tree))) notes.push(`In einem Funktionsknoten steht der MQTT-Bereich ${tree} fest drin; der gilt nur in diesem Mandanten.`);
+
+  // Die eigenen Kennungen der Verwendung wieder abnehmen, sonst wachsen sie mit jedem Speichern.
+  const pre = key ? sha(key.slice(8)).slice(0, 8) + "-" : "", have = new Set(list.map((n) => n.id));
+  const bare = (v, field) => {
+    if (typeof v === "string") return pre && have.has(v) && v.startsWith(pre) && !FREE_TEXT.has(field) ? v.slice(pre.length) : v;
+    if (Array.isArray(v)) return v.map((x) => bare(x, field));
+    return isObject(v) ? Object.fromEntries(Object.entries(v).map(([k, x]) => [k, bare(x, k)])) : v;
+  };
+  const clean = (n) => {
+    const out = bare(n, "");
+    delete out.z; delete out.g; delete out.credentials;
+    if (topics.has(n.id)) out.topic = topics.get(n.id);
+    if (n.type === "mqtt-broker" && n.broker === "${OAAP_MQTT_HOST}") out.credentials = { user: "${OAAP_MQTT_USER}", password: "${OAAP_MQTT_PASSWORD}" };
+    else if (ctx.api.secret && ctx.api.secret(n.id)) notes.push(`„${n.name || n.type}“ hat Zugangsdaten; sie stehen nicht im Inhalt und müssen am neuen Ort eingetragen werden.`);
+    return out;
+  };
+  const title = (tab.label || "Flow").trim() || "Flow";
+  const body = { label: title.slice(0, 80), info: tab.info || "", nodes: list.filter(isNode).map(clean), configs: list.filter((n) => !isNode(n)).map(clean) };
+  if (Object.keys(trees).length) body.mqtt_trees = trees;
+  // Dieselbe Prüfung wie beim Annehmen: Was hier hinausgeht, nimmt eine andere Instanz auch.
+  const why = check({ kind: "content", type: TYPE, id: "x", version: "1.0.0", params: Object.fromEntries(Object.keys(params).map((k) => [k, ""])), body });
+  return why ? { note: "So lässt sich der Reiter nicht speichern: " + why } : { piece: { title, params, body }, notes };
+}
+
+module.exports = { TYPE, pieces, exportOne, check, resolveTrees, build, digest, describe, Kept, apply, remove, list };

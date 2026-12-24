@@ -517,6 +517,23 @@ st, doc = call("POST", body={"v": 1, "items": [{"kind": "assistant", "id": "feld
 ok("from als Feld eines Eintrags bleibt unbekannt (die Kopfzeile ist der Weg)",
    results(doc) == ["refused"] and "from" in json.dumps(doc, ensure_ascii=False), doc)
 
+print("--- 0.61.0 (RFC-0161 Stufe 2): ein Assistent als eigene Vorlage")
+st, doc = call("GET", "/oaap/setup?kind=content-export")
+stuecke = {x["id"]: x for x in doc.get("items", [])}
+ok("die Liste: aus einer Vorlage geht, ohne Herkunft nicht, mit dem Grund",
+   st == 200 and stuecke["vorlage-a"]["can"] is True and stuecke["vorlage-a"]["type"] == "assistant-template"
+   and "(@" not in stuecke["vorlage-a"]["title"]
+   and stuecke["ohne-herkunft"]["can"] is False and "Vorlage" in stuecke["ohne-herkunft"]["note"], doc)
+st, doc = call("GET", "/oaap/setup?kind=content-export&id=vorlage-a")
+stueck = ((doc.get("piece") or {}).get("body") or {}).get("assistants") or [{}]
+ok("das Stück: genau ein Assistent, nennt seine Vorlage, keinen Besitzer",
+   st == 200 and len(stueck) == 1 and stueck[0].get("from") == "recipe:assistent-leer@1" and stueck[0].get("owner") == "-", doc)
+st, doc = call("GET", "/oaap/setup?kind=content-export&id=ohne-herkunft")
+st2, doc2 = call("GET", "/oaap/setup?kind=content-export&id=gibts-nicht")
+ok("KÖDER ohne Herkunft, oder unbekannt: ein Satz, kein Stück", st == st2 == 200 and "piece" not in doc and doc["note"]
+   and "piece" not in doc2 and doc2["note"], (doc, doc2))
+ok("KÖDER ohne Schlüssel: 403", call("GET", "/oaap/setup?kind=content-export", key=None)[0] == 403)
+
 # 0.42.0 (RFC-0119 3a, D11): die Prompts des Servers in der Sicht, zusätzlich zu den Tools
 PV = {"kind": "view", "id": "mit-prompts", "accesses": ["platform"],
       "tools": {"server": "ws-hilfe", "effect": "read"}, "prompts": {"server": "ws-hilfe"}}

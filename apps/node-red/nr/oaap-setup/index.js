@@ -70,6 +70,8 @@ module.exports = function (RED) {
     put: (id, flow) => admin("PUT", "/flow/" + encodeURIComponent(id), Object.assign({ id }, flow)),
     del: (id) => admin("DELETE", "/flow/" + encodeURIComponent(id)),
     all: running,
+    // Hat dieser Knoten Zugangsdaten? Nur ja oder nein, nie der Wert.
+    secret: (id) => { const c = RED.nodes.getCredentials(id); return !!c && Object.values(c).some(Boolean); },
     types: async () => new Set((await admin("GET", "/nodes")).filter((s) => s.enabled && !s.err).flatMap((s) => s.types)),
   };
   const kept = new content.Kept(path.join(userDir, "oaap", "content"));
@@ -107,6 +109,13 @@ module.exports = function (RED) {
     const kind = String(req.query.kind || "");
     if (kind === "git" || kind === "release") {
       return git.status(running).then((st) => send(res, 200, steps.gitView(kind, st, production, readOnly(env, memory))))
+        .catch((e) => { RED.log.error("oaap-setup: " + e); send(res, 500, { v: 1, error: "internal" }); });
+    }
+    // RFC-0161 Stufe 2: was sich als Vorlage speichern lässt, und ein Stück davon.
+    if (kind === "content-export") {
+      const id = String(req.query.id || ""), ctx = ctxOf("", true);
+      return (id ? content.exportOne(ctx, id) : content.pieces(ctx).then((items) => ({ items })))
+        .then((out) => send(res, 200, Object.assign({ v: 1, kind }, id ? { id } : {}, out)))
         .catch((e) => { RED.log.error("oaap-setup: " + e); send(res, 500, { v: 1, error: "internal" }); });
     }
     if (kind === "content") {

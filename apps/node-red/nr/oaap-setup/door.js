@@ -31,7 +31,7 @@ const path = require("path");
 
 const KINDS = ["editors", "git", "release", "content"];
 // Nur zu lesen (GET ?kind=targets&id=flows, Stufe 4): was die Flows nach außen ansprechen.
-const READ_KINDS = ["targets"];
+const READ_KINDS = ["targets", "content-export"];
 const ITEM_FIELDS = { editors: ["kind", "id"], git: ["kind", "id", "url"], release: ["kind", "id"] };
 const SHA = /^[0-9a-f]{40}$/;
 const SECRET_FIELDS = ["key", "token", "secret", "password", "credentials"];

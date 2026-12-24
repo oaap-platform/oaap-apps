@@ -27,7 +27,7 @@ function welt(env) {
     add: async (f) => { const id = "t" + ++n; da.set(id, Object.assign(kopie(f), { id })); return id; },
     put: async (id, f) => { if (id === "global") global.configs = kopie(f.configs); else da.set(id, Object.assign(kopie(f), { id })); },
     del: async (id) => { da.delete(id); },
-    all: async () => kopie(global.configs).concat([...da.values()].flatMap((t) => [{ id: t.id, type: "tab", label: t.label, disabled: t.disabled }].concat(kopie(t.nodes.concat(t.configs)).map((n) => Object.assign(n, { z: t.id }))))),
+    all: async () => kopie(global.configs).concat([...da.values()].flatMap((t) => [{ id: t.id, type: "tab", label: t.label, disabled: t.disabled, env: t.env }].concat(kopie(t.nodes.concat(t.configs)).map((n) => Object.assign(n, { z: t.id }))))),
     types: async () => new Set(["mqtt in", "function", "mqtt-broker", "ui-base", "ui-page"]),
   };
   const ctx = { api, da, memory: new door.Memory(path.join(dir, "setup.json")), kept: new flows.Kept(path.join(dir, "content")),
@@ -211,4 +211,72 @@ test("the same page twice is refused before it breaks both", async () => {
   assert.match(r.note, /eigene Instanz/);
   w.da.get("t1").nodes[0].name = "meins";
   assert.equal((await flows.apply(mitSeite("1.1.0", { changed: "beside" }), w.ctx)).result, "made");
+});
+
+// --- „Als Vorlage speichern“ (Stufe 2)
+const raus = async (w, id) => flows.exportOne(w.ctx, id);
+const wieder = (piece, params) => ({ kind: "content", type: "nodered-flow", id: "eigen@eigen", version: "1.0.0", title: piece.title, params, body: piece.body });
+
+test("a tab set up from a content is saved as that content again", async () => {
+  const w = welt();
+  await flows.apply(mitSeite("1.0.0"), w.ctx);
+  assert.deepEqual((await flows.pieces(w.ctx)).map((p) => [p.id, p.title, p.can]), [["mensch", "von Hand", false], ["t1", "Halle", true]]);
+  const r = await raus(w, "t1"), b = r.piece.body;
+  assert.equal(b.nodes[0].topic, "${THEMA}/+/befehl/#");
+  assert.deepEqual(b.nodes.map((n) => n.id).sort(), ["h-aus", "h-ein"]);           // ohne die Vorsilbe der Verwendung
+  assert.deepEqual(b.mqtt_trees, { THEMA: ["read", "write"] });
+  assert.equal("default" in r.piece.params.THEMA, false);                           // der andere Mandant nennt seine App
+  assert.deepEqual(b.configs.find((n) => n.type === "mqtt-broker").credentials, { user: "${OAAP_MQTT_USER}", password: "${OAAP_MQTT_PASSWORD}" });
+  assert.equal(b.configs.filter((n) => n.type === "ui-base").length, 1);            // der gemeinsame Grundknoten geht mit
+  // und in einer anderen Instanz mit einer anderen App
+  const z = welt({ OAAP_MQTT_GRANTS: JSON.stringify(["read", "write"].map((access) => ({ filter: "oaap-app/t2/saal/#", access }))) });
+  assert.equal((await flows.apply(wieder(r.piece, { THEMA: "saal" }), z.ctx)).result, "made");
+  assert.equal(z.da.get("t1").nodes[0].topic, "oaap-app/t2/saal/+/befehl/#");
+});
+
+test("a tab made by hand: shared config nodes, own topics, groups, credentials", async () => {
+  const w = welt();
+  w.global.configs.push({ id: "br", type: "mqtt-broker", name: "Haus", broker: "mqtt.example", tls: "tls1" }, { id: "tls1", type: "tls-config", name: "t" }, { id: "fremd", type: "tls-config", name: "nicht gebraucht" });
+  w.da.set("hand", { id: "hand", label: "Meins", configs: [], env: [{ name: "GRENZE", value: "5", type: "str" }, { name: "geheim", value: "", type: "cred" }], nodes: [
+    { id: "a1", type: "mqtt in", topic: "oaap-app/t1/halle/zustand", broker: "br", g: "g1", wires: [["f1"]] },
+    { id: "f1", type: "function", name: "F", func: "// oaap-app/t1/halle/x", wires: [["o1"]] },
+    { id: "o1", type: "mqtt out", topic: "oaap-app/t1/halle/befehl", broker: "br", wires: [] }] });
+  w.ctx.api.secret = (id) => id === "br";
+  const r = await raus(w, "hand"), b = r.piece.body;
+  assert.deepEqual(b.configs.map((n) => n.id).sort(), ["br", "tls1"]);
+  assert.equal(b.nodes[0].topic, "${THEMA}/zustand");
+  assert.deepEqual(b.mqtt_trees, { THEMA: ["read", "write"] });
+  assert.equal(r.piece.params.GRENZE.default, "5");
+  assert.equal(JSON.stringify(b).includes('"g"'), false);
+  assert.match(r.notes.join("\n"), /„Haus“ hat Zugangsdaten/);
+  assert.match(r.notes.join("\n"), /steht der MQTT-Bereich oaap-app\/t1\/halle fest drin/);
+  assert.match(r.notes.join("\n"), /geheim/);
+});
+
+test("bait: what is no single tab is not handed out, with the reason", async () => {
+  const w = welt();
+  w.da.set("x", { id: "x", label: "X", configs: [], nodes: [{ id: "l1", type: "link out", links: ["l2"], wires: [] }] });
+  w.da.set("y", { id: "y", label: "Y", configs: [], nodes: [{ id: "l2", type: "link in", name: "Ziel", links: ["l1"], wires: [[]] }] });
+  w.da.set("s", { id: "s", label: "S", configs: [], nodes: [{ id: "s1", type: "subflow:abc", wires: [] }] });
+  assert.match((await raus(w, "x")).note, /hängt mit einem anderen zusammen .*„Ziel“ auf „Y“/);
+  assert.match((await raus(w, "s")).note, /Subflow/);
+  assert.match((await raus(w, "mensch")).note, /lässt sich der Reiter nicht speichern/);
+  assert.match((await raus(w, "gibtsnicht")).note, /nicht mehr/);
+});
+
+test("the short name of an instance is enough when it is clear", () => {
+  const g = (...n) => ({ OAAP_MQTT_GRANTS: JSON.stringify(n.map((x) => ({ filter: `oaap-app/t/${x}/#`, access: "read" }))) });
+  const i = (v) => ({ params: { THEMA: v }, body: { mqtt_trees: { THEMA: ["read"] } } });
+  assert.deepEqual(flows.resolveTrees(i("saal"), g("verein-saal", "verein-hof")), [{ THEMA: "oaap-app/t/verein-saal" }, []]);
+  assert.deepEqual(flows.resolveTrees(i("saal"), g("verein-saal", "saal"))[0], { THEMA: "oaap-app/t/saal" });
+  assert.equal(flows.resolveTrees(i("saal"), g("a-saal", "b-saal"))[1].length, 1);   // zweideutig: nicht raten
+  assert.equal(flows.resolveTrees(i(""), g("a-saal"))[1].length, 1);
+});
+
+test("own content without the grant stops in the preview already", async () => {
+  const w = welt({ OAAP_MQTT_GRANTS: "[]" });
+  assert.equal((await flows.apply(inhalt("1.0.0"), w.dry)).result, "would_make");            // eine App: der Lauf gibt sie vorher
+  const r = await flows.apply(inhalt("1.0.0", { id: "boden@eigen" }), w.dry);
+  assert.equal(r.result, "refused");
+  assert.match(r.note, /Zuerst freigeben .*mqtt-read halle, mqtt-write halle/);
 });

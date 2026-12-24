@@ -264,7 +264,7 @@
       "id": "mcp-gateway",
       "name": "MCP-Gateway",
       "type": "native",
-      "version": "0.60.0",
+      "version": "0.61.0",
       "released": "2026-12-24",
       "package": {
         "git": "https://github.com/oaap-platform/oaap-apps",
@@ -1229,7 +1229,7 @@
       "id": "node-red",
       "name": "Node-RED (Flows)",
       "type": "wrapped",
-      "version": "0.7.0",
+      "version": "0.8.0",
       "released": "2026-12-24",
       "package": {
         "git": "https://github.com/oaap-platform/oaap-apps",
