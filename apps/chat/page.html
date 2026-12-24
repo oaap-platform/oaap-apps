@@ -278,6 +278,24 @@ form.send textarea{flex:1;resize:none;max-height:12rem;line-height:1.4}
 .wschip{font-size:.82rem;border:1px solid var(--line);border-radius:.9rem;padding:.1rem .55rem;background:var(--tool)}
 .wschip button{border:0;background:none;padding:0 0 0 .3rem;cursor:pointer;color:var(--muted)}
 .wschip[hidden],#wsprivl[hidden]{display:none}
+/* 0.45.0 (RFC-0164): Ort, Kontextkarten, Etiketten */
+#f[hidden],#placebox[hidden]{display:none}
+#placebox{display:flex;gap:.6rem;align-items:center;flex-wrap:wrap;padding:.5rem 0}
+#placechip{overflow-wrap:anywhere}
+#plpick{display:flex;flex-direction:column;gap:.5rem;margin-top:.8rem} #plpick button{text-align:left}
+#cardsdlg{width:min(64rem,calc(100vw - 2rem))}
+.kckind{border-top:1px solid var(--line);padding:.8rem 0;display:flex;flex-direction:column;gap:.5rem}
+.kcwrap{overflow-x:auto} .kcwrap table{border-collapse:collapse;font-size:.88rem;width:100%}
+.kcwrap th,.kcwrap td{text-align:left;padding:.3rem .5rem;border-bottom:1px solid var(--line)} .kcwrap td .row{flex-wrap:nowrap;white-space:nowrap}
+.kckey{margin:.3rem 0} .kckey>input{flex:1;min-width:9rem;width:auto} .kckey label.inl{margin:0}
+#labels{display:none}
+@media print{
+  body.labels{display:block;height:auto;overflow:visible;background:#fff}
+  body.labels>*:not(#labels){display:none!important}
+  body.labels #labels{display:grid;grid-template-columns:1fr 1fr;gap:6mm}
+  .label{display:flex;gap:4mm;align-items:center;border:1px solid #999;padding:4mm;break-inside:avoid;color:#000}
+  .label img{width:34mm;height:34mm;flex:none} .label div{display:flex;flex-direction:column;gap:1mm;min-width:0;overflow-wrap:anywhere} .label b{font-size:14pt}
+}
 .acard .start{display:flex;flex-wrap:wrap;gap:.35rem;align-items:center}
 .acard .start select{flex:1;min-width:8rem;font-size:.85rem;padding:.25rem .3rem}
 .acard .start label{display:inline-flex;gap:.25rem;align-items:center;font-size:.8rem;color:var(--muted)}
@@ -582,6 +600,7 @@ dialog input,dialog textarea,dialog select{width:100%}
   <section class="view" id="chatview">
     <div id="log"></div>
     <div class="composer">
+      <div id="placebox" hidden><span id="placesay" role="status"></span><button type="button" class="primary" id="placescan">Scanne den Code an deinem Platz</button></div>
       <div id="cmds"></div>
       <div id="codechips" aria-live="polite"></div>
       <form id="f" class="send"><button type="button" class="scanbtn" id="scanbtn" hidden aria-label="Code scannen" title="Code scannen"><svg viewBox="0 0 24 24" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><path d="M4 8V4h4M16 4h4v4M20 16v4h-4M8 20H4v-4M8 8v8M12 8v8M16 8v8"/></svg></button>
@@ -595,6 +614,8 @@ dialog input,dialog textarea,dialog select{width:100%}
       <div class="crow"><label for="pick">Assistent</label><select id="pick"></select>
         <button type="button" id="pnbtn" hidden aria-controls="panel" aria-expanded="false">Bedienfeld</button>
         <span class="wschip" id="wschip" hidden></span>
+        <span class="wschip" id="placechip" hidden></span>
+        <button type="button" class="hbtn" id="placebtn" hidden>Ort scannen</button>
         <label class="inl" id="wsprivl" hidden><input type="checkbox" id="wspriv"> ohne Protokoll</label>
         <span class="note">Jede Runde läuft als du. Was etwas ändert, läuft erst nach deiner Zustimmung &ndash; oder unter einer <a href="#" id="grantlink">Freigabe</a>.</span></div>
     </div>
@@ -847,6 +868,23 @@ dialog input,dialog textarea,dialog select{width:100%}
   <div class="row"><button type="button" class="primary" id="phototake" disabled>Aufnehmen</button></div>
 </dialog>
 
+<dialog id="placedlg">
+  <div class="dhead"><b id="pltitle"></b><button id="plclose" type="button" class="hbtn">Schließen</button></div>
+  <p id="plsay" class="muted"></p>
+  <div id="plpick"></div>
+</dialog>
+
+<dialog id="cardsdlg">
+  <div class="dhead"><b>Kontextkarten</b><button id="kcclose" type="button" class="hbtn">Schließen</button></div>
+  <p class="muted">Ein Etikett mit QR-Code sagt dem Assistenten, um welchen Ort es geht. Das Etikett trägt nur einen Code; die Werte stehen hier.
+  Eine Karte gibt keine Rechte, und ein abfotografiertes Etikett sieht aus wie das echte.</p>
+  <div class="row"><button type="button" class="primary" id="kcnew">+ Neue Kartenart</button></div>
+  <p id="kcsay" class="muted" role="status"></p>
+  <div id="kcbody"></div>
+  <input type="file" id="kccsv" accept=".csv,text/csv" hidden>
+</dialog>
+<div id="labels" aria-hidden="true"></div>
+
 <dialog id="picdlg">
   <div class="dhead"><b id="picname"></b><button id="picclose" type="button" class="hbtn">Schließen</button></div>
   <img id="picbig" alt="">
@@ -887,6 +925,8 @@ dialog input,dialog textarea,dialog select{width:100%}
     <label><input type="checkbox" name="in_images" style="width:auto"> Bilder hinzufügen (braucht ein Modell, das Bilder versteht)</label>
     <label><input type="checkbox" name="in_photos" style="width:auto"> Fotos aufnehmen (dasselbe, mit der Kamera)</label>
     <label><input type="checkbox" name="in_documents" style="width:auto"> Dokumente hinzufügen (PDF, Text, Markdown, CSV, JSON; ins Gespräch geht nur der Text)</label>
+    <label>Ort durch Scan: Kennungen der Kartenarten, mit Komma (leer = keiner)</label><input name="cx_kinds" placeholder="z. B. arbeitsplatz">
+    <label><input type="checkbox" name="cx_required" style="width:auto"> Ohne Scan beginnt kein Gespräch</label>
     <div id="inhint" style="font-size:.8rem;opacity:.75"></div>
     <p class="err" id="aerr"></p>
     <div class="row"><button class="primary">Speichern</button></div>
@@ -2009,7 +2049,7 @@ function render(status){
       + (C && C.usage ? " · " + ptsWord(C.usage) : "");
     const mc = $("modelchip"); mc.hidden = !(C && C.model); if (C && C.model) mc.textContent = "Modell: " + C.model + " ✕";
   }
-  codeChips();
+  codeChips(); renderPlace();
   $("ren").disabled = $("del").disabled = !C;
   $("rateconv").disabled = !C || !C.rateable;
   $("sadconv").hidden = !FEEDBACK; $("sadconv").disabled = !C || !C.answered;
@@ -2021,10 +2061,11 @@ function render(status){
   }
   head.textContent = "";
   if (a && a.greeting) head.appendChild(mdEl(a.greeting));
+  const pl = placeNow(); if (pl && pl.greeting) head.appendChild(mdEl(pl.greeting));
   if (!C) {
     msgs.textContent = ""; tail.textContent = ""; SHOWN = {id: null, n: 0}; dropFrames();
     if (!S.assistants.length) head.appendChild(el("div", "muted hint", "Für dich ist noch kein Assistent sichtbar. Lege unter „Assistenten“ einen eigenen an."));
-    else if (a && !a.greeting && !PENDING) head.appendChild(el("div", "muted hint", "Neues Gespräch mit " + a.title + ". Schreib deine erste Nachricht."));
+    else if (a && !a.greeting && !PENDING && !needPlace()) head.appendChild(el("div", "muted hint", "Neues Gespräch mit " + a.title + ". Schreib deine erste Nachricht."));
     if (PENDING) tail.appendChild(el("div", "msg user pending", PENDING));
     if (LIGHT && !lightOk() && !busy) tail.appendChild(lightWarn());
     if (status) tail.appendChild(status);
@@ -2383,10 +2424,10 @@ async function openConv(id){
   showView("chat");
   C = await api("GET", "api/conv/" + id); SHOWN = {id: null, n: 0}; render(); renderSide(); loadCommands(); loadLight(); loadCaseStatus();
 }
-function startDraft(aid, wsid){
+function startDraft(aid, wsid, card){
   showView("chat");
   C = null; SETUP = null; PENDING = null; SHOWN = {id: null, n: 0}; DRAFT_LIGHT = null;
-  DRAFT_WS = wsid || null; $("wspriv").checked = false;
+  DRAFT_WS = wsid || null; $("wspriv").checked = false; DRAFT_CARD = card || null;
   renderSide(); if (aid && assistant(aid)) $("pick").value = aid;
   render(); loadCommands(); loadLight(); closeDrawer(); if (!narrow()) $("t").focus();
 }
@@ -2461,7 +2502,7 @@ async function deleteConv(id, title){
 }
 $("ren").onclick = () => { if (C) renameConv(C.id, C.title); };
 $("del").onclick = () => { if (C) deleteConv(C.id, C.title); };
-$("pick").onchange = () => { if (!C) { render(); showCommands(); loadLight(); } };
+$("pick").onchange = () => { if (!C) { DRAFT_CARD = null; render(); showCommands(); loadLight(); } };
 $("q").addEventListener("input", renderSide);
 
 // ---- Eingabe: wächst mit dem Text, Enter sendet, Umschalt+Enter macht eine neue Zeile
@@ -2472,7 +2513,7 @@ async function ensureConv(){
   setBusy(true, "Gespräch wird angelegt …");
   const dl = convLight();
   const r = await api("POST", "api/conv", {assistant: $("pick").value, light: dl,
-                                           workspace: DRAFT_WS || undefined,
+                                           workspace: DRAFT_WS || undefined, card: DRAFT_CARD ? DRAFT_CARD.code : undefined,
                                            private: DRAFT_WS && $("wspriv").checked || undefined,
                                            sure: LRANK[dl] > LRANK[(S && S.default_light) || "green"] || undefined});
   if (r.error) { PENDING = null; busy = false; $("go").disabled = false; $("t").disabled = false;
@@ -2915,18 +2956,218 @@ $("scanclose").onclick = () => $("scandlg").close();
 $("scandlg").addEventListener("close", () => { scanStop(SCANRUN); });
 $("scanbtn").onclick = () => {
   if (CODES.length >= MAXCODES) { toast("Eine Nachricht trägt höchstens " + MAXCODES + " Codes."); return; }
-  openScan(c => { CODES.push(c); codeChips(); $("t").focus(); });
+  openScan(c => { const l = labelOf(c.text); if (l) { takeLabel(l); return; }      // das Etikett eines Ortes ist keine Nachricht
+    CODES.push(c); codeChips(); $("t").focus(); });
 };
 // Das Symbol an einem Textfeld des Bedienfelds: Der Inhalt landet im Feld, abgeschickt wird wie sonst
 function withScan(x, lines){
   const box = el("div", "pnscan"), b = $("scanbtn").cloneNode(true); b.removeAttribute("id"); b.hidden = false;
   b.onclick = () => openScan(c => {
+    if (labelOf(c.text)) { toast("Das ist der Code eines Ortes, kein Wert für dieses Feld."); return; }
     const v = lines ? c.text : c.text.replace(/\n/g, " ");
     if (x.maxLength > 0 && v.length > x.maxLength) { toast("Der Code ist zu lang für dieses Feld (höchstens " + x.maxLength + " Zeichen)."); return; }
     x.value = v; x.dispatchEvent(new Event("input")); x.focus();
   });
   box.append(x, b); return box;
 }
+
+// ---- 0.45.0 (RFC-0164 Stufe 1): der Ort eines Gesprächs. Das Etikett trägt nur einen Code; was er
+// bedeutet, sagt das MCP-Gateway. Die Seite zeigt Titel und Werte, prüfen tut der Server.
+let DRAFT_CARD = null;                     // der Ort des nächsten Gesprächs, mit seinem Code
+const labelOf = t => { const m = /[?&]karte=([2-9A-HJKMNP-Z]{10})(?:&|#|$)/.exec(t || ""); return m ? m[1] : ""; };
+const placeNow = () => C ? C.card : DRAFT_CARD;
+// Es fehlt ein Scan: keine Karte, obwohl der Assistent eine braucht, oder der Scan ist zu alt
+const needPlace = () => { const a = current(), c = placeNow(); return c ? !!c.expired : !!(a && a.place === "required"); };
+const placeText = c => c.title + c.values.map(v => " · " + v[0] + ": " + v[1]).join("");
+function scanPlace(){
+  openScan(c => { const code = labelOf(c.text); if (code) takeLabel(code); else toast("Das ist kein Code eines Ortes."); });
+}
+function renderPlace(){
+  const need = needPlace(), c = placeNow(), a = current(), box = $("placebox"), chip = $("placechip");
+  box.hidden = !need; $("f").hidden = $("cmds").hidden = $("codechips").hidden = need;
+  if (need) $("placesay").textContent = c ? "Der Scan ist zu lange her. Scanne den Code an deinem Platz noch einmal."
+    : C ? "Dieser Assistent braucht inzwischen deinen Ort. Mit dem Scan beginnt ein neues Gespräch."
+    : "Dieser Assistent braucht deinen Ort.";
+  if (need) $("instbar").hidden = true;      // er läge über dem Knopf
+  $("placebtn").hidden = !!C || !!c || !a || a.place !== "optional";
+  chip.textContent = ""; chip.hidden = !c;
+  if (!c) return;
+  chip.appendChild(document.createTextNode("Ort: " + placeText(c)));
+  chip.title = C ? "Der Ort eines Gesprächs bleibt. Für einen anderen scannst du dort und beginnst ein neues." : "Das nächste Gespräch gilt für diesen Ort.";
+  if (!C) { const x = el("button", "", "×"); x.type = "button"; x.title = "Ort entfernen"; x.setAttribute("aria-label", x.title);
+    x.onclick = () => { DRAFT_CARD = null; render(); }; chip.appendChild(x); }
+}
+$("placescan").onclick = $("placebtn").onclick = scanPlace;
+async function takeLabel(code){
+  if (busy) { toast("Warte kurz, bis die Antwort da ist, und scanne dann noch einmal."); return; }
+  const r = await api("POST", "api/place", {card: code});
+  if (r.error) { toast(r.error); return; }
+  if (VIEW === "chat" && C && C.card && C.card.id === r.card.id) {      // derselbe Ort: der Scan gilt wieder
+    const d = await api("POST", "api/conv/" + C.id + "/place", {card: code});
+    if (d.error) toast(d.error); else { C = d; render(); loadPanel(true); toast("Ort bestätigt: " + r.card.title); }
+    return;
+  }
+  const mine = r.assistants.filter(x => assistant(x.id)), card = Object.assign({code}, r.card), a = current();
+  if (VIEW === "chat" && !C && a && mine.some(x => x.id === a.id)) { DRAFT_CARD = card; render(); if (!narrow()) $("t").focus(); return; }
+  if (!mine.length) { toast("Mit diesem Code lässt sich hier kein Assistent öffnen."); return; }
+  if (mine.length === 1 && !r.last) { startDraft(mine[0].id, null, card); return; }
+  $("pltitle").textContent = r.card.title;
+  $("plsay").textContent = r.card.values.map(v => v[0] + ": " + v[1]).join(" · ");
+  const box = $("plpick"); box.textContent = "";
+  const add = (text, cls, run) => { const b = el("button", cls, text); b.type = "button"; b.onclick = () => { $("placedlg").close(); run(); }; box.appendChild(b); };
+  if (r.last) add("Weitermachen: " + r.last.title + " (" + when(r.last.updated) + ")", "primary", () => openConv(r.last.id));
+  for (const x of mine) add("Neues Gespräch mit " + x.title, r.last ? "" : "primary", () => startDraft(x.id, null, card));
+  $("placedlg").showModal();
+}
+$("plclose").onclick = () => $("placedlg").close();
+
+// ---- Pflege der Kontextkarten: Arten, Karten, Einlesen, Etiketten. Wer darf, entscheidet das Gateway.
+let KC = {kinds: []};
+const kcSay = (t, bad) => { $("kcsay").textContent = t; $("kcsay").className = bad ? "err" : "muted"; };
+async function openCards(){ $("cardsdlg").showModal(); kcSay("Karten werden gelesen …"); await loadCards(); }
+async function loadCards(say){
+  KC = await api("GET", "api/cards"); KC.kinds = KC.kinds || [];
+  kcSay(KC.error || (!KC.known ? "Das MCP-Gateway kennt noch keine Kontextkarten (ab 0.62.0)." : say || ""), !!KC.error);
+  $("kcnew").disabled = !KC.known; kcList();
+}
+async function kcPost(verb, body, say){
+  const r = await api("POST", "api/cards/" + verb, body);
+  if (r.errors || r.error) { kcSay(r.errors ? r.errors.join(" ") : r.error, true); $("kcsay").scrollIntoView({block: "nearest"}); return false; }
+  await loadCards(say); return true;
+}
+const kcBtn = (text, run, cls) => { const b = el("button", "hbtn" + (cls ? " " + cls : ""), text); b.type = "button"; b.onclick = run; return b; };
+function kcState(box, type, x, title){
+  const off = x.state === "inactive";
+  box.append(kcBtn(off ? "Einschalten" : "Abschalten", () => kcPost("state", {type, id: x.id, state: off ? "active" : "inactive"}, title + (off ? " gilt wieder." : " gilt nicht mehr."))),
+    kcBtn("Löschen", () => { if (confirm("„" + title + "“ löschen?" + (type === "kind" ? " Alle Karten dieser Art gehen mit." : " Gedruckte Etiketten gelten dann nicht mehr."))) kcPost("state", {type, id: x.id, state: "deleted"}, "Gelöscht."); }));
+}
+function kcList(){
+  const box = $("kcbody"); box.textContent = "";
+  if (KC.known && !KC.kinds.length) box.appendChild(el("p", "muted", "Noch keine Kartenart. Eine Kartenart sagt, welche Werte ein Ort hat und welche Assistenten er öffnet."));
+  for (const k of KC.kinds) {
+    const s = el("section", "kckind"), h = el("div", "row");
+    h.append(el("b", "", k.title), el("span", "muted", k.id + " · öffnet " + k.assistants.join(", ") + (k.rescan_hours ? " · gilt " + k.rescan_hours + " Stunden" : "")));
+    if (k.state === "inactive") h.appendChild(el("span", "badge", "abgeschaltet"));
+    const t = el("div", "row"), live = k.cards.filter(c => c.state === "active");
+    const pr = kcBtn("Etiketten drucken", () => printLabels(k, live)); pr.disabled = !live.length || k.state !== "active";
+    t.append(kcBtn("+ Karte", () => cardForm(k, null)), kcBtn("CSV einlesen …", () => { $("kccsv").value = ""; $("kccsv").onchange = ev => readCsv(k, ev.target.files[0]); $("kccsv").click(); }), pr,
+      kcBtn("Ändern", () => kindForm(k)));
+    kcState(t, "kind", k, k.title); s.append(h, t);
+    if (k.cards.length) {
+      const wrap = el("div", "kcwrap"), tb = el("table"), tr = el("tr"), keys = Object.keys(k.keys);
+      for (const x of ["Karte", ...keys.map(x => k.keys[x].title), "Scans in 30 Tagen", ""]) tr.appendChild(el("th", "", x));
+      tb.appendChild(tr);
+      for (const c of k.cards) {
+        const r = el("tr"); r.appendChild(el("td", "", c.title + (c.state === "inactive" ? " (abgeschaltet)" : "")));
+        for (const x of keys) r.appendChild(el("td", "", c.values[x] || ""));
+        r.appendChild(el("td", "", String(c.scans)));
+        const td = el("td"), a = el("div", "row"); a.append(kcBtn("Ändern", () => cardForm(k, c)));
+        if (c.state === "active" && k.state === "active") a.append(kcBtn("Etikett", () => printLabels(k, [c])));
+        a.append(kcBtn("Neuer Code", () => { if (confirm("Neuer Code für „" + c.title + "“? Das gedruckte Etikett gilt dann nicht mehr.")) kcPost("code", {id: c.id}, "Neuer Code. Drucke das Etikett neu."); }));
+        kcState(a, "card", c, c.title); td.appendChild(a); r.appendChild(td); tb.appendChild(r);
+      }
+      wrap.appendChild(tb); s.appendChild(wrap);
+    }
+    box.appendChild(s);
+  }
+}
+function kcField(form, label, name, value, tag, max){
+  const id = "kc-" + name, l = el("label", "", label), x = el(tag || "input"); l.htmlFor = x.id = id; x.name = name; x.value = value || ""; if (max) x.maxLength = max;
+  form.append(l, x); return x;
+}
+function kcForm(title, build, save){
+  const box = $("kcbody"), f = el("form"); box.textContent = ""; f.appendChild(el("h3", "", title)); build(f);
+  const row = el("div", "row"), go = el("button", "primary", "Speichern"); row.append(go, kcBtn("Abbrechen", () => { kcSay(""); kcList(); })); f.appendChild(row);
+  f.onsubmit = ev => { ev.preventDefault(); save(); }; box.appendChild(f);
+}
+function kindForm(k){
+  const x = {}, rows = [];
+  kcForm(k ? "Kartenart ändern" : "Neue Kartenart", f => {
+    x.id = kcField(f, "Kennung (Kleinbuchstaben, Ziffern, Bindestrich)", "id", k && k.id, "input", 48); x.id.required = true; x.id.readOnly = !!k;
+    x.title = kcField(f, "Titel, z. B. Arbeitsplatz", "title", k && k.title, "input", 80); x.title.required = true;
+    f.appendChild(el("label", "", "Werte einer Karte"));
+    const box = el("div"); f.appendChild(box);
+    const add = (key, d) => {
+      const r = el("div", "row kckey"), a = el("input"), t = el("input"), mk = (word, on) => { const l = el("label", "inl"), c = el("input"); c.type = "checkbox"; c.checked = !!on; l.append(c, document.createTextNode(word)); r.appendChild(l); return c; };
+      a.placeholder = "Kennung, z. B. platz"; a.setAttribute("aria-label", "Kennung des Wertes"); a.value = key; t.placeholder = "Beschriftung, z. B. Platz"; t.setAttribute("aria-label", "Beschriftung des Wertes"); t.value = d.title || "";
+      r.append(a, t); const row = {a, t, show: mk("zeigen", d.show), req: mk("Pflicht", d.required)};
+      r.appendChild(kcBtn("Entfernen", () => { rows.splice(rows.indexOf(row), 1); r.remove(); })); rows.push(row); box.appendChild(r);
+    };
+    for (const [key, d] of Object.entries(k ? k.keys : {"": {show: true, required: true}})) add(key, d);
+    f.appendChild(kcBtn("+ Wert", () => add("", {show: true})));
+    x.assistants = kcField(f, "Assistenten, die der Scan öffnet (Kennungen, mit Komma)", "assistants", k && k.assistants.join(", ")); x.assistants.required = true;
+    x.instruction = kcField(f, "Zusatzanweisung an das Modell (optional)", "instruction", k && k.instruction, "textarea", 2000);
+    x.greeting = kcField(f, "Begrüßung nach dem Scan (optional)", "greeting", k && k.greeting, "input", 500);
+    x.hours = kcField(f, "Nach wie vielen Stunden noch einmal scannen? (leer = nie)", "hours", k && k.rescan_hours ? String(k.rescan_hours) : ""); x.hours.type = "number"; x.hours.min = 1; x.hours.max = 168;
+  }, () => {
+    const d = {id: x.id.value.trim(), title: x.title.value.trim(), keys: {}, assistants: x.assistants.value.split(",").map(s => s.trim()).filter(Boolean)};
+    for (const r of rows) { const key = r.a.value.trim(); if (!key) continue;
+      if (key in d.keys) { kcSay("Die Kennung „" + key + "“ steht zweimal da.", true); return; }
+      d.keys[key] = {title: r.t.value.trim() || key, show: r.show.checked, required: r.req.checked}; }
+    if (x.instruction.value.trim()) d.instruction = x.instruction.value.trim();
+    if (x.greeting.value.trim()) d.greeting = x.greeting.value.trim();
+    if (x.hours.value) d.rescan_hours = Number(x.hours.value);
+    kcPost("kind", d, "„" + d.title + "“ gespeichert.");
+  });
+}
+function cardForm(k, c){
+  const x = {}, v = {};
+  kcForm((c ? "Karte ändern" : "Neue Karte") + " · " + k.title, f => {
+    x.id = kcField(f, "Kennung (Kleinbuchstaben, Ziffern, Bindestrich)", "id", c && c.id, "input", 48); x.id.required = true; x.id.readOnly = !!c;
+    x.title = kcField(f, "Titel, so steht er auf dem Etikett", "title", c && c.title, "input", 80); x.title.required = true;
+    for (const [key, d] of Object.entries(k.keys)) { v[key] = kcField(f, d.title + (d.required ? " *" : ""), "v-" + key, c && c.values[key], "input", 200); v[key].required = !!d.required; }
+  }, () => {
+    const d = {id: x.id.value.trim(), kind: k.id, title: x.title.value.trim(), values: {}};
+    for (const key in v) if (v[key].value.trim()) d.values[key] = v[key].value.trim();
+    kcPost("card", d, "„" + d.title + "“ gespeichert.");
+  });
+}
+// Eine Zeile je Karte: id;title;<Werte>. Trennzeichen Semikolon oder Komma, Anführungszeichen wie in Excel
+function csvRows(t){
+  t = t.replace(/^\uFEFF/, ""); const first = t.split(/\r?\n/)[0], sep = first.includes(";") ? ";" : ",", rows = []; let row = [], cell = "", q = false;
+  for (let i = 0; i < t.length; i++) {
+    const c = t[i];
+    if (q) { if (c !== '"') cell += c; else if (t[i + 1] === '"') { cell += c; i++; } else q = false; }
+    else if (c === '"' && !cell) q = true;
+    else if (c === sep) { row.push(cell.trim()); cell = ""; }
+    else if (c === "\n") { row.push(cell.trim()); rows.push(row); row = []; cell = ""; }
+    else if (c !== "\r") cell += c;
+  }
+  row.push(cell.trim()); rows.push(row);
+  return rows.filter(r => r.some(Boolean));
+}
+async function readCsv(k, f){
+  if (!f) return;
+  let text; const buf = await f.arrayBuffer();
+  try { text = new TextDecoder("utf-8", {fatal: true}).decode(buf); } catch (e) { text = new TextDecoder("windows-1252").decode(buf); }      // Excel speichert oft so
+  const rows = csvRows(text), head = (rows.shift() || []).map(h => h.toLowerCase()), keys = Object.keys(k.keys);
+  const at = h => keys.find(x => x === h || k.keys[x].title.toLowerCase() === h);
+  const bad = head.filter(h => h !== "id" && h !== "title" && !at(h));
+  if (!head.includes("id") || !head.includes("title") || bad.length || !rows.length) {
+    kcSay((bad.length ? "Unbekannte Spalten: " + bad.join(", ") + ". " : !rows.length ? "Keine Zeilen gefunden. " : "") + "Die erste Zeile heißt: id;title;" + keys.join(";"), true); return; }
+  const wide = rows.findIndex(r => r.length > head.length);
+  if (wide >= 0) { kcSay("Zeile " + (wide + 2) + " hat mehr Spalten als die Kopfzeile.", true); return; }
+  const cards = rows.map(r => { const d = {id: "", kind: k.id, title: "", values: {}};
+    head.forEach((h, i) => { const v = r[i] || ""; if (h === "id" || h === "title") d[h] = v; else if (v) d.values[at(h)] = v; }); return d; });
+  if (confirm(cards.length + (cards.length === 1 ? " Karte" : " Karten") + " einlesen? Karten mit gleicher Kennung werden geändert, ihre Etiketten gelten weiter."))
+    kcPost("import", {v: 1, cards}, cards.length + (cards.length === 1 ? " Karte" : " Karten") + " eingelesen.");
+}
+async function printLabels(k, cards){
+  const box = $("labels"); box.textContent = ""; const wait = [];
+  for (const c of cards) {
+    const d = el("div", "label"), im = el("img"), t = el("div"); im.alt = "";
+    wait.push(new Promise((ok, no) => { im.onload = ok; im.onerror = no; }));
+    im.src = "api/qr?text=" + encodeURIComponent(location.origin + location.pathname + "?karte=" + c.code);
+    t.append(el("small", "", k.title), el("b", "", c.title));
+    for (const key in k.keys) if (k.keys[key].show && c.values[key] && c.values[key] !== c.title) t.appendChild(el("span", "", k.keys[key].title + ": " + c.values[key]));
+    t.appendChild(el("small", "", c.code)); d.append(im, t); box.appendChild(d);
+  }
+  try { await Promise.all(wait); } catch (e) { kcSay("Die Etiketten lassen sich gerade nicht zeichnen.", true); return; }
+  document.body.classList.add("labels"); addEventListener("afterprint", () => document.body.classList.remove("labels"), {once: true});
+  window.print();
+}
+$("kcclose").onclick = () => $("cardsdlg").close();
+$("kcnew").onclick = () => { kcSay(""); kindForm(null); };
 
 // ---- 0.39.0 (RFC-0160): Kacheln und Formulare -- ein Werkzeug ohne KI, durch dieselbe Tür.
 // Der Server baut die Kacheln und die Argumente; hier gehen nur Werte offener Felder hin.
@@ -2945,7 +3186,7 @@ $("pnclose").onclick = () => pnToggle(false);
 $("pnback").onclick = () => { PN.open = null; renderPanel(); };
 addEventListener("resize", pnFrame);
 function pnLock(){
-  const off = busy || !!(C && C.confirm);
+  const off = busy || !!(C && C.confirm) || needPlace();
   for (const b of $("pnbody").querySelectorAll("[data-run]")) b.disabled = off || b.dataset.off === "1";
 }
 async function loadPanel(fresh){
@@ -3259,7 +3500,7 @@ async function loadViews(){
 F.elements.view.addEventListener("input", viewHint);
 F.elements.gateway.addEventListener("change", loadViews);
 function fill(a){
-  F.reset(); $("aerr").textContent = ""; FPANEL = a && a.panel || null; FINPUTS = a && a.inputs || null;
+  F.reset(); $("aerr").textContent = ""; FPANEL = a && a.panel || null; FINPUTS = a && a.inputs || null; FCONTEXT = null;
   F.elements.id.readOnly = !!a;
   $("dtitle").textContent = a ? "Assistent ändern" : "Neuer Assistent";
   loadModels(a ? a.model : "");
@@ -3270,9 +3511,11 @@ function fill(a){
   F.elements.team.value = (a.visibility.context || {}).team || "";
   F.elements.commands.checked = !!a.commands;
   F.elements.views.checked = !!a.views;
+  FCONTEXT = a.context || null; F.elements.cx_kinds.value = FCONTEXT ? FCONTEXT.kinds.join(", ") : ""; F.elements.cx_required.checked = !!(FCONTEXT && FCONTEXT.required);
   for (const k of ["codes", "images", "photos", "documents"]) F.elements["in_" + k].checked = !!(a.inputs && a.inputs[k]);
 }
 let FINPUTS = null;     // 0.40.0: Schalter, die dieses Formular noch nicht zeigt, bleiben, wie sie sind
+let FCONTEXT = null;    // 0.45.0: ebenso für den Ort
 let FPANEL = null;      // 0.39.0: das Formular pflegt das Bedienfeld nicht, darf es aber nicht verlieren
 let READY = {};
 async function loadReadiness(){
@@ -3331,7 +3574,7 @@ function asstCard(a){
                      a.rev ? "Fassung " + a.rev : "", a.state === "inactive" ? "deaktiviert" : "",
                      a.tools_gone === "all" ? "Werkzeuge gibt es nicht mehr" :
                        a.tools_gone === "some" ? "ein Teil der Werkzeuge fehlt" : "",
-                     a.views ? "Ansichten" : "", a.commands ? "/Befehle" : "", a.panel ? "Bedienfeld" : "", a.inputs && a.inputs.codes ? "Codes" : "", a.inputs && a.inputs.images ? "Bilder" : "", a.inputs && a.inputs.photos ? "Fotos" : "", a.inputs && a.inputs.documents ? "Dokumente" : ""])
+                     a.views ? "Ansichten" : "", a.commands ? "/Befehle" : "", a.panel ? "Bedienfeld" : "", a.place === "required" ? "nur mit Ort" : a.place ? "mit Ort" : "", a.inputs && a.inputs.codes ? "Codes" : "", a.inputs && a.inputs.images ? "Bilder" : "", a.inputs && a.inputs.photos ? "Fotos" : "", a.inputs && a.inputs.documents ? "Dokumente" : ""])
       if (t) tags.appendChild(el("span", "badge", t));
     card.appendChild(tags);
     const g = (a.greeting || "").replace(/[*_`#>\[\]]/g, "");
@@ -3373,6 +3616,9 @@ F.onsubmit = async ev => {
   // 0.40.0: nur mitschicken, wenn es etwas sagt -- ein MCP-Gateway vor 0.60 kennt das Feld nicht
   const inp = {}; for (const k of ["codes", "images", "photos", "documents"]) inp[k] = F.elements["in_" + k].checked;
   if (FINPUTS || Object.values(inp).some(Boolean)) a.inputs = Object.assign({}, FINPUTS, inp);
+  const kinds = F.elements.cx_kinds.value.split(",").map(s => s.trim()).filter(Boolean);
+  if (kinds.length) { a.context = Object.assign({}, FCONTEXT, {kinds}); if (F.elements.cx_required.checked) a.context.required = true; else delete a.context.required; }
+  else if (F.elements.cx_required.checked) { $("aerr").textContent = "Welche Kartenart? Ohne Kennung kann niemand scannen."; return; }
   if (F.elements.greeting.value.trim()) a.greeting = F.elements.greeting.value.trim();
   if (F.elements.gateway.value.trim()) a.gateway = F.elements.gateway.value.trim();
   if (F.elements.support_queue.value.trim()) a.support_queue = F.elements.support_queue.value.trim();
@@ -3384,6 +3630,7 @@ F.onsubmit = async ev => {
 $("amore").appendChild(ctxButton("Weitere Funktionen", [
   {label: "Exportieren", run: () => $("aexp").click()},
   {label: "Importieren …", run: () => $("aimp").click()},
+  {label: "Kontextkarten …", run: openCards},
 ], null));
 $("aimp").onchange = async ev => {
   const f = ev.target.files[0]; if (!f) return;
@@ -3446,6 +3693,10 @@ async function loadMe(){
 // ?frage=<a started question>&kontext=app:<id>[/<object>]. The question
 // becomes the draft of a NEW conversation -- never sent by itself, the
 // person finishes it. The address is cleaned so a reload does not repeat it.
+// 0.45.0 (RFC-0164): ?karte=<Code> vom Etikett -- aus der Adresse genommen, damit Neuladen nicht noch einmal scannt
+const LABEL = (() => { try { const q = new URLSearchParams(location.search), c = labelOf("?karte=" + (q.get("karte") || "").toUpperCase());
+  if (q.has("karte")) { q.delete("karte"); const s = q.toString(); history.replaceState(null, "", location.pathname + (s ? "?" + s : "") + location.hash); }
+  return c; } catch (e) { return ""; } })();
 // 0.28.0: ?login_hint= gehört der Anmeldung (Keycloak füllt damit den Namen vor); der Chat
 // braucht ihn nicht und nimmt ihn aus der Adresse, damit er nicht in Lesezeichen landet
 (() => { try { const q = new URLSearchParams(location.search);
@@ -4300,7 +4551,7 @@ async function installHelp(){
 $("instclose").onclick = () => $("instdlg").close();
 // beim ersten Mal auf dem Handy, später wieder nach 30 Tagen -- nicht, wenn er schon vom Startbildschirm läuft
 function maybeInstallBar(){
-  if (!narrow() || standalone() || Date.now() < (load("chat.installhint", 0) || 0)) return;
+  if (!narrow() || standalone() || LABEL || needPlace() || Date.now() < (load("chat.installhint", 0) || 0)) return;
   const bar = $("instbar"); bar.textContent = "";
   bar.appendChild(el("span", "", "Leg den Chat als Symbol auf deinen Startbildschirm – dann startet er wie eine App."));
   const yes = el("button", "primary", "So geht’s"); yes.type = "button"; yes.onclick = installHelp;
@@ -4320,6 +4571,7 @@ function maybeInstallBar(){
   if (hv !== "chat") showView(hv);
   else if (ASK) { startDraft(); $("t").value = ASK; $("t").dispatchEvent(new Event("input")); $("t").focus(); }
   else showView("start");   // 0.27.0: die Startseite statt des letzten Gesprächs
+  if (LABEL) takeLabel(LABEL);
   // Fehlt dem Chat ein Teil, zeigt er gleich, welches -- statt erst beim ersten Senden.
   if ((!S.client || !S.model) && (C || S.assistants.length)) checkSetup(C ? C.assistant : S.assistants[0].id);
   for (const e of S.errors || []) $("log").appendChild(el("div", "err", e));

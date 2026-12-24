@@ -54,6 +54,7 @@ from sameorigin import OriginGuard
 import appframe as af
 import argcheck
 import assistants as arules
+import cards
 CASE_NUMBER_RE = __import__("re").compile(r"^V-\d{4}-\d{4,6}$")
 import books
 import clientfiles
@@ -69,7 +70,7 @@ from gwcore import report as greport
 from gwcore.vault import Vault, VaultError
 from authz_client import Authz
 
-VERSION = "0.61.0"
+VERSION = "0.62.0"
 PORT = 8000
 
 DATA_DIR = os.environ.get("MCPGW_DATA_DIR", "/data")
@@ -565,6 +566,8 @@ USER_ASSERTION = "X-OAAP-User-Assertion"
 VIEWS_PATH = "/mcp/_views"            # 0.14.0: Suchhilfe des Chats
 READINESS_PATH = "/mcp/_readiness"    # 0.17.0: Bereitschaft je Sicht für den Chat (RFC-0095 §5)
 CLIENT_CONFIG_PATH = "/mcp/_client-config"  # 0.28.0: Datei für die Sichten eines Schlüssels (RFC-0107)
+CARDS_PATH = "/mcp/_cards"            # 0.62.0: Kontextkarten (RFC-0164 Stufe 1)
+CARD_PACE = cards.Pace()
 ASSISTANTS_PATH = "/mcp/_assistants"  # 0.22.0: Assistenten mit Revisionen (RFC-0097 Stufe 1)
 # Fachliche Berechtigungen (RFC-0045) für Team-Assistenten: das Gateway erklärt das
 # Objekt `assistant` selbst (Manifest), die Plattform gibt ihm dafür OAAP_AUTHZ_*.
@@ -3765,6 +3768,63 @@ class Handler(OriginGuard, BodyGuard, BaseHTTPRequestHandler):
         DB.commit()
         self.send_json(200, {"id": aid, "state": state})
 
+    def cards_api(self, method, path):
+        """/mcp/_cards über die via-Tür, als die Person (RFC-0164, Spec §3.9f). Was die Regeln
+        sind, steht in cards.py; hier steht, wer fragt, und was davon in die Prüfspur kommt:
+        wer etwas pflegte, nie, wer etwas scannte."""
+        carried, who = self.assistant_who()
+        if who is None:
+            return
+        rest, by, find = path[len(CARDS_PATH):].strip("/"), carried["sub"], books.assistant_row
+        if method == "GET":
+            if rest:
+                self.send_json(404, {"error": "Diesen Pfad kennt das Gateway nicht."})
+                return
+            self.send_json(200, {"v": 1, "kinds": cards.listing(DB, who, find)})
+            return
+        try:
+            body = json.loads(self.read_body() or b"{}")
+            if not isinstance(body, dict):
+                raise ValueError
+        except ValueError:
+            self.send_json(400, {"error": "Kein JSON-Objekt."})
+            return
+        try:
+            if rest == "_scan":
+                if not CARD_PACE.ok(by):
+                    self.send_json(429, {"error": "Zu viele Scans in kurzer Zeit. Warte eine Minute."})
+                    return
+                hit = cards.scan(DB, body.get("code"), who, find, body.get("count") is not False)
+                self.send_json(200 if hit else 404, hit or {"error": cards.UNKNOWN})
+            elif rest == "_check":
+                self.send_json(200, {"ok": cards.still(DB, body.get("id"), body.get("assistant"), who, find)})
+            elif rest in ("_kind", "_card", "_import"):
+                if rest == "_import":
+                    ks, cs = body.get("kinds", []), body.get("cards", [])
+                    if body.get("v") != 1 or not isinstance(ks, list) or not isinstance(cs, list) or not ks + cs:
+                        raise cards.Refused(['Eine Datei ist {"v": 1, "kinds": [...], "cards": [...]}.'])
+                else:
+                    ks, cs = ([body], []) if rest == "_kind" else ([], [body])
+                done = cards.save(DB, ks, cs, who, by, find)
+                for typ, cid, rev in done:
+                    books.log(DB, by, f"context.{typ}", cid, f"rev={rev}")
+                DB.commit()
+                self.send_json(200, {"saved": len(done), "rev": done[0][2]})
+            elif rest == "_state":
+                cards.set_state(DB, body.get("type"), body.get("id"), body.get("state"), who, by, find)
+                books.log(DB, by, f"context.{body['type']}.state", body["id"], body["state"])
+                DB.commit()
+                self.send_json(200, {"id": body["id"], "state": body["state"]})
+            elif rest == "_code":
+                code = cards.renew_code(DB, body.get("id"), who, by, find)
+                books.log(DB, by, "context.card.code", body["id"], "neu")
+                DB.commit()
+                self.send_json(200, {"id": body["id"], "code": code})
+            else:
+                self.send_json(404, {"error": "Diesen Pfad kennt das Gateway nicht."})
+        except cards.Refused as exc:
+            self.send_json(exc.status, {"errors": exc.errors})
+
     def rating_post(self, aid, carried, body):
         """POST /mcp/_assistants/<id>/ratings (0.23, RFC-0101 Stufe 2): 0–5 Sterne je Antwort
         oder Gespräch; dieselbe Person an derselben Stelle ersetzt, `stars: null` zieht zurück.
@@ -4053,6 +4113,9 @@ class Handler(OriginGuard, BodyGuard, BaseHTTPRequestHandler):
             return
         if path == ASSISTANTS_PATH or path.startswith(ASSISTANTS_PATH + "/"):
             self.assistants_post(path)
+            return
+        if path == CARDS_PATH or path.startswith(CARDS_PATH + "/"):
+            self.cards_api("POST", path)
             return
         if path == WORKSPACES_PATH or path.startswith(WORKSPACES_PATH + "/"):
             self.workspaces_api("POST", path)
@@ -4681,6 +4744,9 @@ class Handler(OriginGuard, BodyGuard, BaseHTTPRequestHandler):
             return
         if path == ASSISTANTS_PATH or path.startswith(ASSISTANTS_PATH + "/"):
             self.assistants_get(path)
+            return
+        if path == CARDS_PATH or path.startswith(CARDS_PATH + "/"):
+            self.cards_api("GET", path)
             return
         if path == WORKSPACES_PATH or path.startswith(WORKSPACES_PATH + "/"):
             self.workspaces_api("GET", path)

@@ -615,6 +615,12 @@ Ansicht konnte sich selbst auf eine fremde Adresse setzen (in Chrome gemessen, `
 Adresse stehen da, „Öffnen“ geht nach 0,7 Sekunden, Esc und „Abbrechen“ heißen Nein. Adressen mit Namen oder
 Passwort vor dem `@` lehnt er ab. Vorher ging die Seite nach einem Klick in der Ansicht sofort auf.
 
+**0.45.0 (RFC-0164 Stufe 1, CS 1338):** Ein Assistent kann einen Ort verlangen (Feld `context`). Dann gibt es statt des Eingabefelds den
+Knopf „Scanne den Code an deinem Platz“. Das Etikett (`/?karte=<Code>`) trägt nur einen Code; Werte und Zusatzanweisung kommen vom MCP-Gateway
+(`place.py`). Vor jeder Runde, Kachel und Ansicht fragt der Server, ob die Karte noch gilt. Gepflegt wird unter Assistenten, ⋯, Kontextkarten:
+Kartenarten, Karten, CSV (`id;title;<Werte>`), Etiketten drucken. In einem Gespräch mit Ort zählen nur Freigaben „für dieses Gespräch“. Die Seite
+gibt ihre Adresse nicht mehr als Referer weiter. Zuerst das MCP-Gateway ab 0.62.0 aktualisieren. Tests: `test_place.py`.
+
 **0.44.0 (RFC-0102 Stufe 5, CS 1334):** „Als Datei speichern“ an Tabelle, Codeblock, Diagramm und SVG (`POST /api/conv/<id>/keep`:
 Antwort und Nummer des Blocks). Den Inhalt liest der Server aus der Antwort (`keep.py`, zählt wie `static/md/markdown.js`); die Datei liegt
 neben den Dokumenten, das Modell erfährt nichts davon. Tabellen werden CSV mit Semikolon, Zellen mit `= + - @` am Anfang werden Text. SVG und

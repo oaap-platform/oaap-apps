@@ -53,13 +53,14 @@ import keep
 import kipunkte
 import loop
 import panel
+import place
 import qr
 import reader
 import store
 import workspace
 from sameorigin import OriginGuard
 
-VERSION = "0.44.0"
+VERSION = "0.45.0"
 PORT = int(os.environ.get("PORT", "8000"))
 DATA = os.environ.get("CHAT_DATA_DIR", "/data")
 CLIENT_KEY = (os.environ.get("OAAP_MCP_CLIENT_KEY") or "").strip()
@@ -298,8 +299,8 @@ def find_grant(person, conv, tool, destructive):
     for g in conv.get("grants") or []:
         if g.get("tool") == tool and not g.get("paused"):
             return dict(g, scope="conversation")
-    if destructive:
-        return None                     # D2: Löschen höchstens für das Gespräch
+    if destructive or conv.get("card"):
+        return None                     # D2: Löschen höchstens für das Gespräch; RFC-0164 D8: an einem Ort ebenso
     ws = (conv.get("workspace") or {}).get("id")
     for g in load_grants(person):
         if g.get("tool") != tool or g.get("paused"):
@@ -316,7 +317,7 @@ def add_grant(person, conv, tool, scope, destructive, assistant_title=""):
     Reichweite hier nicht geht (Arbeitsraum ohne Arbeitsraum, Löschen über das Gespräch hinaus)."""
     if scope not in GRANT_SCOPES or not TOOL_RE.match(tool or ""):
         return None
-    if destructive and scope != "conversation":
+    if (destructive or conv.get("card")) and scope != "conversation":
         return None
     ws = conv.get("workspace") or {}
     if scope == "workspace" and not ws.get("id"):
@@ -396,6 +397,7 @@ def list_convs(person):
                             "assistant": c.get("assistant"), "updated": c.get("updated", ""),
                             "created": c.get("created", ""), "workspace": c.get("workspace"),
                             "private": bool(c.get("private")), "status": conv_status(c),
+                            "card": {k: c["card"][k] for k in ("id", "title")} if c.get("card") else None,
                             "hours": active_hours(c)})
     return sorted(out, key=lambda c: c["updated"], reverse=True)
 
@@ -868,7 +870,7 @@ def step(person, person_name, assertion, assistant, conv, decision):
             conv["confirm"] = {"call": c["id"], "name": name, "effect": eff, "arguments": args,
                                "destructive": destructive,
                                "scopes": [] if scan or c.get("by") == "chat" else
-                               ["conversation"] if destructive else
+                               ["conversation"] if destructive or conv.get("card") else
                                ["conversation", "assistant"] + (["workspace"] if ws_of(conv) else [])}
             if c.get("by") != "chat":
                 # 0.33.0 (RFC-0154 §2.2): der Satz der Karte aus Titel, Feldnamen und Argumenten
@@ -933,7 +935,8 @@ def step(person, person_name, assertion, assistant, conv, decision):
                     and isinstance(t.get("name"), str) and effects_now.get(t["name"]) != "read"}
     conv["ui"] = loop.ui_map(listed) if assistant.get("views") else {}
     model = conv_model(conv, assistant)
-    reply = ask_model(dict(assistant, model=model), person_name, msgs, tools, conv_light(conv), assertion,
+    system = (assistant.get("system") or "") + ("\n\n" + place.for_model(conv["card"]) if conv.get("card") else "")
+    reply = ask_model(dict(assistant, model=model, system=system), person_name, msgs, tools, conv_light(conv), assertion,
                       conv.get("ws_context", ""), *attachments(person, conv, assistant, model, assertion))
     reply["at"] = now()
     if assistant.get("rev"):
@@ -1162,6 +1165,15 @@ def setup_report(person, assertion, a):
             "Er braucht kein MCP-Gateway und keinen Zugang dort (oaap.ai.assistants 0.7).")
     elif not _tools_report(person, assertion, a, add):
         return items
+    if a.get("context") and a.get("manage"):
+        # 0.45.0 (RFC-0164): gibt es zu jeder Kartenart eine Karte, die diesen Assistenten öffnet?
+        st, doc = gw_cards("GET", "", assertion)
+        have = {k["id"]: k for k in doc.get("kinds") or [] if a["id"] in k["assistants"] and k["state"] == "active"}
+        bad = [k for k in a["context"]["kinds"] if not any(c["state"] == "active" for c in have.get(k, {}).get("cards", []))]
+        add("place", st == 200 and not bad, "Kontextkarten für diesen Assistenten",
+            "" if st == 200 and not bad else "Ohne aktive Karte, oder die Kartenart nennt ihn nicht: " + ", ".join(bad)
+            if st == 200 else "Das MCP-Gateway nennt keine Karten (ab 0.62.0).",
+            "" if st == 200 and not bad else "Unter „Assistenten“ bei „Kontextkarten“ anlegen und den Assistenten dort nennen.")
     # 0.16.0 (RFC-0104 §4): welcher Weg zum Modell, und was ihm fehlt.
     if not model_ready():
         add("destination", False, "Ein Modell ist angebunden",
@@ -1459,6 +1471,7 @@ def public(a, origin, who):
     return dict({k: a.get(k) for k in PUBLIC + ("views",)}, origin=origin, manage=manage,
                 panel=bool(a.get("panel") and a.get("view")),      # 0.39.0 (RFC-0160)
                 inputs={k: may_input(a, k) for k in ("codes",) + images.KINDS + (documents.KIND,)},   # 0.40.0 (RFC-0102): was gilt
+                place=place.hint(a),                               # 0.45.0 (RFC-0164)
                 rev=a.get("rev"), state=a.get("state") or "active")
 
 
@@ -1483,7 +1496,7 @@ def clean(a):
     return {k: v for k, v in a.items() if k not in RECORD_FIELDS}
 
 
-def gw_assist(method, path, assertion, body=None):
+def gw_assist(method, path, assertion, body=None, base="/_assistants"):
     """(Status, Dokument) von …/_assistants<path> des Standard-Gateways, als die Person.
     Status 0: kein Gateway, keine Zusicherung oder nicht erreichbar."""
     try:
@@ -1492,7 +1505,7 @@ def gw_assist(method, path, assertion, body=None):
         return 0, {}
     if not assertion:
         return 0, {}
-    req = urllib.request.Request(gw["via"] + "/_assistants" + path, method=method,
+    req = urllib.request.Request(gw["via"] + base + path, method=method,
                                  data=None if body is None else json.dumps(body).encode(),
                                  headers={"Accept": "application/json", "Content-Type": "application/json",
                                           "Authorization": "Bearer " + CLIENT_KEY, ACT_ASSERTION: assertion})
@@ -1531,6 +1544,11 @@ def gw_ws(method, path, assertion, body=None):
             return exc.code, {}
     except (OSError, ValueError):
         return 0, {}
+
+
+def gw_cards(method, path, assertion, body=None):
+    """(Status, Dokument) von …/_cards<path> des Standard-Gateways (RFC-0164). Dort liegen auch die Assistenten."""
+    return gw_assist(method, path, assertion, body, "/_cards")
 
 
 def gw_errors(st, doc):
@@ -1947,7 +1965,7 @@ def press(person, assertion, a, conv, body):
             return 409, {"confirm": {
                 "name": name, "effect": eff, "arguments": args, "destructive": destructive,
                 "says": loop.confirm_says(desc, args),
-                "scopes": ["conversation"] if destructive else
+                "scopes": ["conversation"] if destructive or conv.get("card") else
                 ["conversation", "assistant"] + (["workspace"] if ws_of(conv) else [])}}
     cid = "p" + secrets.token_hex(4)          # neun Zeichen: manche Anbieter nehmen nur solche Kennungen
     note = {}
@@ -2022,6 +2040,7 @@ def view_of(conv):
             "rateable": any(rateable(m) for m in conv["messages"]),
             "cases": conv.get("cases") or [],
             "workspace": conv.get("workspace"), "private": bool(conv.get("private")), "status": conv_status(conv),
+            "card": dict(place.shown(conv["card"]), expired=place.expired(conv["card"])) if conv.get("card") else None,
             "answered": any(final_answer(m) for m in conv["messages"])}
 
 
@@ -2080,7 +2099,9 @@ class Handler(OriginGuard, BaseHTTPRequestHandler):
             return self.send(200, "text/plain", "ok")
         if path == "/":
             return self.send(200, "text/html; charset=utf-8", page_html(),
-                             [("Content-Security-Policy", page_csp())])
+                             # 0.45.0: ?karte=, ?frage= und ?login_hint= gingen sonst als Referer der
+                             # Skripte ins Protokoll des Gateways (gemessen auf oaap-test)
+                             [("Content-Security-Policy", page_csp()), ("Referrer-Policy", "strict-origin")])
         if path == "/manifest.webmanifest":
             return self.send(200, "application/manifest+json; charset=utf-8",
                              json.dumps(web_manifest(), ensure_ascii=False))
@@ -2136,6 +2157,12 @@ class Handler(OriginGuard, BaseHTTPRequestHandler):
                 for g in (conv or {}).get("grants") or []:
                     out.append(dict(g, scope="conversation", target=cid, title=(conv or {}).get("title") or ""))
             return self.json(200, {"grants": out})
+        if path == "/api/cards":
+            # 0.45.0 (RFC-0164): Kartenarten und Karten, die diese Person pflegt -- mit Codes, fürs Drucken
+            st, doc = gw_cards("GET", "", self.headers.get(ASSERTION, "").strip())
+            return self.json(200, {"kinds": doc.get("kinds") or [] if st == 200 else [],
+                                   "error": "" if st in (200, 404, 405) else " ".join(gw_errors(st, doc)),
+                                   "known": st == 200})
         if path == "/api/launchpad":
             # 0.26.0: die eigene Anordnung (Symbol, Farbe, Gruppe) und was zur Wahl steht
             return self.json(200, {**load_launchpad(person), "icons": list(LP_ICONS), "colors": list(LP_COLORS)})
@@ -2401,7 +2428,42 @@ class Handler(OriginGuard, BaseHTTPRequestHandler):
         if a.get("tools_gone") == "all":
             return TOOLS_GONE_TEXT
         errs = store.problems(clean(a))
-        return ("Der Assistent ist ungültig: " + " ".join(errs)) if errs else a
+        if errs:
+            return "Der Assistent ist ungültig: " + " ".join(errs)
+        return (self.place_problem(conv, a) if conv.get("id") else "") or a
+
+    def place_problem(self, conv, a):
+        """0.45.0 (RFC-0164): warum dieses Gespräch gerade nicht weitergeht, oder ''. Gefragt wird vor
+        jeder Runde, denn eine Karte kann inzwischen abgeschaltet sein."""
+        card = conv.get("card")
+        if not card:
+            return place.NEEDED if store.assistants.needs_card(a) else ""
+        if place.expired(card):
+            return place.EXPIRED
+        st, doc = gw_cards("POST", "/_check", self.headers.get(ASSERTION, "").strip(),
+                           {"id": card["id"], "assistant": a["id"]})
+        return "" if st == 200 and doc.get("ok") is True else place.GONE if st == 200 else place.UNSURE
+
+    def place_scan(self, body, assertion, count):
+        """(Treffer, None) oder (None, (Status, Antwort))."""
+        code = str(body.get("card") or "").strip().upper()
+        if not place.CODE.match(code):
+            return None, (404, {"error": "Diesen Code kennt der Chat nicht, oder er gilt gerade nicht für dich."})
+        st, doc = gw_cards("POST", "/_scan", assertion, {"code": code, "count": count})
+        if st == 200:
+            return doc, None
+        return None, (st if st in (404, 429) else 502,
+                      {"error": doc.get("error") if st in (404, 429) and doc.get("error") else
+                       "Das MCP-Gateway kann den Code gerade nicht nachschlagen."})
+
+    def cards_post(self, path, body, assertion):
+        """Pflege der Kontextkarten: durchgereicht, das Gateway entscheidet, wer darf."""
+        verb = path[len("/api/cards/"):]
+        if verb not in ("kind", "card", "import", "state", "code"):
+            return self.json(404, {"error": "nicht hier"})
+        st, doc = gw_cards("POST", "/_" + verb, assertion, body)
+        errs = gw_errors(st, doc)
+        return self.json(st if st in (400, 403, 404) else 502, {"errors": errs}) if errs else self.json(200, doc)
 
     def assistants_post(self, path, body, who, home):
         """Speichern, Importieren, Löschen, (de)aktivieren, Übernehmen -- im Gateway oder hier."""
@@ -2553,6 +2615,23 @@ class Handler(OriginGuard, BaseHTTPRequestHandler):
                 return self.json(200, doc)
             return self.json(st if st in (400, 403, 404) else 502,
                              {"error": (doc or {}).get("error") or " ".join(gw_errors(st, doc))})
+        if path.startswith("/api/cards/"):
+            return self.cards_post(path, body, assertion)
+        if path == "/api/place":
+            # 0.45.0 (RFC-0164 §3): ein Etikett nachschlagen -- was sich damit öffnen lässt, und das
+            # letzte eigene Gespräch an diesem Ort
+            hit, bad = self.place_scan(body, assertion, True)
+            if bad:
+                return self.json(*bad)
+            home = Home(assertion)
+            opens = [x for x in hit["assistants"] if home.find(x["id"], who)[0]]
+            if not opens:
+                return self.json(404, {"error": "Mit diesem Code lässt sich hier kein Assistent öffnen."})
+            ids = {x["id"] for x in opens}
+            last = next((c for c in list_convs(person) if (c["card"] or {}).get("id") == hit["card"]["id"]
+                         and c["assistant"] in ids and c["status"] != "done"), None)
+            return self.json(200, {"card": place.shown(place.keep(hit)), "assistants": opens,
+                                   "last": {k: last[k] for k in ("id", "title", "updated")} if last else None})
         if path == "/api/conv":
             a, _ = Home(assertion).find(str(body.get("assistant") or ""), who)
             if a is None:
@@ -2567,6 +2646,16 @@ class Handler(OriginGuard, BaseHTTPRequestHandler):
                 return self.json(*refused)
             conv = {"id": secrets.token_hex(6), "assistant": a["id"], "created": now(),
                     "messages": [], "light": light, "lights": [{"at": now(), "light": light}]}
+            if body.get("card"):
+                # 0.45.0: die Karte kommt vom Gateway, nie aus der Seite; gezählt wurde sie beim Scan
+                hit, bad = self.place_scan(body, assertion, False)
+                if bad:
+                    return self.json(*bad)
+                if a["id"] not in [x["id"] for x in hit["assistants"]]:
+                    return self.json(409, {"error": "Dieser Code gehört nicht zu diesem Assistenten."})
+                conv["card"] = place.keep(hit)
+            elif store.assistants.needs_card(a):
+                return self.json(409, {"error": place.NEEDED})
             wid = str(body.get("workspace") or "")
             if wid:
                 # 0.22.0 (RFC-0121 §5.1): im Arbeitsraum -- er muss der Person gehören, und der
@@ -2611,7 +2700,7 @@ class Handler(OriginGuard, BaseHTTPRequestHandler):
                 gw_name = ""
             doc, err = unhappy_case(conv, a, gw_name, body, person_dir(person))
             return self.json(400, {"error": err}) if doc is None else self.json(200, {"case": doc})
-        m = re.match(r"^/api/conv/([a-z0-9]{12})/(send|step|press|delete|rename|light|rate|keep|case|status|model)$", path)
+        m = re.match(r"^/api/conv/([a-z0-9]{12})/(send|step|press|delete|rename|light|rate|keep|case|status|model|place)$", path)
         if not m:
             return self.send(404, "text/plain", "nicht hier")
         cid, action = m.groups()
@@ -2652,6 +2741,16 @@ class Handler(OriginGuard, BaseHTTPRequestHandler):
                     # Im eigenen Verlauf der Person: wann sie welche Farbe gewählt hat.
                     conv.setdefault("lights", []).append({"at": now(), "light": new})
                     save_conv(person, conv)
+                return self.json(200, view_of(conv))
+            if action == "place":
+                # 0.45.0 (D11): derselbe Ort, noch einmal gescannt -- ein anderer beginnt ein neues Gespräch
+                hit, bad = self.place_scan(body, assertion, False)
+                if bad:
+                    return self.json(*bad)
+                if not conv.get("card") or hit["card"]["id"] != conv["card"]["id"]:
+                    return self.json(409, {"error": place.OTHER})
+                conv["card"]["at"] = place.keep(hit)["at"]
+                save_conv(person, conv)
                 return self.json(200, view_of(conv))
             if action == "rate":
                 return self.rate(person, who, conv, body)
@@ -2840,6 +2939,8 @@ class Handler(OriginGuard, BaseHTTPRequestHandler):
                 got, bad = codes.read(body.get("codes"))
                 if bad:
                     return self.json(400, {"error": bad})
+                if any(place.LABEL.search(c["text"]) for c in got):
+                    return self.json(400, {"error": "Das ist das Etikett eines Ortes. Öffne es über „Ort scannen“."})
                 if got and not may_input(a, "codes"):          # der Server entscheidet, nicht der Knopf
                     return self.json(403, {"error": "Codes sind bei diesem Assistenten nicht erlaubt."})
                 if got and COMMAND.match(text):

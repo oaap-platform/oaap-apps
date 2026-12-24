@@ -19,7 +19,7 @@ CONTEXT_KEY = re.compile(r"^[a-z][a-z0-9_]{0,31}$")
 # 0.6 (RFC-0101 D6): der Bereich der App Vorgänge, in den „Nicht zufrieden“ geht
 QUEUE = re.compile(r"^[a-z0-9][a-z0-9-]{0,39}$")
 FIELDS = {"id", "title", "greeting", "system", "model", "view", "gateway", "visibility",
-          "owner", "commands", "views", "support_queue", "from", "panel", "inputs"}
+          "owner", "commands", "views", "support_queue", "from", "panel", "inputs", "context"}
 # 0.8 (RFC-0117 Stufe 2): `from` in einer Austauschdatei nennt die Vorlage, aus der die
 # Einrichtung den Assistenten machte -- recipe:<id>@<major>. Eine Auskunft für den Import,
 # kein Recht und kein Teil, nach dem sich der Assistent verhält.
@@ -46,6 +46,9 @@ TOOL = re.compile(r"^[A-Za-z0-9_.:-]{1,128}$")
 # 0.13 (RFC-0102 §1a): was die Person außer Text in eine Nachricht legen darf. Fehlt das Feld oder
 # ein Schalter, heißt das nein. Der Schalter erlaubt nur: Mandant, Modell und Ampel gelten weiter.
 INPUTS = ("codes", "images", "photos", "documents")
+# 0.18 (RFC-0164): der Ort aus einem Scan. `kinds` sind Kartenarten des MCP-Gateways; ob es sie
+# gibt, sagt erst die Einrichtungsprüfung. Kein Recht: Die Karte füllt aus, sie erlaubt nichts.
+CONTEXT_KINDS = 10
 
 
 def _text(v, n):
@@ -154,6 +157,15 @@ def check(a):
         i = a["inputs"]
         if not isinstance(i, dict) or set(i) - set(INPUTS) or not all(isinstance(x, bool) for x in i.values()):
             errs.append("inputs: {" + ", ".join(INPUTS) + "}, je true oder false.")
+    if "context" in a:
+        c = a["context"]
+        if not isinstance(c, dict) or set(c) - {"required", "kinds"} or not isinstance(c.get("required", False), bool):
+            errs.append("context: {required: true oder false, kinds: [Kartenart, …]}.")
+        else:
+            k = c.get("kinds")
+            if not isinstance(k, list) or not 1 <= len(k) <= CONTEXT_KINDS or len(set(map(str, k))) != len(k) \
+                    or not all(isinstance(x, str) and ID.match(x) for x in k):
+                errs.append(f"context.kinds: 1 bis {CONTEXT_KINDS} Kennungen von Kartenarten, jede einmal.")
     if "panel" in a:
         errs += check_panel(a["panel"])
         if "view" not in a:
@@ -265,6 +277,18 @@ def allows(a, kind):
     """Darf in diesem Assistenten `kind` (INPUTS) in eine Nachricht? Nur ein ausdrückliches Ja zählt."""
     i = a.get("inputs") if isinstance(a, dict) else None
     return isinstance(i, dict) and i.get(kind) is True
+
+
+def takes_card(a, kind):
+    """Nimmt dieser Assistent eine Karte dieser Art?"""
+    c = a.get("context") if isinstance(a, dict) else None
+    return isinstance(c, dict) and kind in (c.get("kinds") or [])
+
+
+def needs_card(a):
+    """Spricht dieser Assistent nur mit einer Karte? Ein kaputtes Feld heißt ja (geschlossen)."""
+    c = a.get("context") if isinstance(a, dict) else None
+    return c is not None and (not isinstance(c, dict) or c.get("required", False) is not False)
 
 
 def problems(a):

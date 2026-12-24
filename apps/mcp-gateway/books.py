@@ -27,6 +27,7 @@ import re
 import sqlite3
 from datetime import datetime, timedelta, timezone
 
+import cards
 from gwcore import context, ledger, target
 from gwcore.context import CONTEXT_FIELDS, labels_text  # noqa: F401
 from gwcore.ledger import (RateLimiter, audit, find, keys, log, now,  # noqa: F401
@@ -283,7 +284,7 @@ CREATE TABLE IF NOT EXISTS workspaces (
   updated  TEXT NOT NULL
 );
 """
-SCHEMA = SCHEMA + LANDSCAPE_SCHEMA + STORES_SCHEMA
+SCHEMA = SCHEMA + LANDSCAPE_SCHEMA + STORES_SCHEMA + cards.SCHEMA
 
 # Rückfragen vom Server an den Client, je Sicht (Spec §6.1). Eine Sicht aus
 # 0.1 bekommt beim Nachziehen „alles ablehnen“ — so hat sie sich bisher

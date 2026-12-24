@@ -1640,14 +1640,14 @@ app.DB.commit()
 print("\n-- 0.22.0 RFC-0097 Stufe 1: Assistenten mit Revisionen im Gateway")
 
 
-def ax(method, path, body=None, uid="u-anna", roles="user", client="chat", asrt=ASRT):
+def ax(method, path, body=None, uid="u-anna", roles="user", client="chat", asrt=ASRT, base="_assistants"):
     """Wie hinter der via-Tür: Person, Zusicherung und Name des Chats."""
     headers = {"Content-Type": "application/json"}
     for h, v in (("X-OAAP-MCP-Client", client), ("X-OAAP-User-Id", uid),
                  ("X-OAAP-User-Assertion", asrt), ("X-OAAP-Roles", roles)):
         if v:
             headers[h] = v
-    req = urllib.request.Request(f"{GW}/mcp/_assistants{path}", method=method, headers=headers,
+    req = urllib.request.Request(f"{GW}/mcp/{base}{path}", method=method, headers=headers,
                                  data=None if body is None else json.dumps(body).encode())
     try:
         with urllib.request.urlopen(req, timeout=30) as resp:
@@ -1865,6 +1865,39 @@ st, d = ax("POST", "", adoc("a-sq2", support_queue="Kein Bereich!"))
 check("support_queue, die keine Bereichskennung ist: abgelehnt mit einem Satz",
       st == 400 and "support_queue" in json.dumps(d, ensure_ascii=False), (st, d))
 
+print("\n-- 0.62.0 RFC-0164 Stufe 1: Kontextkarten über die via-Tür")
+
+
+def cx(method, path, body=None, **kw):
+    return ax(method, path, body, base="_cards", **kw)
+
+
+st, d = ax("POST", "", adoc("ortsgebunden", "tenant", context={"required": True, "kinds": ["platz"]}), uid="u-adm", roles="tenant_admin")
+check("ein Assistent mit context wird gespeichert", st == 200, (st, d))
+check("… und kommt so wieder heraus", ax("GET", "/ortsgebunden")[1].get("context") == {"required": True, "kinds": ["platz"]})
+check("ohne via-Tür: 401 für Lesen und Scannen", cx("GET", "", client="")[0] == 401 and cx("POST", "/_scan", {"code": "x"}, client="")[0] == 401)
+KIND = {"id": "platz", "title": "Platz", "keys": {"nr": {"title": "Nummer", "show": True, "required": True}}, "assistants": ["ortsgebunden"]}
+KARTE = {"id": "p1", "kind": "platz", "title": "Platz 1", "values": {"nr": "1000"}}
+check("Anna legt keine Kartenart an (403)", cx("POST", "/_kind", KIND)[0] == 403)
+adm = {"uid": "u-adm", "roles": "tenant_admin"}
+check("der tenant_admin schon", cx("POST", "/_import", {"v": 1, "kinds": [KIND], "cards": [KARTE]}, **adm) == (200, {"saved": 2, "rev": 1}))
+check("leere und kaputte Datei: 400", cx("POST", "/_import", {"v": 1}, **adm)[0] == 400 and cx("POST", "/_import", {"v": 1, "cards": "x"}, **adm)[0] == 400)
+kc = cx("GET", "", **adm)[1]["kinds"][0]["cards"][0]["code"]
+check("Anna sieht in der Pflege nichts", cx("GET", "") == (200, {"v": 1, "kinds": []}))
+st, d = cx("POST", "/_scan", {"code": kc})
+check("Anna scannt und bekommt Karte und Assistent", st == 200 and d["card"]["id"] == "p1" and d["assistants"][0]["id"] == "ortsgebunden", (st, d))
+check("falscher und fremder Code gleich: 404", cx("POST", "/_scan", {"code": "2222222222"}) == cx("POST", "/_scan", {"code": 7}))
+check("gilt noch", cx("POST", "/_check", {"id": "p1", "assistant": "ortsgebunden"})[1] == {"ok": True})
+check("Anna schaltet nichts ab (404)", cx("POST", "/_state", {"type": "card", "id": "p1", "state": "deleted"})[0] == 404)
+check("neuer Code", len(cx("POST", "/_code", {"id": "p1"}, **adm)[1].get("code", "")) == 10 and cx("POST", "/_scan", {"code": kc})[0] == 404)
+check("abschalten wirkt sofort", cx("POST", "/_state", {"type": "card", "id": "p1", "state": "inactive"}, **adm)[0] == 200
+      and cx("POST", "/_check", {"id": "p1", "assistant": "ortsgebunden"})[1] == {"ok": False})
+check("unbekannter Pfad 404", cx("POST", "/_nix", {}, **adm)[0] == 404 and cx("GET", "/p1")[0] == 404)
+n429 = [cx("POST", "/_scan", {"code": "3333333333"}, uid="u-eilig")[0] for _ in range(31)]
+check("der 31. Scan in einer Minute: 429", n429[29] == 404 and n429[30] == 429, n429[-3:])
+trail = [dict(r) for r in app.DB.execute("SELECT * FROM audit WHERE action LIKE 'context.%'")]
+check("die Prüfspur nennt, wer pflegte, und niemanden, der scannte",
+      len(trail) == 4 and "u-anna" not in str(trail) and "u-eilig" not in str(trail), trail)
 print("\n-- 0.23.0 RFC-0101 Stufe 2: Sterne je Antwort und Gespräch")
 
 
