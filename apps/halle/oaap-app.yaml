@@ -3,7 +3,7 @@ oaap_manifest: "0.38"
 app:
   id: halle
   name: Workshop-Halle
-  version: 0.6.0
+  version: 0.7.1
   type: native
   class: frontend
   description: "Teams steuern eine simulierte Fabrikhalle, in mehreren Räumen zugleich, über den KI-Chat: LED-Boden, Maschinen, Aufträge und Sprechblasen als MCP-Werkzeuge. Die App ordnet Personen ihrem Team zu und reicht Befehle über MQTT an die Halle in Node-RED weiter; ob ein Befehl gilt, entscheidet nur die Halle."
@@ -38,10 +38,40 @@ setup_recipes:
   path: setup/
 
 docs:
+  # Für alle, die mitspielen: ohne audience sähe nur die Verwaltung die Hilfe.
   - product: halle
     title: "Workshop-Halle"
     path: docs/
     entry: index.md
+    lang: de
+    audience: [user, keyuser, admin]
+    kinds:
+      index.md: overview
+      hallenanzeige.md: function
+      erster-auftrag.md: tutorial
+      tipps.md: howto
+      fahrzeuge.md: concept
+      faq.md: faq
+      leiten.md: howto
+      einrichten.md: admin-guide
+  # Das Vorbild, aus öffentlichen Quellen und mit Verweis auf sie. Eigenes Produkt, damit niemand es für Doku der App hält.
+  - product: elbfabrik
+    title: "Elbfabrik (öffentliche Quellen)"
+    path: docs-elbfabrik/
+    entry: index.md
+    lang: de
+    audience: [user, keyuser, admin]
+    kinds:
+      index.md: overview
+      elbfabrik.md: overview
+      demonstratoren.md: overview
+      datengetriebene-fertigung.md: concept
+      fussboden.md: concept
+      elbedome-und-vr.md: concept
+      fraunhofer-iff.md: overview
+      vergleich.md: concept
+      faq.md: faq
+      quellen.md: reference
 
 storage:
   # Räume, Zugänge, Zuordnungen, Logbuch

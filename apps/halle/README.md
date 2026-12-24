@@ -12,6 +12,9 @@ in mehreren Räumen zugleich. Alles ist Spiel; es gibt keine echte Anlage dahint
 Ob ein Befehl gilt, entscheidet allein der Schiedsrichter im Flow. App und Flow sprechen über den MQTT-Bereich, den die
 Plattform der App gibt (RFC-0162).
 
+**Hilfe:** `docs/` erklärt die Halle, `docs-elbfabrik/` das Vorbild aus öffentlichen Quellen; beide erscheinen in der App Hilfe
+(RFC-0094). Das Drehbuch zum Vorführen steht in `VORFUEHREN.md`, nicht in der Hilfe.
+
 **Flow ändern:** `flow/funktionen/*.js` und `flow/halle.vue` ändern, `FASSUNG` in `flow/bauen.js` erhöhen, `node flow/bauen.js`.
 `content/halle-boden.json` nie von Hand ändern.
 
