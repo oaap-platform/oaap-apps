@@ -661,6 +661,14 @@ Ein Faden liest den Zähler alle 0,2 s und weckt die offenen Ströme (`/tafel/<i
 Strom trägt nur Nummern; den Inhalt holt der Browser über `/karten`, mit seinen eigenen Rechten.
 Höchstens 100 Ströme je Instanz und 10 je Person, danach 503 und Nachfrage alle 15 s.
 
+### Im Chat (0.40.0, RFC-0159 §10)
+
+Die MCP-Tür hat `board_read` (lesen) und `card_move` (schreiben, mit Bestätigungskarte). `chat_board()` und `chat_move()`
+in `tafel_web.py` nehmen dieselben Regeln wie die Seite (`board_doc`, `card_to_change`).
+
+- `card_move` verlangt Titel und Spalte. Beides steht auf der Bestätigungskarte; stimmt es nicht, passiert nichts.
+- Verschieben im Chat setzt `screened` nicht: Kein Titel kommt so auf den Bildschirm in der Halle.
+
 ### Bildschirm ohne Anmeldung (Stufe 2b, 0.39.0, Plattform ab 0.1.554)
 
 `anzeige.py`, `static/anzeige.js`, `static/anzeige.css`. Ein gekoppelter Bildschirm kommt mit
@@ -689,6 +697,7 @@ python3 apps/vorgaenge/test_gate.py     # Lieferungen durch ein Tor (RFC-0135)
 python3 apps/vorgaenge/test_tasks.py    # Aufträge eines Leiters (RFC-0134 Stufe 2)
 python3 apps/vorgaenge/test_close_review.py   # Schließen durch den Leiter, Prüfung (Stufe 3)
 python3 apps/vorgaenge/test_tafel.py     # Tafeln (RFC-0159)
+python3 apps/vorgaenge/test_tafel_chat.py # Tafeln über die MCP-Tür
 python3 apps/vorgaenge/test_anzeige.py   # Bildschirm ohne Anmeldung; test_anzeige_gegenprobe.py: Regel aus, Test fällt
 python3 apps/vorgaenge/test_desk.py      # Schreibtisch im Chat (RFC-0138)
 python3 apps/vorgaenge/test_prozess.py   # Prozesse im Vorgang (RFC-0152 Stufe 1)

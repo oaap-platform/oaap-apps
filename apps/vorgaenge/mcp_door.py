@@ -14,6 +14,7 @@ import os
 import re
 
 import prozess
+import tafel
 import store as _store     # nur die Wörter der Arten (KIND_LABEL)
 
 MCP_VERSIONS = ("2025-11-25", "2025-06-18", "2025-03-26")
@@ -119,6 +120,28 @@ TOOLS = [
          "option": {"type": "string", "description": "bei einer Entscheidung: eine der Optionen"},
          "reason": {"type": "string", "maxLength": 10000, "description": "bei einer Entscheidung"}}},
      "annotations": {"readOnlyHint": False, "destructiveHint": False}},
+    # 0.40.0 (RFC-0159 §10): die Tafeln im Chat
+    {"name": "board_read",
+     "description": "Eine Tafel eines Teams (PDCA) lesen: die Spalten Vorschläge, Plan, Do, Check und Act mit Zahl "
+                    "der offenen, überfälligen und zu lange liegenden Karten, dazu die Karten. Für „Was hängt bei uns "
+                    "in Check?“. Ohne board: die einzige Tafel der Person, bei mehreren deren Liste. Die Zahlen "
+                    "übernehmen, nicht selbst zählen.",
+     "inputSchema": {"type": "object", "properties": {
+         "board": {"type": "string", "maxLength": 80, "description": "Kennung oder Titel der Tafel"},
+         "column": {"type": "string", "enum": ["suggestion", "plan", "do", "check", "act"],
+                    "description": "nur die Karten dieser Spalte; die Zahlen kommen für alle"}}},
+     "annotations": {"readOnlyHint": True}},
+    {"name": "card_move",
+     "description": "Eine Karte auf ihrer Tafel in eine andere Spalte verschieben. number, title und from genau so, wie "
+                    "board_read sie nennt; stimmt etwas nicht, passiert nichts. Von check zurück nach plan braucht "
+                    "reason: was nicht gewirkt hat -- das sagt die Person, nicht du. Karten mit may_move=false gehen nicht.",
+     "inputSchema": {"type": "object", "required": ["number", "title", "from", "to"], "properties": {
+         "number": {"type": "string", "description": "z. B. V-2026-0042"},
+         "title": {"type": "string", "maxLength": 200, "description": "Titel der Karte, wörtlich"},
+         "from": {"type": "string", "enum": ["suggestion", "plan", "do", "check", "act"], "description": "Spalte, in der sie jetzt liegt"},
+         "to": {"type": "string", "enum": ["plan", "do", "check", "act"], "description": "Zielspalte"},
+         "reason": {"type": "string", "maxLength": 2000, "description": "Begründung, steht im Verlauf"}}},
+     "annotations": {"readOnlyHint": False, "destructiveHint": False}},
 ]
 
 # 0.33.1 (RFC-0154 §2.2, V27): Titel für Werkzeuge und Felder -- die Bestätigungskarte des Chats
@@ -137,6 +160,9 @@ TITLES = {
     "step_complete": ("Schritt erledigen", {"number": "Vorgang", "step": "Schritt", "values": "Werte",
                                             "complete": "Abschließen", "option": "Entscheidung",
                                             "reason": "Begründung"}),
+    "board_read": ("Tafel lesen", {"board": "Tafel", "column": "Spalte"}),
+    "card_move": ("Karte verschieben", {"number": "Vorgang", "title": "Karte", "from": "Von", "to": "Nach",
+                                        "reason": "Begründung"}),
 }
 # 0.34.0 (RFC-0154 Stufe 2): der Satz der Karte für die schreibenden Werkzeuge; der Chat füllt
 # ihn nur aus den Argumenten. „Art“ zeigt Wörter statt Kennungen.
@@ -144,8 +170,10 @@ CONFIRM = {
     "create_case": "Vorgang „{title}“ melden",
     "comment_case": "Vorgang {number} kommentieren",
     "step_complete": "Einen Schritt in Vorgang {number} erledigen",
+    "card_move": "Karte „{title}“ von {from} nach {to} verschieben",
 }
-VALUES = {"create_case": {"kind": dict(_store.KIND_LABEL)}}
+VALUES = {"create_case": {"kind": dict(_store.KIND_LABEL)},
+          "card_move": {"from": dict(tafel.PHASES), "to": dict(tafel.PHASES)}}
 for _t in TOOLS:
     _title, _fields = TITLES[_t["name"]]
     _t["title"] = _title
@@ -162,7 +190,8 @@ class Rules:
 
     def __init__(self, can_see, can_comment, refused, kinds, kind_label, status_label,
                  default_queue, open_statuses, attest, can_read_internal=lambda who, c: False,
-                 my_desk=None, can_do_step=lambda who, c, step=None: False, can_lead=lambda who, c: False):
+                 my_desk=None, can_do_step=lambda who, c, step=None: False, can_lead=lambda who, c: False,
+                 board_read=None, card_move=None):
         self.can_see, self.can_comment, self.refused = can_see, can_comment, refused
         self.can_read_internal = can_read_internal
         self.kinds, self.kind_label, self.status_label = kinds, kind_label, status_label
@@ -170,6 +199,7 @@ class Rules:
         self.attest = attest
         self.my_desk = my_desk
         self.can_do_step, self.can_lead = can_do_step, can_lead
+        self.board_read, self.card_move = board_read, card_move
 
 
 def case_number(raw):
@@ -322,6 +352,8 @@ def _tool(store, who, rules, name, args):
         if rules.my_desk is None:
             raise rules.refused("Der Schreibtisch ist hier nicht eingerichtet.")
         return rules.my_desk(store, who, bool(args.get("all_areas")))
+    if name == "board_read":
+        return rules.board_read(store, who, str(args.get("board") or ""), str(args.get("column") or ""))
     if name == "search_cases":
         words = str(args.get("query") or "").lower().split()[:20]
         if not words:
@@ -357,11 +389,13 @@ def _tool(store, who, rules, name, args):
                 out.append(_short(c, qt, rules))
         out.sort(key=lambda x: x["updated"], reverse=True)
         return {"count": len(out), "cases": out[:MAX_LIST]}
-    if name in ("get_case", "comment_case", "step_form", "step_complete"):
+    if name in ("get_case", "comment_case", "step_form", "step_complete", "card_move"):
         c = store.get(case_number(args.get("number")))
         if not c or not rules.can_see(who, c):
             raise rules.refused("Diesen Vorgang gibt es nicht, oder er liegt nicht in einem "
                                 "deiner Bereiche.")
+        if name == "card_move":
+            return rules.card_move(store, who, c, *(str(args.get(k) or "") for k in ("title", "from", "to", "reason")))
         if name in ("step_form", "step_complete"):
             # der Prozess ist intern: die meldende Person als solche sieht ihn nicht (wie die Seite)
             if not rules.can_read_internal(who, c):

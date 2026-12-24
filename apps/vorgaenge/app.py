@@ -76,7 +76,7 @@ from store import (ACCEPT_DAYS, BUTTON_KINDS, DEFAULT_QUEUE, ENDED, KIND_LABEL, 
                    MARK_LABEL, NEXT, OPEN, QUEUE_ID, RETENTION_MONTHS, REVIEW_REASON, REVIEW_RESULT,
                    STATUS_LABEL, SUBSTATUS, TASKS_MAX, Refused, Store, canonical)
 
-VERSION = "0.39.1"
+VERSION = "0.40.0"
 APP_ID = "vorgaenge"
 PORT = 8000
 DATA_DIR = os.environ.get("VORGAENGE_DATA_DIR", "/data")
@@ -3647,7 +3647,8 @@ MCP_RULES = mcp_door.Rules(
     open_statuses=OPEN,
     attest=lambda who: {"app": APP_ID, "version": VERSION, "user_id": who.id, "via": "mcp"},
     my_desk=lambda store, who, all_areas: desk_summary(store, who, all_areas),
-    can_do_step=can_do_step, can_lead=can_lead)
+    can_do_step=can_do_step, can_lead=can_lead,
+    board_read=tafel_web.chat_board, card_move=tafel_web.chat_move)
 
 
 # 0.38.0: die Seiten der Tafeln prüfen mit genau diesen Regeln

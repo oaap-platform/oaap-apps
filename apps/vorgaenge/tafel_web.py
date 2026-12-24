@@ -20,6 +20,7 @@ HERE = os.path.dirname(os.path.abspath(__file__))
 R = SimpleNamespace()              # app.py trägt ein: page, can_see, can_read_internal, can_lead, ...
 JS, CSS = "application/javascript; charset=utf-8", "text/css; charset=utf-8"
 STATIC = {"/static/karte.js": JS, "/static/tafel.js": JS, "/static/tafel.css": CSS}
+CHAT_CARDS = 40                    # je Spalte in einer Antwort an ein Modell
 HERZ = 20                          # §7.5: Lebenszeichen, Sekunden
 STROM_SEK = 300                    # §7.6: danach endet ein Strom planmäßig
 ASSETS = ('<link rel=stylesheet href="/static/tafel.css"><script src="/static/karte.js" defer></script>'
@@ -36,6 +37,15 @@ def visible_boards(who, store):
 
 def works(who, c):
     return who.may("triage", c["queue"]) or R.is_assignee(who, c)
+
+
+def card_to_change(who, c, b):
+    """Der Vorgang als Karte dieser Tafel, wenn die Person ihn ändern darf. Seite und Chat fragen hier."""
+    if not c or c.get("board") != b["id"] or not R.can_see(who, c):
+        raise Refused("Diese Karte liegt nicht mehr auf der Tafel.")
+    if not works(who, c):
+        raise Refused("Diese Karte ändern die Zuständigen des Bereichs und wer zugewiesen ist.")
+    return c
 
 
 def options(pairs, cur):
@@ -64,6 +74,90 @@ def card_doc(who, c, b, names):
         if "resubmit" in show and c.get("resubmit"):
             d["resubmit"] = c["resubmit"]
     return d
+
+
+# ---------------------------------------------------------------- im Chat (§10): board_read, card_move
+def chat_board(store, who, wanted="", column=""):
+    """Eine Tafel als Text für ein Modell: dieselben Karten und Felder wie auf der Seite. Ohne Angabe die
+    einzige Tafel der Person, bei mehreren deren Liste."""
+    boards, wanted = visible_boards(who, store), (wanted or "").strip()
+    if wanted:
+        low = wanted.lower()
+        hit = [b for b in boards if b["id"] == wanted] or [b for b in boards if b["title"].lower() == low]
+        if not hit:
+            raise Refused("Diese Tafel gibt es nicht, oder sie gehört zu keinem deiner Bereiche. Ohne board nennt "
+                          "board_read deine Tafeln.")
+    else:
+        hit = boards
+    if len(hit) != 1:
+        return {"boards": [{"id": b["id"], "title": b["title"], "unit": b["unit"]} for b in hit],
+                "note": "Mehrere Tafeln: board_read mit einer Kennung aufrufen." if hit
+                else "Keine Tafel für die Bereiche dieser Person."}
+    if column and column not in T.PHASE_LABEL:
+        raise Refused("Diese Spalte gibt es nicht: " + ", ".join(T.PHASE_LABEL) + ".")
+    b = hit[0]
+    doc, pr = BoardPages.board_doc(SimpleNamespace(store=store), who, b), dict(T.PRIORITIES)
+    today = time.strftime("%Y-%m-%d", time.gmtime())          # die Seite rechnet in der Zeit des Browsers
+    cols = {k: [] for k, _ in T.PHASES}
+    for d in doc["karten"]:
+        k = {"number": d["nr"], "title": d["titel"], "status": d["status_text"], "may_move": d["darf"] and not d["prozess"]}
+        if d["fertig"]:
+            k["finished"] = True
+        if d["prozess"]:
+            k["in_process"] = True
+        if d.get("ungesichtet"):
+            k["not_screened"] = True
+        if "seit" in d:
+            k["days_in_column"] = max(0, int(time.time() // 86400 - d["seit"] // 86400))
+            limit = b["settings"]["warn"][d["phase"]]
+            if limit and k["days_in_column"] >= limit and not d["fertig"]:
+                k["too_long"] = True
+        if d.get("due") and d["due"] < today and not d["fertig"]:
+            k["overdue"] = True
+        k.update({x: d[x] for x in ("category", "due", "resubmit", "responsible", "asset", "unit", "round") if d.get(x)})
+        if d.get("priority"):
+            k["priority"] = pr.get(d["priority"], d["priority"])
+        cols[d["phase"]].append(k)
+    # Zahlen immer für alle Spalten: das Modell soll nicht selbst zählen
+    out = {"board": {"id": b["id"], "title": b["title"], "unit": b["unit"]}, "url": f"/tafel/{quote(b['id'])}",
+           "columns": []}
+    for key, name in T.PHASES:
+        offen = [k for k in cols[key] if not k.get("finished")]
+        col = {"column": key, "name": name, "open": len(offen), "overdue": sum(1 for k in offen if k.get("overdue")),
+               "too_long": sum(1 for k in offen if k.get("too_long"))}
+        if column in ("", key):
+            col["cards"] = cols[key][:CHAT_CARDS]
+            if len(cols[key]) > CHAT_CARDS:
+                col["not_listed"] = len(cols[key]) - CHAT_CARDS
+        out["columns"].append(col)
+    if doc["verdeckt"]:
+        out["hidden_cards"] = doc["verdeckt"]
+    return out
+
+
+def chat_move(store, who, c, title, seen, to, reason):
+    """Eine Karte verschieben. Titel und Spalte stehen auf der Bestätigungskarte des Chats, und die füllt das
+    Modell: stimmen sie nicht, hat die Person etwas anderes bestätigt, und es passiert nichts."""
+    b = store.boards.get(c["board"]) if c and c.get("board") else None
+    if not b or not board_visible(who, b):
+        raise Refused("Dieser Vorgang liegt auf keiner Tafel, die du siehst.")
+    card_to_change(who, c, b)
+    if " ".join((title or "").split()) != " ".join(c["title"].split()):
+        raise Refused(f"Titel und Nummer passen nicht zusammen. {c['number']} heißt „{c['title']}“.")
+    if seen not in T.PHASE_LABEL:
+        raise Refused("from fehlt: die Spalte, in der die Karte jetzt liegt (board_read).")
+    # screened=False: Verschieben im Chat gibt nichts für die Halle frei. Den Text für den Bildschirm
+    # hat die Person hier nicht gelesen; freigeben geht auf der Tafel.
+    store.boards.move(c, to, who.id, who.name, reason, seen=seen, screened=False)
+    c = store.get(c["number"])
+    out = {"number": c["number"], "title": c["title"], "moved": True, "column": c["phase"],
+           "column_name": T.PHASE_LABEL[c["phase"]], "status": STATUS_LABEL.get(c["status"], c["status"])}
+    if c["round"] > 1:
+        out["round"] = c["round"]
+    if b["settings"]["display"]["on"] and not c["screened"]:
+        out["note"] = ("Der Bildschirm in der Halle zählt diese Karte nur. Den Titel gibt dort jemand aus dem Bereich "
+                       "auf der Tafel frei („Auf die Tafel“).")
+    return out
 
 
 class BoardPages:
@@ -130,11 +224,7 @@ class BoardPages:
                                  {k: f[k] for k in ("priority", "category", "due", "asset", "public_text") if k in f},
                                  who.id, who.name, {"app": "vorgaenge", "user_id": who.id, "via": "board"},
                                  screened=who.may("triage", b["queue"]))
-        c = self.store.get(f.get("number", ""))
-        if not c or c.get("board") != b["id"] or not R.can_see(who, c):
-            raise Refused("Diese Karte liegt nicht mehr auf der Tafel.")
-        if not works(who, c):
-            raise Refused("Diese Karte ändern die Zuständigen des Bereichs und wer zugewiesen ist.")
+        c = card_to_change(who, self.store.get(f.get("number", "")), b)
         if action == "schieben":
             boards.move(c, f.get("to", ""), who.id, who.name, f.get("reason", ""), seen=f.get("from"),
                         screened=who.may("triage", c["queue"]))

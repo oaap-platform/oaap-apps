@@ -41,6 +41,21 @@ Einen **vorhandenen Vorgang** legen Sie auf seiner eigenen Seite auf eine Tafel.
 nichts auf eine Tafel. Ein Vorgang, der einem Prozess folgt, lässt sich nicht verschieben: Dort
 bestimmt der Prozess den Ablauf.
 
+## Im Chat
+
+Der Assistent **Vorgänge** liest Ihre Tafeln: „Was hängt bei uns in Check?“ oder „Was ist auf der Tafel überfällig?“.
+Er sieht dieselben Karten wie Sie auf der Seite.
+
+**Verschieben:** „Schieb die Ölspur nach Do.“ Der Chat zeigt eine Karte mit Titel, alter und neuer Spalte; erst nach
+**Ausführen** bewegt er sie, unter Ihrem Namen. Alle offenen Tafeln zeigen es sofort. Zurück von Check nach Plan fragt
+er, was nicht gewirkt hat. Hat jemand die Karte inzwischen bewegt, passiert nichts.
+
+Neue Karten, *Fertig* und *Ablehnen* gehen nur auf der Tafel, ebenso das Freigeben für den
+[Bildschirm in der Halle](bildschirm.md).
+
+Den Assistenten legt der Administrator im Portal unter **Assistenten** aus der Vorlage *Offene Vorgänge* an. Damit er
+verschieben kann, muss dort *Karten auf Tafeln verschieben* angehakt sein.
+
 ## Eine Tafel einrichten
 
 Für Mandanten-Administratoren.

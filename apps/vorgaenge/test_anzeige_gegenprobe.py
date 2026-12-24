@@ -1,4 +1,4 @@
-"""Gegenproben zu test_anzeige.py (RFC-0159 §14.8): Ohne die Regel muss der Test fallen.
+"""Gegenproben zu test_anzeige.py (RFC-0159 §14.8) und test_tafel_chat.py (§10): Ohne die Regel muss der Test fallen.
 
     python3 apps/vorgaenge/test_anzeige_gegenprobe.py
 
@@ -34,10 +34,20 @@ PROBEN = [
     ("Grenze auch gleichzeitig", "tafel.py", "        with self.sug_lock:\n", "        import time as t\n        if True:\n"),
     ("Kennung kommt nicht wieder", "tafel.py", "INSERT OR IGNORE INTO boards_gone (id) VALUES (?)", "DELETE FROM boards_gone WHERE id=?"),
 ]
+CHAT = [
+    ("Chat: nur eigene Tafeln", "tafel_web.py", "boards, wanted = visible_boards(who, store)", "boards, wanted = store.boards.all()"),
+    ("Chat: nur lesbare Karten", "tafel_web.py", "seen = [c for c in rows if R.can_see(who, c)]", "seen = rows"),
+    ("Chat: Tafel der Karte sichtbar", "tafel_web.py", "if not b or not board_visible(who, b):\n        raise", "if not b:\n        raise"),
+    ("Chat: nur Zuständige verschieben", "tafel_web.py", "    if not works(who, c):\n        raise", "    if False:\n        raise"),
+    ("Chat: Titel muss stimmen", "tafel_web.py", 'if " ".join((title or "").split()) != " ".join(c["title"].split()):', "if False:"),
+    ("Chat: Spalte muss stimmen", "tafel_web.py", "reason, seen=seen, screened=False)", "reason, screened=False)"),
+    ("Chat: gibt nichts für die Halle frei", "tafel_web.py", "reason, seen=seen, screened=False)", "reason, seen=seen, screened=True)"),
+]
 
 
 def probe(p):
     name, datei, alt, neu = p
+    test = "test_tafel_chat.py" if p in CHAT else "test_anzeige.py"
     ziel = os.path.join(tempfile.mkdtemp(prefix="gegenprobe-"), "app")
     shutil.copytree(HERE, ziel, ignore=shutil.ignore_patterns("__pycache__"))
     weg = os.path.join(ziel, datei)
@@ -47,7 +57,7 @@ def probe(p):
         return name, None, f"Stelle {s.count(alt)}-mal gefunden"
     with open(weg, "w", encoding="utf-8") as fh:
         fh.write(s.replace(alt, neu))
-    r = subprocess.run([sys.executable, os.path.join(ziel, "test_anzeige.py")], capture_output=True, text=True,
+    r = subprocess.run([sys.executable, os.path.join(ziel, test)], capture_output=True, text=True,
                        encoding="utf-8", errors="replace", timeout=300, env=dict(os.environ, PYTHONIOENCODING="utf-8"))
     shutil.rmtree(os.path.dirname(ziel), ignore_errors=True)
     rot = [z[6:] for z in r.stdout.splitlines() if z.startswith("FAIL")]
@@ -55,7 +65,7 @@ def probe(p):
 
 
 with ThreadPoolExecutor(10) as ex:
-    erg = list(ex.map(probe, PROBEN))
+    erg = list(ex.map(probe, PROBEN + CHAT))
 for name, fiel, text in erg:
     print(f"{'PASS' if fiel else 'FAIL'}  ohne „{name}“ fällt der Test: {text[:150]}")
 fehler = sum(not f for _, f, _ in erg)
