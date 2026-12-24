@@ -239,6 +239,16 @@ form.send textarea{flex:1;resize:none;max-height:12rem;line-height:1.4}
 #scanvid{display:block;width:100%;max-height:55vh;object-fit:cover;background:#000;border-radius:.5rem} #scanvid[hidden]{display:none}
 #scanpick button{display:block;width:100%;text-align:left;margin:.3rem 0;overflow-wrap:anywhere}
 .pnscan{display:flex;gap:.4rem;align-items:flex-start} .pnscan>:first-child{flex:1;min-width:0}
+/* 0.41.0 (RFC-0102 Stufe 2): Bilder und Fotos */
+.scanbtn.off{opacity:.45}
+@media (max-width:560px){.send.many{flex-wrap:wrap} .send.many textarea{order:-1;flex:1 0 100%} .send.many #go{margin-left:auto}}
+.codechip img{height:2.4rem;max-width:4rem;object-fit:cover;border-radius:.3rem;display:block}
+.msg.user .pics{display:flex;flex-wrap:wrap;gap:.4rem;margin-top:.35rem} .msg.user .pics:first-child{margin-top:0}
+.pics button{border:0;padding:0;background:none;cursor:zoom-in;border-radius:.5rem;overflow:hidden;line-height:0}
+.pics img{max-height:11rem;max-width:100%;border-radius:.5rem;display:block}
+#picdlg img{display:block;max-width:100%;max-height:75vh;margin:0 auto}
+#photovid{display:block;width:100%;max-height:60vh;object-fit:contain;background:#000;border-radius:.5rem} #photovid[hidden]{display:none}
+.composer.drop{outline:2px dashed var(--muted);outline-offset:-4px}
 .pausego{align-self:flex-start;margin-top:calc(var(--gap) * -.4)}
 .crow{display:flex;gap:.5rem;align-items:center;font-size:.8rem;color:var(--muted);margin-top:.35rem;flex-wrap:wrap}
 .crow select{font-size:.8rem;padding:.15rem .3rem;max-width:16rem}
@@ -567,6 +577,9 @@ dialog input,dialog textarea,dialog select{width:100%}
       <div id="cmds"></div>
       <div id="codechips" aria-live="polite"></div>
       <form id="f" class="send"><button type="button" class="scanbtn" id="scanbtn" hidden aria-label="Code scannen" title="Code scannen"><svg viewBox="0 0 24 24" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><path d="M4 8V4h4M16 4h4v4M20 16v4h-4M8 20H4v-4M8 8v8M12 8v8M16 8v8"/></svg></button>
+        <button type="button" class="scanbtn" id="imgbtn" hidden aria-label="Bild hinzufügen" title="Bild hinzufügen"><svg viewBox="0 0 24 24" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect x="3" y="4" width="18" height="16" rx="2"/><circle cx="8.5" cy="9.5" r="1.5"/><path d="M4 18l5.5-5 3.5 3 3-2.5 4 4"/></svg></button>
+        <button type="button" class="scanbtn" id="photobtn" hidden aria-label="Foto aufnehmen" title="Foto aufnehmen"><svg viewBox="0 0 24 24" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M4 8h3l1.5-3h7L17 8h3a1 1 0 0 1 1 1v9a1 1 0 0 1-1 1H4a1 1 0 0 1-1-1V9a1 1 0 0 1 1-1z"/><circle cx="12" cy="13" r="3.5"/></svg></button>
+        <input type="file" id="imgfile" accept="image/*" multiple hidden>
         <textarea id="t" rows="1" placeholder="Nachricht … (/ für Befehle)" maxlength="4000" aria-label="Nachricht"></textarea>
         <button class="primary" id="go" aria-label="Senden" title="Senden"><svg viewBox="0 0 24 24" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M4 12l16-8-6 16-2.5-6.5z"/><path d="M11.5 13.5L20 4"/></svg></button></form>
       <div class="crow"><label for="pick">Assistent</label><select id="pick"></select>
@@ -816,6 +829,18 @@ dialog input,dialog textarea,dialog select{width:100%}
   <label for="scanfile">Bild mit Code wählen</label><input type="file" id="scanfile" accept="image/*">
 </dialog>
 
+<dialog id="photodlg">
+  <div class="dhead"><b>Foto aufnehmen</b><button id="photoclose" type="button" class="hbtn">Schließen</button></div>
+  <video id="photovid" playsinline muted hidden></video>
+  <p id="photosay" role="status"></p>
+  <div class="row"><button type="button" class="primary" id="phototake" disabled>Aufnehmen</button></div>
+</dialog>
+
+<dialog id="picdlg">
+  <div class="dhead"><b id="picname"></b><button id="picclose" type="button" class="hbtn">Schließen</button></div>
+  <img id="picbig" alt="">
+</dialog>
+
 <dialog id="dlg">
   <div class="dhead"><b id="dtitle">Neuer Assistent</b><button id="dclose" type="button" class="hbtn">Schließen</button></div>
   <form id="af">
@@ -841,6 +866,9 @@ dialog input,dialog textarea,dialog select{width:100%}
     <label><input type="checkbox" name="commands" style="width:auto"> /Befehle aus den Prompts der Sicht anbieten</label>
     <label><input type="checkbox" name="views" style="width:auto"> Ansichten der Werkzeuge zeigen (MCP Apps)</label>
     <label><input type="checkbox" name="in_codes" style="width:auto"> Codes scannen (QR- und Strichcodes; ins Gespräch geht nur der Text)</label>
+    <label><input type="checkbox" name="in_images" style="width:auto"> Bilder hinzufügen (braucht ein Modell, das Bilder versteht)</label>
+    <label><input type="checkbox" name="in_photos" style="width:auto"> Fotos aufnehmen (dasselbe, mit der Kamera)</label>
+    <div id="inhint" style="font-size:.8rem;opacity:.75"></div>
     <p class="err" id="aerr"></p>
     <div class="row"><button class="primary">Speichern</button></div>
   </form>
@@ -1856,7 +1884,8 @@ function msgNodes(m, i){
     if (m.command) d.appendChild(el("span", "cmd", "/" + m.command));
     if (m.content) d.appendChild(document.createTextNode(m.content));
     for (const c of m.codes || []) d.appendChild(el("span", "code", c.format + ": " + c.text));   // immer Text, nie ein Link
-    out.push(withCtx(d, (m.command ? "/" + m.command + " " : "") + codesSaid(m.content, m.codes), null));
+    if (m.images && C) d.appendChild(picsNode(m.images, C.id));
+    out.push(withCtx(d, (m.command ? "/" + m.command + " " : "") + codesSaid(m.content, m.codes, m.images), null));
   } else if (m.role === "assistant" && m.by === "person") {
     out.push(pressNode(m));
     return out;
@@ -1967,7 +1996,7 @@ function confirmCard(k, from, onDecide, tile){
     }
     if (k.destructive) box.appendChild(el("div", "undo", "Lässt sich nicht rückgängig machen."));
   }
-  if (k.scan) box.appendChild(el("div", "muted", "In diesem Gespräch wurde ein Code gescannt. Der Chat fragt darum jedes Mal, auch bei einer Freigabe."));
+  if (k.scan) box.appendChild(el("div", "muted", (k.scan === "image" ? "In diesem Gespräch liegt ein Bild." : "In diesem Gespräch wurde ein Code gescannt.") + " Der Chat fragt darum jedes Mal, auch bei einer Freigabe."));
   if (k.note) box.appendChild(el("div", "", "⚠ " + k.note));
   const pre = el("pre", "", k.name + " " + JSON.stringify(k.arguments, null, 2));
   if (chat) box.appendChild(pre);
@@ -2379,18 +2408,32 @@ async function ensureConv(){
 }
 $("f").onsubmit = async ev => {
   ev.preventDefault();
-  const text = $("t").value.trim(), codes = CODES; if ((!text && !codes.length) || busy) return;
+  const text = $("t").value.trim(), codes = CODES, pics = IMAGES; if ((!text && !codes.length && !pics.length && !PREPARING) || busy) return;
+  if (PREPARING) { toast("Ein Bild wird noch vorbereitet. Sende gleich noch einmal."); return; }
+  if (pics.length && text.startsWith("/")) { toast("Ein Befehl nimmt keine Bilder mit. Sende sie einzeln."); return; }
+  if (pics.length && !picsReady()) return;
   if (codes.length && text.startsWith("/")) { toast("Ein Befehl nimmt keine Codes mit. Sende sie einzeln."); return; }
   const own = text.startsWith("/") && !/\s/.test(text) ? ownCmd(text.slice(1)) : null;
   if (own) { $("t").value = ""; grow(); showCommands(); own.run(); return; }
   if (!lightOk()) { render(); return; }
-  $("t").value = ""; CODES = []; codeChips(); grow(); showCommands();
-  PENDING = codesSaid(text, codes);
+  $("t").value = ""; CODES = []; IMAGES = []; codeChips(); grow(); showCommands();
+  PENDING = codesSaid(text, codes, pics);
+  const back = () => { $("t").value = text; CODES = codes; IMAGES = pics; codeChips(); grow(); };
   const r = await ensureConv();
-  if (r) { $("t").value = text; CODES = codes; codeChips(); grow();
+  if (r) { back();
     if (r.needs_light) { LRETRY = true; openLight(r.needs_light, r.needs_light, r.error); }  // der Arbeitsraum ist strenger
     return; }
-  await drive("api/conv/" + C.id + "/send", codes.length ? {text, codes} : {text}, "Das Modell denkt …");
+  const body = {text}; if (codes.length) body.codes = codes;
+  if (pics.length) {
+    setBusy(true, pics.length === 1 ? "Das Bild wird hochgeladen …" : "Die Bilder werden hochgeladen …");
+    const up = await uploadPics(pics, C.id);
+    if (up.error) { PENDING = null; setBusy(false); render(el("div", "err", up.error)); back(); await refreshState(); return; }
+    body.images = up.images;
+  }
+  const n = C.messages.length;
+  await drive("api/conv/" + C.id + "/send", body, "Das Modell denkt …");
+  if (pics.length && C && C.messages.length === n) back();          // abgelehnt: nichts verlieren
+  else pics.forEach(p => URL.revokeObjectURL(p.url));
 };
 $("t").addEventListener("keydown", ev => {
   const m = cmdMatches(), all = m ? m.prompts.concat(m.ws, m.own) : [];
@@ -2409,18 +2452,157 @@ const CODENAME = {QRCode: "QR-Code", DataMatrix: "Data Matrix", EAN13: "EAN-13",
 const MAXCODES = 5, MAXCODE = 1000;
 let CODES = [], SCANNER = null, SCANRUN = null;
 const codesOn = () => { const a = current(); return !!(a && a.inputs && a.inputs.codes); };
-const codesSaid = (text, codes) => [text].filter(Boolean).concat((codes || []).map(c => (CODENAME[c.format] || c.format) + ": " + c.text)).join("\n");
+const codesSaid = (text, codes, pics) => [text].filter(Boolean).concat((codes || []).map(c => (CODENAME[c.format] || c.format) + ": " + c.text),
+  (pics || []).map(p => "Bild: " + p.name)).join("\n");
 const codeClean = t => t.replace(/\r\n/g, "\n").replace(/\p{Cc}/gu, c => c === "\n" ? c : " ").replace(/[\p{Cf}\p{Cs}\p{Co}\u2028\u2029]/gu, "").trim();
 function codeChips(){
   if (CODES.length && !codesOn()) CODES = [];          // anderer Assistent, der es nicht erlaubt
   $("scanbtn").hidden = !codesOn();
+  picButtons();
   const box = $("codechips"); box.textContent = "";
   CODES.forEach((c, i) => {
     const d = el("span", "codechip"), x = el("button", "", "✕"); x.type = "button"; x.setAttribute("aria-label", "Code entfernen");
     x.onclick = () => { CODES.splice(i, 1); codeChips(); };
     d.append(el("b", "", CODENAME[c.format]), el("span", "", c.text), x); d.title = c.text; box.appendChild(d);
   });
+  IMAGES.forEach((p, i) => {
+    const d = el("span", "codechip"), im = el("img"), x = el("button", "", "✕"); x.type = "button"; x.setAttribute("aria-label", "Bild entfernen");
+    im.src = p.url; im.alt = ""; x.onclick = () => { URL.revokeObjectURL(p.url); IMAGES.splice(i, 1); codeChips(); };
+    d.append(im, el("span", "", p.name), el("span", "muted", Math.max(1, Math.round(p.blob.size / 1000)) + " KB"), x); d.title = p.name; box.appendChild(d);
+  });
+  if (PREPARING) box.appendChild(el("span", "codechip muted", "Bild wird vorbereitet …"));
 }
+// ---- 0.41.0 (RFC-0102 Stufe 2): Bilder und Fotos. Das Bild wird hier verkleinert und neu gezeichnet;
+// so bleiben Standort und andere Zusatzdaten auf dem Gerät. Hochgeladen wird erst beim Senden.
+const MAXPICS = 4, PICSIDE = 2048, PICBYTES = 1250000, PICFILE = 25000000;
+let IMAGES = [], PREPARING = 0, PHOTORUN = null;
+const kindOn = k => { const a = current(); return !!(a && a.inputs && a.inputs[k]); };
+const seesPics = () => !!(LIGHT && LIGHT.model && LIGHT.model.vision === true);
+// Warum es gerade nicht geht, in einem Satz -- oder ""
+function picsWhy(){
+  if (!LIGHT) return "Einen Moment, der Chat prüft noch das Modell.";
+  if (seesPics()) return "";
+  const m = LIGHT.model || {};
+  return "Das Modell " + (m.id || "dieses Assistenten") + " versteht keine Bilder." + (m.sees ? " Mit " + m.sees + " ginge es; das stellt ein, wer den Assistenten pflegt." : "");
+}
+function picsReady(){ const why = picsWhy(); if (why) toast(why); return !why; }
+function picButtons(){
+  if (IMAGES.length) IMAGES = IMAGES.filter(p => kindOn(p.kind));       // anderer Assistent, der es nicht erlaubt
+  for (const [id, kind, word] of [["imgbtn", "images", "Bild hinzufügen"], ["photobtn", "photos", "Foto aufnehmen"]]) {
+    const b = $(id); b.hidden = !kindOn(kind); b.classList.toggle("off", !seesPics());
+    b.title = seesPics() ? word : picsWhy();
+  }
+  $("f").classList.toggle("many", document.querySelectorAll("#f .scanbtn:not([hidden])").length > 1);     // Telefon: das Textfeld bekommt seine Zeile
+}
+const toBlob = (c, type, q) => new Promise(ok => c.toBlob(ok, type, q));
+function drawPic(src, w, h, side){
+  const s = Math.min(1, side / Math.max(w, h)), c = document.createElement("canvas");
+  c.width = Math.max(1, Math.round(w * s)); c.height = Math.max(1, Math.round(h * s));
+  const x = c.getContext("2d"); x.fillStyle = "#fff"; x.fillRect(0, 0, c.width, c.height);     // Durchsichtiges wird weiß
+  x.imageSmoothingQuality = "high"; x.drawImage(src, 0, 0, c.width, c.height); return c;
+}
+// Grafiken und Bildschirmfotos bleiben scharf (PNG), solange sie klein sind; sonst JPEG
+async function packPic(src, w, h, sharp){
+  for (const side of [PICSIDE, 1600, 1200]) {
+    const c = drawPic(src, w, h, side);
+    if (sharp) { const b = await toBlob(c, "image/png"); if (b && b.size <= PICBYTES) return b; }
+    for (const q of [.86, .7, .5]) { const b = await toBlob(c, "image/jpeg", q); if (b && b.size <= PICBYTES) return b; }
+  }
+  throw new Error("Dieses Bild lässt sich nicht klein genug machen.");
+}
+async function addPic(kind, name, make){
+  if (IMAGES.length + PREPARING >= MAXPICS) { toast("Eine Nachricht trägt höchstens " + MAXPICS + " Bilder."); return; }
+  PREPARING++; codeChips();
+  try {
+    const blob = await make();
+    IMAGES.push({kind, name: name.slice(0, 200), blob, url: URL.createObjectURL(blob)});
+  } catch (e) { toast(e.message); }
+  finally { PREPARING--; codeChips(); }
+}
+async function filePic(f){
+  if (f.size > PICFILE) throw new Error("Diese Datei ist zu groß (höchstens 25 MB).");
+  const url = URL.createObjectURL(f), im = new Image();
+  try {
+    im.src = url;
+    try { await im.decode(); } catch (e) { throw new Error(/hei[cf]/i.test(f.type + f.name) ? "Dieser Browser kann HEIC-Bilder nicht öffnen. Speichere das Bild als JPEG." : "„" + f.name + "“ ist kein Bild, das der Browser öffnen kann."); }
+    const w = im.naturalWidth || 1024, h = im.naturalHeight || 1024;
+    return await packPic(im, w, h, !/jpe?g|hei[cf]|webp|avif/i.test(f.type));
+  } finally { URL.revokeObjectURL(url); }
+}
+async function addFiles(files){
+  if (busy || !picsReady()) return;
+  for (const f of files) await addPic("images", f.name || "Bild", () => filePic(f));
+  $("t").focus();
+}
+async function uploadPics(pics, cid){
+  const out = [];
+  for (const p of pics) {
+    let doc = {};
+    try {
+      const r = await fetch("api/conv/" + cid + "/image?kind=" + p.kind, {method: "POST", headers: {"Content-Type": p.blob.type}, body: p.blob});
+      try { doc = await r.json(); } catch (e) { doc = {error: "Das Bild kam nicht an (Antwort " + r.status + ")."}; }
+    } catch (e) { doc = {error: "Das Bild kam nicht an. Prüfe die Verbindung und sende noch einmal."}; }
+    if (!doc.id) return {error: doc.error || "Das Bild kam nicht an."};
+    out.push({id: doc.id, name: p.name, kind: p.kind});
+  }
+  return {images: out};
+}
+function picsNode(list, cid){
+  const box = el("div", "pics");
+  for (const p of list) {
+    const b = el("button"), im = el("img"), src = "api/conv/" + cid + "/image/" + String(p.id).slice(7);
+    b.type = "button"; b.title = p.name; im.alt = "Bild: " + p.name; im.loading = "lazy"; im.width = p.width; im.height = p.height;
+    im.style.width = "auto"; im.style.height = "auto"; im.src = src;
+    b.onclick = () => { $("picname").textContent = p.name; $("picbig").src = src; $("picbig").alt = p.name; $("picdlg").showModal(); };
+    b.appendChild(im); box.appendChild(b);
+  }
+  return box;
+}
+$("picclose").onclick = () => $("picdlg").close();
+$("picdlg").addEventListener("close", () => $("picbig").removeAttribute("src"));
+$("imgbtn").onclick = () => { if (!busy && picsReady()) $("imgfile").click(); };
+$("imgfile").onchange = ev => { const l = [...ev.target.files]; ev.target.value = ""; addFiles(l); };
+const picFiles = dt => [...(dt && dt.files || [])].filter(f => f.type.startsWith("image/") || /\.hei[cf]$/i.test(f.name));
+$("t").addEventListener("paste", ev => { const l = picFiles(ev.clipboardData); if (l.length && kindOn("images")) { ev.preventDefault(); addFiles(l); } });
+const DROP = document.querySelector("#chatview"), dropMark = on => DROP.querySelector(".composer").classList.toggle("drop", on);
+DROP.addEventListener("dragover", ev => { if (kindOn("images") && [...ev.dataTransfer.types].includes("Files")) { ev.preventDefault(); dropMark(true); } });
+DROP.addEventListener("dragleave", ev => { if (!DROP.contains(ev.relatedTarget)) dropMark(false); });
+DROP.addEventListener("drop", ev => {
+  dropMark(false); if (!kindOn("images") || !ev.dataTransfer.files.length) return;
+  ev.preventDefault(); const l = picFiles(ev.dataTransfer); if (l.length) addFiles(l); else toast("Hier gehen nur Bilder.");
+});
+function photoStop(run){
+  if (!run) return;
+  run.off = true; if (run.stream) for (const t of run.stream.getTracks()) t.stop();
+  if (PHOTORUN === run) { $("photovid").srcObject = null; $("photovid").hidden = true; $("phototake").disabled = true; }
+}
+$("photobtn").onclick = async () => {
+  if (busy || !picsReady()) return;
+  if (IMAGES.length + PREPARING >= MAXPICS) { toast("Eine Nachricht trägt höchstens " + MAXPICS + " Bilder."); return; }
+  const run = PHOTORUN = {off: false, stream: null}, v = $("photovid"), say = $("photosay");
+  v.hidden = true; $("phototake").disabled = true; $("photodlg").showModal();
+  if (!navigator.mediaDevices || !navigator.mediaDevices.getUserMedia) { say.textContent = "Dieser Browser gibt hier keine Kamera frei."; return; }
+  say.textContent = "Kamera wird geöffnet …";
+  try {
+    const s = await navigator.mediaDevices.getUserMedia({audio: false, video: {facingMode: {ideal: "environment"}, width: {ideal: 2560}, height: {ideal: 1920}}});
+    run.stream = s; if (run.off) { photoStop(run); return; }
+    v.srcObject = s; v.hidden = false; await v.play();
+    if (!run.off) { say.textContent = "Das Foto geht erst ab, wenn du sendest."; $("phototake").disabled = false; }
+  } catch (e) {
+    if (run.off) return;
+    photoStop(run);
+    say.textContent = e.name === "NotAllowedError" ? "Die Kamera ist für diese Seite nicht erlaubt. Erlaube sie im Browser."
+      : e.name === "NotFoundError" ? "Hier gibt es keine Kamera." : "Die Kamera geht gerade nicht.";
+  }
+};
+$("phototake").onclick = () => {
+  const v = $("photovid"); if (!v.videoWidth) return;
+  const c = drawPic(v, v.videoWidth, v.videoHeight, PICSIDE), at = new Date();
+  $("photodlg").close();
+  addPic("photos", "Foto " + String(at.getHours()).padStart(2, "0") + ":" + String(at.getMinutes()).padStart(2, "0"), () => packPic(c, c.width, c.height, false));
+};
+$("photoclose").onclick = () => $("photodlg").close();
+$("photodlg").addEventListener("close", () => photoStop(PHOTORUN));
 function scanRead(image){                 // ImageData -> [{format, text}]
   if (!SCANNER) {
     const w = new Worker("static/scan/worker.js"), wait = new Map(); let n = 0;
@@ -2774,6 +2956,14 @@ const F = $("af");
 // Modellnamen: nur die, die der Schlüssel der Destination ki erreicht (0.6.0, L27).
 // Ein Name, der dort nicht (mehr) freigegeben ist, bleibt sichtbar, aber benannt.
 const LIGHT_WORD = {green: "grün", yellow: "gelb", red: "rot"};
+// 0.41.0 (RFC-0102): die Haken für Bilder nützen nur mit einem Modell, das Bilder versteht
+let MODELSEES = {};
+function inputsHint(){
+  const on = F.elements.in_images.checked || F.elements.in_photos.checked, id = F.elements.model.value, can = Object.keys(MODELSEES).filter(k => MODELSEES[k]);
+  $("inhint").textContent = !on || !id || MODELSEES[id] ? "" : "Das Modell " + id + " versteht laut KI-Gateway keine Bilder; die Knöpfe bleiben gesperrt. "
+    + (can.length ? "Bilder verstehen: " + can.join(", ") + "." : "Im KI-Gateway ist bei keinem Modell „versteht Bilder“ vermerkt.");
+}
+for (const k of ["model", "in_images", "in_photos"]) F.elements[k].addEventListener("change", inputsHint);
 async function loadModels(current){
   const sel = F.elements.model, hint = $("mhint");
   sel.textContent = ""; hint.textContent = "Modelle werden gelesen …";
@@ -2781,11 +2971,12 @@ async function loadModels(current){
   try { const r = await fetch("api/models"); d = await r.json(); }
   catch (e) { d.error = "Die Modellliste ist nicht erreichbar."; }
   const ids = d.models.map(m => m.id);
+  MODELSEES = {}; for (const m of d.models) MODELSEES[m.id] = m.vision === true;
   for (const m of d.models) {
     // 0.36.0 (RFC-0155 D2): eine Zahl je typischer Antwort (500 Token ein, 500 aus), Satz im Titel
     const pts = m.typical === null || m.typical === undefined ? " · ohne KI-Punkte"
       : " · ≈ " + (m.typical_min !== null && m.typical_min < m.typical ? fmtPts(m.typical_min) + "–" : "") + fmtPts(m.typical) + " KI-Punkte je Antwort";
-    const o = el("option", "", m.id + (m.light ? " · " + (LIGHT_WORD[m.light] || m.light) : "") + pts);
+    const o = el("option", "", m.id + (m.light ? " · " + (LIGHT_WORD[m.light] || m.light) : "") + (m.vision === true ? " · versteht Bilder" : "") + pts);
     o.value = m.id;
     o.title = [m.meaning || "", m.typical === null || m.typical === undefined ? "" : "KI-Punkte je 1.000 Token: ein " + fmtPts(m.points_in) + ", aus " + fmtPts(m.points_out)
       + (m.points_in_min !== m.points_in || m.points_out_min !== m.points_out ? " (leichteste Quelle: ein " + fmtPts(m.points_in_min) + ", aus " + fmtPts(m.points_out_min) + ")" : "")].filter(Boolean).join(" – ");
@@ -2796,6 +2987,7 @@ async function loadModels(current){
     sel.insertBefore(o, sel.firstChild);
   }
   if (current) sel.value = current;
+  inputsHint();
   hint.textContent = d.error ? d.error
     : current && !ids.includes(current)
       ? "„" + current + "“ erreicht der Schlüssel des Chats nicht. Einen anderen Namen wählen oder im KI-Gateway beim Schlüssel freigeben."
@@ -2843,7 +3035,7 @@ function fill(a){
   F.elements.team.value = (a.visibility.context || {}).team || "";
   F.elements.commands.checked = !!a.commands;
   F.elements.views.checked = !!a.views;
-  F.elements.in_codes.checked = !!(a.inputs && a.inputs.codes);
+  for (const k of ["codes", "images", "photos"]) F.elements["in_" + k].checked = !!(a.inputs && a.inputs[k]);
 }
 let FINPUTS = null;     // 0.40.0: Schalter, die dieses Formular noch nicht zeigt, bleiben, wie sie sind
 let FPANEL = null;      // 0.39.0: das Formular pflegt das Bedienfeld nicht, darf es aber nicht verlieren
@@ -2904,7 +3096,7 @@ function asstCard(a){
                      a.rev ? "Fassung " + a.rev : "", a.state === "inactive" ? "deaktiviert" : "",
                      a.tools_gone === "all" ? "Werkzeuge gibt es nicht mehr" :
                        a.tools_gone === "some" ? "ein Teil der Werkzeuge fehlt" : "",
-                     a.views ? "Ansichten" : "", a.commands ? "/Befehle" : "", a.panel ? "Bedienfeld" : "", a.inputs && a.inputs.codes ? "Codes" : ""])
+                     a.views ? "Ansichten" : "", a.commands ? "/Befehle" : "", a.panel ? "Bedienfeld" : "", a.inputs && a.inputs.codes ? "Codes" : "", a.inputs && a.inputs.images ? "Bilder" : "", a.inputs && a.inputs.photos ? "Fotos" : ""])
       if (t) tags.appendChild(el("span", "badge", t));
     card.appendChild(tags);
     const g = (a.greeting || "").replace(/[*_`#>\[\]]/g, "");
@@ -2944,7 +3136,8 @@ F.onsubmit = async ev => {
   if (F.elements.view.value.trim()) { a.view = F.elements.view.value.trim(); if (FPANEL) a.panel = FPANEL; }
   else { a.commands = false; a.views = false; }
   // 0.40.0: nur mitschicken, wenn es etwas sagt -- ein MCP-Gateway vor 0.60 kennt das Feld nicht
-  if (FINPUTS || F.elements.in_codes.checked) a.inputs = Object.assign({}, FINPUTS, {codes: F.elements.in_codes.checked});
+  const inp = {}; for (const k of ["codes", "images", "photos"]) inp[k] = F.elements["in_" + k].checked;
+  if (FINPUTS || Object.values(inp).some(Boolean)) a.inputs = Object.assign({}, FINPUTS, inp);
   if (F.elements.greeting.value.trim()) a.greeting = F.elements.greeting.value.trim();
   if (F.elements.gateway.value.trim()) a.gateway = F.elements.gateway.value.trim();
   if (F.elements.support_queue.value.trim()) a.support_queue = F.elements.support_queue.value.trim();

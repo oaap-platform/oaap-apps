@@ -1,4 +1,39 @@
-# Codes scannen
+# Codes, Bilder und Fotos
+
+Neben der Eingabezeile stehen Symbole für das, was der Assistent außer Text
+annimmt. Fehlt eines, ist es bei diesem Assistenten nicht eingeschaltet.
+
+## Ein Bild oder Foto mitschicken
+
+- **Bild hinzufügen** wählt Bilder von Deinem Gerät. Am PC kannst Du ein Bild
+  auch in die Eingabezeile einfügen oder in das Gespräch ziehen.
+- **Foto aufnehmen** öffnet die Kamera. Mit **Aufnehmen** landet das Foto über
+  der Eingabezeile.
+
+Schreib dazu, was Du wissen willst, und sende. Eine Nachricht trägt bis zu vier
+Bilder. Mit dem Kreuz nimmst Du eines wieder heraus.
+
+Ist das Symbol blass, versteht das Modell dieses Assistenten keine Bilder.
+Tippe es an, dann steht der Grund da.
+
+Gut zu wissen:
+
+- **Erst beim Senden verlässt das Bild Dein Gerät.** Vorher wird es verkleinert.
+  Standort und andere Zusatzdaten bleiben zurück, das Original auch.
+- **Was auf dem Bild zu sehen ist, geht mit.** Achte auf Gesichter,
+  Kennzeichen und Bildschirme im Hintergrund. Die Ampel gilt wie für Text.
+- **Nur Du siehst Deine Bilder.** Löschst Du das Gespräch, sind sie weg. Meldest
+  Du mit „Nicht zufrieden“ einen Vorgang, geht nur der Name des Bildes mit.
+- **Das Modell kann sich verlesen.** Vergleiche wichtige Nummern mit dem Bild.
+- **Ältere Bilder sieht das Modell nicht mehr.** Mit gehen die Bilder der
+  letzten zwei Nachrichten, die welche haben. Für ein älteres füge es neu hinzu.
+- **Nach einem Bild fragt der Chat immer,** bevor er etwas ändert, wie nach
+  einem Scan (siehe unten).
+
+HEIC-Bilder vom iPhone öffnet nicht jeder Browser. Der Chat sagt es dann;
+speichere das Bild als JPEG.
+
+## Codes scannen
 
 Statt eine lange Nummer abzutippen, scannst Du den Code. Das geht nur bei
 Assistenten, für die es eingeschaltet ist. Dann steht neben der Eingabezeile
@@ -15,15 +50,15 @@ Deinem Gerät.
 Gelesen werden QR-Code, Data Matrix, EAN-13, EAN-8, UPC-A, Code 128 und
 Code 39. Eine Nachricht trägt bis zu fünf Codes.
 
-## In einem Formular
+### In einem Formular
 
 Hat der Assistent ein Bedienfeld, steht **Code scannen** auch neben jedem
 Textfeld eines Formulars. Der Inhalt landet im Feld. Abschicken musst Du
 selbst.
 
-## Was Du wissen solltest
+### Was Du wissen solltest
 
-- **Das Bild bleibt auf Deinem Gerät.** Ins Gespräch geht nur der Text.
+- **Das Kamerabild bleibt auf Deinem Gerät.** Ins Gespräch geht nur der Text.
 - **Ein Code öffnet nichts von allein.** Steht eine Adresse darin, siehst Du
   sie nur als Text. Ein Aufkleber kann auf eine falsche Seite führen.
 - **Ein Code ist kein Schlüssel.** Was der Assistent damit tut, läuft wie
@@ -35,10 +70,11 @@ selbst.
 
 ## Einschalten
 
-Wer den Assistenten pflegt, setzt beim **Ändern** den Haken **Codes scannen**.
+Wer den Assistenten pflegt, setzt beim **Ändern** die Haken **Codes scannen**,
+**Bilder hinzufügen** und **Fotos aufnehmen**.
 Sag dem Assistenten in seiner Anweisung auch, was ein Code bei Euch bedeutet,
 zum Beispiel: „Scannt die Person einen Code, suche nach dem Text des Codes.“
 Kleine Modelle greifen sonst manchmal nicht zum Werkzeug.
 
-Fehlt der Haken dort oder wirkt er nicht, hat die Verwaltung das Scannen für den
-ganzen Chat abgeschaltet.
+Wirkt ein Haken nicht, hat die Verwaltung diese Art für den ganzen Chat
+abgeschaltet.

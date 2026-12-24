@@ -166,6 +166,17 @@ def from_listing(entry):
         out["vision"] = "true"
     if str(entry.get("type", "")).lower() == "vlm" and "vision" not in out:
         out["vision"] = "true"
+    # 0.20.9: Die Quelle ist selbst ein OAAP-KI-Gateway. Seine Angaben sind schon das Schwächste
+    # über seine Ziele und gehen darum vor.
+    for prop in PROPS:
+        v = entry.get("oaap_" + prop)
+        if prop in BOOLS:
+            if isinstance(v, bool):
+                out[prop] = "true" if v else "false"
+        else:
+            n = _first_int(entry, (("oaap_" + prop,),))
+            if n:
+                out[prop] = str(n)
     return out
 
 

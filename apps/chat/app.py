@@ -47,6 +47,7 @@ from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 
 import authz_client
 import codes
+import images
 import kipunkte
 import loop
 import panel
@@ -56,7 +57,7 @@ import store
 import workspace
 from sameorigin import OriginGuard
 
-VERSION = "0.40.0"
+VERSION = "0.41.0"
 PORT = int(os.environ.get("PORT", "8000"))
 DATA = os.environ.get("CHAT_DATA_DIR", "/data")
 CLIENT_KEY = (os.environ.get("OAAP_MCP_CLIENT_KEY") or "").strip()
@@ -159,6 +160,14 @@ INPUTS_ALLOWED = set(store.assistants.INPUTS) & set(_IN) if _IN else set(store.a
 if set(_IN) - set(store.assistants.INPUTS) - {"none"}:
     SETUP_ERRORS.append("CHAT_INPUTS kennt nur " + ", ".join(store.assistants.INPUTS)
                         + " oder none. Was es nicht kennt, erlaubt es nicht.")
+
+
+# 0.41.0 (D11): so viel Platz haben die Bilder einer Person, in MB. Unlesbar oder 0 = die Vorgabe.
+_MB = (os.environ.get("CHAT_FILES_MB") or "").strip()
+_MB_OK = _MB.isdigit() and 0 < int(_MB) <= 100_000
+FILES_QUOTA = (int(_MB) if _MB_OK else 200) * 1_000_000
+if _MB and not _MB_OK:
+    SETUP_ERRORS.append("CHAT_FILES_MB ist eine ganze Zahl ab 1 -- es gelten 200 MB.")
 
 
 def may_input(a, kind):
@@ -667,7 +676,7 @@ def model_ready():
 POINTS_RATE_HEADER = "X-OAAP-Points-Rate"
 
 
-def ask_model(assistant, person_name, msgs, tools, light="", assertion="", context=""):
+def ask_model(assistant, person_name, msgs, tools, light="", assertion="", context="", pics=None):
     way = model_way(assertion)
     d = datetime.now()
     today = WEEKDAYS[d.weekday()] + d.strftime(", %d.%m.%Y")
@@ -676,7 +685,7 @@ def ask_model(assistant, person_name, msgs, tools, light="", assertion="", conte
     if context:
         system += "\n\n" + context          # 0.22.0 (RFC-0121 §5.2): der Arbeitsraum
     body = dict(MODEL_EXTRA, model=assistant["model"], stream=False,
-                messages=[{"role": "system", "content": system}] + loop.for_model(msgs))
+                messages=[{"role": "system", "content": system}] + loop.for_model(msgs, pics))
     body.setdefault("temperature", 0.2)
     if tools:
         body["tools"] = tools
@@ -863,7 +872,7 @@ def step(person, person_name, assertion, assistant, conv, decision):
                 # 0.33.0 (RFC-0154 §2.2): der Satz der Karte aus Titel, Feldnamen und Argumenten
                 conv["confirm"]["says"] = loop.confirm_says((conv.get("says") or {}).get(name), args)
                 if scan:
-                    conv["confirm"]["scan"] = True
+                    conv["confirm"]["scan"] = scan          # "code" oder "image": der Satz der Karte
             if c.get("by") == "chat":
                 shown, note = workspace.confirm_view(c, c.get("note", ""))
                 conv["confirm"].update(arguments=shown, note=note, by="chat")
@@ -923,7 +932,7 @@ def step(person, person_name, assertion, assistant, conv, decision):
     conv["ui"] = loop.ui_map(listed) if assistant.get("views") else {}
     model = conv_model(conv, assistant)
     reply = ask_model(dict(assistant, model=model), person_name, msgs, tools, conv_light(conv), assertion,
-                      conv.get("ws_context", ""))
+                      conv.get("ws_context", ""), pictures(person, conv, assistant, model, assertion))
     reply["at"] = now()
     if assistant.get("rev"):
         reply["rev"] = assistant["rev"]       # für Bewertungen (RFC-0101 Stufe 2)
@@ -943,6 +952,26 @@ def step(person, person_name, assertion, assistant, conv, decision):
         if reply["usage"].get("points") is not None and "saving" not in conv and not reply.get("tool_calls"):
             conv["saving"] = saving_for(conv, assistant, model, assertion, len(msgs) - 1)
     return "more" if reply.get("tool_calls") else "done"
+
+
+def pictures(person, conv, assistant, model, assertion):
+    """0.41.0 (RFC-0102 §4): die Bilder, die dieser Modellzug mitbekommt, oder {}. Gefragt wird
+    jedes Mal: Schalter, Mandant und Modell können sich seit dem Hochladen geändert haben."""
+    kinds = {k for k in images.KINDS if may_input(assistant, k)}
+    if not kinds or not images.named(conv) or sees(model, assertion)[0] is not True:
+        return {}
+    return images.for_model(conv["messages"], person_dir(person), conv["id"], kinds)
+
+
+def sees(model, assertion):
+    """(Versteht das Modell Bilder?, Satz, wenn nicht). Nur ein ausdrückliches Ja des
+    KI-Gateways zählt (D4)."""
+    models, err = ki_models(assertion)
+    if err:
+        return None, err
+    if next((m for m in models if m["id"] == model), {}).get("vision") is True:
+        return True, ""
+    return False, f"Das Modell {model} versteht keine Bilder. Es ist nichts abgeschickt."
 
 
 def conv_model(conv, assistant):
@@ -1364,7 +1393,13 @@ def light_report(a, assertion):
                             "des Chats nicht erreichbar.") or ("" if v else
                             f"Die Sicht {a.get('view')} kennt das Gateway für dich nicht."
                             if a.get("view") else "")
-    return {"model": {"id": a.get("model"), "light": mlight},
+    # 0.41.0 (RFC-0102 §1a): sieht das Modell Bilder, und wenn nicht: welches täte es, höchstens in
+    # der Farbe, die dieser Assistent ohnehin braucht
+    top = LIGHT_RANK.get(needs, 0)
+    other = next((x["id"] for x in models if x.get("vision") is True
+                  and LIGHT_RANK.get(x.get("light"), 9) <= top), "")
+    return {"model": {"id": a.get("model"), "light": mlight, "vision": (m or {}).get("vision"),
+                      "sees": "" if (m or {}).get("vision") is True else other},
             # 0.32.1 (V24): the gateway (from 0.55.1) names the sources that decide the light
             "view": {"name": a.get("view"), "light": vlight,
                      "light_by": [str(x) for x in (v.get("light_by") or [])][:5] if v else []},
@@ -1397,7 +1432,7 @@ def public(a, origin, who):
     manage = (origin == "chat" and store.can_manage(a, who)) or (origin == "gateway" and a.get("manage") is True)
     return dict({k: a.get(k) for k in PUBLIC + ("views",)}, origin=origin, manage=manage,
                 panel=bool(a.get("panel") and a.get("view")),      # 0.39.0 (RFC-0160)
-                inputs={"codes": may_input(a, "codes")},           # 0.40.0 (RFC-0102): was gilt
+                inputs={k: may_input(a, k) for k in ("codes",) + images.KINDS},   # 0.40.0 (RFC-0102): was gilt
                 rev=a.get("rev"), state=a.get("state") or "active")
 
 
@@ -1834,7 +1869,7 @@ def view_of(conv):
     used = kipunkte.per_answer(conv["messages"])
     for i, m in enumerate(conv["messages"]):
         x = {k: m[k] for k in ("role", "content", "name", "confirmed", "seconds", "at", "command",
-                               "tool_call_id", "stars", "codes") if k in m}
+                               "tool_call_id", "stars", "codes", "images") if k in m}
         if rateable(m):
             x["rate"] = True
         if m.get("view"):
@@ -1867,6 +1902,10 @@ def view_of(conv):
             "cases": conv.get("cases") or [],
             "workspace": conv.get("workspace"), "private": bool(conv.get("private")), "status": conv_status(conv),
             "answered": any(final_answer(m) for m in conv["messages"])}
+
+
+NOT_ALLOWED = {"images": "Bilder sind bei diesem Assistenten nicht erlaubt.",
+               "photos": "Fotos sind bei diesem Assistenten nicht erlaubt."}
 
 
 class Handler(OriginGuard, BaseHTTPRequestHandler):
@@ -1940,6 +1979,16 @@ class Handler(OriginGuard, BaseHTTPRequestHandler):
             return self.json(401, {"error": "Keine angemeldete Person."})
         who = self.who()
         home = Home(self.headers.get(ASSERTION, "").strip())
+        mi = re.match(r"^/api/conv/([a-z0-9]{12})/image/([0-9a-f]{64})$", path)
+        if mi:
+            # 0.41.0 (RFC-0102 §3): ein Bild des eigenen Gesprächs -- der Pfad beginnt bei der Person
+            hit = (images.get(person_dir(person), mi.group(1), "sha256:" + mi.group(2))
+                   if load_conv(person, mi.group(1)) else None)
+            if hit is None:
+                return self.json(404, {"error": "Dieses Bild gibt es nicht."})
+            return self.send(200, hit[1], hit[0],
+                             [("Content-Security-Policy", "default-src 'none'; sandbox"),
+                              ("X-Content-Type-Options", "nosniff")], cache="private, max-age=3600")
         if path == "/api/qr":
             # 0.28.0: QR-Code der Chat-Adresse fürs Handy (Profilmenü) -- als SVG, ohne Fremdbibliothek
             text = url_qs(url_parse(self.path).query).get("text", [""])[0]
@@ -2264,6 +2313,9 @@ class Handler(OriginGuard, BaseHTTPRequestHandler):
         person = self.person()
         if not person:
             return self.json(401, {"error": "Keine angemeldete Person."})
+        mi = re.match(r"^/api/conv/([a-z0-9]{12})/image$", path)
+        if mi:
+            return self.image_post(person, mi.group(1))
         try:
             body = self.body()
         except ValueError:
@@ -2428,6 +2480,7 @@ class Handler(OriginGuard, BaseHTTPRequestHandler):
                 return self.json(404, {"error": "Kein solches Gespräch."})
             if action == "delete":
                 os.remove(conv_path(person, cid))
+                images.drop(person_dir(person), cid)
                 return self.json(200, {"deleted": cid})
             if action == "status":
                 # 0.27.0: nur die Person setzt ihn; „letzte Änderung“ bleibt die letzte Arbeit
@@ -2484,6 +2537,38 @@ class Handler(OriginGuard, BaseHTTPRequestHandler):
                 save_conv(person, conv)
                 return self.json(200, dict(view_of(conv), counted=counted))
             return self.round(person, who, conv, action, body)
+        finally:
+            lock.release()
+
+    def image_post(self, person, cid):
+        """0.41.0 (RFC-0102 §3): ein Bild, als rohe Bytes. Es liegt danach im Gespräch, aber in
+        keiner Nachricht; das macht erst `send`. Zu Großes wird abgelehnt, ohne es zu lesen."""
+        kind = url_qs(url_parse(self.path).query).get("kind", [""])[0]
+        n = self.headers.get("Content-Length") or ""
+        if not n.isdigit() or not 0 < int(n) <= images.MAX_BYTES:
+            self.close_connection = True
+            return self.json(413 if n.isdigit() and int(n) else 411, {
+                "error": f"Ein Bild hat höchstens {images.MAX_BYTES / 1e6:.2f} MB.".replace(".", ",", 1)})
+        data = self.rfile.read(int(n))
+        if kind not in images.KINDS:
+            return self.json(400, {"error": "kind: " + " oder ".join(images.KINDS) + "."})
+        lock = conv_lock(person, cid)
+        if not lock.acquire(timeout=10):
+            return self.json(409, {"error": "In diesem Gespräch läuft schon eine Runde."})
+        try:
+            conv = load_conv(person, cid)
+            if conv is None:
+                return self.json(404, {"error": "Kein solches Gespräch."})
+            a = self.assistant_for(conv, self.who())
+            if isinstance(a, str):
+                return self.json(403, {"error": a})
+            if not may_input(a, kind):
+                return self.json(403, {"error": NOT_ALLOWED[kind]})
+            images.sweep(person_dir(person), cid, conv)
+            try:
+                return self.json(200, {"id": images.put(person_dir(person), cid, data, FILES_QUOTA)})
+            except images.Refused as exc:
+                return self.json(400, {"error": str(exc)})
         finally:
             lock.release()
 
@@ -2601,11 +2686,23 @@ class Handler(OriginGuard, BaseHTTPRequestHandler):
                     return self.json(403, {"error": "Codes sind bei diesem Assistenten nicht erlaubt."})
                 if got and COMMAND.match(text):
                     return self.json(400, {"error": "Ein Befehl nimmt keine Codes mit. Sende sie einzeln."})
-                if len(text) > MAX_TEXT or not (text or got):
+                pics, bad = images.attach(body.get("images"), person_dir(person), conv["id"], conv_light(conv))
+                if bad:
+                    return self.json(400, {"error": bad})
+                for p in pics:
+                    if not may_input(a, p["kind"]):
+                        return self.json(403, {"error": NOT_ALLOWED[p["kind"]]})
+                if pics and COMMAND.match(text):
+                    return self.json(400, {"error": "Ein Befehl nimmt keine Bilder mit. Sende sie einzeln."})
+                if len(text) > MAX_TEXT or not (text or got or pics):
                     return self.json(400, {"error": f"Eine Nachricht hat 1 bis {MAX_TEXT} Zeichen."})
                 if loop.pending_calls(conv["messages"]):
                     return self.json(409, {"error": "Erst den offenen Werkzeugaufruf bestätigen "
                                                     "oder ablehnen."})
+                if pics:
+                    ok_, why = sees(conv_model(conv, a), assertion)     # vor dem Senden, nicht danach
+                    if not ok_:
+                        return self.json(409, {"error": why})
                 if workspace_command(person, self.person_name(), assertion, a, conv, text):
                     pass
                 elif COMMAND.match(text):
@@ -2613,9 +2710,10 @@ class Handler(OriginGuard, BaseHTTPRequestHandler):
                                 conv["messages"], text)
                 else:
                     conv["messages"].append(dict({"role": "user", "content": text, "at": now()},
-                                                 **({"codes": got} if got else {})))
+                                                 **({"codes": got} if got else {}),
+                                                 **({"images": pics} if pics else {})))
                 if conv.pop("title_from", None) or not conv.get("title"):
-                    conv["title"] = (text or codes.said({"codes": got}).replace("\n", " "))[:60]
+                    conv["title"] = (text or codes.said({"codes": got, "images": pics}).replace("\n", " "))[:60]
                 save_conv(person, conv)
             decision = body.get("decision") if isinstance(body.get("decision"), dict) else None
             state = step(person, self.person_name(), assertion, a, conv, decision)
@@ -2628,8 +2726,22 @@ class Handler(OriginGuard, BaseHTTPRequestHandler):
         return self.json(200, dict(view_of(conv), state=state))
 
 
+def sweep_files():
+    """0.41.0 (D11): beim Start räumen, was kein Gespräch und keine Nachricht mehr nennt."""
+    people = os.path.join(DATA, "people")
+    for person in os.listdir(people) if os.path.isdir(people) else ():
+        where = os.path.join(people, person, "files")
+        for cid in os.listdir(where) if os.path.isdir(where) else ():
+            if CONV.match(cid):
+                try:
+                    images.sweep(person_dir(person), cid, load_conv(person, cid))
+                except (OSError, ValueError) as exc:
+                    print(f"Bilder nicht aufgeräumt: {type(exc).__name__}", file=sys.stderr)
+
+
 def main():
     os.makedirs(DATA, exist_ok=True)
+    sweep_files()
     srv = ThreadingHTTPServer(("0.0.0.0", PORT), Handler)
     print(f"oaap-chat {VERSION} auf {PORT}; MCP-Client: {'ja' if CLIENT_KEY and CLIENT_URL else 'nein'}; "
           f"Modell: {'Destination ki' if KI_URL else ('KI-Gateway über die Plattform' + (' ' + AI_GATEWAY if AI_GATEWAY else '') if model_ready() else 'nein')}; Berechtigungen: "

@@ -381,6 +381,10 @@ Rechnung, was eine Rechnung hinterher nicht tut.
 `custom`). Werkzeuge, die beim Anbieter laufen (Websuche, fremder MCP-Server), fallen weg und zählen in
 `X-OAAP-Dropped-Fields` mit; das Log nennt ihre Art.
 
+**Seit 0.20.9 (RFC-0102, CS 1328)** gibt ein Gateway hinter einem Gateway weiter, was ein Modell kann (Werkzeuge,
+Bilder, Kontext, Ausgabe): Es liest beim Verbindungstest die `oaap_*`-Felder der Quelle. In einer Kette braucht jedes
+Gateway diese Fassung.
+
 **Seit 0.20.8 (CS 1305)** nennt sich das Gateway bei den Quellen `oaap-ai-gateway`. Mit der Kennung von Python lehnte
 Groq jeden Aufruf mit 403 ab, auch mit gültigem Schlüssel.
 

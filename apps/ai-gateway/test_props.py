@@ -188,6 +188,12 @@ check("Unsinn wird übergangen (Text, negativ, bool)",
       fl({"id": "x", "context_length": "viel", "max_completion_tokens": -1,
           "context_window": True}) == {})
 
+check("0.20.9: ein OAAP-Gateway als Quelle: seine Angaben kommen an und gehen vor",
+      fl({"id": "x", "oaap_vision": True, "oaap_tools": False, "oaap_context": 98304, "oaap_output": 8192,
+          "capabilities": ["tools"], "context_length": 7})
+      == {"vision": "true", "tools": "false", "context": "98304", "output": "8192"})
+check("0.20.9: Text statt ja/nein, null und negativ zählen nicht",
+      fl({"id": "x", "oaap_vision": "true", "oaap_tools": 1, "oaap_context": 0, "oaap_output": -5}) == {})
 print("\n-- Quelle und Modellnamen anlegen, Modellliste abrufen")
 catalog.set_supplier(app.DB, "joerg", app.MASTER, "papier", FAKE_URL, "green", credential=ZUGANG)
 for alias, target in (("chat", "papier:gross"), ("mini", "papier:klein"),

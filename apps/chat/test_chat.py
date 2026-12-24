@@ -20,6 +20,7 @@ RESULTS = []
 
 
 SEEN_VIEWS = {"assertion": ""}
+SEES = {}                          # 0.41.0: was das KI-Gateway über „standard“ sagt, etwa oaap_vision
 MODEL_LIGHT, DOOR_LIGHT = [], []   # X-OAAP-Light am Modell und an der Tür (0.8.0)
 # 0.9.0 (RFC-0097): ein Gateway mit /_assistants -- aus, bis der Test es einschaltet
 GWA = {"on": False, "down": False, "items": {}, "posts": [], "assistant_hdr": [], "gets": []}
@@ -143,7 +144,7 @@ class Fake(BaseHTTPRequestHandler):
                 return self.reply(503, {})
             return self.reply(200, {"user": uid, "grants": GRANTS.get(uid, []), "fresh_for": 0})
         if self.path == "/v1/models":
-            return self.reply(200, {"object": "list", "data": [{"id": "standard", "oaap_light": "yellow"},
+            return self.reply(200, {"object": "list", "data": [dict({"id": "standard", "oaap_light": "yellow"}, **SEES),
                                                                {"id": "klein", "oaap_light": "green"}]})
         if self.path == "/v1/usage":
             return self.reply(200, {"ceiling": "yellow"})
@@ -284,6 +285,7 @@ class Fake(BaseHTTPRequestHandler):
             last = body["messages"][-1]
             users = [m for m in body["messages"] if m["role"] == "user"]
             q = users[-1]["content"] if users else ""
+            q = q if isinstance(q, str) else ""       # 0.41.0: Text und Bilder als Teile
             call = None
             if q == "Schleife":
                 call = ("list_projects", "{}")
@@ -1018,7 +1020,7 @@ check("0.8.0: mit Bestätigung rot", st == 200 and r["light"] == "red", (st, r))
 req("POST", "/api/assistants", asst("ampel", "private", view="vg"))
 st, r = req("GET", "/api/light?assistant=ampel")
 check("0.8.0: /api/light: Modell gelb (KI-Gateway), Sicht grün (MCP-Gateway), braucht gelb, Decke gelb",
-      st == 200 and r["model"] == {"id": "standard", "light": "yellow"}
+      st == 200 and r["model"] == {"id": "standard", "light": "yellow", "vision": None, "sees": ""}
       and r["view"] == {"name": "vg", "light": "green", "light_by": []} and r["needs"] == "yellow"
       and r["ceiling"] == "yellow" and r["light"] == "green" and r["ok"] is False, (st, r))
 _, ca = req("POST", "/api/conv", {"assistant": "ampel", "light": "yellow", "sure": True})
@@ -1841,13 +1843,13 @@ st, r = req("POST", f"/api/conv/{kid}/send", {"text": "Was ist das?", "codes": [
 check("0.40.0: ohne Schalter am Assistenten: 403, kein Modellzug, nichts gespeichert",
       st == 403 and len(MODEL) == _n and open(_file, encoding="utf-8").read() == _vor, (st, r))
 _, s = req("GET", "/api/state")
-check("0.40.0: ... und kein Knopf", s["assistants"][0]["inputs"] == {"codes": False}, s["assistants"][0])
+check("0.40.0: ... und kein Knopf", s["assistants"][0]["inputs"]["codes"] is False, s["assistants"][0])
 app.CONFIGURED[0]["inputs"] = {"codes": True}
 app.INPUTS_ALLOWED.discard("codes")
 st, r = req("POST", f"/api/conv/{kid}/send", {"text": "x", "codes": [_qr]})
 _, s = req("GET", "/api/state")
 check("0.40.0: der Mandant hat Codes abgeschaltet: 403 und kein Knopf", st == 403 and len(MODEL) == _n
-      and s["assistants"][0]["inputs"] == {"codes": False}, (st, r))
+      and s["assistants"][0]["inputs"]["codes"] is False, (st, r))
 app.INPUTS_ALLOWED.add("codes")
 for _why, _c in (("Format unbekannt", [{"format": "PDF417", "text": "x"}]), ("1.001 Zeichen", [dict(_qr, text="x" * 1001)]),
                  ("sechs Codes", [_qr] * 6), ("nur Unsichtbares", [dict(_qr, text="\u200b\u202e")]),
@@ -1912,6 +1914,194 @@ check("0.40.0: nur der Worker darf WebAssembly, die Chatseite nicht", "'wasm-uns
       and "wasm" not in _p.headers["Content-Security-Policy"], (dict(_f.headers), dict(_p.headers)))
 check("0.40.0: der Leser liegt bei und lädt nichts von außen", "locateFile" in _f.read().decode()
       and urllib.request.urlopen(BASE + "/static/scan/zxing_reader.wasm").read(4) == b"\0asm", None)
+print("\n-- 0.41.0 RFC-0102 Stufe 2: Bilder in einer Nachricht")
+import base64
+import hashlib
+import http.client
+import struct
+import time
+import zlib
+
+import images
+
+
+def _ch(kind, body):
+    return struct.pack(">I", len(body)) + kind + body + struct.pack(">I", zlib.crc32(kind + body))
+
+
+def _mkpng(w=3, h=2, extra=b"", seed=0):
+    rows = b"".join(b"\0" + bytes([seed, i % 256, 9]) * w for i in range(h))
+    return (b"\x89PNG\r\n\x1a\n" + _ch(b"IHDR", struct.pack(">IIBBBBB", w, h, 8, 2, 0, 0, 0)) + extra
+            + _ch(b"IDAT", zlib.compress(rows)) + _ch(b"IEND", b""))
+
+
+def up(c, data, kind="images", person="anna"):
+    h = {"X-OAAP-User-Id": "id-" + person, "X-OAAP-Roles": "user", "X-OAAP-User-Assertion": f"ZS-{person}-b"}
+    try:
+        with urllib.request.urlopen(urllib.request.Request(BASE + f"/api/conv/{c}/image?kind={kind}", data=data, headers=h)) as x:
+            return x.status, json.loads(x.read())
+    except urllib.error.HTTPError as e:
+        return e.code, json.loads(e.read() or b"{}")
+
+
+def pic(c, ident, person="anna"):
+    try:
+        with urllib.request.urlopen(urllib.request.Request(BASE + f"/api/conv/{c}/image/{ident[7:]}",
+                                                           headers={"X-OAAP-User-Id": "id-" + person})) as x:
+            return x.status, x.read(), dict(x.headers)
+    except urllib.error.HTTPError as e:
+        return e.code, e.read(), {}
+
+
+# 24 x 16, mit Ort (EXIF/GPS) und einem Kommentar „GEHEIM“
+JPG = base64.b64decode(
+    "/9j/4AAQSkZJRgABAQAAAQABAAD/4QBsRXhpZgAATU0AKgAAAAgAAgEOAAIAAAAHAAAAJoglAAQAAAABAAAALgAAAABHRUhFSU0A"
+    "AAACAAEAAgAAAAJOAAAAAAIABQAAAAMAAABMAAAAAAAAADIAAAABAAAABwAAAAEAAAABAAAAAf/+AAhHRUhFSU3/2wBDABsSFBcU"
+    "ERsXFhceHBsgKEIrKCUlKFE6PTBCYFVlZF9VXVtqeJmBanGQc1tdhbWGkJ6jq62rZ4C8ybqmx5moq6T/2wBDARweHigjKE4rK06k"
+    "bl1upKSkpKSkpKSkpKSkpKSkpKSkpKSkpKSkpKSkpKSkpKSkpKSkpKSkpKSkpKSkpKSkpKT/wAARCAAQABgDASIAAhEBAxEB/8QA"
+    "HwAAAQUBAQEBAQEAAAAAAAAAAAECAwQFBgcICQoL/8QAtRAAAgEDAwIEAwUFBAQAAAF9AQIDAAQRBRIhMUEGE1FhByJxFDKBkaEI"
+    "I0KxwRVS0fAkM2JyggkKFhcYGRolJicoKSo0NTY3ODk6Q0RFRkdISUpTVFVWV1hZWmNkZWZnaGlqc3R1dnd4eXqDhIWGh4iJipKT"
+    "lJWWl5iZmqKjpKWmp6ipqrKztLW2t7i5usLDxMXGx8jJytLT1NXW19jZ2uHi4+Tl5ufo6erx8vP09fb3+Pn6/8QAHwEAAwEBAQEB"
+    "AQEBAQAAAAAAAAECAwQFBgcICQoL/8QAtREAAgECBAQDBAcFBAQAAQJ3AAECAxEEBSExBhJBUQdhcRMiMoEIFEKRobHBCSMzUvAV"
+    "YnLRChYkNOEl8RcYGRomJygpKjU2Nzg5OkNERUZHSElKU1RVVldYWVpjZGVmZ2hpanN0dXZ3eHl6goOEhYaHiImKkpOUlZaXmJma"
+    "oqOkpaanqKmqsrO0tba3uLm6wsPExcbHyMnK0tPU1dbX2Nna4uPk5ebn6Onq8vP09fb3+Pn6/9oADAMBAAIRAxEAPwCjRRRXOewF"
+    "FFFAH//Z")
+_png = _mkpng(extra=_ch(b"tEXt", b"GPS\0GEHEIM"))
+_, c = req("POST", "/api/conv", {"assistant": "projekte"})
+bid, _file, _files = c["id"], os.path.join(DATA, "people", "id-anna", c["id"] + ".json"), os.path.join(DATA, "people", "id-anna", "files", c["id"])
+app.CONFIGURED[0].pop("inputs", None)
+check("0.41.0: ohne Schalter: 403, nichts liegt da", up(bid, _png)[0] == 403 and not os.path.exists(_files), None)
+app.CONFIGURED[0]["inputs"] = {"photos": True}
+check("0.41.0: nur Fotos erlaubt: ein Bild wird abgelehnt, ein Foto nicht",
+      up(bid, _png)[0] == 403 and up(bid, _png, "photos")[0] == 200 and up(bid, _png, "documents")[0] == 400, None)
+app.CONFIGURED[0]["inputs"] = {"images": True, "photos": True}
+app.INPUTS_ALLOWED.discard("images")
+check("0.41.0: der Mandant hat Bilder abgeschaltet: 403", up(bid, _png)[0] == 403, None)
+app.INPUTS_ALLOWED.add("images")
+_, s = req("GET", "/api/state")
+check("0.41.0: die Seite erfährt, was gilt", s["assistants"][0]["inputs"] == {"codes": False, "images": True, "photos": True}, s["assistants"][0])
+_apng = _mkpng(extra=_ch(b"acTL", struct.pack(">II", 2, 0)))
+for _why, _b in (("HTML, das sich Bild nennt", b"<html><script>alert(1)</script></html>"), ("PNG-Kopf und dann HTML", _png[:8] + b"<html></html>"),
+                 ("PNG mit falscher Prüfsumme", _png[:-20] + b"x" + _png[-19:]), ("abgeschnittenes JPEG", JPG[:-40]),
+                 ("SVG", b'<svg xmlns="http://www.w3.org/2000/svg" onload="alert(1)"/>'), ("PDF", b"%PDF-1.7"),
+                 ("bewegtes PNG", _apng), ("2.049 Bildpunkte", _mkpng(2049, 1)), ("leere Fläche", _mkpng(0, 1))):
+    st, r = up(bid, _b)
+    check(f"0.41.0: {_why}: 400 mit einem Satz", st == 400 and r.get("error"), (st, r))
+_h = http.client.HTTPConnection("127.0.0.1", srv.server_address[1], timeout=5)
+_h.putrequest("POST", f"/api/conv/{bid}/image?kind=images")
+for _k, _v in (("X-OAAP-User-Id", "id-anna"), ("Content-Length", str(images.MAX_BYTES + 1))):
+    _h.putheader(_k, _v)
+_h.endheaders()                                # kein einziges Byte des Bildes
+_r = _h.getresponse()
+check("0.41.0: zu groß: 413, ohne dass ein Byte gelesen wurde", _r.status == 413 and "1,25 MB" in _r.read().decode(), _r.status)
+st, p1 = up(bid, _png + b"<script>GEHEIM</script>")
+st2, p2 = up(bid, JPG)
+_g1, _g2 = pic(bid, p1["id"]), pic(bid, p2["id"])
+check("0.41.0: PNG und JPEG: ohne Textfeld, Standort, Kommentar und Anhängsel gespeichert; die Kennung ist die des Gespeicherten",
+      st == st2 == 200 and _g1[0] == _g2[0] == 200 and b"GEHEIM" in JPG and b"Exif" in JPG
+      and not any(x in _g1[1] + _g2[1] for x in (b"GEHEIM", b"Exif", b"script"))
+      and p2["id"] == "sha256:" + hashlib.sha256(_g2[1]).hexdigest(), (p1, p2))
+check("0.41.0: angezeigt mit eigenem Typ, eingesperrt und ohne Raten", _g2[2]["Content-Type"] == "image/jpeg" and _g1[2]["Content-Type"] == "image/png"
+      and "sandbox" in _g2[2]["Content-Security-Policy"] and _g2[2]["X-Content-Type-Options"] == "nosniff", _g2[2])
+_, cb = req("POST", "/api/conv", {"assistant": "projekte"}, person="bert")
+check("0.41.0: Bert bekommt Annas Bild nicht, auch nicht mit denselben Bytes im eigenen Gespräch oder in ihres hinein",
+      pic(bid, p2["id"], "bert")[0] == 404 and up(cb["id"], JPG, person="bert")[1].get("id") == p2["id"]
+      and pic(bid, p2["id"], "bert")[0] == 404 and up(bid, JPG, person="bert")[0] == 404
+      and pic(cb["id"], p2["id"], "bert")[0] == 200 and pic(cb["id"], p2["id"])[0] == 404, None)
+_vor, _n = open(_file, encoding="utf-8").read(), len(MODEL)
+_i1, _i2 = dict(p1, name="Schild\u202e\n\"x", kind="images"), dict(p2, name="", kind="photos")
+for _why, _say in (("schweigt", {}), ("sagt nein", {"oaap_vision": False}), ("sagt Text statt ja", {"oaap_vision": "true"})):
+    SEES.clear()
+    SEES.update(_say)
+    st, r = req("POST", f"/api/conv/{bid}/send", {"text": "Was steht da?", "images": [_i1]})
+    check(f"0.41.0: das KI-Gateway {_why}: 409 vor dem Senden, kein Modellzug, nichts im Verlauf", st == 409 and "versteht keine Bilder" in r["error"]
+          and len(MODEL) == _n and open(_file, encoding="utf-8").read() == _vor, (st, r))
+_, r = req("GET", f"/api/light?conv={bid}")
+check("0.41.0: die Seite weiß es vorher", r["model"]["vision"] is None and r["model"]["sees"] == "", r["model"])
+SEES["oaap_vision"] = True
+_, r = req("GET", f"/api/light?conv={bid}")
+check("0.41.0: ... und wenn das Modell sieht, auch das", r["model"]["vision"] is True, r["model"])
+_mw = app.ki_models
+app.ki_models = lambda _a="": ([{"id": "standard", "light": "yellow", "vision": None}, {"id": "rot", "light": "red", "vision": True}, {"id": "sieht", "light": "green", "vision": True}], "")
+_l = app.light_report({"model": "standard", "view": ""}, "")
+app.ki_models = _mw
+check("0.41.0: ein anderes Modell wird nur genannt, wenn es nicht roter ist", _l["model"]["sees"] == "sieht", _l["model"])
+for _why, _x in (("fünf Bilder", [_i1] * 5), ("fremde Kennung", [dict(_i1, id="sha256:" + "0" * 64)]), ("Pfad statt Kennung", [dict(_i1, id="../../id-bert/x")]),
+                 ("unbekannte Art", [dict(_i1, kind="documents")]), ("keine Liste", _i1)):
+    st, r = req("POST", f"/api/conv/{bid}/send", {"text": "x", "images": _x})
+    check(f"0.41.0: {_why}: 400, kein Modellzug", st == 400 and r.get("error") and len(MODEL) == _n, (st, r))
+st, r = req("POST", f"/api/conv/{bid}/send", {"text": "/projekt a", "images": [_i1]})
+check("0.41.0: ein Befehl nimmt keine Bilder mit", st == 400 and "Befehl" in r["error"], (st, r))
+st, r = req("POST", f"/api/conv/{bid}/send", {"text": "", "images": [_i1, _i2]})
+_u = r["messages"][0]
+_c = [m for m in MODEL[-1]["messages"] if m["role"] == "user"][-1]["content"]
+check("0.41.0: zwei Bilder ohne Text: der Verlauf nennt Name, Art, Typ und Maße", st == 200 and r["state"] == "done"
+      and [(p["name"], p["kind"], p["type"], p["width"], p["height"]) for p in _u["images"]]
+      == [('Schild "x', "images", "image/png", 3, 2), ("Bild", "photos", "image/jpeg", 24, 16)] and r["title"].startswith("Bild: Schild"), (st, _u, r["title"]))
+check("0.41.0: das Modell bekommt den Vermerk und genau die gespeicherten Bytes", isinstance(_c, list) and images.MARK in _c[0]["text"]
+      and '- "Schild \\"x"' in _c[0]["text"] and [x["type"] for x in _c] == ["text", "image_url", "image_url"]
+      and _c[2]["image_url"]["url"] == "data:image/jpeg;base64," + base64.b64encode(_g2[1]).decode(), str(_c)[:400])
+check("0.41.0: im Verlauf liegen keine Bilddaten; Abschrift und Vorgang nennen den Namen", "base64" not in open(_file, encoding="utf-8").read()
+      and 'Bild: Schild "x' in workspace.transcript(app.load_conv("id-anna", bid), "W", "P", "A"), None)
+
+
+def _parts():
+    """Je Nachricht der Person, was das Modell zuletzt bekam: Zahl der Bilder, oder „weg“."""
+    return [sum(x["type"] == "image_url" for x in m["content"]) if isinstance(m["content"], list)
+            else "weg" if images.GONE in m["content"] else 0 for m in MODEL[-1]["messages"] if m["role"] == "user"]
+
+
+req("POST", f"/api/conv/{bid}/send", {"text": "Und?"})
+check("0.41.0: bei der Rückfrage gehen sie wieder mit", _parts() == [2, 0], _parts())
+req("POST", f"/api/conv/{bid}/send", {"text": "a", "images": [_i1]})
+req("POST", f"/api/conv/{bid}/send", {"text": "b", "images": [_i2]})
+check("0.41.0: nur die letzten zwei Nachrichten mit Bildern, die ältere als Zeile", _parts() == ["weg", 0, 1, 1], _parts())
+images.MODEL_BYTES = len(_g2[1])
+req("POST", f"/api/conv/{bid}/send", {"text": "c"})
+check("0.41.0: reicht der Platz nicht, bleibt die neuere", _parts() == ["weg", 0, "weg", 1, 0], _parts())
+images.MODEL_BYTES = images.MAX_COUNT * images.MAX_BYTES
+SEES["oaap_vision"] = False
+st, r = req("POST", f"/api/conv/{bid}/send", {"text": "d"})
+check("0.41.0: sieht das Modell nicht mehr, geht kein Bild ab, das Gespräch geht weiter", st == 200 and set(_parts()) == {"weg", 0}, _parts())
+SEES["oaap_vision"] = True
+app.CONFIGURED[0]["inputs"] = {"images": True}
+req("POST", f"/api/conv/{bid}/send", {"text": "e"})
+check("0.41.0: Schalter für Fotos aus: Fotos gehen nicht mehr mit, das Bild schon; lesbar bleibt beides",
+      _parts()[2:4] == [1, "weg"] and pic(bid, p2["id"])[0] == 200, _parts())
+st, r = req("POST", f"/api/conv/{bid}/send", {"text": "f", "images": [_i2]})
+check("0.41.0: ... und ein vorher hochgeladenes Foto lässt sich nicht mehr senden", st == 403, (st, r))
+app.CONFIGURED[0]["inputs"] = {"images": True, "photos": True}
+_, c = req("POST", "/api/conv", {"assistant": "projekte"})
+_, _p = up(c["id"], _png)
+_d = len(DOOR)
+req("POST", f"/api/conv/{c['id']}/send", {"text": "Da", "images": [dict(_p, name="x", kind="images")]})
+r = _bis(c["id"])
+check("0.41.0: nach einem Bild fragt der Chat trotz Freigabe (D22)", r["state"] == "confirm" and r["confirm"].get("scan") == "image"
+      and r["confirm"]["scopes"] == [] and not any("add_entry" in json.dumps(x) for x in DOOR[_d:]), (r.get("state"), r.get("confirm")))
+_alt, _neu = up(bid, _mkpng(seed=7))[1]["id"], up(bid, _mkpng(seed=8))[1]["id"]
+os.utime(os.path.join(_files, _alt[7:] + ".png"), (1, 1))
+for _i in (p1, p2):
+    for _e in ("png", "jpg"):
+        if os.path.exists(os.path.join(_files, _i["id"][7:] + "." + _e)):
+            os.utime(os.path.join(_files, _i["id"][7:] + "." + _e), (1, 1))
+up(bid, _mkpng(seed=9))
+check("0.41.0: aufgeräumt wird, was keine Nachricht nennt und eine Stunde alt ist -- sonst nichts",
+      [pic(bid, x)[0] for x in (_alt, _neu, p1["id"], p2["id"])] == [404, 200, 200, 200], None)
+app.FILES_QUOTA = images.used(app.person_dir("id-anna")) + 10
+st, r = up(bid, _mkpng(seed=10))
+check("0.41.0: der Platz ist voll: ein Satz; was schon liegt, geht noch", st == 400 and "belegen" in r["error"] and up(bid, JPG)[0] == 200, (st, r))
+app.FILES_QUOTA = 200_000_000
+req("POST", f"/api/conv/{bid}/delete", {})
+check("0.41.0: mit dem Gespräch gehen seine Bilder", not os.path.exists(_files) and pic(bid, p1["id"])[0] == 404, None)
+_w = os.path.join(DATA, "people", "id-anna", "files", "0123456789ab")
+os.makedirs(_w)
+open(os.path.join(_w, "0" * 64 + ".png"), "wb").write(_png)
+os.utime(os.path.join(_w, "0" * 64 + ".png"), (1, 1))
+app.sweep_files()
+check("0.41.0: beim Start geht weg, was zu keinem Gespräch gehört; andere Bilder bleiben", not os.path.exists(_w)
+      and pic(c["id"], _p["id"])[0] == 200, None)
+check("0.41.0: die Seite lädt erst beim Senden hoch und setzt Bilder nie als HTML ein", _pg.count('/image?kind=') == 1 and "uploadPics(pics, C.id)" in _pg
+      and "innerHTML" not in _pg.split("function picsNode")[1].split("function photoStop")[0], None)
 srv.shutdown()
 fake.shutdown()
 shutil.rmtree(DATA, ignore_errors=True)

@@ -615,6 +615,13 @@ Ansicht konnte sich selbst auf eine fremde Adresse setzen (in Chrome gemessen, `
 Adresse stehen da, „Öffnen“ geht nach 0,7 Sekunden, Esc und „Abbrechen“ heißen Nein. Adressen mit Namen oder
 Passwort vor dem `@` lehnt er ab. Vorher ging die Seite nach einem Klick in der Ansicht sofort auf.
 
+**0.41.0 (RFC-0102 Stufe 2, CS 1328):** Bilder und Fotos (Schalter `images` und `photos`). Der Browser verkleinert auf 2.048
+Bildpunkte und zeichnet neu, hochgeladen wird erst beim Senden (`POST /api/conv/<id>/image?kind=…`, rohe Bytes, höchstens
+1,25 MB). `images.py` liest PNG, JPEG und WebP bis zum Ende, behält nur die Bilddaten und legt sie unter
+`/data/people/<person>/files/<gespräch>/<sha256>.<ext>` ab, je Person höchstens `CHAT_FILES_MB` (200). Ans Modell gehen die Bilder
+der letzten zwei Nachrichten mit Bildern, und nur, wenn das KI-Gateway `oaap_vision: true` sagt; sonst lehnt der Chat vor dem
+Senden ab. Nach einem Bild gelten Freigaben im Gespräch nicht, wie nach einem Scan.
+
 **0.40.0 (RFC-0102 Stufe 1, CS 1320):** Codes scannen. Erlaubt es der Assistent (Feld `inputs`, Haken im Formular) und der
 Mandant (`CHAT_INPUTS`), steht neben der Eingabe und an den Textfeldern des Bedienfelds ein Scan-Symbol. Das Gerät liest den
 Code (`static/scan/`: `zxing-wasm` 3.1.9, MIT, darin zxing-cpp, Apache 2.0; nur der Leser, unverändert aus dem npm-Paket).

@@ -147,6 +147,8 @@ def model_entry(m):
             "points_in_min": short(lin), "points_out_min": short(lout),
             "typical": typical(pin, pout), "typical_min": typical(lin, lout),
             "tools": m.get("oaap_tools") if isinstance(m.get("oaap_tools"), bool) else None,
+            # 0.41.0 (RFC-0102 D4): versteht es Bilder? None = das Gateway sagt es nicht, gilt als nein
+            "vision": m.get("oaap_vision") if isinstance(m.get("oaap_vision"), bool) else None,
             "context": ctx if isinstance(ctx, int) and not isinstance(ctx, bool) and ctx > 0 else None}
 
 

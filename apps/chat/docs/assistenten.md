@@ -41,11 +41,19 @@ Revision, wie oft er benutzt wurde, Fehler, die Verteilung der Sterne und
 die Meldungen „Nicht zufrieden“. „Revisionen vergleichen“ zeigt, ob eine
 Änderung besser geworden ist.
 
+## Bilder und Fotos erlauben
+
+Die Haken **Bilder hinzufügen** und **Fotos aufnehmen** erlauben Bilder in
+einer Nachricht. Dafür braucht der Assistent ein Modell, das Bilder versteht;
+in der Auswahl steht das beim Modell dabei. Passt es nicht, sagt das Formular
+es, und die Knöpfe bleiben gesperrt. Was die Person damit tun kann, steht unter
+[Codes, Bilder und Fotos](eingaben.md).
+
 ## Codes scannen erlauben
 
 Der Haken **Codes scannen** im Formular des Assistenten gibt allen, die ihn
 benutzen, das Symbol neben der Eingabezeile. Ohne Haken fehlt es. Mehr unter
-[Codes scannen](eingaben.md).
+[Codes, Bilder und Fotos](eingaben.md).
 
 ## Ein Bedienfeld pflegen
 
