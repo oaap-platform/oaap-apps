@@ -620,7 +620,7 @@ Antwort und Nummer des Blocks). Den Inhalt liest der Server aus der Antwort (`ke
 neben den Dokumenten, das Modell erfährt nichts davon. Tabellen werden CSV mit Semikolon, Zellen mit `= + - @` am Anfang werden Text. SVG und
 Mermaid bleiben Markdown mit Codeblock. „Nicht zufrieden“ bietet dazu die Ansichten der Runde an, als Daten
 (`GET /api/conv/<id>/view-data?call=…`), die Argumente mit eigenem Haken. Behoben: Eine eingerückt beginnende Liste ließ die Seite
-einfrieren (`lib/mdview`, auch Vorgänge und Marktplatz).
+einfrieren (`lib/mdview`, auch in Vorgänge).
 
 **0.43.0 (RFC-0102 Stufe 4, CS 1333):** „Nicht zufrieden“ zeigt die Anlagen der Frage, jede mit eigenem Haken, zunächst aus. Mit Haken
 nennt der Vorgang Name, Art, Größe und Prüfsumme; danach holt der Browser die Bytes hier ab und bringt sie mit dem Einmal-Schlüssel der App

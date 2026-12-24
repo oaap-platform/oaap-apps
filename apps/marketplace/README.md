@@ -219,7 +219,7 @@ Sicherheitshinweise, Bewertungen, Support, kaskadierende Marketplaces (Folge-RFC
 
 ## 0.11.3 (CS 1334)
 
-- Ein Text mit einer eingerückt beginnenden Liste ließ die Seite einfrieren (`lib/mdview`). Behoben.
+- Nur die Kopie von `lib/mdview` nachgezogen. Der Marktplatz wandelt Markdown auf dem Server um (`render.py`) und war vom Fehler darin nicht betroffen.
 
 ## 0.11.2 (CS 1322, neunte Suchrunde)
 
