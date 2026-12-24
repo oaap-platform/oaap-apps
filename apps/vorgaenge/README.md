@@ -672,6 +672,7 @@ Höchstens 100 Ströme je Instanz und 10 je Person, danach 503 und Nachfrage all
 - `screened` (gesichtet): Ohne das Merkmal zählt der Bildschirm eine Karte nur.
 - Ein Vorschlag ohne Namen hat als Melder `board:<Tafel>`. Höchstens 10 je Bildschirm und Stunde, 30 ungesichtete je Tafel.
 - Dieselbe Adresse zeigt einer angemeldeten Person die Vorschau.
+- Die Seite fragt alle 20 s `/auth/terminal/state`. Bei 401 leert sie sich und öffnet `/auth/terminal` (0.39.1).
 
 ## Ablage
 

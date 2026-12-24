@@ -3,7 +3,7 @@
 "use strict";
 (() => {
 const {el, zeit, feld} = Tafelkarte, $ = i => document.getElementById(i);
-const wurzel = $("anzeige"), basis = location.pathname.replace(/\/+$/, "") + "/", TAG = 86400000, NACHFRAGE = 15000;
+const wurzel = $("anzeige"), basis = location.pathname.replace(/\/+$/, "") + "/", NACHFRAGE = 15000, KOPPLUNG = 20000;
 let cfg = JSON.parse(wurzel.dataset.cfg);
 const VERSION = cfg.v, HERZ = cfg.herz * 1000;
 let karten = new Map(), stand = "", quelle = null, warten = 0, versuch = 0, frisch = 0, zuletzt = 0, art = "–", aus = false, laeuft = false, nochmal = false;
@@ -85,10 +85,14 @@ $("a-neu").onclick = vorschlag;
 // ---- Echtzeit: der Strom sagt nur, DASS sich etwas geändert hat
 function version(v) { if (v && v !== VERSION && !document.querySelector("dialog[open]")) location.reload(); }
 function lage(alt, text) { const l = $("t-lage"); l.className = alt ? "alt" : art === "strom" ? "live" : ""; if (l.textContent !== text) l.textContent = text; }
-// Ist dieser Bildschirm noch gekoppelt? Der Aufruf verlängert auch sein Cookie.
+// Ist dieser Bildschirm noch gekoppelt? Der Strom merkt das Trennen erst, wenn er planmäßig endet (300 s);
+// ohne diese Frage stünden die Karten so lange da. Der Aufruf verlängert auch das Cookie.
 async function gekoppelt() {
   if (cfg.vorschau) return;
-  try { const r = await fetch("/auth/terminal/state", {redirect: "manual"}); if (r.status === 401) location.href = "/auth/terminal"; } catch { /* morgen wieder */ }
+  try {
+    const r = await fetch("/auth/terminal/state", {redirect: "manual", signal: AbortSignal.timeout(10000)});
+    if (r.status === 401) { leer("Dieser Bildschirm ist nicht mehr gekoppelt.", "getrennt"); location.href = "/auth/terminal"; }
+  } catch { /* gleich wieder */ }
 }
 async function holen() {
   let r, d;
@@ -114,11 +118,14 @@ async function laden() {
 }
 function trennen() { if (quelle) { quelle.close(); quelle = null; } clearTimeout(warten); }
 function spaeter(ms) { trennen(); warten = setTimeout(verbinden, ms); }
-// Ausgeschaltet oder getrennt: nichts stehen lassen und jede Minute nachsehen
-function dunkel() {
+// Ausgeschaltet oder getrennt: nichts stehen lassen
+function leer(text, kurz) {
   aus = true; trennen(); karten = new Map(); frisch = 0; document.querySelector("dialog[open]")?.close();
-  $("a-neu").hidden = true; $("a-offen").textContent = ""; $("t-spalten").replaceChildren(el("p", "Diese Tafel ist gerade ausgeschaltet.", "a-aus"));
-  lage(true, "ausgeschaltet"); gekoppelt(); warten = setTimeout(verbinden, 60000);
+  $("a-neu").hidden = true; $("a-offen").textContent = ""; $("t-spalten").replaceChildren(el("p", text, "a-aus"));
+  lage(true, kurz);
+}
+function dunkel() {            // und jede Minute nachsehen, ob sie wieder an ist
+  leer("Diese Tafel ist gerade ausgeschaltet.", "ausgeschaltet"); gekoppelt(); warten = setTimeout(verbinden, 60000);
 }
 async function verbinden() {
   trennen(); if (document.hidden) return;
@@ -145,6 +152,6 @@ setInterval(() => {
 const wach = () => { if (!document.hidden && !cfg.vorschau) navigator.wakeLock?.request("screen").catch(() => {}); };
 document.addEventListener("visibilitychange", () => { if (document.hidden) trennen(); else { verbinden(); wach(); } });
 setInterval(() => { if (!aus && !document.querySelector("dialog[open]")) zeichne(); }, 600000);     // die Tage zählen weiter
-setInterval(gekoppelt, TAG);
+setInterval(gekoppelt, KOPPLUNG);
 wach(); gekoppelt(); verbinden();
 })();

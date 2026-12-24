@@ -17,7 +17,8 @@ Sie brauchen: ein Gerät mit Browser, Netz zur Plattform, und einen Mandanten-Ad
 
 Der Bildschirm gehört in einen Raum, zu dem nicht jeder Zutritt hat.
 
-**Trennen und verlängern** geht im Portal unter **Zugänge**, ohne hinzugehen. Alle Bildschirme einer Tafel
+**Trennen und verlängern** geht im Portal unter **Zugänge**, ohne hinzugehen. Nach dem Trennen wird der
+Bildschirm nach spätestens 20 Sekunden leer und zeigt wieder einen Code zum Koppeln. Alle Bildschirme einer Tafel
 auf einmal schalten Sie im Abschnitt **Bildschirm** aus.
 
 ## Was der Bildschirm zeigt
