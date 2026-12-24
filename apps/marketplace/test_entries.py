@@ -48,7 +48,7 @@ m = db.Market(mig)
 ok("Stand 0.5 kommt mit: Asset, Release, Herausgeber", m.current("alt", "stable")["version"] == "1.0.0"
    and m.asset("alt")["vendor"] == "" and m.asset("alt")["publisher"] == "Frei")
 db.Market(mig)
-ok("zweiter Start ändert nichts", m._q("PRAGMA user_version")[0]["user_version"] == 7)
+ok("zweiter Start ändert nichts", m._q("PRAGMA user_version")[0]["user_version"] == 8)
 
 # ---------------------------------------------------------------- Server -----
 DATA = tempfile.mkdtemp(prefix="market-ent-")
@@ -304,6 +304,7 @@ ok("nach einem Neustart noch aus", db.Market(os.path.join(DATA, "market.db")).se
 ok("wieder an", form("/admin/settings", public_pages_shown="1", public_pages="1") and call("GET", "/")[0] == 200)
 
 print("\n=== Beschreibung der Schnittstelle ===")
+mk.M.set_setting("talk", "on", "test")               # die Kommentare antworten erst mit dem Schalter
 for path, who, pre in (("/api/public/v1/openapi.json", None, "/api/public/v1"), ("/api/v1/openapi.json", BDT, "/api/v1")):
     c, spec, _ = call("GET", path, who)
     ok(f"{path}: Version", c == 200 and spec["info"]["version"] == mk.VERSION)

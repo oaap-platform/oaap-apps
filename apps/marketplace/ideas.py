@@ -20,6 +20,7 @@ import formats
 import multipart
 import people
 import reports
+import talk
 import views
 
 esc = views.esc
@@ -226,9 +227,12 @@ def render_list(ctx, msg="", ok=True):
                   f'action="/my/ideas/{quote(aid)}/contact">' + " ".join(
                       f'<button class=quiet name=state value={x}>{ctx.t("ct_back" if state == "out" else "ct_do_" + x)}</button>'
                       for x in acts) + "</form></td></tr>")
+    fresh = "".join(f'<tr><td><a href="/my/assets/{quote(a["id"])}#talk">{esc(views.tx(ctx, a)["title"])}</a></td>'
+                    f'<td>{ctx.t("tk_new_n", n=n)}</td></tr>' for a, n in talk.news(M, p))
     add = f'<a class=btn href="/my/ideas/new">{ctx.t("id_new")}</a>' if people.mode(M) != "off" else ""
     return views.page(ctx, ctx.t("my_ideas"), (
         note + f'<div class=section-title><h1>{ctx.t("my_ideas")}</h1>{add}</div>'
+        + (f'<section class=card><h2>{ctx.t("tk_news")}</h2><table>{fresh}</table></section>' if fresh else "")
         + (f'<section class=card style="overflow-x:auto"><h2>{ctx.t("ct_named")}</h2><p class=small>{ctx.t("ct_hint")}</p>'
            f'<table>{named}</table></section>' if named else "")
         + f'<section class=card style="overflow-x:auto">{"<table>" + rows + "</table>" if rows else "<p class=muted>" + ctx.t("id_empty") + "</p>"}</section>'))

@@ -81,6 +81,20 @@ erst nach Ihrer Freigabe. Vorgabe ist *nein*.
 - Schalten Sie es wieder ab, bleiben die Ideen stehen. Ihre Autoren können sie noch
   zurückziehen, aber nichts Neues veröffentlichen.
 
+## Kommentare und Stimmen
+
+**Einstellungen → Kommentare und Stimmen an Einträgen.** Vorgabe ist *aus*. Dann
+können Angemeldete jeden Eintrag, den sie sehen, [kommentieren und bewerten](kommentieren.md).
+
+- **Verbergen** nimmt einen Kommentar von der Seite. Wer ihn schrieb, sieht ihn
+  weiter, mit dem Vermerk, dass Sie ihn verborgen haben. Wieder zeigen können nur Sie.
+- **Löschen** entfernt ihn endgültig, zum Beispiel wenn jemand die Löschung seiner
+  Daten verlangt.
+- Autoren verbergen Kommentare an ihren eigenen Einträgen. Sie sehen auch diese und
+  können sie wieder zeigen.
+- **Stimmen haben keine Namen**, auch für Sie nicht.
+- Schalten Sie es ab, bleibt alles gespeichert, wird aber nicht mehr gezeigt.
+
 ## Seiten ohne Anmeldung abschalten
 
 **Einstellungen → Seiten ohne Anmeldung zeigen.** Ohne den Haken führt jede

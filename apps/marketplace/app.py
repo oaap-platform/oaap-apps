@@ -49,10 +49,11 @@ import profileinfo
 import render
 import reports
 import secretguard
+import talk
 import views
 import zipinfo
 
-VERSION = "0.10.0"
+VERSION = "0.11.0"
 PORT = 8000
 DATA_DIR = os.environ.get("MARKET_DATA_DIR", "/data")
 APP_NAME = "Marktplatz"          # RFC-0118 §3: derselbe Name wie im Manifest
@@ -245,6 +246,8 @@ def asset_view(p, a, ents, detail=False, lang=None, origin=""):
         v["references"] = live.get("references", [])
         if not p["anon"]:                      # nie in einer öffentlichen Antwort (RFC-0158 §7)
             v["contacts"] = people.contacts_of(M, a["id"], live)
+            if detail and live and talk.on(M):       # die letzten; alle unter /api/v1/assets/<id>/comments
+                v["talk"] = talk.view(M, p, a, lang or DEFAULT_LANG, talk.CHAT_LAST)
     if detail:
         v["description"] = t.get("description") or ""
         v["texts"] = a.get("texts_map") or {}
@@ -591,7 +594,7 @@ class Handler(BaseHTTPRequestHandler):
                         if not shows:
                             return self.not_found()
                         box = self.box()
-                        return self.send(200, views.render_preview(c, a, shows, one("v"), box), extra=self.frame_csp(box))
+                        return self.send(200, views.render_preview(c, a, shows, one("v"), box, one("m")[:300]), extra=self.frame_csp(box))
                     if sub.startswith("files/") and self.may_read(p, sub[6:], aid)[1] and formats.ext(
                             self.may_read(p, sub[6:], aid)[1]) == "pdf":
                         return self.send(200, views.render_pdf(c, a, self.may_read(p, sub[6:], aid)[1], sub[6:]),
@@ -661,6 +664,8 @@ class Handler(BaseHTTPRequestHandler):
                     if not a or not access.can_see(p, a, ents):
                         return self.not_found(api=True)
                     if sub:
+                        if sub == "comments" and not p["anon"] and a["type"] == "entry" and talk.on(M):
+                            return self.json(200, talk.view(M, p, a, lang))
                         r = M.release(aid, sub[len("versions/"):]) if sub.startswith("versions/") else None
                         if a["type"] != "entry" or not r or r["yanked_at"] or not db.counts(r):
                             return self.not_found(api=True)
@@ -962,6 +967,18 @@ class Handler(BaseHTTPRequestHandler):
             raise leak(e)
         return reports.add(M, a, kind, text, p["user"])
 
+    def talk(self, p, aid):
+        """Kommentieren und abstimmen (RFC-0158 §8.2); die Regeln stehen in talk.py."""
+        def scan(text):
+            try:
+                secretguard.scan_text(text, "Kommentar")
+            except secretguard.Leak as e:
+                raise leak(e)
+
+        def again(c, a, msg, status, draft):
+            return self.send(status, views.render_detail(c, a, M.entitlements(a["id"]), msg, False, draft))
+        return talk.post(self, M, p, aid, self.form(), scan, again)
+
     def report_api(self, p, aid):
         try:
             doc = json.loads(self.body_bytes() or b"{}")
@@ -1026,6 +1043,8 @@ class Handler(BaseHTTPRequestHandler):
                 return self.report_form(p, "/my", unquote(path[len("/my/assets/"):-len("/report")]))
             if path.startswith("/api/v1/assets/"):
                 return self.asset_write(p, method, path[len("/api/v1/assets/"):].strip("/").split("/"))
+            if path.startswith("/my/assets/") and path.endswith("/talk") and method == "POST":
+                return self.talk(p, unquote(path[len("/my/assets/"):-len("/talk")]))
             if path.startswith("/my/assets/") and path.endswith("/request") and method == "POST":
                 return self.request_access(p, unquote(path[len("/my/assets/"):-len("/request")]))
             if path.startswith("/my/ideas/") and method == "POST":
@@ -1473,6 +1492,8 @@ class Handler(BaseHTTPRequestHandler):
                 M.set_setting("reports_public", "on" if form.get("reports_public") else "off", p["user"])
             if form.get("people_add") in people.MODES:
                 M.set_setting("people_add", form["people_add"], p["user"])
+            if form.get("talk_shown"):
+                M.set_setting("talk", "on" if form.get("talk") else "off", p["user"])
             if form.get("html_preview_shown"):
                 M.set_setting("html_preview", "on" if form.get("html_preview") else "off", p["user"])
             rows = [r.strip() for r in form.get("rows", "").split(",") if r.strip() in views.ROWS]

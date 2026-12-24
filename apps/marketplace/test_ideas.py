@@ -261,14 +261,14 @@ ok("die Verwaltung zeigt Personen und Schalter", all(get(x, ADMIN)[0] == 200 for
 
 print("\n=== Bestand von 0.9 ===")
 old = os.path.join(tempfile.mkdtemp(), "market.db")
-keep, db.SCHEMA_7 = db.SCHEMA_7, []
+keep, db.SCHEMA_7, db.SCHEMA_8 = (db.SCHEMA_7, db.SCHEMA_8), [], []
 db.Market(old)
 con = sqlite3.connect(old)
 con.execute("PRAGMA user_version=6")
 con.execute("INSERT INTO vendor(id, texts) VALUES ('alt', '{}')")
 con.commit()
 con.close()
-db.SCHEMA_7 = keep
+db.SCHEMA_7, db.SCHEMA_8 = keep
 M2 = db.Market(old)
 ok("wird ergänzt, vorhandene Urheber sind keine Personen", entries.vendor(M2, "alt")["person"] == "" and people.mode(M2) == "off")
 

@@ -21,6 +21,7 @@ import i18n
 import people
 import render
 import reports
+import talk
 
 try:
     import segno
@@ -116,6 +117,13 @@ STYLE = """<style>
   a.lscard{display:flex;gap:.9rem;text-decoration:none;color:inherit;align-items:flex-start;margin:0}
   .ls-logo{width:3rem;height:3rem;border-radius:.6rem;object-fit:cover;flex:none;background:var(--blue-2);color:#fff;
            display:flex;align-items:center;justify-content:center;font-weight:700}
+  .cmt{border-top:1px solid var(--border);padding:.7rem 0} .cmt:target{background:var(--tile)}
+  .cmt .txt{white-space:pre-wrap;overflow-wrap:anywhere;margin:.25rem 0} .cmt.off{opacity:.65}
+  .cmt .do{display:flex;gap:.4rem;flex-wrap:wrap;align-items:flex-start} .cmt .do summary,.cmt .do button.link{cursor:pointer;color:var(--blue-2);
+        background:none;border:0;padding:.15rem .3rem;min-height:0;font-size:.85rem;list-style:none}
+  .cmt .do details[open]{flex-basis:100%} .talk textarea{min-height:5rem} .talk .vars{list-style:none;padding:0}
+  .talk .vars li{display:flex;gap:.7rem;align-items:center;flex-wrap:wrap;padding:.3rem 0} .talk .vars .n{flex:1;min-width:9rem;overflow-wrap:anywhere}
+  button.on{background:var(--chip);color:var(--chip-t)}
   .tabs a{padding:.3rem .7rem;border-radius:.4rem;text-decoration:none} .tabs a.on{background:var(--chip);color:var(--chip-t);font-weight:600}
 </style>"""
 
@@ -185,7 +193,7 @@ def page(ctx, title, body):
         nav.append(f'<a href="/my{esc(ctx.path if ctx.path != "/" else "/")}">{ctx.t("sign_in")}</a>')
     else:
         nav.append(f'<a href="/my/">{ctx.t("overview")}</a>')
-        add, mine, n = people.visible(ctx.M, ctx.p)
+        add, mine, n = people.visible(ctx.M, ctx.p, talk.news(ctx.M, ctx.p))
         if add:
             nav.append(f'<a href="/my/ideas/new">{ctx.t("id_new")}</a>')
         if mine:
@@ -392,6 +400,18 @@ def ranked(M, p, q="", chosen=None, only_full=False):
     return items, facets, words
 
 
+def liked_line(ctx, a):
+    """„Gefällt 3 · 2 Kommentare“ auf der Kachel -- nur Angemeldeten."""
+    if ctx.p["anon"] or a["type"] != "entry" or not talk.on(ctx.M):
+        return ""
+    if not hasattr(ctx, "talk_counts"):
+        ctx.talk_counts = talk.counts(ctx.M)
+    likes, said = ctx.talk_counts.get(a["id"], (0, 0))
+    out = [ctx.t("tk_likes_n", n=likes)] if likes else []
+    out += [ctx.t("tk_n_1") if said == 1 else ctx.t("tk_n", n=said)] if said else []
+    return f'<br><span class="muted small">{" · ".join(out)}</span>' if out else ""
+
+
 def card(ctx, a, ents):
     v = view(ctx.M, ctx.p, a, ents)
     t = tx(ctx, a)
@@ -406,7 +426,7 @@ def card(ctx, a, ents):
             f'<span><h2 style="margin:0 0 .2rem">{esc(t["title"])}</h2>'
             f'<span class="muted small">{ver}{pub}</span>'
             f'<p class=small style="margin:.35rem 0">{esc((t.get("summary") or "")[:140])}</p>'
-            f'{badges(ctx, v, a)}</span></a>')
+            f'{badges(ctx, v, a)}{liked_line(ctx, a)}</span></a>')
 
 
 def search_form(ctx, q="", chosen=None):
@@ -607,6 +627,71 @@ def people_box(ctx, a, doc):
     return out
 
 
+def like_button(ctx, a, v):
+    """„Gefällt mir“ als Knopf mit Zahl. Noch einmal gedrückt: zurückgenommen."""
+    return (f'<form method=post action="{ctx.base}/assets/{quote(a["id"])}/talk"><input type=hidden name=do value=like>'
+            f'<button class="quiet{" on" if v["liked"] else ""}" style="width:100%" name=value value="{"" if v["liked"] else 1}" '
+            f'aria-pressed={"true" if v["liked"] else "false"}>{ctx.t("tk_like")}{" · " + str(v["likes"]) if v["likes"] else ""}</button></form>')
+
+
+def talk_box(ctx, a, only="", page_n=0, draft=None, fresh=None):
+    """Stimmen für Varianten und Kommentare (RFC-0158 §8.2). only: nur diese Variante (unter der Vorschau)."""
+    M, p, to = ctx.M, ctx.p, f"{ctx.base}/assets/{quote(a['id'])}/talk"
+    vs, v, known, draft = talk.variants(M, a), talk.votes(M, p, a), people.names(M), draft or {}
+    names = {x[0]: talk.variant_name(x, ctx.lang) for x in vs}
+    hid = lambda **kw: "".join(f'<input type=hidden name={k} value="{esc(str(x), quote=True)}">'      # noqa: E731
+                               for k, x in dict(kw, **({"page": page_n} if page_n else {})).items())
+    out = ""
+    rows = ""
+    for i, x in enumerate(vs, 1):
+        if only and x[0] != only:
+            continue
+        mine, n = v["chosen"] == x[0], v["variants"][x[0]]
+        rows += (f'<li><a class=n href="{ctx.base}/assets/{quote(a["id"])}/preview?v={i}">{esc(names[x[0]])}</a>'
+                 f'<span class=muted>{ctx.t("tk_votes_1") if n == 1 else ctx.t("tk_votes", n=n)}</span><form method=post action="{to}">'
+                 f'{hid(do="variant")}<button class="quiet{" on" if mine else ""}" name=value value="{"" if mine else x[0]}" '
+                 f'aria-pressed={"true" if mine else "false"}>{ctx.t("tk_chosen" if mine else "tk_choose")}</button></form></li>')
+    if rows:
+        old = f'<p class="muted small">{ctx.t("tk_old", n=v["old"])}</p>' if v["old"] else ""
+        out += f'<h2>{ctx.t("tk_this" if only else "tk_which")}</h2><ul class=vars>{rows}</ul>{old}'
+    items = ""
+    said = [c for c in talk.comments(M, p, a) if not only or c["variant"] == only]
+    for c in said:
+        can, cid = talk.may(M, p, a, c), c["id"]
+        about = names.get(c["variant"]) or (ctx.t("tk_gone") if c["variant"] else "")
+        marks = f' <span class=badge>{ctx.t("tk_new")}</span>' if fresh is not None and cid > fresh and c["by"] != p["user"] else ""
+        marks += f' <span class="badge ct">{esc(about)}</span>' if about and not only else ""
+        note = " · ".join([_date(c["at"])] + ([ctx.t("tk_edition", v=esc(c["version"]))] if c["version"] != a["live"] else [])
+                          + ([ctx.t("tk_edited")] if c["edited_at"] else []))
+        hidden = f'<p class="small err" style="margin:.2rem 0">{ctx.t("tk_hidden_" + c["hidden"])}</p>' if c["hidden"] else ""
+        again = str(draft.get("id") or "") == str(cid)
+        acts = ""
+        if "edit" in can:
+            text = draft["text"] if again else c["text"]
+            acts += (f'<details{" open" if again else ""}><summary>{ctx.t("id_edit")}</summary><form method=post action="{to}">'
+                     f'{hid(do="edit", id=cid)}<textarea name=text required maxlength={talk.TEXT_MAX} aria-label="{ctx.t("tk_write")}">\n{esc(text)}'
+                     f'</textarea><button>{ctx.t("tk_save")}</button></form></details>')
+        acts += "".join(f'<form method=post action="{to}">{hid(do=k, id=cid)}<button class=link>{ctx.t("tk_do_" + k)}</button></form>'
+                        for k in ("hide", "show", "delete") if k in can)
+        items += (f'<div class="cmt{" off" if c["hidden"] else ""}" id=c{cid}><strong>{esc(talk.shown_name(known, c["by"]))}</strong> '
+                  f'<span class="muted small">{note}</span>{marks}{hidden}<p class=txt>{_linkify(c["text"])}</p>'
+                  f'{"<div class=do>" + acts + "</div>" if acts else ""}</div>')
+    pick = only or (draft.get("variant") if not draft.get("id") else "")
+    if only:
+        about = hid(variant=only)
+    elif vs:
+        about = (f'<p><label>{ctx.t("tk_about")} <select name=variant><option value="">{ctx.t("tk_whole")}</option>'
+                 + "".join(f'<option value={k}{" selected" if k == pick else ""}>{esc(n)}</option>' for k, n in names.items())
+                 + "</select></label></p>")
+    else:
+        about = ""
+    new = "" if draft.get("id") else draft.get("text") or ""
+    return (f'<section id=talk class="card talk">{out}<h2>{ctx.t("tk_title")}</h2>'
+            f'{items or "<p class=muted>" + ctx.t("tk_none") + "</p>"}<form method=post action="{to}" style="margin-top:1rem">{hid(do="add")}{about}'
+            f'<textarea name=text required maxlength={talk.TEXT_MAX} placeholder="{ctx.t("tk_ph")}" aria-label="{ctx.t("tk_write")}">\n{esc(new)}</textarea>'
+            f'<p class="muted small" style="margin:.2rem 0 .5rem">{ctx.t("tk_hint")}</p><button>{ctx.t("tk_send")}</button></form></section>')
+
+
 def report_box(ctx, a):
     """Fehler melden (§17, D20)."""
     aid = quote(a["id"])
@@ -689,7 +774,7 @@ def preview_box(ctx, src, box, vendor):
             '<script src=/static/preview.js defer></script>')
 
 
-def render_preview(ctx, a, shows, n, box):
+def render_preview(ctx, a, shows, n, box, msg=""):
     title, base = tx(ctx, a)["title"], ctx.base
     n = int(n) if n.isdigit() and 1 <= int(n) <= len(shows) else 1
     here = f"{base}/assets/{quote(a['id'])}"
@@ -698,13 +783,16 @@ def render_preview(ctx, a, shows, n, box):
         return db.resolve({k: {"title": x} for k, x in s[2].items()}, ctx.lang).get("title") or s[1].rsplit(".", 1)[0]
     tabs = "".join(f'<a class="{"on" if i == n else ""}"{" aria-current=page" if i == n else ""} '
                    f'href="{here}/preview?v={i}">{esc(name(s))}</a> ' for i, s in enumerate(shows, 1))
+    say = (f'<div style="max-width:74rem;margin:1rem auto">{talk_box(ctx, a, shows[n - 1][0], n)}</div>'
+           if talk.on(ctx.M) and len(shows) > 1 else "")
     return page(ctx, title, (
         f'<p style="margin-top:0"><a href="{here}">← {esc(title)}</a></p>'
+        + (f'<p class=err role=status>{esc(msg)}</p>' if msg else "")
         + (f'<p class=tabs>{tabs}</p>' if len(shows) > 1 else f'<h1 style="font-size:1.2rem">{esc(name(shows[0]))}</h1>')
-        + preview_box(ctx, f"{base}/raw/{shows[n - 1][0]}", box, publisher_name(ctx.M, a, ctx.lang) or a["id"])))
+        + preview_box(ctx, f"{base}/raw/{shows[n - 1][0]}", box, publisher_name(ctx.M, a, ctx.lang) or a["id"]) + say))
 
 
-def render_detail(ctx, a, ents, msg="", ok=True):
+def render_detail(ctx, a, ents, msg="", ok=True, draft=None):
     M, p, base = ctx.M, ctx.p, ctx.base
     v = view(M, p, a, ents)
     t = tx(ctx, a)
@@ -770,6 +858,11 @@ def render_detail(ctx, a, ents, msg="", ok=True):
     me = people.own(M, p["user"]) if is_entry else None
     if me and me["id"] == a["vendor"]:
         actions.append(f'<a class="btn quiet" href="/my/ideas/{quote(a["id"])}">{ctx.t("id_edit")}</a>')
+    talks = bool(base) and not p["anon"] and is_entry and talk.on(M)
+    said = ""
+    if talks:
+        said = talk_box(ctx, a, draft=draft, fresh=talk.seen(M, p, a))      # vor dem Kopf der Seite: dort steht dann, was noch neu ist
+        actions.append(like_button(ctx, a, talk.votes(M, p, a)))
     actions.append(share_box(ctx, canonical, "share_hint_entry" if is_entry else "share_hint"))
     ls_map = {r["id"]: r for r in M.landscapes()}
     cat_map = {r["id"]: r for r in M.categories()}
@@ -827,19 +920,19 @@ def render_detail(ctx, a, ents, msg="", ok=True):
     where = f"{base}/assets/{quote(a['id'])}"
     rows = ""
     for f in released:
-        k, note, href = formats.kind(f["name"]), "", f"{where}/files/{f['sha256']}"
+        k, extra, href = formats.kind(f["name"]), "", f"{where}/files/{f['sha256']}"
         if k == "html" and shows:
-            href, note = f"{where}/preview?v={[s[0] for s in shows].index(f['sha256']) + 1}", ctx.t("try_it")
+            href, extra = f"{where}/preview?v={[s[0] for s in shows].index(f['sha256']) + 1}", ctx.t("try_it")
         elif formats.ext(f["name"]) == "pptx":            # kein Browser zeigt PowerPoint (RFC-0158 §5)
             stem = f["name"].rsplit(".", 1)[0].lower()
             twin = next((x for x in pdfs if x["name"].rsplit(".", 1)[0].lower() == stem), pdfs[0] if pdfs else None)
             href = f"{where}/files/{twin['sha256']}" if twin else ""
-            note = ctx.t("pptx_pdf", name=esc(twin["name"])) if twin else ctx.t("pptx_no_pdf")
+            extra = ctx.t("pptx_pdf", name=esc(twin["name"])) if twin else ctx.t("pptx_no_pdf")
         elif formats.ext(f["name"]) != "pdf" and not (k and f["size"] <= formats.MAX_SHOW):
             continue
         name = f'<a href="{href}">{esc(f["name"])}</a>' if href else esc(f["name"])
         rows += (f'<li>{name} <span class="muted small">{k if k and k != "html" else esc(formats.ext(f["name"]).upper())} · '
-                 f'{f["size"] / 1024:.0f} KB{" · " + note if note else ""}</span></li>')
+                 f'{f["size"] / 1024:.0f} KB{" · " + extra if extra else ""}</span></li>')
     if rows:
         overview += f'<section id=files class=card><h2>{ctx.t("read_files")}</h2><ul>{rows}</ul></section>'
     overview += people_box(ctx, a, entry_doc)
@@ -889,10 +982,10 @@ def render_detail(ctx, a, ents, msg="", ok=True):
     tech = (f'<section id=tech class=card><h2>{ctx.t("tab_tech")}</h2><dl class=facts>'
             + "".join(f"<dt>{k}</dt><dd>{val}</dd>" for k, val in facts) + "</dl></section>")
     anchors = (f'<nav class=anchors><a href="#overview">{ctx.t("tab_overview")}</a>'
-               f'<a href="#versions">{ctx.t("tab_versions")}</a><a href="#tech">{ctx.t("tab_tech")}</a></nav>')
+               f'{"<a href=#talk>" + ctx.t("tk_title") + "</a>" if talks else ""}<a href="#versions">{ctx.t("tab_versions")}</a><a href="#tech">{ctx.t("tab_tech")}</a></nav>')
     body = (note + head + pend_note + (granted_note if not req_box else "")
             + (f'<div class=card><div class=gallery>{shots}</div></div>' if shots else "")
-            + req_box + anchors + overview + versions + tech + report_box(ctx, a))
+            + req_box + anchors + overview + said + versions + tech + report_box(ctx, a))
     return page(ctx, t["title"], body)
 
 

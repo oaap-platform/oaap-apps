@@ -117,6 +117,13 @@ SCHEMA_7 = [                                      # RFC-0158 §8.1: Personen ste
     """CREATE TABLE contact_answer(asset TEXT, principal TEXT, state TEXT, at REAL,
          PRIMARY KEY(asset, principal))""",
 ]
+SCHEMA_8 = [                                      # RFC-0158 §8.2: Kommentare und Stimmen
+    """CREATE TABLE comment(id INTEGER PRIMARY KEY AUTOINCREMENT, asset TEXT, version TEXT, variant TEXT DEFAULT '',
+         text TEXT, by TEXT, at REAL, edited_at REAL, hidden TEXT DEFAULT '')""",
+    "CREATE INDEX comment_asset ON comment(asset)",
+    "CREATE TABLE vote(asset TEXT, principal TEXT, kind TEXT, value TEXT, PRIMARY KEY(asset, principal, kind))",
+    "CREATE TABLE talk_seen(asset TEXT, principal TEXT, top INTEGER, PRIMARY KEY(asset, principal))",
+]
 DEFAULT_FACET = "category"                        # die Kategorien, wie es sie vor den Merkmalen gab
 # Vorschlag für einen Showroom (RFC-0158 §6, D5): Kennung, mehrere Werte?, Titel, Werte.
 SHOWROOM_FACETS = [
@@ -222,6 +229,10 @@ class Market:
                 for stmt in SCHEMA_7:
                     con.execute(stmt)
                 con.execute("PRAGMA user_version=7")
+            if con.execute("PRAGMA user_version").fetchone()[0] < 8:
+                for stmt in SCHEMA_8:
+                    con.execute(stmt)
+                con.execute("PRAGMA user_version=8")
             try:
                 con.execute(FTS)
             except sqlite3.OperationalError as e:

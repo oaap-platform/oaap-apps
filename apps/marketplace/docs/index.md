@@ -43,7 +43,7 @@ der Seite ausprobieren.
 | --- | --- |
 | Katalog (Startseite) | Empfohlenes, Landschaften, Neues, Meistgeladenes; Suche und Filter |
 | Detailseite | Beschreibung, Bilder, Versionen, Laden, Teilen, Freischaltung anfragen |
-| Meine Ideen | eigene Ideen einstellen, ändern, zurückziehen; als Ansprechpartner genannt sein |
+| Meine Ideen | eigene Ideen einstellen, ändern, zurückziehen; als Ansprechpartner genannt sein; neue Kommentare |
 | Meine Assets | Anfragen beantworten, Berechtigungen vergeben (Anbieter) |
 | Verwaltung | alles, was der Betreiber einstellt |
 
@@ -51,6 +51,7 @@ der Seite ausprobieren.
 
 - [Ein Asset finden und laden](asset-finden.md)
 - [Eine Idee einstellen](idee-einstellen.md)
+- [Kommentieren und abstimmen](kommentieren.md)
 - [Im Chat nach Ideen fragen](ideen-im-chat.md)
 - [Eine Freischaltung anfragen](freischaltung-anfragen.md)
 - [Anfragen beantworten (Anbieter)](anfragen-beantworten.md)

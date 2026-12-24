@@ -35,6 +35,11 @@ alles.
 - **Verweise** nennen Partner, Produkte oder Kunden, um die es geht. Sie besagen
   nicht, dass es eine Vereinbarung gibt.
 
+## Rückmeldungen
+
+Hat der Betreiber Kommentare eingeschaltet, zeigt die Zahl an **Meine Ideen**
+auch neue Kommentare. Mehr dazu: [Kommentieren und abstimmen](kommentieren.md).
+
 ## Später ändern
 
 Unter **Meine Ideen** stehen Ihre Ideen mit ihrem Stand. Dort lassen sie sich

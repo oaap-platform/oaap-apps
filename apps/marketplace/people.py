@@ -2,7 +2,7 @@
 
 Eine App hat kein Verzeichnis der Personen ihres Mandanten. Der Marktplatz merkt sich deshalb den
 Anzeigenamen, sobald jemand ihn angemeldet öffnet -- und nur, solange „Ideen von Angemeldeten“
-eingeschaltet ist. Wer das erste Mal eine Idee einstellt, bekommt einen Urheber der Art „Person“:
+oder „Kommentare und Stimmen“ eingeschaltet ist. Wer das erste Mal eine Idee einstellt, bekommt einen Urheber der Art „Person“:
 Entwurf, Fassungen, Speichergrenze und Freigabe gelten dann wie für jeden Urheber (entries.py).
 """
 import json
@@ -35,7 +35,7 @@ def names(M):
 
 def remember(M, p):
     """Den Anzeigenamen einer Person merken, die eine Seite öffnet."""
-    if p["anon"] or mode(M) == "off":
+    if p["anon"] or (mode(M) == "off" and M.settings().get("talk") != "on"):
         return
     name = p.get("name") or ""
     old = M._q("SELECT name, seen FROM person WHERE principal=?", (p["user"],))
@@ -196,10 +196,12 @@ def mentions(M, user):
     return [(aid, answers(M, aid).get(user, "new")) for aid in hit]
 
 
-def visible(M, p):
-    """Gehört „Meine Ideen“ in den Kopf der Seite? -> (einstellen?, meine?, Zahl der neuen Nennungen)"""
+def visible(M, p, news=()):
+    """Gehört „Meine Ideen“ in den Kopf der Seite? -> (einstellen?, meine?, neue Nennungen und Kommentare).
+    news: [(Eintrag, Zahl)] aus talk.py."""
     if p["anon"]:
         return False, False, 0
     named = mentions(M, p["user"])
     add = mode(M) != "off"
-    return add, add or bool(named) or bool(own(M, p["user"])), sum(1 for _a, s in named if s == "new")
+    return (add, add or bool(named) or bool(own(M, p["user"])) or M.settings().get("talk") == "on",
+            sum(1 for _a, s in named if s == "new") + sum(n for _a, n in news))

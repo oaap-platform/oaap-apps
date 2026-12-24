@@ -14,6 +14,9 @@ erprobte“ oder „nur für den Einkauf“.
 
 Tippst du `/ideen` und ein Thema, geht die Frage fertig formuliert an den Assistenten.
 
+Sind Kommentare eingeschaltet, kannst du auch fragen: „Was sagen die anderen zu dieser Idee?“ Der
+Assistent kennt die letzten zehn Kommentare und die Zahl der Stimmen.
+
 ## Eine Karte hat kein Bild
 
 - Der Eintrag hat keins.

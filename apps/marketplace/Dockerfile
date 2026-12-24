@@ -21,7 +21,7 @@ WORKDIR /srv
 # ACHTUNG: Jedes neue Modul muss hier stehen (einzeln, nicht COPY .).
 COPY app.py db.py access.py blobs.py zipinfo.py multipart.py \
      views.py admin_views.py render.py images.py i18n.py profileinfo.py secretguard.py \
-     entries.py entries_api.py formats.py reports.py people.py ideas.py /srv/
+     entries.py entries_api.py formats.py reports.py people.py ideas.py talk.py /srv/
 COPY api/ /srv/api/
 # Mermaid und SVG in Markdown zeichnen (Kopie von lib/mdview, §17)
 COPY static/ /srv/static/

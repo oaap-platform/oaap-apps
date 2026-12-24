@@ -207,6 +207,16 @@ Sicherheitshinweise, Bewertungen, Support, kaskadierende Marketplaces (Folge-RFC
 - Entwürfe bekommen `contacts` und `references`. Ansprechpartner stehen in keiner öffentlichen Antwort; der Chat bekommt Name und Rolle.
 - Eine App hat kein Personenverzeichnis: Vorgeschlagen wird, wer den Marktplatz schon geöffnet hat. Benachrichtigt wird nur in der App.
 
+## Seit 0.11: Kommentare und Stimmen (RFC-0158 Stufe 4)
+
+- Schalter **Kommentare und Stimmen an Einträgen** (`talk`, Vorgabe aus). Regeln, Zahlen und Absenden in `talk.py`, Schema 8. Nur für
+  Angemeldete, nur an Einträgen; ohne Anmeldung stehen nicht einmal die Zahlen da.
+- Kommentare merken sich Fassung und Variante. Autor und Betreiber verbergen, wer schrieb, ändert und löscht; löschen kann auch der Betreiber.
+- Eine Stimme für eine Variante gilt der **Datei**. Eine neue Datei fängt bei null an. Stimmen stehen ohne Namen auch nicht im Protokoll.
+- Neuigkeiten sind eine Zahl an „Meine Ideen“, errechnet statt verschickt (`talk.news`): So entscheidet das Recht von jetzt, nicht das von damals.
+- Lesen über `/api/v1/assets/<id>/comments`; `marketplace_read` nennt die letzten zehn. Mails gibt es nicht (RFC-0158 D12).
+- Behoben: Bei Einträgen mit lesbaren Dateien fehlte die Meldung oben auf der Seite.
+
 ## Tests
 
 ```sh
@@ -218,6 +228,7 @@ python3 test_entries.py    # 0.6: Einträge, Urheber, Lese-API, Schalter
 python3 test_quality.py    # 0.7: Freigaben, Qualitätsprüfung, Formate, Meldungen
 python3 test_chat.py       # 0.9: Werkzeuge und Karten im Chat
 python3 test_ideas.py      # 0.10: Ideen im Browser, Ansprechpartner, Verweise
+python3 test_talk.py       # 0.11: Kommentare, Stimmen, Neuigkeiten
 python3 test_showroom.py   # 0.8: Merkmale, Vorschau, PowerPoint, Suche
 python3 test_frame.py      # 0.4: Rahmen, Listenberichte, Objektseiten, MCP-Tür
 ```
