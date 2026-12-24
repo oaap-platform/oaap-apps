@@ -41,6 +41,12 @@ Revision, wie oft er benutzt wurde, Fehler, die Verteilung der Sterne und
 die Meldungen „Nicht zufrieden“. „Revisionen vergleichen“ zeigt, ob eine
 Änderung besser geworden ist.
 
+## Codes scannen erlauben
+
+Der Haken **Codes scannen** im Formular des Assistenten gibt allen, die ihn
+benutzen, das Symbol neben der Eingabezeile. Ohne Haken fehlt es. Mehr unter
+[Codes scannen](eingaben.md).
+
 ## Ein Bedienfeld pflegen
 
 Wer einen Assistenten pflegt, gibt ihm im Menü ⋯ seiner Karte unter

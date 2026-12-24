@@ -1,5 +1,9 @@
 # MCP-Gateway
 
+**0.60.0 (RFC-0102 Stufe 1, CS 1320):** Ein Assistent kann erlauben, was außer Text in eine Nachricht darf (Feld `inputs`,
+`oaap.ai.assistants` 0.13): `codes`, `images`, `photos`, `documents`. Fehlt ein Schalter, heißt das nein. Zuerst dieses
+Gateway aktualisieren, dann den Chat ab 0.40.0.
+
 **0.59.0 (RFC-0160, CS 1313):** Ein Assistent kann ein Bedienfeld tragen (Feld `panel`, `oaap.ai.assistants` 0.12): Kacheln, die
 der Chat ab 0.39.0 zeigt. Es wird mit der Revision gespeichert und geprüft. Hat eine Person ein Formular ausgefüllt und
 abgeschickt, steht in der Messzeile „Person: Formular“. Zuerst dieses Gateway aktualisieren, dann den Chat.

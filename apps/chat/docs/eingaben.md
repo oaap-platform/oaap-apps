@@ -1,0 +1,44 @@
+# Codes scannen
+
+Statt eine lange Nummer abzutippen, scannst Du den Code. Das geht nur bei
+Assistenten, für die es eingeschaltet ist. Dann steht neben der Eingabezeile
+das Symbol **Code scannen**.
+
+1. **Code scannen** antippen und die Kamera erlauben.
+2. Die Kamera auf den Code halten. Sobald er gelesen ist, steht er über der
+   Eingabezeile.
+3. Wenn Du magst, etwas dazu schreiben, dann senden. Von allein geht nichts ab.
+
+Ohne Kamera: **Bild mit Code wählen** liest den Code aus einem Bild auf
+Deinem Gerät.
+
+Gelesen werden QR-Code, Data Matrix, EAN-13, EAN-8, UPC-A, Code 128 und
+Code 39. Eine Nachricht trägt bis zu fünf Codes.
+
+## In einem Formular
+
+Hat der Assistent ein Bedienfeld, steht **Code scannen** auch neben jedem
+Textfeld eines Formulars. Der Inhalt landet im Feld. Abschicken musst Du
+selbst.
+
+## Was Du wissen solltest
+
+- **Das Bild bleibt auf Deinem Gerät.** Ins Gespräch geht nur der Text.
+- **Ein Code öffnet nichts von allein.** Steht eine Adresse darin, siehst Du
+  sie nur als Text. Ein Aufkleber kann auf eine falsche Seite führen.
+- **Ein Code ist kein Schlüssel.** Was der Assistent damit tut, läuft wie
+  immer als Du, und was etwas ändert, fragt vorher.
+- **Nach einem Scan fragt der Chat immer.** Ein Etikett kann Sätze enthalten,
+  die den Assistenten lenken sollen. Deshalb gelten Deine **Freigaben** in
+  einem Gespräch mit gescanntem Code nicht für das, was der Assistent
+  auslöst. In anderen Gesprächen gelten sie weiter.
+
+## Einschalten
+
+Wer den Assistenten pflegt, setzt beim **Ändern** den Haken **Codes scannen**.
+Sag dem Assistenten in seiner Anweisung auch, was ein Code bei Euch bedeutet,
+zum Beispiel: „Scannt die Person einen Code, suche nach dem Text des Codes.“
+Kleine Modelle greifen sonst manchmal nicht zum Werkzeug.
+
+Fehlt der Haken dort oder wirkt er nicht, hat die Verwaltung das Scannen für den
+ganzen Chat abgeschaltet.

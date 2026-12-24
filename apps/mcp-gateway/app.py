@@ -69,7 +69,7 @@ from gwcore import report as greport
 from gwcore.vault import Vault, VaultError
 from authz_client import Authz
 
-VERSION = "0.59.0"
+VERSION = "0.60.0"
 PORT = 8000
 
 DATA_DIR = os.environ.get("MCPGW_DATA_DIR", "/data")
@@ -5309,7 +5309,7 @@ SETUP_FIELDS = {
     "view": {"accesses", "tools", "max_effect", "prompts", "writes"},   # prompts 0.42.0, writes 0.43.0 (RFC-0119 3a/3b)
     "profile": {"group", "views", "ceiling", "max_effect", "stores"},   # stores 0.51.0 (RFC-0133 §3)
     "assistant": {"title", "view", "gateway", "model", "greeting", "visibility", "system",
-                  "commands", "views", "support_queue", "panel"},   # panel 0.59.0 (RFC-0160)
+                  "commands", "views", "support_queue", "panel", "inputs"},   # panel 0.59.0 (RFC-0160), inputs 0.60.0 (RFC-0102)
     "server": {"address", "auth", "light"},
     # 0.32 (RFC-0114): ein Zielsystem der Landschaft; `type` ist seine Art (sap, jira)
     "system": {"title", "role", "type", "active", "facts", "light", "description", "servers"},

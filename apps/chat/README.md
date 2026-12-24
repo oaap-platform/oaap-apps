@@ -615,6 +615,12 @@ Ansicht konnte sich selbst auf eine fremde Adresse setzen (in Chrome gemessen, `
 Adresse stehen da, „Öffnen“ geht nach 0,7 Sekunden, Esc und „Abbrechen“ heißen Nein. Adressen mit Namen oder
 Passwort vor dem `@` lehnt er ab. Vorher ging die Seite nach einem Klick in der Ansicht sofort auf.
 
+**0.40.0 (RFC-0102 Stufe 1, CS 1320):** Codes scannen. Erlaubt es der Assistent (Feld `inputs`, Haken im Formular) und der
+Mandant (`CHAT_INPUTS`), steht neben der Eingabe und an den Textfeldern des Bedienfelds ein Scan-Symbol. Das Gerät liest den
+Code (`static/scan/`: `zxing-wasm` 3.1.9, MIT, darin zxing-cpp, Apache 2.0; nur der Leser, unverändert aus dem npm-Paket).
+Ins Gespräch gehen Format und Text, für das Modell als Angabe gekennzeichnet. WebAssembly darf nur der Worker starten, die
+Regel der Chatseite bleibt. Trägt ein Gespräch einen Code, gelten Freigaben dort nicht für Aufrufe der KI. Zuerst das MCP-Gateway auf 0.60.0 bringen, dann den Chat.
+
 **0.39.0 (RFC-0160 Stufen 1 und 2):** Ein Assistent kann ein Bedienfeld haben. Eine Kachel ruft ein Werkzeug seiner Sicht
 auf, ohne Modell: Sind alle Felder fest, ist sie ein Knopf, sonst ein Formular aus dem Eingabeschema. Die Tür ist dieselbe
 (`McpWay`, als die Person, mit Ampel und Arbeitsraum). Das Formular ist selbst die Zustimmung (`X-OAAP-Consent: form`), ein

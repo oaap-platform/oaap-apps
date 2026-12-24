@@ -46,6 +46,7 @@ from datetime import datetime, timezone
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 
 import authz_client
+import codes
 import kipunkte
 import loop
 import panel
@@ -55,7 +56,7 @@ import store
 import workspace
 from sameorigin import OriginGuard
 
-VERSION = "0.39.1"
+VERSION = "0.40.0"
 PORT = int(os.environ.get("PORT", "8000"))
 DATA = os.environ.get("CHAT_DATA_DIR", "/data")
 CLIENT_KEY = (os.environ.get("OAAP_MCP_CLIENT_KEY") or "").strip()
@@ -151,6 +152,20 @@ def templates_url():
 if _DL and _DL not in ("green", "yellow"):
     SETUP_ERRORS.append(f"CHAT_DEFAULT_LIGHT kennt nur green oder yellow, nicht „{_DL[:20]}“ "
                         "(rot ist nie die Vorgabe) -- es gilt grün.")
+# 0.40.0 (RFC-0102 D13): was in diesem Chat überhaupt in eine Nachricht darf. Leer = alle Arten;
+# sonst nur die genannten, „none“ = keine. Ein Tippfehler öffnet nichts.
+_IN = [x.strip().lower() for x in (os.environ.get("CHAT_INPUTS") or "").split(",") if x.strip()]
+INPUTS_ALLOWED = set(store.assistants.INPUTS) & set(_IN) if _IN else set(store.assistants.INPUTS)
+if set(_IN) - set(store.assistants.INPUTS) - {"none"}:
+    SETUP_ERRORS.append("CHAT_INPUTS kennt nur " + ", ".join(store.assistants.INPUTS)
+                        + " oder none. Was es nicht kennt, erlaubt es nicht.")
+
+
+def may_input(a, kind):
+    """Der Assistent erlaubt es UND der Mandant hat es nicht abgeschaltet."""
+    return kind in INPUTS_ALLOWED and store.assistants.allows(a, kind)
+
+
 STORE = store.Store(os.path.join(DATA, "assistants.json"), CONFIGURED)
 AUTHZ = authz_client.Authz(app=None)
 
@@ -824,6 +839,7 @@ def step(person, person_name, assertion, assistant, conv, decision):
     msgs = conv["messages"]
     effects = conv.setdefault("effects", {})
     way = None
+    scan = codes.scanned(conv)          # 0.40.0: nach einem Scan fragt der Chat trotz Freigabe
     for c in loop.pending_calls(msgs):
         name = c["function"]["name"]
         args, bad = loop.call_args(c)
@@ -831,7 +847,8 @@ def step(person, person_name, assertion, assistant, conv, decision):
         destructive = name in (conv.get("destructive") or [])
         decided = bool(decision and decision.get("call") == c["id"])
         grant = (find_grant(person, conv, name, destructive)
-                 if eff not in (None, "read") and not bad and c.get("by") != "chat" and not decided else None)
+                 if eff not in (None, "read") and not bad and c.get("by") != "chat" and not decided
+                 and not scan else None)
         if eff is None:
             result, note = f"Fehler: Ein Werkzeug {name} gibt es in dieser Sicht nicht.", {}
         elif bad:
@@ -839,12 +856,14 @@ def step(person, person_name, assertion, assistant, conv, decision):
         elif eff != "read" and not decided and not grant:
             conv["confirm"] = {"call": c["id"], "name": name, "effect": eff, "arguments": args,
                                "destructive": destructive,
-                               "scopes": [] if c.get("by") == "chat" else
+                               "scopes": [] if scan or c.get("by") == "chat" else
                                ["conversation"] if destructive else
                                ["conversation", "assistant"] + (["workspace"] if ws_of(conv) else [])}
             if c.get("by") != "chat":
                 # 0.33.0 (RFC-0154 §2.2): der Satz der Karte aus Titel, Feldnamen und Argumenten
                 conv["confirm"]["says"] = loop.confirm_says((conv.get("says") or {}).get(name), args)
+                if scan:
+                    conv["confirm"]["scan"] = True
             if c.get("by") == "chat":
                 shown, note = workspace.confirm_view(c, c.get("note", ""))
                 conv["confirm"].update(arguments=shown, note=note, by="chat")
@@ -853,7 +872,7 @@ def step(person, person_name, assertion, assistant, conv, decision):
             result, note = loop.REFUSED, {"confirmed": False}
         else:
             made = None
-            if eff != "read" and decided and decision.get("grant") and c.get("by") != "chat":
+            if eff != "read" and decided and decision.get("grant") and c.get("by") != "chat" and not scan:
                 made = add_grant(person, conv, name, str(decision.get("grant")), destructive,
                                  assistant.get("title") or "")
             consent = False if eff == "read" else ("grant:" + grant["scope"] if grant else "click")
@@ -949,6 +968,10 @@ STATIC_DIR = os.path.join(os.path.dirname(os.path.abspath(__file__)), "static")
 STATIC = {"md/markdown.js": "application/javascript; charset=utf-8",
           "md/view.js": "application/javascript; charset=utf-8",
           "md/mermaid.min.js": "application/javascript; charset=utf-8",
+          # 0.40.0 (RFC-0102): Codes lesen, geladen beim ersten Scan
+          "scan/worker.js": "application/javascript; charset=utf-8",
+          "scan/zxing.js": "application/javascript; charset=utf-8",
+          "scan/zxing_reader.wasm": "application/wasm",
           # 0.17.0: Symbol im Reiter und auf dem Homescreen (iOS braucht PNG ohne Transparenz)
           "favicon.svg": "image/svg+xml", "icon-180.png": "image/png",
           "icon-192.png": "image/png", "icon-512.png": "image/png"}
@@ -960,6 +983,11 @@ TITLE = " ".join((os.environ.get("CHAT_TITLE") or "").split())[:40] or "Chat"
 def page_html():
     with open(PAGE_FILE, encoding="utf-8") as f:
         return f.read().replace("__TITLE__", html_escape(TITLE))
+
+
+# 0.40.0: Der Leser braucht WebAssembly. Ein Worker folgt der Regel SEINER Antwort, also darf es
+# nur er; die Regel der Chatseite bleibt, wie sie ist.
+SCAN_CSP = "default-src 'none'; script-src 'self' 'wasm-unsafe-eval'; connect-src 'self'"
 
 
 def page_csp():
@@ -1369,6 +1397,7 @@ def public(a, origin, who):
     manage = (origin == "chat" and store.can_manage(a, who)) or (origin == "gateway" and a.get("manage") is True)
     return dict({k: a.get(k) for k in PUBLIC + ("views",)}, origin=origin, manage=manage,
                 panel=bool(a.get("panel") and a.get("view")),      # 0.39.0 (RFC-0160)
+                inputs={"codes": may_input(a, "codes")},           # 0.40.0 (RFC-0102): was gilt
                 rev=a.get("rev"), state=a.get("state") or "active")
 
 
@@ -1565,7 +1594,7 @@ def rating_body(conv, index, stars, share):
     body.update(rev=ans["rev"], stars=stars, conversation=conv["id"],
                 model=ans.get("model") or "", light=ans.get("light") or "")
     if share and stars is not None:
-        q = next((msgs[k].get("content") for k in range(i, -1, -1) if msgs[k].get("role") == "user"), "")
+        q = next((codes.said(msgs[k]) for k in range(i, -1, -1) if msgs[k].get("role") == "user"), "")
         body["text"] = {"question": str(q or "")[:8000], "answer": str(ans.get("content") or "")[:8000]}
     return conv.get("assistant") or "", body
 
@@ -1649,7 +1678,7 @@ def unhappy_prefill(conv, index):
     ans = msgs[i]
     rnd = msgs[u:i + 1]
     return {"index": i, "round": sum(1 for m in msgs[:i] if m.get("role") == "user"),
-            "question": str(msgs[u].get("content") or "") if msgs[u].get("role") == "user" else "",
+            "question": codes.said(msgs[u]) if msgs[u].get("role") == "user" else "",
             "answer": str(ans.get("content") or ""),
             "tools": round_tools(conv, rnd), "doc_pages": doc_pages(ans.get("content"), rnd),
             "rev": ans.get("rev") or None, "model": ans.get("model") or "",
@@ -1805,7 +1834,7 @@ def view_of(conv):
     used = kipunkte.per_answer(conv["messages"])
     for i, m in enumerate(conv["messages"]):
         x = {k: m[k] for k in ("role", "content", "name", "confirmed", "seconds", "at", "command",
-                               "tool_call_id", "stars") if k in m}
+                               "tool_call_id", "stars", "codes") if k in m}
         if rateable(m):
             x["rate"] = True
         if m.get("view"):
@@ -1903,7 +1932,9 @@ class Handler(OriginGuard, BaseHTTPRequestHandler):
                              [("Content-Security-Policy", SANDBOX_CSP)])
         if path.startswith("/static/") and path[8:] in STATIC:
             with open(os.path.join(STATIC_DIR, path[8:]), "rb") as f:
-                return self.send(200, STATIC[path[8:]], f.read(), cache="private, max-age=3600")
+                return self.send(200, STATIC[path[8:]], f.read(),
+                                 [("Content-Security-Policy", SCAN_CSP)] if path[8:] == "scan/worker.js" else (),
+                                 cache="private, max-age=3600")
         person = self.person()
         if not person:
             return self.json(401, {"error": "Keine angemeldete Person."})
@@ -2563,7 +2594,14 @@ class Handler(OriginGuard, BaseHTTPRequestHandler):
         try:
             if action == "send":
                 text = str(body.get("text") or "").strip()
-                if not text or len(text) > MAX_TEXT:
+                got, bad = codes.read(body.get("codes"))
+                if bad:
+                    return self.json(400, {"error": bad})
+                if got and not may_input(a, "codes"):          # der Server entscheidet, nicht der Knopf
+                    return self.json(403, {"error": "Codes sind bei diesem Assistenten nicht erlaubt."})
+                if got and COMMAND.match(text):
+                    return self.json(400, {"error": "Ein Befehl nimmt keine Codes mit. Sende sie einzeln."})
+                if len(text) > MAX_TEXT or not (text or got):
                     return self.json(400, {"error": f"Eine Nachricht hat 1 bis {MAX_TEXT} Zeichen."})
                 if loop.pending_calls(conv["messages"]):
                     return self.json(409, {"error": "Erst den offenen Werkzeugaufruf bestätigen "
@@ -2574,9 +2612,10 @@ class Handler(OriginGuard, BaseHTTPRequestHandler):
                     run_command(McpWay(person, assertion, a, conv_light(conv), ws_of(conv)), a,
                                 conv["messages"], text)
                 else:
-                    conv["messages"].append({"role": "user", "content": text, "at": now()})
+                    conv["messages"].append(dict({"role": "user", "content": text, "at": now()},
+                                                 **({"codes": got} if got else {})))
                 if conv.pop("title_from", None) or not conv.get("title"):
-                    conv["title"] = text[:60]
+                    conv["title"] = (text or codes.said({"codes": got}).replace("\n", " "))[:60]
                 save_conv(person, conv)
             decision = body.get("decision") if isinstance(body.get("decision"), dict) else None
             state = step(person, self.person_name(), assertion, a, conv, decision)

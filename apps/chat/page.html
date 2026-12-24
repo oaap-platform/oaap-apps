@@ -228,6 +228,17 @@ form.send textarea{flex:1;resize:none;max-height:12rem;line-height:1.4}
 /* 0.29.0: Senden als Symbol (Papierflieger), Beschriftung für Screenreader in aria-label */
 #go{display:inline-flex;align-items:center;justify-content:center;width:2.6rem;height:2.4rem;padding:0;flex:none}
 #go svg{width:1.25rem;height:1.25rem}
+/* 0.40.0 (RFC-0102): Codes scannen */
+.scanbtn{display:inline-flex;align-items:center;justify-content:center;width:2.6rem;height:2.4rem;padding:0;flex:none}
+.scanbtn[hidden]{display:none} .scanbtn svg{width:1.25rem;height:1.25rem}
+#codechips{display:flex;flex-wrap:wrap;gap:.35rem} #codechips:not(:empty){margin-bottom:.4rem}
+.codechip{font-size:.82rem;border:1px solid var(--line);border-radius:.5rem;padding:.2rem .5rem;background:var(--tool);max-width:100%;display:inline-flex;gap:.4rem;align-items:center}
+.codechip b{white-space:nowrap} .codechip span{overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.codechip button{border:0;background:none;padding:.2rem .3rem;cursor:pointer;color:var(--muted)}
+.msg.user .code{display:block;font-size:.88rem;overflow-wrap:anywhere;white-space:pre-wrap}
+#scanvid{display:block;width:100%;max-height:55vh;object-fit:cover;background:#000;border-radius:.5rem} #scanvid[hidden]{display:none}
+#scanpick button{display:block;width:100%;text-align:left;margin:.3rem 0;overflow-wrap:anywhere}
+.pnscan{display:flex;gap:.4rem;align-items:flex-start} .pnscan>:first-child{flex:1;min-width:0}
 .pausego{align-self:flex-start;margin-top:calc(var(--gap) * -.4)}
 .crow{display:flex;gap:.5rem;align-items:center;font-size:.8rem;color:var(--muted);margin-top:.35rem;flex-wrap:wrap}
 .crow select{font-size:.8rem;padding:.15rem .3rem;max-width:16rem}
@@ -554,7 +565,9 @@ dialog input,dialog textarea,dialog select{width:100%}
     <div id="log"></div>
     <div class="composer">
       <div id="cmds"></div>
-      <form id="f" class="send"><textarea id="t" rows="1" placeholder="Nachricht … (/ für Befehle)" maxlength="4000" aria-label="Nachricht"></textarea>
+      <div id="codechips" aria-live="polite"></div>
+      <form id="f" class="send"><button type="button" class="scanbtn" id="scanbtn" hidden aria-label="Code scannen" title="Code scannen"><svg viewBox="0 0 24 24" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><path d="M4 8V4h4M16 4h4v4M20 16v4h-4M8 20H4v-4M8 8v8M12 8v8M16 8v8"/></svg></button>
+        <textarea id="t" rows="1" placeholder="Nachricht … (/ für Befehle)" maxlength="4000" aria-label="Nachricht"></textarea>
         <button class="primary" id="go" aria-label="Senden" title="Senden"><svg viewBox="0 0 24 24" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M4 12l16-8-6 16-2.5-6.5z"/><path d="M11.5 13.5L20 4"/></svg></button></form>
       <div class="crow"><label for="pick">Assistent</label><select id="pick"></select>
         <button type="button" id="pnbtn" hidden aria-controls="panel" aria-expanded="false">Bedienfeld</button>
@@ -795,6 +808,14 @@ dialog input,dialog textarea,dialog select{width:100%}
   <div class="row"><button type="button" class="primary" id="pndsave">Speichern</button></div>
 </dialog>
 
+<dialog id="scandlg">
+  <div class="dhead"><b>Code scannen</b><button id="scanclose" type="button" class="hbtn">Schließen</button></div>
+  <video id="scanvid" playsinline muted hidden></video>
+  <p id="scansay" role="status"></p>
+  <div id="scanpick"></div>
+  <label for="scanfile">Bild mit Code wählen</label><input type="file" id="scanfile" accept="image/*">
+</dialog>
+
 <dialog id="dlg">
   <div class="dhead"><b id="dtitle">Neuer Assistent</b><button id="dclose" type="button" class="hbtn">Schließen</button></div>
   <form id="af">
@@ -819,6 +840,7 @@ dialog input,dialog textarea,dialog select{width:100%}
     <label>Bereich für „Nicht zufrieden“ in der App Vorgänge (leer = Eingang)</label><input name="support_queue" pattern="[a-z0-9][a-z0-9-]{0,39}" placeholder="z. B. sap-support">
     <label><input type="checkbox" name="commands" style="width:auto"> /Befehle aus den Prompts der Sicht anbieten</label>
     <label><input type="checkbox" name="views" style="width:auto"> Ansichten der Werkzeuge zeigen (MCP Apps)</label>
+    <label><input type="checkbox" name="in_codes" style="width:auto"> Codes scannen (QR- und Strichcodes; ins Gespräch geht nur der Text)</label>
     <p class="err" id="aerr"></p>
     <div class="row"><button class="primary">Speichern</button></div>
   </form>
@@ -1832,8 +1854,9 @@ function msgNodes(m, i){
   if (m.role === "user") {
     const d = el("div", "msg user");
     if (m.command) d.appendChild(el("span", "cmd", "/" + m.command));
-    d.appendChild(document.createTextNode(m.content));
-    out.push(withCtx(d, (m.command ? "/" + m.command + " " : "") + m.content, null));
+    if (m.content) d.appendChild(document.createTextNode(m.content));
+    for (const c of m.codes || []) d.appendChild(el("span", "code", c.format + ": " + c.text));   // immer Text, nie ein Link
+    out.push(withCtx(d, (m.command ? "/" + m.command + " " : "") + codesSaid(m.content, m.codes), null));
   } else if (m.role === "assistant" && m.by === "person") {
     out.push(pressNode(m));
     return out;
@@ -1884,6 +1907,7 @@ function render(status){
       + (C && C.usage ? " · " + ptsWord(C.usage) : "");
     const mc = $("modelchip"); mc.hidden = !(C && C.model); if (C && C.model) mc.textContent = "Modell: " + C.model + " ✕";
   }
+  codeChips();
   $("ren").disabled = $("del").disabled = !C;
   $("rateconv").disabled = !C || !C.rateable;
   $("sadconv").hidden = !FEEDBACK; $("sadconv").disabled = !C || !C.answered;
@@ -1943,6 +1967,7 @@ function confirmCard(k, from, onDecide, tile){
     }
     if (k.destructive) box.appendChild(el("div", "undo", "Lässt sich nicht rückgängig machen."));
   }
+  if (k.scan) box.appendChild(el("div", "muted", "In diesem Gespräch wurde ein Code gescannt. Der Chat fragt darum jedes Mal, auch bei einer Freigabe."));
   if (k.note) box.appendChild(el("div", "", "⚠ " + k.note));
   const pre = el("pre", "", k.name + " " + JSON.stringify(k.arguments, null, 2));
   if (chat) box.appendChild(pre);
@@ -2354,17 +2379,18 @@ async function ensureConv(){
 }
 $("f").onsubmit = async ev => {
   ev.preventDefault();
-  const text = $("t").value.trim(); if (!text || busy) return;
+  const text = $("t").value.trim(), codes = CODES; if ((!text && !codes.length) || busy) return;
+  if (codes.length && text.startsWith("/")) { toast("Ein Befehl nimmt keine Codes mit. Sende sie einzeln."); return; }
   const own = text.startsWith("/") && !/\s/.test(text) ? ownCmd(text.slice(1)) : null;
   if (own) { $("t").value = ""; grow(); showCommands(); own.run(); return; }
   if (!lightOk()) { render(); return; }
-  $("t").value = ""; grow(); showCommands();
-  PENDING = text;
+  $("t").value = ""; CODES = []; codeChips(); grow(); showCommands();
+  PENDING = codesSaid(text, codes);
   const r = await ensureConv();
-  if (r) { $("t").value = text; grow();
+  if (r) { $("t").value = text; CODES = codes; codeChips(); grow();
     if (r.needs_light) { LRETRY = true; openLight(r.needs_light, r.needs_light, r.error); }  // der Arbeitsraum ist strenger
     return; }
-  await drive("api/conv/" + C.id + "/send", {text}, "Das Modell denkt …");
+  await drive("api/conv/" + C.id + "/send", codes.length ? {text, codes} : {text}, "Das Modell denkt …");
 };
 $("t").addEventListener("keydown", ev => {
   const m = cmdMatches(), all = m ? m.prompts.concat(m.ws, m.own) : [];
@@ -2376,6 +2402,114 @@ $("t").addEventListener("keydown", ev => {
   if (ev.key === "Enter" && !ev.shiftKey) { ev.preventDefault(); $("f").requestSubmit(); }
 });
 $("t").addEventListener("input", () => { SEL = 0; grow(); showCommands(); });
+
+// ---- 0.40.0 (RFC-0102): Codes. Das Gerät liest, das Bild verlässt es nicht. Der Leser läuft in
+// einem eigenen Worker und wird beim ersten Scan geladen.
+const CODENAME = {QRCode: "QR-Code", DataMatrix: "Data Matrix", EAN13: "EAN-13", EAN8: "EAN-8", UPCA: "UPC-A", Code128: "Code 128", Code39: "Code 39"};
+const MAXCODES = 5, MAXCODE = 1000;
+let CODES = [], SCANNER = null, SCANRUN = null;
+const codesOn = () => { const a = current(); return !!(a && a.inputs && a.inputs.codes); };
+const codesSaid = (text, codes) => [text].filter(Boolean).concat((codes || []).map(c => (CODENAME[c.format] || c.format) + ": " + c.text)).join("\n");
+const codeClean = t => t.replace(/\r\n/g, "\n").replace(/\p{Cc}/gu, c => c === "\n" ? c : " ").replace(/[\p{Cf}\p{Cs}\p{Co}\u2028\u2029]/gu, "").trim();
+function codeChips(){
+  if (CODES.length && !codesOn()) CODES = [];          // anderer Assistent, der es nicht erlaubt
+  $("scanbtn").hidden = !codesOn();
+  const box = $("codechips"); box.textContent = "";
+  CODES.forEach((c, i) => {
+    const d = el("span", "codechip"), x = el("button", "", "✕"); x.type = "button"; x.setAttribute("aria-label", "Code entfernen");
+    x.onclick = () => { CODES.splice(i, 1); codeChips(); };
+    d.append(el("b", "", CODENAME[c.format]), el("span", "", c.text), x); d.title = c.text; box.appendChild(d);
+  });
+}
+function scanRead(image){                 // ImageData -> [{format, text}]
+  if (!SCANNER) {
+    const w = new Worker("static/scan/worker.js"), wait = new Map(); let n = 0;
+    const all = e => { for (const q of wait.values()) q.no(e); wait.clear(); SCANNER = null; w.terminate(); };
+    w.onmessage = e => { const q = wait.get(e.data.n); if (!q) return; wait.delete(e.data.n);
+      e.data.error ? q.no(new Error(e.data.error)) : q.ok(e.data.codes); };
+    w.onerror = e => { e.preventDefault(); all(new Error("Der Leser startet nicht.")); };
+    SCANNER = im => new Promise((ok, no) => { wait.set(++n, {ok, no}); w.postMessage({n, image: im}, [im.data.buffer]); });
+  }
+  return SCANNER(image);
+}
+function scanPixels(src, w, h, max){
+  const s = Math.min(1, max / Math.max(w, h)), c = document.createElement("canvas");
+  c.width = Math.max(1, Math.round(w * s)); c.height = Math.max(1, Math.round(h * s));
+  const x = c.getContext("2d", {willReadFrequently: true}); x.drawImage(src, 0, 0, c.width, c.height);
+  return x.getImageData(0, 0, c.width, c.height);
+}
+// Ein Fund: einer wird übernommen, bei mehreren wählt die Person
+function scanFound(run, list){
+  const ok = list.map(c => ({format: c.format, text: codeClean(c.text)})).filter(c => c.text && c.text.length <= MAXCODE);
+  if (!ok.length) { if (list.length) $("scansay").textContent = "Dieser Code ist leer oder hat mehr als 1.000 Zeichen."; return false; }
+  if (ok.length === 1) { $("scandlg").close(); run.take(ok[0]); return true; }
+  $("scansay").textContent = "Mehrere Codes gefunden. Welcher ist es?";
+  const box = $("scanpick"); box.textContent = "";
+  for (const c of ok) { const b = el("button", "", CODENAME[c.format] + ": " + c.text); b.type = "button";
+    b.onclick = () => { $("scandlg").close(); run.take(c); }; box.appendChild(b); }
+  return true;
+}
+function scanStop(run){
+  if (!run) return;
+  run.off = true;
+  if (run.stream) for (const t of run.stream.getTracks()) t.stop();
+  if (SCANRUN === run) { $("scanvid").srcObject = null; $("scanvid").hidden = true; }
+}
+async function openScan(take){
+  const run = SCANRUN = {take, off: false, stream: null}, v = $("scanvid"), say = $("scansay");
+  $("scanpick").textContent = ""; $("scanfile").value = ""; v.hidden = true; $("scandlg").showModal();
+  if (!navigator.mediaDevices || !navigator.mediaDevices.getUserMedia) { say.textContent = "Dieser Browser gibt hier keine Kamera frei. Wähle ein Bild."; return; }
+  say.textContent = "Kamera wird geöffnet …";
+  try {
+    const s = await navigator.mediaDevices.getUserMedia({audio: false, video: {facingMode: {ideal: "environment"}, width: {ideal: 1920}, height: {ideal: 1080}}});
+    run.stream = s;
+    if (run.off) { scanStop(run); return; }           // inzwischen geschlossen
+    v.srcObject = s; v.hidden = false; await v.play();
+    say.textContent = "Halte die Kamera auf den Code.";
+  } catch (e) {
+    if (run.off) return;
+    scanStop(run); run.off = false; run.stream = null;
+    say.textContent = e.name === "NotAllowedError" ? "Die Kamera ist für diese Seite nicht erlaubt. Erlaube sie im Browser oder wähle ein Bild."
+      : e.name === "NotFoundError" ? "Hier gibt es keine Kamera. Wähle ein Bild." : "Die Kamera geht gerade nicht. Wähle ein Bild.";
+    return;
+  }
+  while (!run.off) {
+    try {
+      const got = v.videoWidth ? await scanRead(scanPixels(v, v.videoWidth, v.videoHeight, 1920)) : [];
+      if (run.off) return;
+      if (got.length && scanFound(run, got)) { scanStop(run); return; }
+    } catch (e) { if (!run.off) { scanStop(run); say.textContent = "Der Code-Leser startet nicht. Tippe den Inhalt ein."; } return; }
+    await new Promise(r => setTimeout(r, 60));
+  }
+}
+$("scanfile").onchange = async ev => {
+  const f = ev.target.files[0], run = SCANRUN; if (!f || !run) return;
+  $("scanpick").textContent = ""; $("scansay").textContent = "Bild wird gelesen …";
+  let im; try { im = await createImageBitmap(f); } catch (e) { $("scansay").textContent = "Dieses Bild kann der Browser nicht öffnen."; return; }
+  try {
+    let got = [];
+    for (const max of [1600, 4000]) { got = await scanRead(scanPixels(im, im.width, im.height, max)); if (got.length || Math.max(im.width, im.height) <= max) break; }
+    if (SCANRUN !== run || !$("scandlg").open) return;
+    if (!got.length) $("scansay").textContent = "In diesem Bild ist kein Code zu erkennen."; else if (scanFound(run, got)) scanStop(run);
+  } catch (e) { $("scansay").textContent = "Der Code-Leser startet nicht. Tippe den Inhalt ein."; }
+  finally { im.close(); }
+};
+$("scanclose").onclick = () => $("scandlg").close();
+$("scandlg").addEventListener("close", () => { scanStop(SCANRUN); });
+$("scanbtn").onclick = () => {
+  if (CODES.length >= MAXCODES) { toast("Eine Nachricht trägt höchstens " + MAXCODES + " Codes."); return; }
+  openScan(c => { CODES.push(c); codeChips(); $("t").focus(); });
+};
+// Das Symbol an einem Textfeld des Bedienfelds: Der Inhalt landet im Feld, abgeschickt wird wie sonst
+function withScan(x, lines){
+  const box = el("div", "pnscan"), b = $("scanbtn").cloneNode(true); b.removeAttribute("id"); b.hidden = false;
+  b.onclick = () => openScan(c => {
+    const v = lines ? c.text : c.text.replace(/\n/g, " ");
+    if (x.maxLength > 0 && v.length > x.maxLength) { toast("Der Code ist zu lang für dieses Feld (höchstens " + x.maxLength + " Zeichen)."); return; }
+    x.value = v; x.dispatchEvent(new Event("input")); x.focus();
+  });
+  box.append(x, b); return box;
+}
 
 // ---- 0.39.0 (RFC-0160): Kacheln und Formulare -- ein Werkzeug ohne KI, durch dieselbe Tür.
 // Der Server baut die Kacheln und die Argumente; hier gehen nur Werte offener Felder hin.
@@ -2466,7 +2600,7 @@ function pnForm(t){
     const x = pnInput(f, f.name in PN.vals ? PN.vals[f.name] : f.preset); x.id = id; x.required = f.required;
     if (f.default !== undefined && "placeholder" in x) x.placeholder = "sonst: " + f.default;
     x.addEventListener("input", () => { PN.vals[f.name] = x.read(); });
-    ins[f.name] = x; form.append(l, x);
+    ins[f.name] = x; form.append(l, f.type === "string" && codesOn() ? withScan(x, f.lines) : x);
     if (f.help) { const h = el("p", "help", f.help); h.id = id + "h"; x.setAttribute("aria-describedby", h.id); form.appendChild(h); }
   });
   if (t.skipped.length) form.appendChild(el("p", "help", "Nur im Gespräch möglich: " + t.skipped.join(", ")));
@@ -2698,7 +2832,7 @@ async function loadViews(){
 F.elements.view.addEventListener("input", viewHint);
 F.elements.gateway.addEventListener("change", loadViews);
 function fill(a){
-  F.reset(); $("aerr").textContent = ""; FPANEL = a && a.panel || null;
+  F.reset(); $("aerr").textContent = ""; FPANEL = a && a.panel || null; FINPUTS = a && a.inputs || null;
   F.elements.id.readOnly = !!a;
   $("dtitle").textContent = a ? "Assistent ändern" : "Neuer Assistent";
   loadModels(a ? a.model : "");
@@ -2709,7 +2843,9 @@ function fill(a){
   F.elements.team.value = (a.visibility.context || {}).team || "";
   F.elements.commands.checked = !!a.commands;
   F.elements.views.checked = !!a.views;
+  F.elements.in_codes.checked = !!(a.inputs && a.inputs.codes);
 }
+let FINPUTS = null;     // 0.40.0: Schalter, die dieses Formular noch nicht zeigt, bleiben, wie sie sind
 let FPANEL = null;      // 0.39.0: das Formular pflegt das Bedienfeld nicht, darf es aber nicht verlieren
 let READY = {};
 async function loadReadiness(){
@@ -2768,7 +2904,7 @@ function asstCard(a){
                      a.rev ? "Fassung " + a.rev : "", a.state === "inactive" ? "deaktiviert" : "",
                      a.tools_gone === "all" ? "Werkzeuge gibt es nicht mehr" :
                        a.tools_gone === "some" ? "ein Teil der Werkzeuge fehlt" : "",
-                     a.views ? "Ansichten" : "", a.commands ? "/Befehle" : "", a.panel ? "Bedienfeld" : ""])
+                     a.views ? "Ansichten" : "", a.commands ? "/Befehle" : "", a.panel ? "Bedienfeld" : "", a.inputs && a.inputs.codes ? "Codes" : ""])
       if (t) tags.appendChild(el("span", "badge", t));
     card.appendChild(tags);
     const g = (a.greeting || "").replace(/[*_`#>\[\]]/g, "");
@@ -2807,6 +2943,8 @@ F.onsubmit = async ev => {
   // 0.18.0 (RFC-0116 D9): ohne Sicht spricht der Assistent ohne Werkzeuge
   if (F.elements.view.value.trim()) { a.view = F.elements.view.value.trim(); if (FPANEL) a.panel = FPANEL; }
   else { a.commands = false; a.views = false; }
+  // 0.40.0: nur mitschicken, wenn es etwas sagt -- ein MCP-Gateway vor 0.60 kennt das Feld nicht
+  if (FINPUTS || F.elements.in_codes.checked) a.inputs = Object.assign({}, FINPUTS, {codes: F.elements.in_codes.checked});
   if (F.elements.greeting.value.trim()) a.greeting = F.elements.greeting.value.trim();
   if (F.elements.gateway.value.trim()) a.gateway = F.elements.gateway.value.trim();
   if (F.elements.support_queue.value.trim()) a.support_queue = F.elements.support_queue.value.trim();

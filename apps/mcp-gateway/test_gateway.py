@@ -1853,6 +1853,14 @@ check("0.59.0 (RFC-0160): das Bedienfeld wird mit der Revision gespeichert und g
       st == 200 and st2 == 200 and d2.get("panel") == _pn, (st, d, d2))
 st, d = ax("POST", "", adoc("a-pn2", panel={"groups": [{"title": "M", "tiles": [{"id": "r", "tool": "x", "label": "X", "url": "y"}]}]}))
 check("0.59.0: ein Bedienfeld mit unbekanntem Feld: abgelehnt mit einem Satz", st == 400 and "url" in json.dumps(d), (st, d))
+_in = {"codes": True, "images": False}
+st, d = ax("POST", "", adoc("a-in", inputs=_in))
+st2, d2 = ax("GET", "/a-in")
+check("0.60.0 (RFC-0102): die Schalter für Eingaben werden mit der Revision gespeichert und gelesen",
+      st == 200 and st2 == 200 and d2.get("inputs") == _in, (st, d, d2))
+for _i, _x in enumerate(({"codes": "ja"}, {"video": True}, ["codes"], {"codes": 1})):
+    st, d = ax("POST", "", adoc(f"a-in{_i}", inputs=_x))
+    check(f"0.60.0: inputs {_x}: abgelehnt mit einem Satz", st == 400 and "inputs" in json.dumps(d), (st, d))
 st, d = ax("POST", "", adoc("a-sq2", support_queue="Kein Bereich!"))
 check("support_queue, die keine Bereichskennung ist: abgelehnt mit einem Satz",
       st == 400 and "support_queue" in json.dumps(d, ensure_ascii=False), (st, d))

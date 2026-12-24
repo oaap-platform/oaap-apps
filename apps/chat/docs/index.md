@@ -33,6 +33,8 @@ Auf dem Telefon ist die Leiste eine Schublade (☰).
 - **Was etwas ändert, fragt vorher.** Will der Assistent etwas schreiben
   oder ändern, siehst Du Werkzeug und Angaben und klickst *Ausführen* oder
   *Ablehnen* – jedes Mal.
+- **Codes statt Tippen.** Ist es beim Assistenten erlaubt, scannst Du QR- und
+  Strichcodes mit der Kamera ([Codes scannen](eingaben.md)).
 - **Manches geht ohne KI.** Hat der Assistent ein **Bedienfeld**, löst Du
   Werkzeuge per Knopf oder Formular selbst aus.
 - **Dein Verlauf gehört Dir.** Nur Du siehst, änderst und löschst Deine

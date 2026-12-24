@@ -6,3 +6,5 @@ entrypoint.sh text eol=lf
 
 # Mitgelieferte Fremddateien byte-genau halten (Prüfsumme im README der App).
 apps/chat/static/mermaid.min.js -text
+apps/chat/static/scan/zxing.js -text
+apps/chat/static/scan/zxing_reader.wasm binary

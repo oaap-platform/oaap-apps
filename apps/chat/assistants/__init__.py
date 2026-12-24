@@ -19,7 +19,7 @@ CONTEXT_KEY = re.compile(r"^[a-z][a-z0-9_]{0,31}$")
 # 0.6 (RFC-0101 D6): der Bereich der App Vorgänge, in den „Nicht zufrieden“ geht
 QUEUE = re.compile(r"^[a-z0-9][a-z0-9-]{0,39}$")
 FIELDS = {"id", "title", "greeting", "system", "model", "view", "gateway", "visibility",
-          "owner", "commands", "views", "support_queue", "from", "panel"}
+          "owner", "commands", "views", "support_queue", "from", "panel", "inputs"}
 # 0.8 (RFC-0117 Stufe 2): `from` in einer Austauschdatei nennt die Vorlage, aus der die
 # Einrichtung den Assistenten machte -- recipe:<id>@<major>. Eine Auskunft für den Import,
 # kein Recht und kein Teil, nach dem sich der Assistent verhält.
@@ -43,6 +43,9 @@ PANEL_COLORS = ("blue", "green", "amber", "red", "purple", "pink", "teal", "slat
 PANEL_GROUPS, PANEL_TILES, PANEL_LABEL, PANEL_SAY, PANEL_VALUES = 6, 24, 40, 200, 4000
 TILE_FIELDS = {"id", "tool", "label", "icon", "color", "fixed", "preset", "say"}
 TOOL = re.compile(r"^[A-Za-z0-9_.:-]{1,128}$")
+# 0.13 (RFC-0102 §1a): was die Person außer Text in eine Nachricht legen darf. Fehlt das Feld oder
+# ein Schalter, heißt das nein. Der Schalter erlaubt nur: Mandant, Modell und Ampel gelten weiter.
+INPUTS = ("codes", "images", "photos", "documents")
 
 
 def _text(v, n):
@@ -147,6 +150,10 @@ def check(a):
     if "support_queue" in a and not (isinstance(a["support_queue"], str) and QUEUE.match(a["support_queue"])):
         errs.append("support_queue: die Kennung eines Bereichs der App Vorgänge (z. B. sap-support), "
                     "Kleinbuchstaben, Ziffern, Bindestrich, höchstens 40 Zeichen.")
+    if "inputs" in a:
+        i = a["inputs"]
+        if not isinstance(i, dict) or set(i) - set(INPUTS) or not all(isinstance(x, bool) for x in i.values()):
+            errs.append("inputs: {" + ", ".join(INPUTS) + "}, je true oder false.")
     if "panel" in a:
         errs += check_panel(a["panel"])
         if "view" not in a:
@@ -252,6 +259,12 @@ def can_manage(a, who):
         team = _team(a)
         return bool(team) and may_in(who.grants, "assistant.manage", team=team)
     return False
+
+
+def allows(a, kind):
+    """Darf in diesem Assistenten `kind` (INPUTS) in eine Nachricht? Nur ein ausdrückliches Ja zählt."""
+    i = a.get("inputs") if isinstance(a, dict) else None
+    return isinstance(i, dict) and i.get(kind) is True
 
 
 def problems(a):

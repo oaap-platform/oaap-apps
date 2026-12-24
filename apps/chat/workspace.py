@@ -10,6 +10,7 @@ am Gespräch nur Kennung und Titel. Was hier steht:
   kein Modellaufruf, §5.3);
 - woran man erkennt, aus welchen Ablagen ein Gespräch gelesen hat.
 """
+import codes
 import json
 import re
 from datetime import datetime
@@ -123,7 +124,7 @@ def transcript(conv, assistant_title, person, ws_title):
     for m in conv.get("messages") or []:
         role, at = m.get("role"), m.get("at", "")
         if role == "user":
-            out += [f"## {person} · {at}", "", m.get("content") or "", ""]
+            out += [f"## {person} · {at}", "", codes.said(m), ""]
         elif role == "assistant":
             if m.get("by") == "chat":
                 continue

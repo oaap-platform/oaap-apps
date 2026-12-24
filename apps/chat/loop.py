@@ -11,6 +11,7 @@ am frischesten), dann der Modellzug (er braucht keine Zusicherung und darf
 lange dauern). Ein Werkzeugaufruf geschieht also nie mit einer Zusicherung,
 die ein langsames Modell schon gealtert hat.
 """
+import codes
 import json
 import re
 
@@ -264,7 +265,7 @@ def for_model(msgs):
         if m.get("by") == "chat" or (role == "tool" and m.get("tool_call_id") in own):
             continue
         if role == "user":
-            out.append({"role": "user", "content": m.get("content", "")})
+            out.append({"role": "user", "content": codes.for_model(m)})     # 0.40.0: mit gescannten Codes
         elif role == "assistant":
             if m.get("by") == "person":
                 out.append({"role": "user", "content": PRESSED + ", ".join(
