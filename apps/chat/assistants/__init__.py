@@ -49,6 +49,8 @@ INPUTS = ("codes", "images", "photos", "documents")
 # 0.18 (RFC-0164): der Ort aus einem Scan. `kinds` sind Kartenarten des MCP-Gateways; ob es sie
 # gibt, sagt erst die Einrichtungsprüfung. Kein Recht: Die Karte füllt aus, sie erlaubt nichts.
 CONTEXT_KINDS = 10
+BIND_TOOLS, BIND_ARGS = 20, 10
+BIND_KEY = re.compile(r"^[a-z][a-z0-9_]{0,31}$")      # ein Schlüssel der Kartenart (oaap.ai.mcp-gateway §3.9f)
 
 
 def _text(v, n):
@@ -159,13 +161,15 @@ def check(a):
             errs.append("inputs: {" + ", ".join(INPUTS) + "}, je true oder false.")
     if "context" in a:
         c = a["context"]
-        if not isinstance(c, dict) or set(c) - {"required", "kinds"} or not isinstance(c.get("required", False), bool):
-            errs.append("context: {required: true oder false, kinds: [Kartenart, …]}.")
+        if not isinstance(c, dict) or set(c) - {"required", "kinds", "bind"} or not isinstance(c.get("required", False), bool):
+            errs.append("context: {required: true oder false, kinds: [Kartenart, …], bind: {Werkzeug: {Feld: Schlüssel}}}.")
         else:
             k = c.get("kinds")
             if not isinstance(k, list) or not 1 <= len(k) <= CONTEXT_KINDS or len(set(map(str, k))) != len(k) \
                     or not all(isinstance(x, str) and ID.match(x) for x in k):
                 errs.append(f"context.kinds: 1 bis {CONTEXT_KINDS} Kennungen von Kartenarten, jede einmal.")
+            if "bind" in c:
+                errs += check_bind(c["bind"], a)
     if "panel" in a:
         errs += check_panel(a["panel"])
         if "view" not in a:
@@ -277,6 +281,25 @@ def allows(a, kind):
     """Darf in diesem Assistenten `kind` (INPUTS) in eine Nachricht? Nur ein ausdrückliches Ja zählt."""
     i = a.get("inputs") if isinstance(a, dict) else None
     return isinstance(i, dict) and i.get(kind) is True
+
+
+def check_bind(b, a):
+    """Werte des Ortes in Werkzeugen (§2j). Ob es Werkzeug und Feld gibt, sagt erst der Chat."""
+    if not isinstance(b, dict) or not 1 <= len(b) <= BIND_TOOLS or not all(
+            isinstance(t, str) and TOOL.match(t) and isinstance(f, dict) and 1 <= len(f) <= BIND_ARGS
+            and all(isinstance(x, str) and 1 <= len(x) <= 64 and isinstance(k, str) and BIND_KEY.match(k)
+                    for x, k in f.items()) for t, f in b.items()):
+        return [f"context.bind: {{Werkzeug: {{Feld: Schlüssel der Karte}}}}, höchstens {BIND_TOOLS} Werkzeuge "
+                f"mit je 1 bis {BIND_ARGS} Feldern."]
+    errs = [] if "view" in a else ["context.bind ohne view: Werkzeuge kommen aus einer Sicht."]
+    p = a.get("panel")
+    if not isinstance(p, dict) or check_panel(p):
+        return errs                     # ein kaputtes Bedienfeld meldet check_panel selbst
+    for g in p.get("groups") or []:
+        for t in g.get("tiles") or []:
+            for f in sorted((set(t.get("fixed") or {}) | set(t.get("preset") or {})) & set(b.get(t["tool"]) or {})):
+                errs.append(f"Kachel {t['id']}: {f} kommt schon vom Ort (context.bind).")
+    return errs
 
 
 def takes_card(a, kind):

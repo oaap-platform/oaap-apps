@@ -146,10 +146,11 @@ def fill(template, args, words):
         return "", []
 
 
-def confirm_says(desc, args):
+def confirm_says(desc, args, placed=()):
     """{title, source, fields: [[Feld, Wert]], more}: der Satz -- aus der Vorlage der Quelle oder
     dem Titel -- und höchstens fünf Felder in der Reihenfolge des Schemas; was die Vorlage schon
-    sagt, steht nicht noch einmal als Feld da."""
+    sagt, steht nicht noch einmal als Feld da. Was der Ort festlegt (`placed`), steht für sich in
+    `place` und fällt nie unter „weitere Angaben“ (0.46.0, RFC-0164 §5)."""
     desc = desc if isinstance(desc, dict) else {}
     args = args if isinstance(args, dict) else {}
     words = desc.get("words") or {}
@@ -159,11 +160,14 @@ def confirm_says(desc, args):
     labels = desc.get("labels") or {}
     fields = []
     for k in order:
-        val = _value(args[k], words.get(k)) if k not in used else ""
+        val = _value(args[k], words.get(k)) if k not in used and k not in placed else ""
         if val:
             fields.append([labels.get(k) or _plain(k, 60), val])
-    return {"title": title or desc.get("title") or "", "source": desc.get("source") or "",
-            "fields": fields[:SAYS_FIELDS], "more": max(0, len(fields) - SAYS_FIELDS)}
+    out = {"title": title or desc.get("title") or "", "source": desc.get("source") or "",
+           "fields": fields[:SAYS_FIELDS], "more": max(0, len(fields) - SAYS_FIELDS)}
+    if placed:
+        out["place"] = [[labels.get(k) or _plain(k, 60), _value(args[k], words.get(k))] for k in placed]
+    return out
 
 
 def ui_map(mcp_tools):
@@ -225,6 +229,12 @@ def call_args(call):
     if not isinstance(args, dict):
         return None, "Die Argumente des Aufrufs sind kein Objekt."
     return args, ""
+
+
+def full_args(call):
+    """Was wirklich hinausging: die Argumente des Modells und die des Ortes (0.46.0)."""
+    args = call_args(call)[0]
+    return dict(args, **call["placed"]) if call.get("placed") and args is not None else args
 
 
 def result_text(msgs):

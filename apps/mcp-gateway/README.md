@@ -1,5 +1,8 @@
 # MCP-Gateway
 
+**0.63.0 (RFC-0164 Stufe 2, CS 1341):** Ein Assistent darf im Feld `context` mit `bind` sagen, welches Feld eines Werkzeugs vom Ort kommt. Das
+Gateway prüft nur die Form; einsetzen tut es der Chat ab 0.46.0.
+
 **0.62.0 (RFC-0164 Stufe 1, CS 1338):** Kontextkarten (`cards.py`, `/mcp/_cards`): Kartenarten mit Zusatzanweisung und Schlüsseln, Karten mit
 Werten und zufälligem Code. Ein Chat schlägt den Code als die Person nach. Gezählt wird je Karte und Tag, ohne Person. Drei neue Tabellen, sonst
 bleibt der Bestand unberührt. Zuerst dieses Gateway aktualisieren, dann den Chat ab 0.45.0.

@@ -62,6 +62,20 @@ Der Haken **Codes scannen** im Formular des Assistenten gibt allen, die ihn
 benutzen, das Symbol neben der Eingabezeile. Ohne Haken fehlt es. Mehr unter
 [Codes, Bilder, Fotos und Dokumente](eingaben.md).
 
+## Einen Ort verlangen
+
+Ein Assistent kann erst nach einem Scan sprechen, etwa an einem Arbeitsplatz oder einer Maschine. Trage im Formular die Kennung der Kartenart ein
+und setze den Haken „Ohne Scan beginnt kein Gespräch“. Kartenarten, Karten und Etiketten pflegst du unter „Assistenten“, ⋯, „Kontextkarten“.
+
+Unter „Werte des Ortes in Werkzeugen“ legst du fest, welches Feld der Chat selbst ausfüllt, je Zeile eines:
+
+`create_case asset = arbeitsplatz`
+
+Links stehen das Werkzeug und sein Feld, rechts der Schlüssel der Karte. Die KI kann dann keinen anderen Ort eintragen, und Kacheln fragen nicht
+danach. Fehlt das Feld oder der Wert, bietet der Chat das Werkzeug dort nicht an; „Einrichtung prüfen“ sagt, was fehlt.
+
+Das macht Aufrufe richtig, ist aber keine Sperre. Was eine Person darf, regeln die App und die Sicht im MCP-Gateway.
+
 ## Ein Bedienfeld pflegen
 
 Wer einen Assistenten pflegt, gibt ihm im Menü ⋯ seiner Karte unter

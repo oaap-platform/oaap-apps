@@ -22,6 +22,9 @@ Auf dem Telefon kommt es nach einem Tipp darauf von unten.
 Solange der Assistent arbeitet oder auf Deine Zustimmung wartet, sind alle
 Kacheln gesperrt.
 
+Steht an einem Feld „von diesem Ort“, kommt der Wert vom Code, den du gescannt hast. Du kannst ihn nicht ändern; für einen anderen Ort scannst du
+dort.
+
 ## Im Gespräch
 
 Was Du gedrückt hast, steht mit dem Ergebnis im Verlauf, als Tabelle oder

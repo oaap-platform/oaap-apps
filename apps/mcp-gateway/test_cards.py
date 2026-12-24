@@ -48,6 +48,18 @@ base = {"id": "x", "title": "X", "system": "s", "model": "m", "visibility": {"sc
 for bad in ({}, {"kinds": []}, {"kinds": ["A B"]}, {"kinds": ["a", "a"]}, {"kinds": "a"}, {"kinds": ["a"], "required": "ja"},
             {"kinds": ["a"], "bind": {}}, [], {"kinds": [["a"]]}, {"kinds": [f"k{i}" for i in range(11)]}, None):
     check(f"abgelehnt: {str(bad)[:50]}", A.check(dict(base, context=bad)) != [])
+B = {"create_case": {"asset": "nr"}}
+P1 = {"groups": [{"title": "G", "tiles": [{"id": "k", "tool": "create_case", "label": "K"}]}]}
+P2 = {"groups": [{"title": "G", "tiles": [{"id": "k", "tool": "create_case", "label": "K", "fixed": {"asset": "x"}}]}]}
+P3 = {"groups": [{"title": "G", "tiles": [{"id": "k", "tool": "create_case", "label": "K", "preset": {"asset": "x"}}]}]}
+bv = lambda b, **kw: A.check(dict(base, view="v", context=dict(CTX, bind=b), **kw))       # noqa: E731
+check("bind gültig, auch mit einer Kachel desselben Werkzeugs", bv(B) == [] and bv(B, panel=P1) == [], bv(B, panel=P1))
+for bad in (None, {}, [], "x", {"create_case": {}}, {"create_case": "asset"}, {"create case": {"a": "nr"}}, {"t": {"a": "Nr!"}},
+            {"t": {"a": 1}}, {"t": {"": "nr"}}, {f"t{i}": {"a": "nr"} for i in range(21)}, {"t": {f"a{i}": "nr" for i in range(11)}}):
+    check(f"bind abgelehnt: {str(bad)[:40]}", bv(bad) != [])
+check("bind ohne Sicht abgelehnt", A.check(dict(base, context=dict(CTX, bind=B))) != [])
+check("eine Kachel mit eigenem Wert für das gebundene Feld: abgelehnt, fest wie vorbelegt", bv(B, panel=P2) != [] and bv(B, panel=P3) != [])
+check("ein kaputtes Bedienfeld wirft nicht", bv(B, panel={"groups": 3}) != [])
 check("gültig", A.check(dict(base, context=CTX)) == [], A.check(dict(base, context=CTX)))
 check("needs_card nur bei required, kaputt heißt ja", [A.needs_card(x) for x in (
     {}, {"context": {"kinds": ["a"]}}, {"context": CTX}, {"context": "x"}, {"context": None})] == [False, False, True, True, False])

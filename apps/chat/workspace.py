@@ -101,7 +101,7 @@ def read_from(conv):
                 args = raw if isinstance(raw, dict) else json.loads(raw or "{}")
             except ValueError:
                 continue
-            a = address_alias(args.get("path"))
+            a = address_alias(dict(args, **(c.get("placed") or {})).get("path"))
             if a and a not in seen:
                 seen.append(a)
     return seen
@@ -137,7 +137,7 @@ def transcript(conv, assistant_title, person, ws_title):
                     args = raw if isinstance(raw, dict) else json.loads(raw or "{}")
                 except ValueError:
                     args = {}
-                where = args.get("path") or ""
+                where = dict(args, **(c.get("placed") or {})).get("path") or ""
                 who = f"{person} im Bedienfeld: " if m.get("by") == "person" else ""
                 out.append(f"- {who}Werkzeug `{fn.get('name')}`" + (f" → `{where}`" if where else ""))
             if m.get("tool_calls"):

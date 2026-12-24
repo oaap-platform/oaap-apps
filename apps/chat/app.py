@@ -60,7 +60,7 @@ import store
 import workspace
 from sameorigin import OriginGuard
 
-VERSION = "0.45.0"
+VERSION = "0.46.0"
 PORT = int(os.environ.get("PORT", "8000"))
 DATA = os.environ.get("CHAT_DATA_DIR", "/data")
 CLIENT_KEY = (os.environ.get("OAAP_MCP_CLIENT_KEY") or "").strip()
@@ -856,6 +856,10 @@ def step(person, person_name, assertion, assistant, conv, decision):
     for c in loop.pending_calls(msgs):
         name = c["function"]["name"]
         args, bad = loop.call_args(c)
+        placed = {}
+        if not bad and c.get("by") != "chat":       # 0.46.0 (RFC-0164 §5): was der Ort festlegt, setzt der Server ein
+            args, placed, bad = place.merge(assistant, conv, name, args)
+            c["placed"] = placed
         eff = "write" if c.get("by") == "chat" else effects.get(name)
         destructive = name in (conv.get("destructive") or [])
         decided = bool(decision and decision.get("call") == c["id"])
@@ -874,7 +878,7 @@ def step(person, person_name, assertion, assistant, conv, decision):
                                ["conversation", "assistant"] + (["workspace"] if ws_of(conv) else [])}
             if c.get("by") != "chat":
                 # 0.33.0 (RFC-0154 §2.2): der Satz der Karte aus Titel, Feldnamen und Argumenten
-                conv["confirm"]["says"] = loop.confirm_says((conv.get("says") or {}).get(name), args)
+                conv["confirm"]["says"] = loop.confirm_says((conv.get("says") or {}).get(name), args, placed)
                 if scan:
                     conv["confirm"]["scan"] = scan          # "code" oder "image": der Satz der Karte
             if c.get("by") == "chat":
@@ -925,7 +929,8 @@ def step(person, person_name, assertion, assistant, conv, decision):
             conv["ws_context"] = workspace_context(way)
     else:
         listed = []          # 0.18.0 (RFC-0116 D9): ohne Sicht keine Werkzeuge, kein Gateway
-    tools, effects_now = loop.tools_for_model(listed)
+    conv["bound"] = place.bound(assistant, conv.get("card"), listed)
+    tools, effects_now = loop.tools_for_model(place.for_round(listed, conv["bound"]))
     effects.clear()
     effects.update(effects_now)
     conv["destructive"] = sorted(t["name"] for t in listed if isinstance(t, dict) and isinstance(t.get("name"), str)
@@ -947,6 +952,9 @@ def step(person, person_name, assertion, assistant, conv, decision):
     # 0.36.0: das Modell, das wirklich gefragt wurde (seit dem Spar-Hinweis kann es das des
     # Gesprächs sein, nicht das des Assistenten)
     reply["model"] = model
+    for c in reply.get("tool_calls") or []:       # 0.46.0: der Verlauf zeigt gleich, was der Ort dazugibt
+        args, bad = loop.call_args(c)
+        c["placed"] = {} if bad else place.merge(assistant, conv, c["function"]["name"], args)[1]
     msgs.append(reply)
     if reply.get("usage"):
         try:
@@ -1169,11 +1177,21 @@ def setup_report(person, assertion, a):
         # 0.45.0 (RFC-0164): gibt es zu jeder Kartenart eine Karte, die diesen Assistenten öffnet?
         st, doc = gw_cards("GET", "", assertion)
         have = {k["id"]: k for k in doc.get("kinds") or [] if a["id"] in k["assistants"] and k["state"] == "active"}
+        kinds = [have[k] for k in a["context"]["kinds"] if k in have]
         bad = [k for k in a["context"]["kinds"] if not any(c["state"] == "active" for c in have.get(k, {}).get("cards", []))]
         add("place", st == 200 and not bad, "Kontextkarten für diesen Assistenten",
             "" if st == 200 and not bad else "Ohne aktive Karte, oder die Kartenart nennt ihn nicht: " + ", ".join(bad)
             if st == 200 else "Das MCP-Gateway nennt keine Karten (ab 0.62.0).",
             "" if st == 200 and not bad else "Unter „Assistenten“ bei „Kontextkarten“ anlegen und den Assistenten dort nennen.")
+        if place.binds(a) and a.get("view"):
+            # 0.46.0 (§5): ein Werkzeug, dem hier etwas fehlt, bietet der Chat still nicht an -- darum steht es hier
+            try:
+                bad = place.missing(a, kinds, McpWay(person, assertion, a).tools())
+            except Stop as exc:
+                bad = [exc.text]
+            add("bind", not bad, "Werte des Ortes in Werkzeugen", " ".join(bad[:8]),
+                "Im Assistenten unter „Werte des Ortes in Werkzeugen“ oder an der Karte berichtigen; "
+                "bis dahin bietet der Chat diese Werkzeuge an solchen Orten nicht an." if bad else "")
     # 0.16.0 (RFC-0104 §4): welcher Weg zum Modell, und was ihm fehlt.
     if not model_ready():
         add("destination", False, "Ein Modell ist angebunden",
@@ -1718,7 +1736,7 @@ def round_tools(conv, msgs):
     args = {}
     for m in msgs:
         for c in m.get("tool_calls") or []:
-            args[c.get("id")] = loop.call_args(c)[0]
+            args[c.get("id")] = loop.full_args(c)
     lines = tool_lines(conv, msgs)
     out, k = [], 0
     for m in msgs:
@@ -1913,7 +1931,7 @@ def unhappy_case(conv, a, gw_name, body, base):
 
 # ------------------------------------------------ 0.39.0: Kacheln und Formulare (RFC-0160)
 
-def panel_view(person, assertion, a, conv=None, light="", doc=None):
+def panel_view(person, assertion, a, conv=None, light="", doc=None, card=None):
     """{groups} -- oder {groups: [], error}. Verglichen mit den Werkzeugen, die das Gateway jetzt nennt."""
     doc = a.get("panel") if doc is None else doc
     if not doc or not a.get("view"):
@@ -1922,7 +1940,7 @@ def panel_view(person, assertion, a, conv=None, light="", doc=None):
         tools = McpWay(person, assertion, a, conv_light(conv) if conv else light, ws_of(conv or {})).tools()
     except Stop as exc:
         return {"groups": [], "error": exc.text}
-    return {"groups": panel.view(doc, tools)}
+    return {"groups": panel.view(doc, tools, place.bound(a, (conv or {}).get("card") or card, tools))}
 
 
 def press(person, assertion, a, conv, body):
@@ -1939,13 +1957,14 @@ def press(person, assertion, a, conv, body):
     t, tool = panel.find(a.get("panel"), tools, str(body.get("tile") or ""))
     if t is None:
         return 409, {"error": "Diese Kachel gibt es nicht mehr.", "stale": True}
-    shown = panel.tile_of(t, tool)
+    here = place.bound(a, conv.get("card"), tools).get(t["tool"])
+    shown, placed = panel.tile_of(t, tool, here), (here or {}).get("values") or {}
     if shown["kind"] == "off":
         return 409, {"error": shown["why"], "stale": True}
     if body.get("digest") != shown["digest"]:
         return 409, {"error": "Das Bedienfeld oder das Werkzeug wurde inzwischen geändert. "
                               "Schau noch einmal hin, bevor du es auslöst.", "stale": True}
-    args, errs = panel.arguments(t, shown, body.get("values"))
+    args, errs = panel.arguments(t, shown, body.get("values"), placed)
     if errs:
         return 400, {"errors": errs}
     name, eff, destructive = t["tool"], shown["effect"], shown["destructive"]
@@ -1964,7 +1983,7 @@ def press(person, assertion, a, conv, body):
         else:
             return 409, {"confirm": {
                 "name": name, "effect": eff, "arguments": args, "destructive": destructive,
-                "says": loop.confirm_says(desc, args),
+                "says": loop.confirm_says(desc, args, placed),
                 "scopes": ["conversation"] if destructive or conv.get("card") else
                 ["conversation", "assistant"] + (["workspace"] if ws_of(conv) else [])}}
     cid = "p" + secrets.token_hex(4)          # neun Zeichen: manche Anbieter nehmen nur solche Kennungen
@@ -1987,13 +2006,15 @@ def press(person, assertion, a, conv, body):
     g = grant or made
     if g:
         note["grant"] = {"id": g["id"], "scope": g["scope"], "new": bool(made)}
-    says = loop.confirm_says(desc, args)
+    says = loop.confirm_says(desc, args, placed)
     conv["messages"] += [
         {"role": "assistant", "by": "person", "content": "", "at": now(),
-         "press": {"label": shown["label"], "fields": says["fields"], "more": says["more"],
+         "press": {"label": shown["label"], "fields": says["fields"] + [[k + " (von diesem Ort)", v] for k, v in says.get("place", [])], "more": says["more"],
                    "say": panel.sentence(t, tool, args)},
-         "tool_calls": [{"id": cid, "type": "function", "function": {
-             "name": name, "arguments": json.dumps(args, ensure_ascii=False)}}]},
+         # das Modell liest den Aufruf ohne die Werte des Ortes, sonst ahmt es das Feld nach
+         "tool_calls": [dict({"id": cid, "type": "function", "function": {
+             "name": name, "arguments": json.dumps({k: v for k, v in args.items() if k not in placed}, ensure_ascii=False)}},
+             **({"placed": placed} if placed else {}))]},
         dict({"role": "tool", "by": "person", "tool_call_id": cid, "name": name, "content": result,
               "at": now()}, **note)]
     if not conv.get("title"):
@@ -2017,7 +2038,7 @@ def view_of(conv):
             x["calls"] = [{"name": c["function"]["name"],
                            # das Ablegen trägt das ganze Gespräch -- gezeigt wird Ziel und Umfang
                            "arguments": workspace.confirm_view(c, "")[0] if c.get("by") == "chat"
-                           else loop.call_args(c)[0]} for c in m["tool_calls"]]
+                           else loop.full_args(c), "placed": list(c.get("placed") or {})} for c in m["tool_calls"]]
         if m.get("by") in ("chat", "person"):
             x["by"] = m["by"]
         for k in ("press", "shown"):          # 0.39.0: Druck auf eine Kachel, lesbares Ergebnis
@@ -2406,12 +2427,18 @@ class Handler(OriginGuard, BaseHTTPRequestHandler):
             if ui is not None and "app" not in ui["visibility"]:
                 return self.json(403, {"error": f"{name} ist nicht für Ansichten freigegeben."})
             eff = loop.effect_of(listed[name])
+            here, placed = place.bound(a, conv.get("card"), [listed[name]]).get(name), {}
+            if here:
+                args, bad = place.merge_view(here, args)
+                if bad:
+                    return self.json(403, {"error": bad})
+                placed = here["values"]
             if eff != "read" and body.get("confirmed") is not True:
                 # 0.33.0 (RFC-0154 D1): dieselbe Karte wie für den Assistenten, kein Popup
                 return self.json(409, {"error": "Zustimmung fehlt.", "confirm": {
                     "name": name, "effect": eff, "arguments": args,
                     "destructive": (listed[name].get("annotations") or {}).get("destructiveHint") is True,
-                    "says": loop.confirm_says(loop.tool_desc(listed[name]), args)}})
+                    "says": loop.confirm_says(loop.tool_desc(listed[name]), args, placed)}})
             # 0.38.0: das Ergebnis geht nur an die Ansicht, weder ans Modell noch ins Gespräch
             _text, raw = way.call_raw(name, args, confirmed=eff != "read", limit=loop.MAX_RAW_CALL)
             return self.json(200, {"result": raw})
@@ -2583,12 +2610,17 @@ class Handler(OriginGuard, BaseHTTPRequestHandler):
             except Stop as exc:
                 return self.json(200, {"tools": [], "error": exc.text})
             errs = store.assistants.check_panel(doc)
+            ctx = body.get("context")
+            if isinstance(ctx, dict) and ctx.get("bind"):       # 0.46.0: was der Ort füllt, wie bei einem nötigen Scan
+                errs = errs or store.assistants.check_bind(ctx["bind"], dict(a, panel=doc))
+                a["context"] = {} if errs else dict(ctx, required=True)
             return self.json(200, {
                 "tools": [dict(panel.tile_of({"id": "x", "tool": t["name"], "label": t["name"]}, t),
+                               bound=list(place.binds(a).get(t["name"]) or {}),
                                all_fields=panel.split(t)[0], lists=panel.split(t)[1] + panel.split(t)[2])
                           for t in tools if isinstance(t, dict) and isinstance(t.get("name"), str)
                           and loop.visible_to_model(t)],
-                "errors": errs, "groups": [] if errs else panel.view(doc, tools)})
+                "errors": errs, "groups": [] if errs else panel.view(doc, tools, place.bound(a, None, tools))})
         if path == "/api/launchpad":
             # 0.26.0: einen Eintrag der eigenen Anordnung setzen (leer = herausnehmen)
             try:
@@ -2617,6 +2649,18 @@ class Handler(OriginGuard, BaseHTTPRequestHandler):
                              {"error": (doc or {}).get("error") or " ".join(gw_errors(st, doc))})
         if path.startswith("/api/cards/"):
             return self.cards_post(path, body, assertion)
+        if path == "/api/panel":
+            # 0.46.0 (RFC-0164 §5): das Bedienfeld eines Entwurfs, dessen Ort schon gescannt ist
+            a = self.assistant_for({"assistant": str(body.get("assistant") or "")}, who)
+            if isinstance(a, str):
+                return self.json(403, {"error": a})
+            hit, bad = self.place_scan(body, assertion, False)
+            if bad:
+                return self.json(*bad)
+            if a["id"] not in [x["id"] for x in hit["assistants"]]:
+                return self.json(409, {"error": "Dieser Code gehört nicht zu diesem Assistenten."})
+            return self.json(200, panel_view(person, assertion, a, None, str(body.get("light") or DEFAULT_LIGHT),
+                                             card=place.keep(hit)))
         if path == "/api/place":
             # 0.45.0 (RFC-0164 §3): ein Etikett nachschlagen -- was sich damit öffnen lässt, und das
             # letzte eigene Gespräch an diesem Ort

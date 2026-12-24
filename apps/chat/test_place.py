@@ -173,6 +173,141 @@ check("wo der Ort freiwillig ist, geht es ohne", req("POST", f"/api/conv/{c4['id
       and "Der Ort dieses" not in MODEL[-1]["messages"][0]["content"])             # noqa: F821
 check("was das Gespräch behält, ist die Fassung vom Anfang", app.load_conv("id-anna", cid)["card"]["kind"]["rev"] == 1)      # noqa: F821
 
+print("-- Werte des Ortes in Werkzeugen (Stufe 2)")
+NEXT, _reply = [], Fake.reply                                                      # noqa: F821
+_s = lambda t: {"type": "string", "title": t}                                      # noqa: E731
+MORE = [{"name": "melden", "title": "Meldung anlegen", "description": "Legt an. " * 200, "_meta": {"oaap/effect": "write"},
+         "inputSchema": {"type": "object", "required": ["platz", "text"], "properties": dict(
+             {f"a{i}": _s(f"A{i}") for i in range(5)}, text=_s("Text"), platz=_s("Platz"), stufe={"type": "integer", "title": "Stufe"})}},
+        {"name": "lesen", "_meta": {"oaap/effect": "read"}, "inputSchema": {"type": "object", "required": ["platz"],
+         "properties": {"platz": _s("Platz"), "q": _s("Suche")}}},
+        {"name": "ohne_feld", "_meta": {"oaap/effect": "read"}, "inputSchema": {"type": "object", "properties": {"q": _s("Q")}}},
+        {"name": "ohne_wert", "_meta": {"oaap/effect": "read"}, "inputSchema": {"type": "object", "properties": {"platz": _s("Platz")}}},
+        {"name": "falsche_art", "_meta": {"oaap/effect": "read"}, "inputSchema": {"type": "object", "properties": {"n": {"type": "integer"}}}}]
+
+
+def _r(self, status, doc=None, *a, **kw):
+    if isinstance(doc, dict) and isinstance(doc.get("result"), dict) and "tools" in doc["result"]:
+        doc["result"]["tools"] += json.loads(json.dumps(MORE))                      # noqa: F821
+    if isinstance(doc, dict) and "choices" in doc and NEXT:
+        n, x = NEXT.pop()
+        doc = {"choices": [{"message": {"role": "assistant", "content": "", "tool_calls": [
+            {"id": f"n{len(MODEL)}", "type": "function", "function": {"name": n, "arguments": json.dumps(x)}}]}}]}      # noqa: F821
+    return _reply(self, status, doc, *a, **kw)
+
+
+Fake.reply = _r                                                                    # noqa: F821
+BIND = {"melden": {"platz": "nr", "stufe": "nr"}, "lesen": {"platz": "nr"}, "ohne_feld": {"platz": "nr"},
+        "ohne_wert": {"platz": "extra"}, "falsche_art": {"n": "ks"}}
+FEST = dict(base, id="fest", title="Fest", view="kp-i", views=True, context=dict(CTX, bind=BIND), panel={"groups": [{"title": "G", "tiles": [
+    {"id": "neu", "tool": "melden", "label": "Melden"}, {"id": "auf", "tool": "lesen", "label": "Lesen", "fixed": {"q": "x"}},
+    {"id": "leer", "tool": "ohne_wert", "label": "Leer"}]}]})
+assert not arules.problems(FEST), arules.problems(FEST)
+books.assistant_write(GDB, FEST, "t")
+books.assistant_write(GDB, dict(FEST, id="lose", title="Lose", context={"kinds": ["platz"], "bind": BIND}), "t")
+check("die Kartenart nennt beide", req("POST", "/api/cards/kind", dict(KIND, assistants=["ort", "kann", "fest", "lose"]), **P)[0] == 200)  # noqa: F821
+
+
+def frage(c, *call):
+    if call:
+        NEXT.append(call)
+    r = req("POST", f"/api/conv/{c}/send", {"text": "Los"})[1]                    # noqa: F821
+    while r.get("state") == "more":
+        r = req("POST", f"/api/conv/{c}/step", {})[1]                             # noqa: F821
+    return r
+
+
+f = req("POST", "/api/conv", {"assistant": "fest", "card": K1})[1]["id"]            # noqa: F821
+r = frage(f, "lesen", {"q": "offen"})
+tl = {t["function"]["name"]: t["function"] for t in MODEL[-1]["tools"]}            # noqa: F821
+check("das Modell sieht gebundene Felder nicht, auch nicht als nötig", list(tl["lesen"]["parameters"]["properties"]) == ["q"]
+      and tl["lesen"]["parameters"]["required"] == [] and tl["melden"]["parameters"]["required"] == ["text"]
+      and not {"platz", "stufe"} & set(tl["melden"]["parameters"]["properties"]), tl)
+check("die Beschreibung sagt es, auch nach einer langen", all("setzt der Chat selbst" in tl[n]["description"] and len(tl[n]["description"]) <= 1024
+                                                               for n in ("lesen", "melden")), tl["melden"]["description"][-90:])
+check("ohne Feld, ohne Wert, falsche Art: nicht angeboten; andere bleiben", not {"ohne_feld", "ohne_wert", "falsche_art"} & set(tl)
+      and {"list_projects", "add_entry"} <= set(tl), list(tl))
+check("der Aufruf geht mit dem Wert der Karte hinaus", DOOR[-1][0] == "lesen" and DOOR[-1][3] == {"q": "offen", "platz": "1000"}, DOOR[-1])   # noqa: F821
+call = next(m for m in r["messages"] if m.get("calls"))["calls"][0]
+check("der Verlauf zeigt, was wirklich hinausging, und woher", call["arguments"]["platz"] == "1000" and call["placed"] == ["platz"], call)
+check("das Modell liest seinen Aufruf ohne den Wert", "platz" not in json.dumps([m.get("tool_calls") for m in MODEL[-1]["messages"]]))     # noqa: F821
+for wert in ("2000", "1000", None):
+    n = len(DOOR)                                                                  # noqa: F821
+    r = frage(f, "lesen", {"platz": wert})
+    check(f"schickt das Modell das Feld mit ({wert}): kein Aufruf, ein Satz", len(DOOR) == n                                                # noqa: F821
+          and "setzt der Chat" in next(m["content"] for m in reversed(MODEL[-1]["messages"]) if m["role"] == "tool"), MODEL[-1]["messages"][-1])       # noqa: F821
+n = len(DOOR)                                                                      # noqa: F821
+frage(f, "ohne_wert", {})
+check("ein nicht angebotenes Werkzeug läuft auch nicht", len(DOOR) == n)           # noqa: F821
+
+VOLL = dict({f"a{i}": "x" for i in range(5)}, text="Öl")
+r = frage(f, "melden", VOLL)
+k = r["confirm"]
+NEXT.append(("lesen", {}))
+r2 = req("POST", f"/api/conv/{req('POST', '/api/conv', {'assistant': 'fest', 'card': K1})[1]['id']}/send", {"text": "Los"})[1]          # noqa: F821
+check("… und schon, bevor es läuft", r2["state"] == "more" and r2["messages"][-1]["calls"][0]["arguments"] == {"platz": "1000"}, r2["messages"][-1])
+check("schon vor dem Klick zeigt der Verlauf den Ort", r["messages"][-1]["calls"][0]["placed"] == ["platz", "stufe"], r["messages"][-1])
+check("die Karte nennt den Ort für sich, trotz sechs anderer Angaben", r["state"] == "confirm" and k["says"]["place"] == [["Platz", "1000"], ["Stufe", "1000"]]
+      and k["says"]["more"] == 1 and "Platz" not in str(k["says"]["fields"]) and k["arguments"]["platz"] == "1000", k)
+r = req("POST", f"/api/conv/{f}/step", {"decision": {"call": k["call"], "ok": True}})[1]                       # noqa: F821
+check("nach dem Klick genau das, die Zahl als Zahl", DOOR[-1][0] == "melden" and DOOR[-1][3] == dict(VOLL, platz="1000", stufe=1000), DOOR[-1])   # noqa: F821
+r = frage(f, "melden", VOLL)
+books.assistant_write(GDB, dict(FEST, context=CTX), "t")
+n = len(DOOR)                                                                      # noqa: F821
+r = req("POST", f"/api/conv/{f}/step", {"decision": {"call": r["confirm"]["call"], "ok": True}})[1]            # noqa: F821
+check("die Festlegung änderte sich vor dem Klick: kein Aufruf", len(DOOR) == n and "inzwischen geändert" in str(r["messages"]), r["messages"][-1])    # noqa: F821
+books.assistant_write(GDB, FEST, "t")
+frage(f)
+
+pn = req("GET", f"/api/panel?conv={f}")[1]["groups"][0]["tiles"]                    # noqa: F821
+neu, auf, leer = pn
+check("Kacheln: Formular ohne das Feld, Knopf statt Formular, gesperrt mit Grund", neu["kind"] == "form" and neu["placed"] == [["Platz", "1000"], ["Stufe", "1000"]]
+      and not {"platz", "stufe"} & {x["name"] for x in neu["fields"]} and auf["kind"] == "button" and leer["kind"] == "off" and "extra" in leer["why"], pn)
+st, r = req("POST", f"/api/conv/{f}/press", {"tile": "neu", "digest": neu["digest"], "values": {"text": "Öl"}})          # noqa: F821
+check("Formular: der Wert kommt von der Karte", st == 200 and DOOR[-1][3] == {"text": "Öl", "platz": "1000", "stufe": 1000}, (st, DOOR[-1]))    # noqa: F821
+check("… und der Verlauf sagt es", ["Platz (von diesem Ort)", "1000"] in r["messages"][-2]["press"]["fields"], r["messages"][-2])
+n = len(DOOR)                                                                      # noqa: F821
+st, r = req("POST", f"/api/conv/{f}/press", {"tile": "neu", "digest": neu["digest"], "values": {"text": "Öl", "platz": "2000"}})      # noqa: F821
+check("ein anderer Wert im Formular: abgelehnt", st == 400 and len(DOOR) == n, (st, r))                          # noqa: F821
+frage(f)
+own = [c for m in MODEL[-1]["messages"] for c in m.get("tool_calls") or [] if c["id"].startswith("p")]             # noqa: F821
+check("auch gedrückte Kacheln liest das Modell ohne den Wert", len(own) == 1 and "platz" not in str(own), own)
+f2 = req("POST", "/api/conv", {"assistant": "fest", "card": K2})[1]["id"]           # noqa: F821
+check("die Prüfsumme gilt nur für den gezeigten Ort", req("POST", f"/api/conv/{f2}/press", {"tile": "neu", "digest": neu["digest"], "values": {"text": "Öl"}})[0] == 409)  # noqa: F821
+req("POST", f"/api/conv/{f}/press", {"tile": "auf", "digest": auf["digest"], "values": {}})                      # noqa: F821
+check("Knopf: der Wert kommt von der Karte", DOOR[-1][3] == {"q": "x", "platz": "1000"}, DOOR[-1])               # noqa: F821
+st, r = req("POST", "/api/panel", {"assistant": "fest", "card": K2})                # noqa: F821
+check("das Bedienfeld eines Entwurfs kennt den gescannten Ort", st == 200 and r["groups"][0]["tiles"][0]["placed"][0] == ["Platz", "2000"]
+      and r["groups"][0]["tiles"][0]["digest"] == req("GET", f"/api/panel?conv={f2}")[1]["groups"][0]["tiles"][0]["digest"], r)    # noqa: F821
+check("… nicht mit fremdem Code", req("POST", "/api/panel", {"assistant": "projekte", "card": K2})[0] in (403, 409)      # noqa: F821
+      and req("POST", "/api/panel", {"assistant": "fest", "card": "2222222222"})[0] == 404)                       # noqa: F821
+
+vc = lambda c, n, x, **kw: req("POST", f"/api/conv/{c}/view-call", dict({"name": n, "arguments": x}, **kw))       # noqa: E731,F821
+n = len(DOOR)                                                                      # noqa: F821
+check("Ansicht: ohne das Feld und mit demselben Wert ja, mit einem anderen nein",
+      vc(f, "lesen", {})[0] == 200 and DOOR[-1][3] == {"platz": "1000"} and vc(f, "lesen", {"platz": "1000"})[0] == 200               # noqa: F821
+      and vc(f, "lesen", {"platz": "2000"})[0] == 403 and vc(f, "ohne_wert", {})[0] == 403 and len(DOOR) == n + 2)                  # noqa: F821
+check("… und die Karte der Ansicht nennt den Ort", vc(f, "melden", {"text": "a"})[1]["confirm"]["says"]["place"][0] == ["Platz", "1000"])
+
+lo = req("POST", "/api/conv", {"assistant": "lose"})[1]["id"]                       # noqa: F821
+frage(lo, "lesen", {"platz": "7"})
+check("freiwilliger Ort ohne Karte: das Werkzeug wie ohne bind", DOOR[-1][3] == {"platz": "7"}                     # noqa: F821
+      and "ohne_wert" in str(MODEL[-1]["tools"]), DOOR[-1])                        # noqa: F821
+check("… mit Karte gebunden", (frage(req("POST", "/api/conv", {"assistant": "lose", "card": K2})[1]["id"], "lesen", {}), DOOR[-1][3])[1] == {"platz": "2000"})   # noqa: F821
+
+su = req("GET", "/api/setup?assistant=fest", **P)[1]                              # noqa: F821
+b = next((x for x in su.get("items", su if isinstance(su, list) else []) if x["key"] == "bind"), None)
+check("die Prüfung der Einrichtung nennt Werkzeug, Feld und Schlüssel", b and not b["ok"] and "ohne_feld kennt kein" in b["detail"]
+      and "keinen Wert extra" in b["detail"] and "lesen" not in b["detail"], b or su)
+st, r = req("POST", "/api/panel/check", {"view": "kp-i", "panel": FEST["panel"], "context": FEST["context"]})      # noqa: F821
+check("der Editor weiß, was vom Ort kommt", next(t for t in r["tools"] if t["tool"] == "melden")["bound"] == ["platz", "stufe"]
+      and r["groups"][0]["tiles"][0]["placed"][0] == ["Platz", "kommt mit dem Scan"], (st, r))
+r = req("POST", "/api/panel/check", {"view": "kp-i", "context": FEST["context"], "panel": {"groups": [{"title": "G", "tiles": [       # noqa: F821
+    {"id": "neu", "tool": "melden", "label": "M", "preset": {"platz": "1"}}]}]}})[1]
+check("… und sagt, wenn eine Kachel dagegen spricht", "kommt schon vom Ort" in str(r["errors"]) and r["groups"] == [], r)
+page = open(os.path.join(HERE, "page.html"), encoding="utf-8").read()
+check("der Bedienfeld-Editor speichert Eingaben und Ort mit", '"inputs", "context"]' in page.split("const ASSTFIELDS")[1][:300])
+
 srv.shutdown()                                                                     # noqa: F821
 fake.shutdown()                                                                    # noqa: F821
 print(f"\n{sum(RESULTS)} passed, {len(RESULTS) - sum(RESULTS)} failed")            # noqa: F821

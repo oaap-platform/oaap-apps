@@ -460,6 +460,7 @@ border-radius:.7rem;box-shadow:0 8px 24px rgba(0,0,0,.18);padding:.6rem .7rem;di
 #instbody li{margin:.35rem 0}
 
 /* ---- 0.30.0: Freigaben */
+.placed{font-size:.75rem;border:1px solid var(--line);border-radius:999px;padding:0 .45rem;margin-left:.4rem;white-space:nowrap}
 .confirm .says{font-weight:600;color:var(--ink);margin:.3rem 0 .2rem}
 .confirm .fields{color:var(--ink);margin:0 0 .3rem;font-size:.92rem;overflow-wrap:anywhere}
 .confirm .undo{color:var(--red);font-weight:600;margin:.2rem 0}
@@ -927,6 +928,8 @@ dialog input,dialog textarea,dialog select{width:100%}
     <label><input type="checkbox" name="in_documents" style="width:auto"> Dokumente hinzufügen (PDF, Text, Markdown, CSV, JSON; ins Gespräch geht nur der Text)</label>
     <label>Ort durch Scan: Kennungen der Kartenarten, mit Komma (leer = keiner)</label><input name="cx_kinds" placeholder="z. B. arbeitsplatz">
     <label><input type="checkbox" name="cx_required" style="width:auto"> Ohne Scan beginnt kein Gespräch</label>
+    <label>Werte des Ortes in Werkzeugen, je Zeile: Werkzeug Feld = Schlüssel der Karte</label><textarea name="cx_bind" rows="2" placeholder="z. B. create_case asset = arbeitsplatz"></textarea>
+    <div style="font-size:.8rem;opacity:.75">Der Chat setzt diese Felder selbst; das Modell kann keinen anderen Ort eintragen. Eine Sperre ist das nicht: Dafür sind die Sicht im MCP-Gateway und die Rechte der App da.</div>
     <div id="inhint" style="font-size:.8rem;opacity:.75"></div>
     <p class="err" id="aerr"></p>
     <div class="row"><button class="primary">Speichern</button></div>
@@ -2016,7 +2019,7 @@ function msgNodes(m, i){
     else if (FEEDBACK && typeof i === "number" && C && !m.calls && m.by !== "chat") out.push(sadOnly(i));
     for (const k of (C && C.cases || []).filter(x => x.index === i)) out.push(caseMark(k));
   }
-  for (const c of m.calls || []) out.push(el("div", "call", "Werkzeug " + c.name + " " + JSON.stringify(c.arguments || {})));
+  for (const c of m.calls || []) out.push(el("div", "call", "Werkzeug " + c.name + " " + JSON.stringify(c.arguments || {}) + ((c.placed || []).length ? " · von diesem Ort: " + c.placed.join(", ") : "")));
   if (m.role === "tool") {
     if (m.by === "person") out.push(pressResult(m, i));
     const d = el("details", "result");
@@ -2106,6 +2109,11 @@ function confirmCard(k, from, onDecide, tile){
       const list = el("div", "fields");
       for (const [name, value] of f) { const r = el("div"); r.append(el("span", "muted", name + ": "), el("span", "", value)); list.appendChild(r); }
       if (says.more) list.appendChild(el("div", "muted", "und " + says.more + (says.more === 1 ? " weitere Angabe" : " weitere Angaben")));
+      box.appendChild(list);
+    }
+    if ((says.place || []).length) {          // 0.46.0 (RFC-0164): was der Ort festlegt, ungekürzt um andere Angaben
+      const list = el("div", "fields");
+      for (const [name, value] of says.place) { const r = el("div"); r.append(el("span", "muted", name + ": "), el("span", "", value), el("span", "placed", "von diesem Ort")); list.appendChild(r); }
       box.appendChild(list);
     }
     if (k.destructive) box.appendChild(el("div", "undo", "Lässt sich nicht rückgängig machen."));
@@ -2995,7 +3003,7 @@ function renderPlace(){
   chip.appendChild(document.createTextNode("Ort: " + placeText(c)));
   chip.title = C ? "Der Ort eines Gesprächs bleibt. Für einen anderen scannst du dort und beginnst ein neues." : "Das nächste Gespräch gilt für diesen Ort.";
   if (!C) { const x = el("button", "", "×"); x.type = "button"; x.title = "Ort entfernen"; x.setAttribute("aria-label", x.title);
-    x.onclick = () => { DRAFT_CARD = null; render(); }; chip.appendChild(x); }
+    x.onclick = () => { DRAFT_CARD = null; render(); loadPanel(true); }; chip.appendChild(x); }
 }
 $("placescan").onclick = $("placebtn").onclick = scanPlace;
 async function takeLabel(code){
@@ -3008,7 +3016,7 @@ async function takeLabel(code){
     return;
   }
   const mine = r.assistants.filter(x => assistant(x.id)), card = Object.assign({code}, r.card), a = current();
-  if (VIEW === "chat" && !C && a && mine.some(x => x.id === a.id)) { DRAFT_CARD = card; render(); if (!narrow()) $("t").focus(); return; }
+  if (VIEW === "chat" && !C && a && mine.some(x => x.id === a.id)) { DRAFT_CARD = card; render(); loadPanel(true); if (!narrow()) $("t").focus(); return; }
   if (!mine.length) { toast("Mit diesem Code lässt sich hier kein Assistent öffnen."); return; }
   if (mine.length === 1 && !r.last) { startDraft(mine[0].id, null, card); return; }
   $("pltitle").textContent = r.card.title;
@@ -3193,11 +3201,12 @@ async function loadPanel(fresh){
   pnFrame();
   const a = current();
   if (!a || !a.panel) { PN = {key: "", groups: [], error: "", open: null, vals: {}}; return; }
-  const key = [a.id, a.rev, C && C.workspace ? C.id : "", convLight()].join("|");
+  const key = [a.id, a.rev, C && C.workspace ? C.id : "", convLight(), (placeNow() || {}).title || ""].join("|");
   if (key === PN.key && !fresh) return;
   const keepOpen = fresh && PN.open ? {open: PN.open, vals: PN.vals} : {open: null, vals: {}};
   PN = {key, groups: [], error: "", loading: true, ...keepOpen}; renderPanel();
-  const r = await api("GET", "api/panel?" + (C ? "conv=" + C.id : "assistant=" + encodeURIComponent(a.id) + "&light=" + convLight()));
+  const r = !C && DRAFT_CARD ? await api("POST", "api/panel", {assistant: a.id, card: DRAFT_CARD.code, light: convLight()})
+    : await api("GET", "api/panel?" + (C ? "conv=" + C.id : "assistant=" + encodeURIComponent(a.id) + "&light=" + convLight()));
   if (PN.key !== key) return;
   PN.loading = false; PN.groups = r.groups || []; PN.error = r.error || ""; renderPanel();
 }
@@ -3219,7 +3228,7 @@ function renderPanel(say){
       if (t.color) b.style.setProperty("--tc", LPCOLOR[t.color]);
       if (t.icon) b.appendChild(lpIcon(t.icon, t.color));
       b.appendChild(el("span", "", t.label + (t.kind === "form" ? " …" : "")));
-      if (t.kind === "off") b.appendChild(el("small", "", t.why)); else b.title = t.title + (t.about ? " – " + t.about : "");
+      if (t.kind === "off") b.appendChild(el("small", "", t.why)); else b.title = t.title + (t.about ? " – " + t.about : "") + (t.placed || []).map(p => " · " + p[0] + ": " + p[1] + " (von diesem Ort)").join("");
       b.onclick = () => { if (t.kind === "form") { PN.open = t.id; PN.vals = {}; renderPanel(); const f = $("pnbody").querySelector("input,select,textarea"); if (f) f.focus(); }
         else pressTile(t, {}, {}); };
       grid.appendChild(b);
@@ -3252,6 +3261,7 @@ function pnForm(t){
   const form = el("form", "pnform");
   form.appendChild(el("p", "muted", (t.title !== t.label ? t.title + (t.source ? " in „" + t.source + "“" : "") + ". " : t.source ? "In „" + t.source + "“. " : "") + t.about));
   for (const [k, v] of t.fixed) { const d = el("div", "fix"); d.append(el("span", "muted", k + " (fest): "), el("b", "", v)); form.appendChild(d); }
+  for (const [k, v] of t.placed || []) { const d = el("div", "fix"); d.append(el("span", "muted", k + ": "), el("b", "", v), el("span", "placed", "von diesem Ort")); form.appendChild(d); }
   const ins = {};
   t.fields.forEach((f, n) => {
     const id = "pnf" + n, l = el("label", "", f.label + (f.required ? " *" : "")); l.htmlFor = id;
@@ -3324,7 +3334,8 @@ function pressResult(m, i){
 
 // ---- 0.39.0: der Editor. Was aus einer Kachel wird, sagt der Server (api/panel/check).
 let ED = null, ED_T = 0;
-const ASSTFIELDS = ["id", "title", "greeting", "system", "model", "view", "gateway", "visibility", "commands", "views", "support_queue"];
+const ASSTFIELDS = ["id", "title", "greeting", "system", "model", "view", "gateway", "visibility", "commands", "views", "support_queue",
+  "inputs", "context"];     // 0.46.0: ohne diese beiden nahm das Speichern des Bedienfelds dem Assistenten Eingaben und Ort
 async function openPanelEditor(aid){
   const a = await api("GET", "api/assistants/" + aid);
   if (a.error) { toast(a.error); return; }
@@ -3335,7 +3346,7 @@ async function openPanelEditor(aid){
   $("pndlg").showModal(); await edCheck(); edDraw();
 }
 async function edCheck(){
-  const me = ED, r = await api("POST", "api/panel/check", {panel: me.p, view: me.a.view, gateway: me.a.gateway || ""});
+  const me = ED, r = await api("POST", "api/panel/check", {panel: me.p, view: me.a.view, gateway: me.a.gateway || "", context: me.a.context});
   if (ED !== me) return;
   if (r.tools) ED.tools = r.tools;
   ED.st = {}; for (const g of r.groups || []) for (const t of g.tiles) ED.st[t.id] = t;
@@ -3390,6 +3401,7 @@ function edTile(g, t, k){
   const put = (mode, name, v) => { for (const m of ["fixed", "preset"]) if (t[m]) { delete t[m][name]; if (!Object.keys(t[m]).length) delete t[m]; }
     if (mode && v !== "" && v !== undefined) (t[mode] = t[mode] || {})[name] = v; };
   for (const f of fields) {
+    if (tool.bound.includes(f.name)) { const row = el("div", "ff"); row.append(el("span", "", f.label), el("span", "placed", "von diesem Ort")); d.appendChild(row); continue; }
     const row = el("div", "ff"), has = m => !!(t[m] && f.name in t[m]), mode0 = has("fixed") ? "fixed" : has("preset") ? "preset" : "";
     const x = pnInput(Object.assign({}, f, {required: false}), mode0 ? t[mode0][f.name] : undefined);
     const s = edSel([["", "fragen"], ["preset", "vorbelegen"], ["fixed", "fest"]], mode0, v => { x.disabled = !v; put(v, f.name, x.read()); });
@@ -3512,6 +3524,7 @@ function fill(a){
   F.elements.commands.checked = !!a.commands;
   F.elements.views.checked = !!a.views;
   FCONTEXT = a.context || null; F.elements.cx_kinds.value = FCONTEXT ? FCONTEXT.kinds.join(", ") : ""; F.elements.cx_required.checked = !!(FCONTEXT && FCONTEXT.required);
+  F.elements.cx_bind.value = Object.entries(FCONTEXT && FCONTEXT.bind || {}).flatMap(([t, by]) => Object.entries(by).map(([f, k]) => t + " " + f + " = " + k)).join("\n");
   for (const k of ["codes", "images", "photos", "documents"]) F.elements["in_" + k].checked = !!(a.inputs && a.inputs[k]);
 }
 let FINPUTS = null;     // 0.40.0: Schalter, die dieses Formular noch nicht zeigt, bleiben, wie sie sind
@@ -3617,8 +3630,15 @@ F.onsubmit = async ev => {
   const inp = {}; for (const k of ["codes", "images", "photos", "documents"]) inp[k] = F.elements["in_" + k].checked;
   if (FINPUTS || Object.values(inp).some(Boolean)) a.inputs = Object.assign({}, FINPUTS, inp);
   const kinds = F.elements.cx_kinds.value.split(",").map(s => s.trim()).filter(Boolean);
-  if (kinds.length) { a.context = Object.assign({}, FCONTEXT, {kinds}); if (F.elements.cx_required.checked) a.context.required = true; else delete a.context.required; }
+  if (kinds.length) { a.context = Object.assign({}, FCONTEXT, {kinds}); if (F.elements.cx_required.checked) a.context.required = true; else delete a.context.required;
+    delete a.context.bind;
+    for (const line of F.elements.cx_bind.value.split("\n").map(s => s.trim()).filter(Boolean)) {
+      const m = /^(\S+)\s+(.+?)\s*=\s*(\S+)$/.exec(line), b = a.context.bind = a.context.bind || {};
+      if (!m || (b[m[1]] && m[2] in b[m[1]])) { $("aerr").textContent = "Werte des Ortes: Die Zeile „" + line + "“ " + (m ? "steht doppelt da." : "passt nicht. So geht es: create_case asset = arbeitsplatz"); return; }
+      (b[m[1]] = b[m[1]] || {})[m[2]] = m[3];
+    } }
   else if (F.elements.cx_required.checked) { $("aerr").textContent = "Welche Kartenart? Ohne Kennung kann niemand scannen."; return; }
+  else if (F.elements.cx_bind.value.trim()) { $("aerr").textContent = "Werte des Ortes brauchen eine Kartenart."; return; }
   if (F.elements.greeting.value.trim()) a.greeting = F.elements.greeting.value.trim();
   if (F.elements.gateway.value.trim()) a.gateway = F.elements.gateway.value.trim();
   if (F.elements.support_queue.value.trim()) a.support_queue = F.elements.support_queue.value.trim();

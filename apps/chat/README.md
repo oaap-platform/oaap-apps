@@ -615,6 +615,13 @@ Ansicht konnte sich selbst auf eine fremde Adresse setzen (in Chrome gemessen, `
 Adresse stehen da, „Öffnen“ geht nach 0,7 Sekunden, Esc und „Abbrechen“ heißen Nein. Adressen mit Namen oder
 Passwort vor dem `@` lehnt er ab. Vorher ging die Seite nach einem Klick in der Ansicht sofort auf.
 
+**0.46.0 (RFC-0164 Stufe 2, CS 1341):** Werte des Ortes in Werkzeugen (`context.bind`, eine Zeile je Wert im Formular: `create_case asset =
+arbeitsplatz`). Das Modell sieht ein solches Feld nicht; der Server setzt es ein und weist einen Aufruf ab, der es mitschickt. Kacheln, Formulare
+und Ansichten gehen durch dieselbe Regel (`place.bound`, `merge`, `merge_view`). Fehlt Feld oder Wert, wird das Werkzeug an diesem Ort nicht
+angeboten; „Einrichtung prüfen“ sagt warum. Bestätigungskarte und Verlauf zeigen „von diesem Ort“. **Behoben:** Der Bedienfeld-Editor ließ beim
+Speichern `inputs` (seit 0.40.0) und `context` (0.45.0) weg; der Assistent verlor damit Scannen, Bilder, Dokumente und die Pflicht zum Scan.
+Zuerst das MCP-Gateway ab 0.63.0 aktualisieren.
+
 **0.45.0 (RFC-0164 Stufe 1, CS 1338):** Ein Assistent kann einen Ort verlangen (Feld `context`). Dann gibt es statt des Eingabefelds den
 Knopf „Scanne den Code an deinem Platz“. Das Etikett (`/?karte=<Code>`) trägt nur einen Code; Werte und Zusatzanweisung kommen vom MCP-Gateway
 (`place.py`). Vor jeder Runde, Kachel und Ansicht fragt der Server, ob die Karte noch gilt. Gepflegt wird unter Assistenten, ⋯, Kontextkarten:

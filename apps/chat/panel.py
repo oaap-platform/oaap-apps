@@ -98,21 +98,25 @@ def _whole(v, words):
     return loop._HIDDEN.sub(lambda m: m[0] if m[0] in "\n\t" else "".join(f"\\u{ord(c):04x}" for c in m[0]), text)
 
 
-def tile_of(t, tool):
-    """Eine Kachel für die Seite. `kind`: button | form | off (dann sagt `why`, warum)."""
+def tile_of(t, tool, bound=None):
+    """Eine Kachel für die Seite. `kind`: button | form | off (dann sagt `why`, warum).
+    `bound` ist der Eintrag dieses Werkzeugs aus place.bound: Felder, die der Ort füllt."""
     out = {"id": t["id"], "tool": t["tool"], "label": loop._plain(t["label"], 80),
            "icon": t.get("icon") or "", "color": t.get("color") or "", "kind": "off", "why": ""}
     if tool is None:
         return dict(out, why=f"Das Werkzeug {t['tool']} gibt es in dieser Sicht nicht (mehr).")
     if not loop.visible_to_model(tool):
         return dict(out, why=f"{t['tool']} ist nur für die Ansicht einer App da.")
+    if bound and bound["why"]:
+        return dict(out, why=bound["why"])
+    placed = (bound or {}).get("values") or {}
     desc = loop.tool_desc(tool)
     fields, skipped, blocked = split(tool)
     fixed, preset = t.get("fixed") or {}, t.get("preset") or {}
     schema = tool.get("inputSchema") if isinstance(tool.get("inputSchema"), dict) else {}
     props = schema.get("properties") if isinstance(schema.get("properties"), dict) else {}
     unknown = [k for k in list(fixed) + list(preset) if k not in props]
-    blocked = [b for b in blocked if b not in fixed]
+    blocked = [b for b in blocked if b not in fixed and b not in placed]
     name = lambda k: desc["labels"].get(k) or loop._plain(k, 60)
     if unknown:
         return dict(out, why="Das Werkzeug kennt kein Feld " + ", ".join(loop._plain(k, 60) for k in unknown) + ".")
@@ -121,7 +125,7 @@ def tile_of(t, tool):
                     + " ist eine Liste oder ein Objekt.")
     open_ = []
     for f in fields:
-        if f["name"] in fixed:
+        if f["name"] in fixed or f["name"] in placed:
             continue
         if f["name"] in preset:
             f["preset"] = preset[f["name"]]
@@ -129,9 +133,11 @@ def tile_of(t, tool):
     out.update(kind="form" if open_ else "button", title=desc["title"] or t["tool"], source=desc["source"],
                about=loop._plain(tool.get("description") or "", 400), effect=loop.effect_of(tool),
                destructive=(tool.get("annotations") or {}).get("destructiveHint") is True,
-               fields=open_, skipped=[name(k) for k in skipped if k not in fixed],
+               fields=open_, skipped=[name(k) for k in skipped if k not in fixed and k not in placed],
                fixed=[[name(k), _whole(v, desc["words"].get(k))] for k, v in fixed.items()],
                say=bool(t.get("say")))
+    if placed:
+        out["placed"] = [[name(k), _whole(v, desc["words"].get(k))] for k, v in placed.items()]
     # Was die Person sah, ist, was läuft (§4): Der Druck schickt diese Prüfsumme zurück.
     out["digest"] = _digest([out, fixed, t.get("say") or ""])
     return out
@@ -154,13 +160,13 @@ def every(panel, tools):
     return out
 
 
-def view(panel, tools):
+def view(panel, tools, bound=None):
     """Das ganze Bedienfeld für die Seite: [{title, tiles, all}]."""
-    by = {t.get("name"): t for t in tools if isinstance(t, dict)}
-    groups = [{"title": loop._plain(g["title"], 60), "tiles": [tile_of(t, by.get(t["tool"])) for t in g["tiles"]]}
+    by, bound = {t.get("name"): t for t in tools if isinstance(t, dict)}, bound or {}
+    groups = [{"title": loop._plain(g["title"], 60), "tiles": [tile_of(t, by.get(t["tool"]), bound.get(t["tool"])) for t in g["tiles"]]}
               for g in (panel or {}).get("groups") or [] if g.get("tiles")]
     if (panel or {}).get("all_tools"):
-        rest = [tile_of(t, by.get(t["tool"])) for t in every(panel, tools)]
+        rest = [tile_of(t, by.get(t["tool"]), bound.get(t["tool"])) for t in every(panel, tools)]
         if rest:
             groups.append({"title": "Alle Werkzeuge", "tiles": rest, "all": True})
     return groups
@@ -199,7 +205,7 @@ def _convert(f, v):
     return (int(v) if v == int(v) else v), ""
 
 
-def arguments(t, shown, values):
+def arguments(t, shown, values, placed=None):
     """(Argumente, Fehlersätze) aus der gespeicherten Kachel und den Werten der offenen Felder.
 
     Ein Wert für ein festes oder unbekanntes Feld ist ein Fehler, er wird nicht still
@@ -208,7 +214,7 @@ def arguments(t, shown, values):
     values = values if isinstance(values, dict) else {}
     fields = {f["name"]: f for f in shown["fields"]}
     errs = [f"{loop._plain(k, 60)}: dieses Feld ist hier nicht offen." for k in values if k not in fields]
-    args = dict(t.get("fixed") or {})
+    args = dict(t.get("fixed") or {}, **(placed or {}))
     for name, f in fields.items():
         v = values.get(name)
         if v is None or v == "":
