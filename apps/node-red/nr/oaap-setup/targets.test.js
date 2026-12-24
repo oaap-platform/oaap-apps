@@ -66,3 +66,8 @@ test("answer shape", () => {
   assert.strictEqual(doc.id, "flows");
   assert.deepStrictEqual(doc.items, []);
 });
+
+test("a node naming its config node is no target", () => {
+  const r = targets.of([{ id: "b1", type: "mqtt-broker", broker: "${OAAP_MQTT_HOST}" }, { id: "m1", type: "mqtt in", broker: "b1" }]);
+  assert.deepEqual(r.items, []);
+});

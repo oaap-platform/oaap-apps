@@ -1,0 +1,143 @@
+"""Verbindung zur Halle: hält den letzten Stand aus MQTT, schickt Befehle, wartet auf die Antwort.
+
+Der Schiedsrichter sitzt in Node-RED. Hier wird nie Erfolg angenommen: keine Antwort heißt „ungewiss“.
+Befehle gehen mit QoS 0: nach einem Abbruch darf keiner verspätet noch einmal ankommen.
+"""
+import json
+import threading
+import time
+import uuid
+
+import paho.mqtt.client as mqtt
+
+from mcpdoor import Refused
+
+ANTWORT_S = 3
+ALT_S = 15      # die Halle meldet sich alle 5 s
+WEG = "Die Halle ist gerade nicht erreichbar. Es wurde nichts ausgeführt. Bitte der Leitung Bescheid geben."
+
+
+class Halle:
+    """Die Verbindung zum Broker für alle Räume."""
+
+    def __init__(self, host, port, user="", password="", thema="halle", raeume=lambda: [], bei_logbuch=None):
+        self.thema, self.raeume, self.bei_logbuch = thema + "/", raeume, bei_logbuch
+        self.neu = threading.Condition()
+        self.stand, self.antworten, self.wartet, self.fehler = {}, {}, set(), "noch keine Verbindung"
+        self.verbunden = False
+        c = self.c = mqtt.Client(mqtt.CallbackAPIVersion.VERSION2)
+        if user:
+            c.username_pw_set(user, password)
+        c.reconnect_delay_set(1, 10)
+        c.on_connect, c.on_disconnect, c.on_message = self._an, self._ab, self._nachricht
+        c.connect_async(host, port, 30)
+        c.loop_start()
+
+    def _an(self, c, _u, _f, grund, _p):
+        self.verbunden = not grund.is_failure
+        self.fehler = "" if self.verbunden else f"Anmeldung abgelehnt ({grund})"
+        if self.verbunden:
+            c.subscribe([(self.thema + "+/" + t, 1) for t in ("zustand/#", "ergebnis/+", "ereignis/logbuch")])
+            self.melde_raeume()
+
+    def melde_raeume(self):
+        """Die Liste ist gehalten: Node-RED bekommt sie auch nach seinem Neustart."""
+        if self.verbunden:
+            self.c.publish(self.thema + "raeume", json.dumps(self.raeume()), qos=1, retain=True)
+
+    def _ab(self, _c, _u, _f, grund, _p):
+        self.verbunden, self.fehler = False, self.fehler or f"getrennt ({grund})"
+
+    def _nachricht(self, _c, _u, m):
+        try:
+            raum, art, rest = m.topic[len(self.thema):].split("/", 2)
+            wert = json.loads(m.payload) if m.payload else None
+        except ValueError:
+            return
+        with self.neu:
+            if art == "zustand":
+                self.stand[raum, rest] = wert
+            elif art == "ergebnis" and isinstance(wert, dict) and (raum, wert.get("id")) in self.wartet:
+                self.antworten[raum, wert["id"]] = wert     # ein Thema je Team, die Nummer steht in der Antwort
+            self.neu.notify_all()
+        if art == "ereignis" and self.bei_logbuch and isinstance(wert, dict) and not m.retain:
+            self.bei_logbuch({**wert, "raum": raum})
+
+    def raum(self, rid):
+        return Raum(self, rid)
+
+
+def reicht(m):
+    """Gerüstet, und Material und Platz genügen für den ganzen nächsten Vorgang."""
+    l = m.get("lager")
+    return bool(l) and m["status"] == "bereit" and min(l["material"], l["platz"] - l["fertigteile"]) >= min(m["hoechst"], m["soll"] - m["ist"])
+
+
+class Raum:
+    """Ein Raum, wie ihn Werkzeuge und Seiten sehen."""
+
+    def __init__(self, halle, rid):
+        self.h, self.id = halle, rid
+
+    def zustandssatz(self):
+        """'' wenn der Raum lebt, sonst was fehlt."""
+        if not self.h.verbunden:
+            return self.h.fehler or "getrennt"
+        puls = self.h.stand.get((self.id, "halle")) or {}
+        alter = time.time() - puls.get("zeit", 0) / 1000
+        return "" if abs(alter) < ALT_S else "der Broker antwortet, aber die Halle in Node-RED meldet sich nicht"
+
+    def lies(self, thema):
+        """Letzter Stand eines Themas; lieber keine Antwort als eine alte."""
+        with self.h.neu:
+            wert = self.h.stand.get((self.id, thema))
+        if self.zustandssatz() or wert is None:
+            raise Refused("Die Halle ist gerade nicht erreichbar, der Stand ist unbekannt. Bitte der Leitung Bescheid geben.")
+        return wert
+
+    def maschine(self, nr):
+        return self.lies(f"maschine/{nr}")
+
+    def warte(self, nr, sekunden, status):
+        """Bis Maschine nr keinen dieser Zustände mehr hat. Ruht sie schon und ist ein Fahrzeug bestellt, bis es da war
+        oder die Lager für den nächsten Vorgang reichen.
+        Steht sie, weil niemand das Fehlende bestellt hat, sofort zurück: dann muss jemand handeln."""
+        ende, m = time.monotonic() + sekunden, self.maschine(nr)
+        ruht = m["status"] in ("frei", "bereit")
+        def weiter():
+            if ruht:
+                return m["status"] in ("frei", "bereit") and bool(m.get("bestellt")) and not reicht(m)
+            if m["status"] not in status:
+                return False
+            fehlt = {"material": "bringen", "platz": "abholen"}.get(m.get("wartet"))
+            return not (fehlt and fehlt not in m["bestellt"] and self.lies("fahrzeuge")["grad"] > 1)
+        while weiter() and (rest := ende - time.monotonic()) > 0:
+            with self.h.neu:
+                self.h.neu.wait(min(rest, 1))
+            m = self.maschine(nr)
+        return m
+
+    def befehl(self, thema, team, aktion, werte):
+        if self.zustandssatz():
+            raise Refused(WEG)
+        h, nr = self.h, uuid.uuid4().hex
+        k = self.id, nr
+        with h.neu:
+            h.wartet.add(k)
+        try:
+            info = h.c.publish(f"{h.thema}{self.id}/befehl/{thema}", json.dumps(
+                {"id": nr, "zeit": int(time.time() * 1000), "team": team, "aktion": aktion, "werte": werte}), qos=0)
+            if info.rc != mqtt.MQTT_ERR_SUCCESS:
+                raise Refused(WEG)
+            with h.neu:
+                h.neu.wait_for(lambda: k in h.antworten, ANTWORT_S)
+                erg = h.antworten.pop(k, None)
+        finally:
+            with h.neu:
+                h.wartet.discard(k)
+                h.antworten.pop(k, None)
+        if erg is None:
+            raise Refused("Die Halle hat nicht geantwortet. Ungewiss, ob der Befehl gewirkt hat: erst den Stand lesen, dann entscheiden.")
+        if not erg.get("ok"):
+            raise Refused(str(erg.get("text") or "abgelehnt"))
+        return {"ergebnis": erg.get("text"), **(erg.get("werte") or {})}

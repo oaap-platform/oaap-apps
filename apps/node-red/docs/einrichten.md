@@ -196,6 +196,18 @@ oaap app rights <instanz> revoke read StockArticle
 Die erste Vergabe startet die Instanz einmal neu, damit sie ihren Schlüssel
 bekommt. Jede Vergabe und jeder Entzug steht im Audit-Log des Mandanten.
 
+## Flows, die eine andere App mitbringt (ab 0.7.0)
+
+Eine App kann einen fertigen Flow mitbringen, zum Beispiel die Workshop-Halle. Eingerichtet wird er im Portal unter
+**Einrichten**, nachdem der Betreiber es freigegeben hat; die Vorschau sagt, was der Flow tut.
+
+- Er kommt als **eigener Reiter**. Andere Reiter bleiben, wie sie sind.
+- Hast Du ihn geändert, überschreibt ihn kein Update und kein Rückbau. Die neue Fassung kommt auf Wunsch ausgeschaltet daneben.
+- Das Dashboard verträgt je Instanz nur **einen** Grundknoten (`ui-base`). Der mitgebrachte Flow benutzt den vorhandenen.
+  Gilt Deiner nur für einen Reiter, stell ihn im Editor auf „alle Flows“.
+- Dieselbe Dashboard-Seite gibt es je Instanz nur einmal.
+- Eine Produktionsinstanz mit Freigabeweg nimmt keine Flows an; sie kommen in die Testinstanz.
+
 ## Ein Modell für Flows ohne Person
 
 Für den Knoten „oaap ai“ in Flows ohne angemeldete Person ordnest Du der

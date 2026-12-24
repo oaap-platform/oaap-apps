@@ -1,9 +1,9 @@
-oaap_manifest: "0.37"
+oaap_manifest: "0.38"
 
 app:
   id: node-red
   name: Node-RED (Flows)
-  version: 0.6.0
+  version: 0.7.0
   type: wrapped
   description: "Flows für den Mandanten (Node-RED 5.0.10, RFC-0146 Stufen 2-4): verbinden, umrechnen, Dashboards in Echtzeit; Knoten für Vorgänge, Zwilling, Ereignisse, KI und MCP. Menschen melden sich über den Anmeldedienst des Mandanten an, eine Realm-Gruppe je Instanz bearbeitet, alle anderen lesen oder sehen nur das Dashboard. Exec ist entfernt, der Palette-Manager aus. Flows einer Testinstanz liegen als Projekt in einem Forgejo-Repository des Mandanten; eine Promotion bringt genau den deployten Commit nach Produktion, wo niemand bearbeitet. Das Dashboard einer Instanz lässt sich ohne Anmeldung öffnen (Hallenanzeige); die Instanzseite nennt die Ziele, mit denen die Flows nach außen sprechen. Flows unter /dienst rufen andere Apps des Mandanten ohne Person über eine Destination app:<instanz> (Service-Aufgaben der Vorgänge)."
 
@@ -62,6 +62,12 @@ identity:
 # RFC-0104: weitere Bearbeiter-Gruppen aus einem Aufbau des Mandanten.
 setup:
   path: /oaap/setup
+
+# RFC-0161: diese App nimmt Flows, die andere Apps mitbringen, als eigenen Reiter an.
+content_types:
+  - type: nodered-flow
+    title: Flow für Node-RED
+    runs_code: true
 
 # RFC-0146 Stufe 2 (§12): die Türen der Knoten @oaap/node-red-platform.
 # Vorgänge eröffnen kann jede Instanz (RFC-0061 §3.2).

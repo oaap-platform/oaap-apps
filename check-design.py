@@ -111,7 +111,14 @@ def check(app):
     if m.get("mcp") and app not in NO_TEMPLATE and app not in NO_MCP:
         folder = str((m.get("assistant_templates") or {}).get("path") or "").strip().rstrip("/")
         d = os.path.join(ROOT, "apps", app, folder) if folder else ""
-        if not d or not os.path.isdir(d) or not any(n.endswith(".json") for n in os.listdir(d)):
+        ok = d and os.path.isdir(d) and any(n.endswith(".json") for n in os.listdir(d))
+        # RFC-0161: oder die eigene Einrichtung der App legt den Assistenten an
+        folder = str((m.get("setup_recipes") or {}).get("path") or "").strip().rstrip("/")
+        d = os.path.join(ROOT, "apps", app, folder) if folder else ""
+        for n in sorted(os.listdir(d)) if d and os.path.isdir(d) else []:
+            with open(os.path.join(d, n), encoding="utf-8") as f:
+                ok = ok or n.endswith(".json") and '"kind": "assistant"' in f.read()
+        if not ok:
             errs.append("template: keine Vorlage für einen Assistenten (assistant_templates:, "
                         "RFC-0119 D10) -- oder als Ausnahme in NO_TEMPLATE mit Grund")
     src = list(sources(app))

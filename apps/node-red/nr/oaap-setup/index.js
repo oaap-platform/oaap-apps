@@ -8,8 +8,10 @@ const config = require("./config");
 const { Git, readOnly } = require("./git");
 const steps = require("./steps");
 const targets = require("./targets");
+const content = require("./flows");
 
-const MAX_BODY = 64 * 1024;
+// RFC-0161: ein Inhalt hat bis 1 MB, dazu die Hülle.
+const MAX_BODY = 1280 * 1024;
 
 function readJson(req) {
   return new Promise((resolve, reject) => {
@@ -52,6 +54,30 @@ module.exports = function (RED) {
     if (!r.ok) throw new Error("reload answered " + r.status);
   }
 
+  // RFC-0161: ein Reiter über die eigene Admin-API; die übrigen Flows laufen weiter.
+  async function admin(method, where, body, missingIsNull) {
+    const r = await fetch(`http://127.0.0.1:${RED.settings.uiPort || 1880}/editor${where}`, {
+      method, headers: { Authorization: "Bearer " + config.localToken(), "Content-Type": "application/json", Accept: "application/json" },
+      body: body ? JSON.stringify(body) : undefined,
+    });
+    if (r.status === 404 && missingIsNull) return null;
+    if (!r.ok) throw new Error(`${method} ${where.split("/")[1]} answered ${r.status}: ${(await r.text()).slice(0, 200)}`);
+    return r.status === 204 ? {} : r.json();
+  }
+  const tabs = {
+    get: (id) => admin("GET", "/flow/" + encodeURIComponent(id), null, true),
+    add: async (flow) => (await admin("POST", "/flow", flow)).id,
+    put: (id, flow) => admin("PUT", "/flow/" + encodeURIComponent(id), Object.assign({ id }, flow)),
+    del: (id) => admin("DELETE", "/flow/" + encodeURIComponent(id)),
+    all: running,
+    types: async () => new Set((await admin("GET", "/nodes")).filter((s) => s.enabled && !s.err).flatMap((s) => s.types)),
+  };
+  const kept = new content.Kept(path.join(userDir, "oaap", "content"));
+  const ctxOf = (actor, dry) => ({ api: tabs, memory, kept, env, actor, dry, now: door.now(), readOnly: readOnly(env, memory) });
+  // Eine Einrichtung nach der anderen: zwei zugleich legten denselben Inhalt zweimal an.
+  let queue = Promise.resolve();
+  const inTurn = (fn) => { const p = queue.then(fn); queue = p.catch(() => {}); return p; };
+
   // F15: was Node-RED gerade laufen hat, um es mit dem Commit zu vergleichen.
   async function running() {
     const port = RED.settings.uiPort || 1880;
@@ -83,6 +109,13 @@ module.exports = function (RED) {
       return git.status(running).then((st) => send(res, 200, steps.gitView(kind, st, production, readOnly(env, memory))))
         .catch((e) => { RED.log.error("oaap-setup: " + e); send(res, 500, { v: 1, error: "internal" }); });
     }
+    if (kind === "content") {
+      const id = String(req.query.id || "");
+      return content.list(ctxOf("", true), id).then((items) => send(res, 200, id
+        ? { v: 1, kind, id, state: items.length ? items[0].state : "absent", ready: !!items.length && items[0].state !== "gone", version: items.length ? items[0].version : "" }
+        : { v: 1, kind, items }))
+        .catch((e) => { RED.log.error("oaap-setup: " + e); send(res, 500, { v: 1, error: "internal" }); });
+    }
     // Stufe 4 (D5/D21): die Ziele der laufenden Flows, nur Schema, Host, Port.
     // Bewusst ein Eintrag (id flows), keine Listen-Abfrage: die nennt nie eine Adresse.
     if (kind === "targets") {
@@ -103,6 +136,10 @@ module.exports = function (RED) {
       const [code, doc] = split.rest ? door.post(split.rest, actor, configGroup(), memory) : [200, { v: 1, results: [] }];
       for (const item of split.git) {
         doc.results.push(await steps.apply(item, { git, actor, dry: !!body.dry, production, reload, now: door.now() }));
+      }
+      for (const item of split.content) {
+        const ctx = ctxOf(actor, !!body.dry);
+        doc.results.push(await inTurn(() => ("remove" in body ? content.remove(item, ctx) : content.apply(item, ctx))));
       }
       RED.log.info("oaap-setup by " + actor + ": " + JSON.stringify(doc).slice(0, 500));
       send(res, code, doc);

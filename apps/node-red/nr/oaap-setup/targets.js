@@ -32,7 +32,7 @@ function hostPort(scheme, host, port) {
 }
 
 // Ein Knoten -> ein Ziel, "runtime" oder null (spricht nicht nach außen).
-function targetOf(n) {
+function targetOf(n, ids) {
   switch (n.type) {
     case "http request":
       return parse(n.url, "http") || "runtime";
@@ -59,6 +59,8 @@ function targetOf(n) {
   // Ein Knoten aus einem erlaubten Zusatzmodul (D3): Felder, die wie eine
   // Verbindung aussehen. Lieber einmal zu viel genannt als verschwiegen.
   const host = n.host || n.server || n.hostname || n.broker;
+  // „mqtt in“ nennt unter `broker` die Kennung seines Konfigurationsknotens, keine Adresse.
+  if (ids && ids.has(host)) return null;
   if (typeof host === "string" && host.trim() && !/^(true|false)$/.test(host)) {
     if (/:\/\//.test(host)) return parse(host, "tcp");
     return hostPort("tcp", host, n.port);
@@ -70,11 +72,12 @@ function targetOf(n) {
 function of(flows) {
   const nodes = Array.isArray(flows) ? flows : (flows && Array.isArray(flows.flows) ? flows.flows : []);
   const off = new Set(nodes.filter((n) => n && n.type === "tab" && n.disabled).map((n) => n.id));
+  const ids = new Set(nodes.filter((n) => n && n.id).map((n) => n.id));
   const fixed = new Map();
   const runtime = new Map();
   for (const n of nodes) {
     if (!n || typeof n !== "object" || n.d === true || off.has(n.z)) continue;
-    const t = targetOf(n);
+    const t = targetOf(n, ids);
     if (!t) continue;
     if (t === "runtime") {
       runtime.set(n.type, (runtime.get(n.type) || 0) + 1);

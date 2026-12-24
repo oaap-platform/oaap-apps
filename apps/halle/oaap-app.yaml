@@ -1,0 +1,58 @@
+oaap_manifest: "0.38"
+
+app:
+  id: halle
+  name: Workshop-Halle
+  version: 0.6.0
+  type: native
+  class: frontend
+  description: "Teams steuern eine simulierte Fabrikhalle, in mehreren Räumen zugleich, über den KI-Chat: LED-Boden, Maschinen, Aufträge und Sprechblasen als MCP-Werkzeuge. Die App ordnet Personen ihrem Team zu und reicht Befehle über MQTT an die Halle in Node-RED weiter; ob ein Befehl gilt, entscheidet nur die Halle."
+
+care:
+  # Eine Abhängigkeit, Version und Prüfsumme fest (requirements.txt).
+  rebuild: self
+
+services:
+  web:
+    build: .
+    port: 8000
+
+routes:
+  # Seite und MCP-Tür. Die Leitung (keyuser, admin) prüft die App.
+  - path: /
+    roles: [user, keyuser, admin]
+
+mcp:
+  path: /mcp
+
+# RFC-0162: eigener Themenbaum am Broker des Knotens, Schlüssel und Weg kommen von der Plattform (OAAP_MQTT_*).
+# Node-RED kommt mit einer Freigabe hinein: mqtt-read und mqtt-write auf diese Instanz.
+mqtt: true
+
+# RFC-0161: Flow und Einrichtung kommen mit. Der Flow ist ein Inhalt für Node-RED,
+# die Einrichtung führt „Einrichten“ aus, sobald der Betreiber sie freigegeben hat.
+content:
+  path: content/
+
+setup_recipes:
+  path: setup/
+
+docs:
+  - product: halle
+    title: "Workshop-Halle"
+    path: docs/
+    entry: index.md
+
+storage:
+  # Räume, Zugänge, Zuordnungen, Logbuch
+  - name: data
+    mount: /data
+
+config:
+  - key: HALLE_ANZEIGE
+    label: "Adresse der Hallenanzeige in Node-RED, zum Beispiel https://halle.<mandant>.<knoten>/dashboard/halle; für den Link zum Bildschirm"
+    default: ""
+
+health:
+  path: /healthz
+  startup_grace_seconds: 10

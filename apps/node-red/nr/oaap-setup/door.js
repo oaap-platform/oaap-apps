@@ -15,6 +15,10 @@
 //     {"kind": "git", "id": "remote", "url": "ssh://git@host:2222/org/repo.git"}
 //     {"kind": "release", "id": "<commit, 40 hex>"}
 //
+// RFC-0161 Stufe 1, behandelt in index.js mit flows.js: ein Flow aus einer App als EIN Reiter
+//
+//     {"kind": "content", "type": "nodered-flow", "id": "halle-boden@…", "version": …, "body": …}
+//
 // `GET ?kind=git` nennt den öffentlichen Schlüssel der Instanz, das aktive
 // Projekt, den Commit und ob er deployt und gepusht ist; nie den privaten.
 //
@@ -25,7 +29,7 @@ const crypto = require("crypto");
 const fs = require("fs");
 const path = require("path");
 
-const KINDS = ["editors", "git", "release"];
+const KINDS = ["editors", "git", "release", "content"];
 // Nur zu lesen (GET ?kind=targets&id=flows, Stufe 4): was die Flows nach außen ansprechen.
 const READ_KINDS = ["targets"];
 const ITEM_FIELDS = { editors: ["kind", "id"], git: ["kind", "id", "url"], release: ["kind", "id"] };

@@ -1,0 +1,377 @@
+{
+ "recipe": "oaap.tenant-recipe/1",
+ "id": "halle-einrichten",
+ "version": "1.0.0",
+ "title": "Workshop-Halle einrichten",
+ "description": "Kommt mit der App Workshop-Halle (RFC-0161). Installiert Node-RED, MCP-Gateway und Chat, falls sie fehlen, lässt Node-RED in den MQTT-Bereich der Halle, bringt den Flow mit Boden, Maschinen und Aufträgen als eigenen Reiter nach Node-RED und legt den Assistenten mit seinen Kacheln an. Der Flow enthält eigenen Programmcode; was er tut, steht in der Vorschau. Andere Reiter in Node-RED bleiben unberührt, von Hand Geändertes wird nie überschrieben. Die zehn Häkchen erlauben dem Assistenten je ein Werkzeug; ohne sie kann er nur zusehen. Für einen Workshop alle zehn setzen. Ein Modell muss der Mandant selbst haben: im KI-Gateway für den Chat freigegeben oder am Chat als Destination ki zugeordnet. Voraussetzung: MQTT-Broker auf dem Knoten.",
+ "needs": {
+  "source": {
+   "app": "halle",
+   "label": "Workshop-Halle"
+  },
+  "flows": {
+   "app": "node-red",
+   "label": "Node-RED (Flows)",
+   "install": true,
+   "name": "flows",
+   "min_version": "0.7.0"
+  },
+  "tools": {
+   "app": "mcp-gateway",
+   "label": "Werkzeuge (MCP-Gateway)",
+   "install": true,
+   "name": "werkzeuge",
+   "min_version": "0.59.0"
+  },
+  "chat": {
+   "app": "chat",
+   "label": "Chat",
+   "install": true,
+   "name": "chat",
+   "min_version": "0.39.0"
+  }
+ },
+ "params": {
+  "quelle_ampel": {
+   "kind": "light",
+   "label": "Ampel der Hallen-App im MCP-Gateway (grün passt: es sind nur Spieldaten)"
+  },
+  "darf_team_beitreten": {
+   "kind": "bool",
+   "label": "Einem Team beitreten (team_beitreten)"
+  },
+  "darf_maschine_ruesten": {
+   "kind": "bool",
+   "label": "Maschine rüsten (maschine_ruesten)"
+  },
+  "darf_maschine_starten": {
+   "kind": "bool",
+   "label": "Maschine starten (maschine_starten)"
+  },
+  "darf_menge_melden": {
+   "kind": "bool",
+   "label": "Stückzahl melden (menge_melden)"
+  },
+  "darf_stoerung_beheben": {
+   "kind": "bool",
+   "label": "Störung beheben (stoerung_beheben)"
+  },
+  "darf_sprechblase_zeigen": {
+   "kind": "bool",
+   "label": "Sprechblase zeigen (sprechblase_zeigen)"
+  },
+  "darf_boden_faerben": {
+   "kind": "bool",
+   "label": "Boden färben und Flächen sperren (boden_faerben)"
+  },
+  "darf_gewicht_setzen": {
+   "kind": "bool",
+   "label": "Gewicht auf ein Feld stellen (gewicht_setzen)"
+  },
+  "darf_teile_bringen": {
+   "kind": "bool",
+   "label": "Material bringen lassen (teile_bringen)"
+  },
+  "darf_teile_abholen": {
+   "kind": "bool",
+   "label": "Fertigteile abholen lassen (teile_abholen)"
+  },
+  "model": {
+   "kind": "text",
+   "max": 60,
+   "default": "standard",
+   "label": "Modellname für den Assistenten, wie er im KI-Gateway oder hinter der Destination ki heißt"
+  },
+  "ceiling": {
+   "kind": "light",
+   "label": "Höchste Ampel des Modells, die der Assistent benutzen darf (rot: Modell außerhalb der EU oder ohne Vertrag)"
+  },
+  "aid": {
+   "kind": "word",
+   "default": "halle",
+   "label": "Kennung des Assistenten (gibt es sie schon, eine andere wählen)"
+  },
+  "title": {
+   "kind": "text",
+   "max": 60,
+   "default": "Halle",
+   "label": "Name des Assistenten"
+  },
+  "geaendert": {
+   "kind": "word",
+   "default": "stop",
+   "label": "Wenn jemand den Flow von Hand geändert hat: stop (anhalten), keep (so lassen) oder beside (die neue Fassung ausgeschaltet daneben legen)"
+  }
+ },
+ "steps": [
+  {
+   "id": "freigabe",
+   "type": "instance.rights",
+   "name": "{flows}",
+   "grants": "mqtt-read {source}, mqtt-write {source}"
+  },
+  {
+   "id": "boden",
+   "type": "app.setup",
+   "name": "{flows}",
+   "items": [
+    {
+     "kind": "content",
+     "type": "nodered-flow",
+     "id": "halle-boden",
+     "params": {
+      "THEMA": "{source_key}"
+     },
+     "changed": "{geaendert}"
+    }
+   ]
+  },
+  {
+   "id": "anzeige",
+   "type": "app.config",
+   "name": "{source}",
+   "key": "HALLE_ANZEIGE",
+   "address_of": "{flows}/dashboard/halle"
+  },
+  {
+   "id": "assistent",
+   "type": "app.setup",
+   "name": "{tools}",
+   "items": [
+    {
+     "kind": "refresh",
+     "id": "{source_key}"
+    },
+    {
+     "kind": "server_light",
+     "id": "{source_key}",
+     "light": "{quelle_ampel}"
+    },
+    {
+     "kind": "view",
+     "id": "halle",
+     "accesses": [
+      "platform"
+     ],
+     "tools": {
+      "server": "{source_key}",
+      "effect": "read"
+     },
+     "writes": {
+      "team_beitreten": "{darf_team_beitreten}",
+      "maschine_ruesten": "{darf_maschine_ruesten}",
+      "maschine_starten": "{darf_maschine_starten}",
+      "menge_melden": "{darf_menge_melden}",
+      "stoerung_beheben": "{darf_stoerung_beheben}",
+      "sprechblase_zeigen": "{darf_sprechblase_zeigen}",
+      "boden_faerben": "{darf_boden_faerben}",
+      "gewicht_setzen": "{darf_gewicht_setzen}",
+      "teile_bringen": "{darf_teile_bringen}",
+      "teile_abholen": "{darf_teile_abholen}"
+     }
+    },
+    {
+     "kind": "profile",
+     "id": "{chat_key}-halle",
+     "group": "@{chat_key}",
+     "views": [
+      "halle"
+     ],
+     "ceiling": "{ceiling}",
+     "max_effect": "write"
+    },
+    {
+     "kind": "assistant",
+     "id": "{aid}",
+     "title": "{title}",
+     "view": "halle",
+     "gateway": "{tools_key}",
+     "model": "{model}",
+     "greeting": "Ich bediene mit dir die Workshop-Halle. Tritt zuerst deinem Team bei: im Bedienfeld mit „Team beitreten“, oder sag mir den Team-Code.",
+     "system": "Du bedienst mit der Person eine simulierte Fabrikhalle, nur über deine Werkzeuge. Antworte kurz und auf Deutsch.\n- Größere Aufgaben löst du in mehreren Schritten hintereinander, ohne nach jedem Schritt zu fragen.\n- Dauert etwas, benutze auf_maschine_warten. Lehnt ein Werkzeug ab, lies den Grund und wähle den nächsten Schritt.\n- Fahren Fahrzeuge auf Bestellung, hat eure Maschine Lager mit begrenztem Platz. Sieh vor dem Start nach und bestelle Teile bringen und Teile abholen rechtzeitig, am besten zusammen. Nach dem Bestellen einmal auf_maschine_warten: Ruht die Maschine, wartet es auf das Fahrzeug. Steht danach unter lieferung_offen noch etwas, noch einmal warten, sonst nichts abfragen. Nicht noch einmal bestellen. Reichen Material und Platz für den nächsten Vorgang, starte sofort.\n- Störungen an eurer Maschine darfst du selbst beheben. Meldet ein Werkzeug eine Pause, sag es der Person und versuche es nicht weiter.\n- Arbeite nur an dem, worum die Person bittet. Beginne nie von dir aus einen Auftrag. Nach dem Beitritt zum Team sagst du nur, welche Maschine euch gehört, und fragst, was zu tun ist.\n- „Mach weiter“ heißt: die begonnene Aufgabe zu Ende bringen. Ist sie erledigt, berichte und höre auf.\n- Erfinde nichts. Sag am Ende, was du getan hast.",
+     "visibility": "tenant",
+     "panel": {
+      "groups": [
+       {
+        "title": "Team",
+        "tiles": [
+         {
+          "id": "team",
+          "tool": "team_beitreten",
+          "label": "Team beitreten",
+          "icon": "people",
+          "color": "teal"
+         }
+        ]
+       },
+       {
+        "title": "Unsere Maschine",
+        "tiles": [
+         {
+          "id": "status",
+          "tool": "maschinen_status",
+          "label": "Maschinen ansehen",
+          "icon": "chart",
+          "color": "slate",
+          "say": "Wie steht es um unsere Maschine?"
+         },
+         {
+          "id": "ruesten",
+          "tool": "maschine_ruesten",
+          "label": "Rüsten",
+          "icon": "tool",
+          "color": "amber",
+          "say": "Rüste unsere Maschine für Auftrag {auftrag}."
+         },
+         {
+          "id": "starten",
+          "tool": "maschine_starten",
+          "label": "Starten",
+          "icon": "play",
+          "color": "green",
+          "say": "Starte unsere Maschine."
+         },
+         {
+          "id": "warten",
+          "tool": "auf_maschine_warten",
+          "label": "Warten, bis sie fertig ist",
+          "icon": "calendar",
+          "color": "slate",
+          "fixed": {
+           "sekunden": 20
+          },
+          "say": "Warte, bis unsere Maschine fertig ist."
+         },
+         {
+          "id": "melden",
+          "tool": "menge_melden",
+          "label": "Menge melden",
+          "icon": "flag",
+          "color": "blue",
+          "say": "Melde {menge} Stück zu Auftrag {auftrag}."
+         },
+         {
+          "id": "beheben",
+          "tool": "stoerung_beheben",
+          "label": "Störung beheben",
+          "icon": "gear",
+          "color": "red",
+          "say": "Behebe die Störung an unserer Maschine."
+         }
+        ]
+       },
+       {
+        "title": "Fahrzeuge",
+        "tiles": [
+         {
+          "id": "bringen",
+          "tool": "teile_bringen",
+          "label": "Teile bringen",
+          "icon": "play",
+          "color": "amber",
+          "say": "Lass Material zu unserer Maschine bringen."
+         },
+         {
+          "id": "abholen",
+          "tool": "teile_abholen",
+          "label": "Teile abholen",
+          "icon": "home",
+          "color": "blue",
+          "say": "Lass unsere Fertigteile abholen."
+         },
+         {
+          "id": "lager",
+          "tool": "lager_lesen",
+          "label": "Unser Lager",
+          "icon": "chart",
+          "color": "slate",
+          "say": "Wie voll sind unsere Lager?"
+         },
+         {
+          "id": "fahrzeuge",
+          "tool": "fahrzeuge_status",
+          "label": "Alle Fahrzeuge",
+          "icon": "gear",
+          "color": "slate",
+          "say": "Wo sind die Fahrzeuge?"
+         }
+        ]
+       },
+       {
+        "title": "Aufträge",
+        "tiles": [
+         {
+          "id": "offen",
+          "tool": "auftraege_lesen",
+          "label": "Offene Aufträge",
+          "icon": "document",
+          "color": "blue",
+          "fixed": {
+           "status": "offen"
+          },
+          "say": "Welche Aufträge sind offen?"
+         },
+         {
+          "id": "auftrag",
+          "tool": "auftrag_lesen",
+          "label": "Einen Auftrag ansehen",
+          "icon": "book",
+          "color": "blue",
+          "say": "Was ist mit Auftrag {auftrag}?"
+         }
+        ]
+       },
+       {
+        "title": "Halle",
+        "tiles": [
+         {
+          "id": "blase",
+          "tool": "sprechblase_zeigen",
+          "label": "Sprechblase",
+          "icon": "chat",
+          "color": "pink",
+          "say": "Zeig an unserer Maschine: {text}"
+         },
+         {
+          "id": "sperren",
+          "tool": "boden_faerben",
+          "label": "Fläche sperren",
+          "icon": "shield",
+          "color": "red",
+          "fixed": {
+           "farbe": "rot",
+           "muster": "blinken"
+          },
+          "preset": {
+           "kanten": "außen"
+          },
+          "say": "Sperre die Fläche {bereich}: Umriss rot blinkend."
+         },
+         {
+          "id": "frei",
+          "tool": "boden_faerben",
+          "label": "Fläche freigeben",
+          "icon": "home",
+          "color": "green",
+          "fixed": {
+           "farbe": "aus"
+          },
+          "say": "Gib die Fläche {bereich} wieder frei."
+         },
+         {
+          "id": "rang",
+          "tool": "rangliste_lesen",
+          "label": "Rangliste",
+          "icon": "star",
+          "color": "purple",
+          "say": "Wer liegt vorn?"
+         }
+        ]
+       }
+      ]
+     }
+    }
+   ]
+  }
+ ]
+}

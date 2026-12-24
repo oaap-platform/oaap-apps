@@ -1229,7 +1229,7 @@
       "id": "node-red",
       "name": "Node-RED (Flows)",
       "type": "wrapped",
-      "version": "0.6.0",
+      "version": "0.7.0",
       "released": "2026-12-24",
       "package": {
         "git": "https://github.com/oaap-platform/oaap-apps",
@@ -1481,6 +1481,53 @@
           "rel": "docs",
           "url": "https://github.com/oaap-platform/oaap-spec/blob/main/rfcs/RFC-0157-personas-you-can-ask.md",
           "label": "RFC-0157 — Personas, die man fragen kann"
+        }
+      ]
+    },
+    {
+      "id": "halle",
+      "name": "Workshop-Halle",
+      "type": "native",
+      "version": "0.6.0",
+      "released": "2026-12-24",
+      "package": {
+        "git": "https://github.com/oaap-platform/oaap-apps",
+        "path": "apps/halle"
+      },
+      "roles": [
+        "user",
+        "keyuser",
+        "admin"
+      ],
+      "categories": [
+        "business"
+      ],
+      "app_class": "frontend",
+      "audience": [
+        "operator"
+      ],
+      "maturity": "alpha",
+      "status": "active",
+      "tags": [
+        "workshop",
+        "schulung",
+        "simulation",
+        "fabrik",
+        "mqtt",
+        "node-red",
+        "mcp"
+      ],
+      "summary": "Eine simulierte Fabrikhalle für Workshops: Teams steuern Maschinen, Lager und Fahrzeuge über den KI-Chat, in mehreren Räumen zugleich.",
+      "description": "LED-Boden, Maschinen, Aufträge, Fahrzeuge und Lager als Dashboard in Node-RED, gesteuert über MCP-Werkzeuge, Kacheln und Sätze im Chat. Die App führt Räume, Teams und Zugänge; ob ein Befehl gilt, entscheidet der Flow. Flow, Rechte am MQTT-Bereich, Sicht und Assistent bringt die App selbst mit (RFC-0161): Der Betreiber gibt die Einrichtung je Mandant frei, danach führt sie „Einrichten“ aus. Braucht den MQTT-Broker des Knotens und ein Modell im Mandanten. Reines Spiel, keine echte Anlage.",
+      "links": [
+        {
+          "rel": "source",
+          "url": "https://github.com/oaap-platform/oaap-apps/tree/main/apps/halle"
+        },
+        {
+          "rel": "docs",
+          "url": "https://github.com/oaap-platform/oaap-spec/blob/main/rfcs/RFC-0161-content-an-app-brings-along.md",
+          "label": "RFC-0161 — Inhalte, die eine App mitbringt"
         }
       ]
     }

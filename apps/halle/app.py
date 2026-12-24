@@ -1,0 +1,375 @@
+"""Workshop-Halle (I-104 Stufe 3): MCP-Tür für die Teams, Seite für Teilnehmer und Leitung.
+
+Ob ein Befehl gilt, entscheidet allein der Schiedsrichter in Node-RED (flow/funktionen/schiedsrichter.js).
+"""
+import collections
+import html
+import json
+import os
+import re
+import sys
+import threading
+import time
+from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
+from urllib.parse import parse_qs, unquote, urlparse
+
+import appframe as af
+import mcpdoor
+from httpbody import BodyGuard
+from sameorigin import OriginGuard
+
+import qr
+import werkzeuge
+from halle import Halle
+from raeume import HOECHSTENS, VORGABE, Raeume, einstellungen
+
+VERSION, NAME = "0.6.0", "Workshop-Halle"
+NUMMERN = range(1, 7)
+DATEN = os.environ.get("HALLE_DATEN", "/data")
+LEITUNG = {"admin", "tenant_admin", "keyuser"}
+esc, env = html.escape, lambda k, d="": (os.environ.get(k) or d).strip()
+
+
+class Logbuch:
+    """Je Raum die letzten 500 Zeilen im Speicher, echte Befehle auch in /data (ohne Personen, nur Teams)."""
+
+    def __init__(self, ordner):
+        self.datei, self.schloss = os.path.join(ordner, "logbuch.jsonl"), threading.Lock()
+        self.zeilen = collections.defaultdict(lambda: collections.deque(maxlen=500))
+        try:
+            with open(self.datei, encoding="utf-8") as f:
+                for z in f:
+                    if z.endswith("}\n"):
+                        z = json.loads(z)
+                        self.zeilen[z.get("raum", VORGABE)].append(z)
+        except FileNotFoundError:
+            pass
+
+    def __call__(self, raum):
+        with self.schloss:
+            return list(reversed(self.zeilen.get(raum, ())))
+
+    def dazu(self, z):
+        with self.schloss:
+            self.zeilen[z["raum"]].append(z)
+            if z.get("vorfuehrung"):
+                return
+            if os.path.exists(self.datei) and os.path.getsize(self.datei) > 5 << 20:
+                os.replace(self.datei, self.datei + ".1")
+            with open(self.datei, "a", encoding="utf-8") as f:
+                f.write(json.dumps(z, ensure_ascii=False) + "\n")
+
+
+def verbinden():
+    """→ (Halle, '') oder (None, was fehlt). Weg, Schlüssel und Themenbaum gibt die Plattform (RFC-0162), niemand trägt sie ein."""
+    host, port, baum = env("OAAP_MQTT_HOST"), env("OAAP_MQTT_PORT", "1883"), env("OAAP_MQTT_TREE")
+    if not (host and baum and port.isdecimal()):
+        return None, ("Diese App braucht den MQTT-Broker des Knotens. Der Betreiber schaltet ihn ein (oaap node add-profile broker) "
+                      "und ruft danach „oaap app mqtt <instanz> renew“ auf. Voraussetzung ist die Plattform 0.1.555.")
+    return Halle(host, int(port), env("OAAP_MQTT_USER"), env("OAAP_MQTT_PASSWORD"), baum, RAEUME.liste, LOG.dazu), ""
+
+
+LOG, RAEUME = Logbuch(DATEN), Raeume(DATEN)
+HALLE, FEHLT = verbinden()
+if HALLE:
+    RAEUME.geaendert = HALLE.melde_raeume
+MELDUNG = {}        # Person → (Text, Fehler?), einmal gezeigt
+
+
+def halle(rid):
+    if HALLE is None:
+        raise mcpdoor.Refused("Die Hallen-App ist noch nicht eingerichtet: Der Zugang zum MQTT-Broker fehlt.")
+    return HALLE.raum(rid)
+
+
+def lage(rid):
+    return FEHLT or HALLE.raum(rid).zustandssatz()
+
+
+TUER = werkzeuge.bauen(VERSION, halle, RAEUME, LOG)
+AUFGABEN = ["Färbe E15 rot.", "Markiere einen grünen Laufweg von A1 nach K15 und lass ihn laufen.", "Welche Felder tragen mehr als 50 kg? Umrande sie gelb.",
+            "Bereite unsere Maschine auf Auftrag {nr} vor und sperre die Felder davor.", "Zeig an unserer Maschine eine Sprechblase mit einem Gruß und passenden Emojis.",
+            "Bring Auftrag {nr} zu Ende. Beachte die Höchstmenge je Vorgang und sag mir, was du getan hast."]
+
+
+FAHRT = "Halte unsere Lager in Ordnung: Bestell rechtzeitig Material und lass Fertigteile abholen, am besten beides zusammen."
+
+
+def knopf(aktion, text, innen="", frage=""):
+    f = f' onsubmit="return confirm({esc(json.dumps(frage))})"' if frage else ""
+    return f'<form method="post" action="{aktion}" style="margin:.3em 0"{f}>{innen}<button type="submit">{esc(text)}</button></form>'
+
+
+def verdeckt(n, w):
+    return f'<input type="hidden" name="{n}" value="{esc(str(w))}">'
+
+
+def auswahl(n, aktuell=0, leer="", bis=6):
+    o = f'<option value="0">{esc(leer)}</option>' if leer else ""
+    return f'<select name="{n}" aria-label="{esc(n)}">{o}' + "".join(f'<option value="{t}"{" selected" if t == aktuell else ""}>{t}</option>' for t in range(1, bis + 1)) + "</select>"
+
+
+def zeige(wer, titel, inhalt, leitung, aktiv, skript="", rid=None):
+    reiter = [("./", "Mein Team"), ("leitung", "Räume")] if leitung else None
+    b = af.pagehead(titel) + af.msg(*MELDUNG.pop(wer["user_id"], ("",)))
+    if rid and (l := lage(rid)):
+        b += af.msg("Keine Verbindung zur Halle: " + l + ("" if leitung else ". Bitte der Leitung Bescheid geben."), error=True)
+    return af.page(titel, b + inhalt, app=NAME, version=VERSION, product="halle", tabs=reiter, active=aktiv, scripts=skript)
+
+
+def stand(rid, thema, sonst):
+    """Für Seiten: der letzte Stand oder ein leerer Wert, nie eine Ablehnung."""
+    try:
+        return halle(rid).lies(thema)
+    except mcpdoor.Refused:
+        return sonst
+
+
+def seite(who, leitung, code=""):
+    rid, t = RAEUME.platz(who["user_id"])
+    r = RAEUME.alle().get(rid) or {}
+    if t:
+        wo = f"<p>Sie gehören zu <b>Team {t}</b> im Raum <b>{esc(r['titel'])}</b> und bedienen <b>Maschine {t}</b>.</p>"
+        wo += "<p>Dieser Raum ist beendet. Ansehen geht noch, Befehle nicht mehr.</p>" if RAEUME.zu(r) else ""
+    else:
+        wo = "<p>Sie gehören noch zu keinem Team.</p>"
+    feld = f'<label>Team-Code <input name="code" maxlength="12" autocomplete="off" value="{esc(code)}" required></label> '
+    b = af.card("Mein Team", wo + knopf("beitreten", "Team wechseln" if t else "Beitreten", feld))
+    offen = next((x["nummer"] for x in stand(rid, "auftraege", []) if x["status"] == "offen"), 1000)
+    b += af.card("Das können Sie im Chat sagen", "<ul>" + "".join(f"<li>{esc(a.format(nr=offen))}</li>" for a in AUFGABEN + ([FAHRT] if stand(rid, "fahrzeuge", {}).get("grad", 0) > 1 else [])) + "</ul>")
+    if rid:
+        b += af.card("Rangliste", rangtabelle(rid, r["teams"], t))
+    return zeige(who, NAME, b, leitung, "./", rid=rid)
+
+
+def rangtabelle(rid, teams, eigenes=0):
+    return af.table(af_th("Platz", "Team", "Stück", "Fertige Aufträge"), [
+        f'<tr><td>{r["platz"]}</td><td>{r["team"]}{" " + af.badge("Ihr Team", "info") if r["team"] == eigenes else ""}</td><td>{r["stueck"]}</td><td>{r["auftraege"]}</td></tr>'
+        for r in werkzeuge.rangliste(stand(rid, "rangliste", [])[:teams])], "Unbekannt, die Halle meldet sich nicht.")
+
+
+WORTE = {"frei": ("frei", ""), "ruesten": ("rüstet", "warn"), "bereit": ("gerüstet", "warn"), "produktion": ("Produktion", "ok"), "fertig": ("fertig", "info"), "stoerung": ("Störung", "err")}
+
+
+def lageblock(rid):
+    """Der Teil der Leitungsseite, der sich alle drei Sekunden erneuert. Ohne Formulare, damit keine Eingabe verloren geht."""
+    p, l, teams = stand(rid, "halle", {}), lage(rid), RAEUME.raum(rid)["teams"]
+    je = collections.Counter(v["team"] for v in RAEUME.personen(rid).values())
+    b = af.facts([("Halle", af.badge("nicht erreichbar", "err") if l else af.badge("verbunden", "ok")), ("Vorführung", af.badge("läuft", "warn") if p.get("vorfuehrung") else af.badge("aus")),
+                  ("Teams", af.badge("Pause", "warn") if p.get("pause") else af.badge("dürfen arbeiten", "ok"))])
+    m = [x for x in (stand(rid, f"maschine/{n}", None) for n in range(1, teams + 1)) if x]
+    b += "<h3>Maschinen</h3>" + af.table(af_th("Maschine", "Personen", "Status", "Hinweis", "Auftrag", "Gemeldet"), [
+        f'<tr><td>{x["nr"]}</td><td>{je[x["nr"]]}</td><td>{af.badge(*WORTE.get(x["status"], (x["status"], "")))}</td><td>{esc(x["text"])}</td><td>{x["auftrag"] or "–"}</td><td>{str(x["ist"]) + " von " + str(x["soll"]) if x["auftrag"] else "–"}</td></tr>' for x in m], "Unbekannt.")
+    f = stand(rid, "fahrzeuge", {})
+    if f.get("grad"):
+        je = {x["nr"]: x for x in m}
+        b += "<h3>Lager</h3>" + af.table(af_th("Maschine", "Material", "Fertigteile", "Wartet auf", "Bestellt"), [
+            f'<tr><td>{n}</td><td>{x["lager"]["material"]} von {x["lager"]["platz"]}</td><td>{x["lager"]["fertigteile"]} von {x["lager"]["platz"]}</td><td>{dict(material="Material", platz="Platz").get(x["wartet"], "–")}</td><td>{esc(", ".join(werkzeuge.ART[a] for a in x["bestellt"])) or "–"}</td></tr>' for n, x in je.items() if x.get("lager")])
+        b += "<h3>Fahrzeuge</h3>" + af.table(af_th("Fahrzeug", "Feld", "Status", "Für Maschine"), [
+            f'<tr><td>{v["nr"]}</td><td>{v["feld"] or "Hauptlager"}</td><td>{af.badge(werkzeuge.TUT.get(v["status"], v["status"]), "err" if v["status"] in ("defekt", "kein Weg") else "")}</td><td>{v["maschine"] or "–"}</td></tr>' for v in f["fahrzeuge"]])
+    b += "<h3>Rangliste</h3>" + rangtabelle(rid, teams)
+    b += "<h3>Aufträge</h3>" + af.table(af_th("Auftrag", "Material", "Gemeldet", "Höchstens je Vorgang", "Status", "Maschine", "Hinweis"), [
+        f'<tr><td>{x["nummer"]}</td><td>{esc(x["material"])}</td><td>{x["ist"]} von {x["soll"]}</td><td>{x["hoechst"]}</td><td>{esc(x["status"])}</td><td>{x["maschine"] or "–"}</td><td>{esc(x["hinweis"])}</td></tr>' for x in stand(rid, "auftraege", [])], "Unbekannt.")
+    b += "<h3>Logbuch</h3>" + af.table(af_th("Zeit", "Team", "Kommando"), [
+        f'<tr><td><time data-ms="{int(x["zeit"])}">{time.strftime("%H:%M:%S", time.gmtime(x["zeit"] / 1000))} UTC</time></td><td>{x.get("team") or "Leitung"}</td><td>{esc(str(x.get("kommando")))}{"" if x.get("ok") else " " + af.badge("abgelehnt", "err")}</td></tr>' for x in LOG(rid)[:20]], "Noch nichts da.")
+    return b
+
+
+SKRIPT = """<script>(function(){var e=document.getElementById('lage');function uhr(){e.querySelectorAll('time').forEach(function(t){t.textContent=new Date(+t.dataset.ms).toLocaleTimeString('de-DE')})}
+function neu(){fetch('leitung/stand'+location.search,{cache:'no-store',redirect:'error'}).then(function(r){if(!r.ok)throw 0;return r.text()}).then(function(t){e.innerHTML=t;uhr();document.getElementById('alt').hidden=true},function(){document.getElementById('alt').hidden=false}).then(function(){setTimeout(neu,3000)})}
+uhr();setTimeout(neu,3000)})()</script>"""
+
+
+def raumfelder(r):
+    return (f'<p><label>Name <input name="titel" maxlength="40" value="{esc(r["titel"])}" required></label></p>'
+            f'<p><label>Teams {auswahl("teams", r["teams"])}</label></p>'
+            f'<p><label>Aufträge zum Start <input name="start" type="number" min="0" max="12" value="{r["start"]}" style="width:5em" required></label> 0: die acht Übungsaufträge</p>'
+            f'<p><label>Letzter Tag <input name="bis" type="date" value="{esc(r["bis"])}"></label> Danach kann man nur noch ansehen. Leer: ohne Ende.</p>')
+
+
+def raumliste(who):
+    alle, je = RAEUME.alle(), collections.Counter(v["raum"] for v in RAEUME.personen().values())
+    def zeile(k, r):
+        zust = af.badge("beendet") if RAEUME.zu(r) else af.badge("nicht erreichbar", "err") if lage(k) else af.badge("Pause", "warn") if stand(k, "halle", {}).get("pause") else af.badge("offen", "ok")
+        return (f'<tr><td><a href="leitung?raum={k}">{esc(r["titel"])}</a></td><td>{zust}</td><td>{r["teams"]}</td><td>{je[k]}</td>'
+                f'<td>{esc(r["bis"]) or "–"}</td><td><a href="zugaenge?raum={k}">Zugänge</a></td></tr>')
+    b = af.card("Räume", af.table(af_th("Raum", "Status", "Teams", "Personen", "Letzter Tag", ""), [zeile(k, r) for k, r in alle.items()])
+                + "<p>Jeder Raum ist eine eigene Halle mit eigenen Aufträgen, Punkten und Zugängen. Ein Raum trennt Spiele, keine Kunden.</p>")
+    b += af.card("Neuen Raum öffnen", knopf("raum_oeffnen", "Raum öffnen", raumfelder({"titel": "Elbfabrik " + str(len(alle) + 1), "teams": 6, "start": 8, "bis": ""}))
+                 if len(alle) < HOECHSTENS else f"<p>Es gibt schon {HOECHSTENS} Räume. Zuerst einen löschen.</p>")
+    return zeige(who, "Räume", b, True, "leitung")
+
+
+def leitungsseite(who, rid):
+    r, p = RAEUME.raum(rid), stand(rid, "halle", {})
+    demo, pause = bool(p.get("vorfuehrung")), bool(p.get("pause"))
+    hier = verdeckt("raum", rid)
+    k = lambda aktion, text, innen="", frage="": knopf(aktion, text, hier + innen, frage and f"Raum „{r['titel']}“: {frage}")
+    anzahl = lambda n: f'<label>Anzahl <input name="anzahl" type="number" min="1" max="12" value="{n}" style="width:5em" required></label> '
+    maschine = lambda leer="": f'<label>Maschine {auswahl("maschine", 0, leer, r["teams"])}</label> '
+    b = '<p><a href="leitung">Alle Räume</a></p>' + (af.msg("Dieser Raum ist beendet: Teams können nur noch ansehen. Zum Fortsetzen den letzten Tag ändern.") if RAEUME.zu(r) else "")
+    b += af.card("Runde", k("wuerfeln", "Neue Runde würfeln", anzahl(r["start"] or 12), "Alle Teams beginnen von vorn: Boden, Maschinen, Aufträge und Punkte. Würfeln?")
+                + k("wuerfeln", "Aufträge dazuwürfeln", verdeckt("dazu", 1) + anzahl(2))
+                + (k("pause", "Weiter geht es", verdeckt("an", 0)) if pause else k("pause", "Pause: Halle anhalten", verdeckt("an", 1)))
+                + "<p>In der Pause werden Befehle der Teams abgelehnt; laufende Vorgänge laufen zu Ende. Eine neue Runde beendet die Vorführung, eine Pause bleibt.</p>")
+    b += af.card("Zugänge", f'<p>Links und QR-Codes für Bildschirm und Teams: <a href="zugaenge?raum={rid}">Zugänge dieses Raums</a></p>'
+                 + af.table(af_th("Team", "Code"), [f"<tr><td>{n}</td><td><code>{esc(c)}</code></td></tr>" for n, c in sorted(r["codes"].items())])
+                 + k("codes", "Neue Codes erzeugen", frage="Die alten Codes gelten dann nicht mehr. Zuordnungen bleiben. Erzeugen?")
+                 + k("anzeige_neu", "Neuer Link für den Bildschirm", frage="Alle Bildschirme mit dem alten Link zeigen dann nichts mehr. Erzeugen?"))
+    b += af.card("Eingreifen", k("stoerung", "Störung auslösen", maschine("zufällig, was arbeitet") + '<label>Text <input name="text" maxlength="60" placeholder="leer: zufällig"></label> ')
+                 + k("freigeben", "Maschine freigeben", maschine(), "Der Auftrag dieser Maschine wird wieder offen, nicht gemeldete Stück verfallen. Freigeben?")
+                 + k("blase", "Sprechblase zuklappen", maschine()) + k("boden_leeren", "Boden leeren", frage="Alle Farben und Gewichte auf dem Boden löschen?"))
+    f = stand(rid, "fahrzeuge", {})
+    waehle = lambda n, l, a: f'<select name="{n}">' + "".join(f'<option value="{w}"{" selected" if w == a else ""}>{esc(t)}</option>' for w, t in l) + "</select>"
+    nrn = [(v["nr"], str(v["nr"])) for v in f.get("fahrzeuge", [])]
+    aus = [(v["nr"], str(v["nr"])) for v in f.get("fahrzeuge", []) if v["status"] == "defekt"]
+    grad = (3, len(nrn)) if f.get("grad") == 3 else (f.get("grad", 0), 0)
+    b += af.card("Fahrzeuge", f"<p>{werkzeuge.BETRIEB[grad[0]]}</p>"
+                 + k("fahrzeuge", "Übernehmen", "<label>Schwierigkeit " + waehle("grad", [("0-0", "0: ohne Fahrzeuge"), ("1-0", "1: vier, fahren von selbst"), ("2-0", "2: vier, auf Bestellung"), ("3-3", "3: drei, auf Bestellung, mit Ausfällen"), ("3-2", "3: zwei, auf Bestellung, mit Ausfällen")], "%d-%d" % grad)
+                     + "</label> <label>Tempo " + waehle("tempo", [(2, "normal"), (3, "schnell")], f.get("tempo", 2)) + "</label> ", "Alle Lager und Bestellungen beginnen von vorn, Aufträge und Punkte bleiben. Übernehmen?")
+                 + (k("fahrzeug", "Außer Betrieb setzen", verdeckt("an", 0) + "<label>Fahrzeug " + waehle("nr", [(0, "irgendeines, das fährt")] + nrn, 0) + "</label> ") if nrn else "")
+                 + (k("fahrzeug", "Wieder in Betrieb nehmen", verdeckt("an", 1) + "<label>Fahrzeug " + waehle("nr", aus, 0) + "</label> ") if aus else "")
+                 + f'<p>Gefahrenzonen: {esc(werkzeuge.laeufe([(ord(n[0]) - 65, int(n[1:]) - 1) for n in f.get("zonen", [])])) or "keine"}. Fahrzeuge fahren außen herum.</p>'
+                 + "".join(k("zone", t, verdeckt("an", an) + '<label>Bereich <input name="bereich" maxlength="100" placeholder="zum Beispiel H8:K12" required></label> ') for an, t in ((1, "Zone sperren"), (0, "Zone aufheben")))
+                 + (k("zone", "Alle Zonen aufheben", verdeckt("an", 0) + verdeckt("bereich", "A1:T20")) if f.get("zonen") else ""))
+    b += af.card("Lage", f'<p id="alt" hidden>{af.badge("Stand veraltet, die Seite erreicht die App nicht. Bitte neu laden.", "err")}</p><div id="lage">{lageblock(rid)}</div>')
+    b += af.card("Vor und nach dem Workshop", f"<p>Vorführung: {af.badge('läuft', 'warn') if demo else af.badge('aus', 'ok')} Künstliche Befehle beleben die Halle. Vor einer Runde ausschalten.</p>"
+                 + (k("vorfuehrung", "Vorführung beenden und Halle leeren", verdeckt("an", 0)) if demo else k("vorfuehrung", "Vorführung starten", verdeckt("an", 1), "Künstliche Befehle bedienen dann alle Maschinen. Starten?"))
+                 + k("zuruecksetzen", "Halle zurücksetzen", frage="Boden, Maschinen und Punkte aller Teams beginnen von vorn, mit den acht Übungsaufträgen. Zurücksetzen?"))
+    p = sorted(RAEUME.personen(rid).items(), key=lambda x: (x[1]["team"], x[1]["name"].lower()))
+    b += af.card(f"Teilnehmer ({len(p)})", af.table(af_th("Name", "Team"), [
+        f'<tr><td>{esc(v["name"])}</td><td>{k("zuordnen", "Übernehmen", verdeckt("person", pid) + auswahl("team", v["team"], "kein Team", r["teams"]) + " ")}</td></tr>' for pid, v in p], "Noch niemand ist beigetreten."))
+    b += af.card("Einstellungen", k("raum_aendern", "Speichern", raumfelder(r), "Wer in einem Team ist, das es dann nicht mehr gibt, verliert die Zuordnung. Speichern?")
+                 + "<p>Die Zahl der Aufträge wirkt bei der nächsten Runde.</p>"
+                 + k("raum_loeschen", "Raum löschen", frage="Spielstand, Punkte, Zugänge und Zuordnungen sind dann weg. Löschen?"))
+    return zeige(who, "Raum " + r["titel"], b, True, "leitung", SKRIPT, rid)
+
+
+def ursprung(kopf):
+    """Unter welcher Adresse die Leitung die App gerade sieht; nur für die Links, die sie verteilt."""
+    host = (kopf.get("X-Forwarded-Host") or kopf.get("Host") or "").split(",")[0].strip()
+    art = (kopf.get("X-Forwarded-Proto") or "http").split(",")[0].strip()
+    return f"{art}://{host}" if art in ("http", "https") and re.fullmatch(r"[A-Za-z0-9.\-\[\]:]{1,200}", host) else ""
+
+
+def zugaenge(who, rid, basis):
+    """Zum Ausdrucken oder Zeigen: ein QR-Code je Team und einer für den Bildschirm."""
+    r, anz = RAEUME.raum(rid), env("HALLE_ANZEIGE")
+    def zugang(titel, link, text):
+        return af.card(titel, f'<div style="display:flex;gap:1.5em;flex-wrap:wrap;align-items:center;break-inside:avoid">{qr.svg(qr.encode(link), 5)}<div style="min-width:0">{text}<p style="overflow-wrap:anywhere"><a href="{esc(link)}">{esc(link)}</a></p></div></div>')
+    b = f'<p><a href="leitung?raum={rid}">Zurück zum Raum</a></p>'
+    if re.fullmatch(r"https?://[^\s\"'<>?#]{3,150}", anz):
+        b += zugang("Bildschirm", f"{anz}?raum={r['anzeige']}", "<p>Für Beamer oder Hallenbildschirm. Dort meldet sich einmal jemand an, danach zeigt er nur diesen Raum.</p>")
+    else:
+        b += af.card("Bildschirm", "<p>Die Adresse der Hallenanzeige fehlt in der Konfiguration (HALLE_ANZEIGE).</p>")
+    for n, c in sorted(r["codes"].items()):
+        b += zugang(f"Team {n}", f"{basis}/?code={c}", f"<p>Raum <b>{esc(r['titel'])}</b>, Maschine {n}.</p><p>Team-Code: <code style='font-size:1.6em'>{esc(c)}</code></p><p>Link öffnen, anmelden, beitreten. Oder im Chat sagen: „Mein Team-Code ist {esc(c)}“.</p>")
+    return zeige(who, "Zugänge " + r["titel"], b, True, "leitung")
+
+
+def af_th(*k):
+    return "".join(f"<th>{esc(x)}</th>" for x in k)
+
+
+def handeln(pfad, w, who, leitung):
+    """→ (Satz für die Seite, wohin). Lehnt mit Refused ab."""
+    zahl = lambda k: int(w.get(k)) if re.fullmatch(r"\d", w.get(k, "")) else -1
+    if pfad == "/beitreten":
+        rid, t = RAEUME.beitreten(who["user_id"], unquote(who["display_name"]) or who["user"], w.get("code", ""))
+        return f"Willkommen in Team {t}, Raum {RAEUME.raum(rid)['titel']}.", "./"
+    if not leitung:
+        raise PermissionError
+    if pfad == "/raum_oeffnen":
+        e = einstellungen(w)
+        return f"Raum „{e['titel']}“ geöffnet.", "leitung?raum=" + RAEUME.oeffnen(e)
+    rid = w.get("raum", "")
+    r, hier = RAEUME.raum(rid), "leitung?raum=" + rid
+    if pfad == "/raum_aendern":
+        RAEUME.aendern(rid, einstellungen(w))
+        return "Einstellungen gespeichert.", hier
+    if pfad == "/raum_loeschen":
+        return f"Raum „{RAEUME.loeschen(rid)}“ gelöscht.", "leitung"
+    if pfad == "/codes":
+        RAEUME.neue_codes(rid)
+        return "Neue Team-Codes erzeugt.", hier
+    if pfad == "/anzeige_neu":
+        RAEUME.neue_anzeige(rid)
+        return "Neuer Link für den Bildschirm erzeugt.", hier
+    if pfad == "/zuordnen":
+        p = RAEUME.personen(rid).get(w.get("person"))
+        if not p or zahl("team") not in range(r["teams"] + 1):
+            raise mcpdoor.Refused("Diese Person oder dieses Team gibt es nicht.")
+        RAEUME.setze(w["person"], p["name"], rid, zahl("team"))
+        return f"{p['name']}: " + (f"Team {zahl('team')}" if zahl("team") else "kein Team"), hier
+    if pfad == "/blase":
+        return halle(rid).befehl(f"maschine/{zahl('maschine')}", 0, "sagen", {"text": ""})["ergebnis"], hier
+    aktion, werte = {"/vorfuehrung": ("vorfuehrung", {"an": w.get("an") == "1"}), "/zuruecksetzen": ("zuruecksetzen", {}),
+                     "/stoerung": ("stoerung", {"maschine": zahl("maschine"), "text": w.get("text", "")[:60]}), "/pause": ("pause", {"an": w.get("an") == "1"}),
+                     "/wuerfeln": ("wuerfeln", {"anzahl": int(w["anzahl"]) if re.fullmatch(r"\d{1,2}", w.get("anzahl", "")) else 0, "dazu": w.get("dazu") == "1"}),
+                     "/freigeben": ("freigeben", {"maschine": zahl("maschine")}), "/boden_leeren": ("boden_leeren", {}),
+                     "/fahrzeuge": ("fahrzeuge", {"grad": int(w["grad"][0]), "tempo": zahl("tempo"), **({"anzahl": int(w["grad"][2])} if w["grad"][0] == "3" else {})} if re.fullmatch(r"\d-\d", w.get("grad", "")) else {}),
+                     "/fahrzeug": ("fahrzeug", {"nr": zahl("nr"), "an": w.get("an") == "1"}), "/zone": ("zone", {"bereich": w.get("bereich", "")[:100], "an": w.get("an") == "1"})}[pfad]
+    return halle(rid).befehl("leitung", 0, aktion, werte)["ergebnis"], hier
+
+
+class Handler(OriginGuard, BodyGuard, BaseHTTPRequestHandler):
+    server_version, protocol_version = "halle", "HTTP/1.1"
+    WEGE = {"/fahrzeuge", "/fahrzeug", "/zone", "/raum_oeffnen", "/raum_aendern", "/raum_loeschen", "/anzeige_neu", "/beitreten", "/codes", "/zuordnen", "/blase", "/vorfuehrung", "/zuruecksetzen", "/stoerung", "/pause", "/wuerfeln", "/freigeben", "/boden_leeren"}
+
+    def log_message(self, *a):      # kein Zugriffslog mit Personen
+        pass
+
+    def antworte(self, code, text, art="text/html", **kopf):
+        d = text.encode()
+        self.send_response(code)
+        for k, v in {"Content-Type": art + "; charset=utf-8", "Content-Length": str(len(d)), "Cache-Control": "no-store", **kopf}.items():
+            self.send_header(k, v)
+        self.end_headers()
+        self.wfile.write(d)
+
+    def do_GET(self):
+        u = urlparse(self.path)
+        p, q = u.path, {k: v[0] for k, v in parse_qs(u.query).items()}
+        if p == "/healthz":
+            return self.antworte(200, json.dumps({"status": "ok", "version": VERSION, "raeume": {k: lage(k) or "verbunden" for k in RAEUME.alle()}}, ensure_ascii=False), "application/json")
+        if p == "/mcp":
+            return TUER.serve(self)
+        if p not in ("/", "/leitung", "/leitung/stand", "/zugaenge"):
+            return self.antworte(404, "Nicht gefunden.", "text/plain")
+        who = mcpdoor.identity(self.headers)
+        leitung = bool(LEITUNG & set(who["roles"]))
+        if p == "/":
+            return self.antworte(200, seite(who, leitung, q.get("code", "")[:12]))
+        if not leitung:
+            return self.antworte(403, "Das darf nur die Leitung.", "text/plain")
+        rid = q.get("raum", "")
+        if rid not in RAEUME.alle():
+            return self.antworte(200, raumliste(who)) if p == "/leitung" else self.antworte(404, "Diesen Raum gibt es nicht.", "text/plain")
+        self.antworte(200, leitungsseite(who, rid) if p == "/leitung" else lageblock(rid) if p == "/leitung/stand" else zugaenge(who, rid, ursprung(self.headers)))
+
+    def do_POST(self):
+        p = urlparse(self.path).path
+        if p == "/mcp":
+            return TUER.serve(self)
+        if p not in self.WEGE:
+            return self.antworte(404, "Nicht gefunden.", "text/plain")
+        who = mcpdoor.identity(self.headers)
+        n = self.headers.get("Content-Length") or "0"
+        if not who["user_id"] or not n.isdigit() or int(n) > 10000:
+            return self.antworte(400, "So nicht.", "text/plain")
+        w = {k: v[0] for k, v in parse_qs(self.rfile.read(int(n)).decode("utf-8", "replace"), keep_blank_values=True).items()}
+        ziel = "./" if p == "/beitreten" else "leitung?raum=" + w["raum"] if w.get("raum") in RAEUME.alle() else "leitung"
+        try:
+            text, ziel = handeln(p, w, who, bool(LEITUNG & set(who["roles"])))
+            MELDUNG[who["user_id"]] = (text, False)
+        except PermissionError:
+            return self.antworte(403, "Das darf nur die Leitung.", "text/plain")
+        except mcpdoor.Refused as e:
+            MELDUNG[who["user_id"]] = (str(e), True)
+        self.antworte(303, "", Location=ziel)       # Neuladen wiederholt nichts
+
+
+if __name__ == "__main__":
+    port = int(os.environ.get("PORT", "8000"))
+    print(f"halle {VERSION} auf :{port}, Halle: {FEHLT or 'verbindet'}", file=sys.stderr)
+    ThreadingHTTPServer(("0.0.0.0", port), Handler).serve_forever()

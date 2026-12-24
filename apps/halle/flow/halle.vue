@@ -1,0 +1,117 @@
+<template>
+  <div class="halle"><div v-if="d.unbekannt || !code" class="sperre"><b>{{ code ? 'Diesen Bildschirm-Link gibt es nicht mehr.' : 'Hier fehlt der Raum.' }}</b><span>Den Link zeigt die Leitung in der Hallen-App unter „Zugänge“.</span></div>
+    <section class="reihe oben"><div v-for="m in masch.slice(0, 3)" :key="m.nr" :class="['maschine', 's-' + m.status, { unbesetzt: m.nr > teams, wartet: m.wartet }]"><transition name="blase"><div v-if="m.blase" :key="m.blase_nr" class="blase">{{ m.blase }}</div></transition><div class="bau" v-html="bau"></div>
+      <div class="daten"><div class="kopf"><b>Maschine {{ m.nr }}</b><span class="status">{{ m.nr > teams ? 'nicht besetzt' : m.wartet ? 'wartet' : worte[m.status] }}</span></div><div class="text">{{ m.text }}</div>
+        <div class="auftrag">{{ m.auftrag ? 'Auftrag ' + m.auftrag + ' · ' + m.material : 'kein Auftrag' }}</div>
+        <div v-if="grad" class="lager"><span>Material</span><i><b :class="{ knapp: m.lager.material <= 20 }" :style="{ width: anteil(m.lager.material, m.lager.platz) }"></b></i><span>Fertig</span><i><b class="fertig" :class="{ knapp: m.lager.fertigteile >= m.lager.platz - 20 }" :style="{ width: anteil(m.lager.fertigteile, m.lager.platz) }"></b></i></div>
+        <div class="balken"><i :style="{ width: anteil(m.ist, m.soll) }"></i><i class="offen" :style="{ width: anteil(m.ungemeldet, m.soll) }"></i></div>
+        <div class="menge"><span>{{ m.auftrag ? m.ist + ' von ' + m.soll : '–' }}</span><span v-if="m.ungemeldet">+{{ m.ungemeldet }} gefertigt</span></div></div></div></section>
+    <section class="mitte">
+      <div class="tafel auftraege"><h2>Aufträge</h2><div v-for="a in d.auftraege" :key="a.nummer" :class="['zeile', { erledigt: a.status === 'erledigt' }]">
+        <div class="paar"><span><b>{{ a.nummer }}</b> {{ a.material }}</span><span class="klein">{{ a.maschine ? 'Maschine ' + a.maschine : a.status }}</span></div>
+        <div class="paar klein"><span>{{ a.ist }} von {{ a.soll }} · höchstens {{ a.hoechst }}</span><span>{{ a.hinweis }}</span></div></div></div>
+      <svg viewBox="-1 -1 21.3 21.3" class="boden"><rect x="0" y="0" width="20" height="20" fill="#11161c"/>
+        <text v-for="i in 20" :key="'s' + i" :x="i - .5" y="-.35" class="achse">{{ String.fromCharCode(64 + i) }}</text><text v-for="i in 20" :key="'z' + i" x="-.5" :y="i - .33" class="achse">{{ i }}</text>
+        <g v-for="g in gewichte" :key="g.n"><rect :x="g.x + .1" :y="g.y + .2" width=".8" height=".6" rx=".12" fill="#cfd8dc"/><text :x="g.x + .5" :y="g.y + .64" class="kg">{{ g.kg }}</text></g>
+        <g v-if="zonen.length" class="zonen"><g v-for="z in zonen" :key="z.n"><rect :x="z.x + .06" :y="z.y + .06" width=".88" height=".88" rx=".1"/><path :d="`M${z.x + .5} ${z.y + .2}l.32 .56h-.64z`"/><text :x="z.x + .5" :y="z.y + .7">!</text></g></g>
+        <g ref="kanten"></g>
+        <g v-if="grad" class="halt"><text v-for="(h, i) in halt" :key="i" :x="h[0]" :y="h[1]" v-show="i < teams">M{{ i + 1 }}</text></g>
+        <g v-for="f in fahrzeuge" :key="'f' + f.nr" :class="['fz', { weg: !f.feld, defekt: f.status === 'defekt', steht: f.status === 'kein Weg' }]" :style="{ transform: `translate(${f.x}px, ${f.y}px)`, transitionDuration: (1 / fz.tempo + .1) + 's' }">
+          <rect x=".08" y=".16" width=".84" height=".68" rx=".16" class="wagen"/><rect v-if="f.ladung" x=".2" y=".26" width=".6" height=".48" rx=".06" :class="f.ladung"/><text x=".5" y=".66">{{ f.nr }}</text></g></svg>
+      <transition name="blase"><div v-if="d.pause" class="pause">Pause</div></transition>
+      <div class="tafel legende"><h2 class="raum">{{ d.titel }}</h2><h2>Boden</h2><p>Felder A1 bis T20.</p><p>Helle Kästen zeigen das Gewicht in kg.</p><h2>Ampel</h2><p><i class="punkt gruen"></i>Produktion</p><p><i class="punkt gelb"></i>Rüsten, gerüstet</p><p><i class="punkt rot"></i>Störung</p>
+        <template v-if="grad"><h2>Fahrzeuge{{ grad === 1 ? ' fahren von selbst' : ' auf Bestellung' }}</h2><p><i class="kiste material"></i>bringt Material <i class="kiste fertigteile"></i>holt Fertigteile</p><p v-if="zonen.length" class="warn">Rot gefüllt: Gefahrenzone</p>
+          <p v-for="f in fahrzeuge.filter(f => ['defekt', 'kein Weg'].includes(f.status))" :key="'d' + f.nr" class="warn">Fahrzeug {{ f.nr }}: {{ f.status === 'defekt' ? 'außer Betrieb' : 'kein freier Weg' }}</p>
+          <template v-if="grad > 1"><h2>Bestellungen</h2><p v-if="!fz.bestellungen.length">keine offen</p><p v-for="b in fz.bestellungen.slice(0, 6)" :key="b.maschine + b.art">Maschine {{ b.maschine }}: {{ b.art }}{{ b.fahrzeug ? ' · Fahrzeug ' + b.fahrzeug : '' }}</p><p v-if="fz.bestellungen.length > 6">und {{ fz.bestellungen.length - 6 }} weitere</p></template></template></div>
+    </section>
+    <section class="reihe unten"><div v-for="m in masch.slice(3)" :key="m.nr" :class="['maschine', 's-' + m.status, { unbesetzt: m.nr > teams, wartet: m.wartet }]"><transition name="blase"><div v-if="m.blase" :key="m.blase_nr" class="blase">{{ m.blase }}</div></transition><div class="bau" v-html="bau"></div>
+      <div class="daten"><div class="kopf"><b>Maschine {{ m.nr }}</b><span class="status">{{ m.nr > teams ? 'nicht besetzt' : m.wartet ? 'wartet' : worte[m.status] }}</span></div><div class="text">{{ m.text }}</div>
+        <div class="auftrag">{{ m.auftrag ? 'Auftrag ' + m.auftrag + ' · ' + m.material : 'kein Auftrag' }}</div>
+        <div v-if="grad" class="lager"><span>Material</span><i><b :class="{ knapp: m.lager.material <= 20 }" :style="{ width: anteil(m.lager.material, m.lager.platz) }"></b></i><span>Fertig</span><i><b class="fertig" :class="{ knapp: m.lager.fertigteile >= m.lager.platz - 20 }" :style="{ width: anteil(m.lager.fertigteile, m.lager.platz) }"></b></i></div>
+        <div class="balken"><i :style="{ width: anteil(m.ist, m.soll) }"></i><i class="offen" :style="{ width: anteil(m.ungemeldet, m.soll) }"></i></div>
+        <div class="menge"><span>{{ m.auftrag ? m.ist + ' von ' + m.soll : '–' }}</span><span v-if="m.ungemeldet">+{{ m.ungemeldet }} gefertigt</span></div></div></div></section>
+    <aside class="tafel logbuch"><h2>Logbuch</h2><div class="liste"><div v-for="l in d.log" :key="l.zeit + l.kommando" :class="['zeile', { nein: !l.ok }]">
+        <div class="klein">{{ uhr(l.zeit) }} · {{ l.team ? 'Team ' + l.team : 'Leitung' }}{{ l.ok ? '' : ' · abgelehnt' }}</div><div>{{ l.kommando }}</div></div></div>
+      <h2>Rangliste</h2><div class="rang"><div v-for="r in rang" :key="r.team"><span>{{ r.platz }}. Team {{ r.team }}</span><span><b>{{ r.punkte }}</b> Stück · {{ r.fertig }} fertig</span></div></div></aside>
+  </div>
+</template>
+<script>
+export default {
+  data () {
+    return { halt: [[3.5, .64], [10.5, .64], [17.5, .64], [3.5, 19.64], [10.5, 19.64], [17.5, 19.64]], code: new URLSearchParams(location.search).get('raum') || '', worte: { frei: 'frei', ruesten: 'Rüsten', bereit: 'gerüstet', produktion: 'Produktion', fertig: 'fertig', stoerung: 'Störung' },
+      bau: `<svg viewBox="0 0 120 100"><rect x="6" y="26" width="92" height="66" rx="7" fill="#455a64"/><rect x="6" y="26" width="92" height="12" rx="6" fill="#607d8b"/>
+<rect x="14" y="43" width="56" height="38" rx="3" fill="#0d1318" stroke="#90a4ae" stroke-width="2"/><rect x="38" y="43" width="9" height="13" fill="#90a4ae"/><g class="spindel"><path d="M37 56h11l-3 8h-5z" fill="#eceff1"/><path d="M42.5 56v8" stroke="#455a64" stroke-width="2"/></g>
+<rect x="26" y="68" width="33" height="8" fill="#b0bec5"/><rect x="19" y="76" width="46" height="4" fill="#78909c"/><rect x="76" y="45" width="16" height="13" rx="2" fill="#4fc3f7" opacity=".8"/><circle cx="80" cy="66" r="2.6" fill="#eceff1"/><circle cx="88" cy="66" r="2.6" fill="#ef5350"/>
+<rect x="12" y="92" width="14" height="5" fill="#263238"/><rect x="78" y="92" width="14" height="5" fill="#263238"/><rect x="106" y="34" width="3" height="58" fill="#78909c"/>
+<circle class="l-rot" cx="107.5" cy="9" r="6.5"/><circle class="l-gelb" cx="107.5" cy="23" r="6.5"/><circle class="l-gruen" cx="107.5" cy="37" r="6.5"/></svg>` }
+  },
+  computed: {
+    d () { return (this.msg && this.msg.payload && (this.msg.payload.maschinen || this.msg.payload.unbekannt)) ? { ...this.leer(), ...this.msg.payload } : this.leer() },
+    masch () { return this.d.maschinen },
+    teams () { return this.d.teams || 6 },
+    gewichte () { return Object.entries(this.d.kg).map(([n, kg]) => ({ n, kg, x: n.charCodeAt(0) - 65, y: Number(n.slice(1)) - 1 })) },
+    fz () { return this.d.fahrzeuge || { grad: 0, tempo: 2, zonen: [], fahrzeuge: [], bestellungen: [] } }, grad () { return this.fz.grad },
+    fahrzeuge () { return this.fz.fahrzeuge.map(f => ({ ...f, ...(f.feld ? this.ort(f.feld) : { x: 20, y: this.ort(f.tor).y }) })) }, zonen () { return this.fz.zonen.map(n => ({ n, ...this.ort(n) })) },
+    rang () { return this.d.punkte.map((punkte, i) => ({ team: i + 1, punkte, fertig: this.d.fertig[i] })).slice(0, this.teams).sort((a, b) => b.punkte - a.punkte || b.fertig - a.fertig || a.team - b.team)
+      .map((r, i, l) => { const v = l[i - 1]; r.platz = v && v.punkte === r.punkte && v.fertig === r.fertig ? v.platz : i + 1; return r }) }
+  },
+  mounted () {
+    const g = this.$refs.kanten; this.linien = []; this.alt = { f: '', m: '' }
+    for (let k = 0; k < 840; k++) {
+      const l = document.createElementNS('http://www.w3.org/2000/svg', 'line'), w = k < 420, i = w ? k : k - 420, z = Math.floor(i / (w ? 20 : 21)), s = i % (w ? 20 : 21)
+      const p = w ? [s + 0.08, z, s + 0.92, z] : [s, z + 0.08, s, z + 0.92]; ['x1', 'y1', 'x2', 'y2'].forEach((a, n) => l.setAttribute(a, p[n]))
+      l.setAttribute('class', 'k f0'); g.appendChild(l); this.linien.push(l)
+    }
+    this.male(); this.melde(); this.uhrwerk = setInterval(this.melde, 2000)
+  },
+  unmounted () { clearInterval(this.uhrwerk) },
+  watch: { msg () { this.male() } },
+  methods: {
+    ort (n) { return { x: n.charCodeAt(0) - 65, y: Number(n.slice(1)) - 1 } },
+    melde () { if (this.code) this.send({ anzeige: this.code }) },
+    leer () { return { maschinen: [], auftraege: [], log: [], kg: {}, punkte: [], fertig: [] } },
+    anteil (a, b) { return (b ? Math.min(100, 100 * a / b) : 0) + '%' },
+    uhr (t) { return new Date(t).toLocaleTimeString('de-DE') },
+    male () { // immer das ganze Bild, gezeichnet wird nur der Unterschied
+      const { f, m } = this.d; if (!f || !this.linien) return
+      for (let k = 0; k < 840; k++) if (f[k] !== this.alt.f[k] || m[k] !== this.alt.m[k]) this.linien[k].setAttribute('class', 'k f' + f[k] + ' m' + m[k])
+      this.alt = { f, m }
+    }
+  }
+}
+</script>
+<style>
+.halle { position: fixed; inset: 0; z-index: 2000; box-sizing: border-box; padding: 1.2vh; background: #0b0f13; color: #eceff1; display: grid; gap: 1.2vh; grid-template: 15.5vh minmax(0, 1fr) 15.5vh / minmax(0, 1fr) 21vw; font-size: 1.55vh; line-height: 1.3; overflow: hidden }
+.halle h2 { font-size: 1.8vh; margin: 0 0 .7vh; color: #90caf9 } .halle .klein { font-size: 1.35vh; color: #b0bec5 } .halle p { margin: 0 0 .8vh }
+.halle .reihe { grid-column: 1; display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 1.2vh } .halle .oben { grid-row: 1 } .halle .unten { grid-row: 3 }
+.halle .maschine { position: relative; background: #182028; border-radius: 1vh; border-left: .7vh solid #546e7a; display: flex; gap: 1vh; padding: 1vh; min-width: 0 }
+.halle .s-produktion { border-color: #43a047 } .halle .s-ruesten, .halle .s-bereit { border-color: #fdd835 } .halle .s-stoerung { border-color: #e53935; background: #3a1a1c } .halle .s-fertig { border-color: #4fc3f7 }
+.halle .bau { flex: 0 0 15vh } .halle .bau svg { width: 100%; height: 100% } .halle .daten { flex: 1; min-width: 0; display: flex; flex-direction: column; justify-content: space-between }
+.halle .kopf { display: flex; justify-content: space-between; font-size: 2vh } .halle .status { font-weight: 700 } .halle .text, .halle .auftrag { white-space: nowrap; overflow: hidden; text-overflow: ellipsis }
+.halle .balken { height: 1.3vh; background: #37474f; border-radius: 1vh; overflow: hidden; display: flex } .halle .balken i { background: #43a047; transition: width .3s } .halle .balken i.offen { background: #4fc3f7 }
+.halle .lager { display: flex; align-items: center; gap: .6vh; font-size: 1.35vh; color: #b0bec5 } .halle .lager i { flex: 1; height: 1.1vh; background: #37474f; border-radius: .3vh; overflow: hidden } .halle .lager b { display: block; height: 100%; background: #ffb74d; transition: width .4s } .halle .lager b.fertig { background: #81d4fa } .halle .lager b.knapp { background: #ff5b55 }
+.halle .maschine.wartet { border-color: #fdd835; background: #2f2a14 } .halle .wartet .text { color: #ffe93b; font-weight: 700 } .halle .maschine.wartet .bau .l-gruen { fill: #263238 } .halle .maschine.wartet .bau .l-gelb { fill: #ffe93b; animation: hblink 1s steps(2, jump-none) infinite } .halle .maschine.wartet .spindel { animation: none }
+.halle .fz { transition: transform .6s linear, opacity .4s } .halle .fz.weg { opacity: 0 } .halle .fz text { font-size: .5px; font-weight: 700; text-anchor: middle; fill: #102027 } .halle .wagen { fill: #eceff1; stroke: #0b0f13; stroke-width: .06 } .halle .fz .material, .halle .kiste.material { fill: #ffb74d; background: #ffb74d } .halle .fz .fertigteile, .halle .kiste.fertigteile { fill: #81d4fa; background: #81d4fa }
+.halle .fz.defekt .wagen { fill: #ff4b45; animation: hblink 1s steps(2, jump-none) infinite } .halle .fz.steht .wagen { fill: #ffe93b } .halle .halt text { fill: #78909c; font-size: .42px; text-anchor: middle } .halle .kiste { display: inline-block; width: 1.5vh; height: 1.5vh; border-radius: .3vh; margin-right: .5vh; vertical-align: -.2vh } .halle .warn { color: #ff9e99 }
+.halle .zonen rect { fill: #b71c1c; opacity: .55 } .halle .zonen path { fill: #ffe02e } .halle .zonen text { fill: #102027; font-size: .42px; font-weight: 700; text-anchor: middle }
+.halle .menge { display: flex; justify-content: space-between; font-weight: 700 }
+.halle circle[class] { fill: #263238; stroke: #90a4ae } .halle .s-produktion .bau .l-gruen { fill: #66ff6a } .halle .s-ruesten .bau .l-gelb, .halle .s-bereit .bau .l-gelb { fill: #ffe93b } .halle .s-stoerung .bau .l-rot { fill: #ff4b45; animation: hblink 1s steps(2, jump-none) infinite }
+.halle .s-produktion .spindel { transform-origin: 42.5px 60px; animation: hspindel .5s steps(3, jump-none) infinite alternate }
+.halle .paar { display: flex; justify-content: space-between; gap: .6vh; white-space: nowrap }
+.halle .pause { position: absolute; z-index: 4; inset: 0; margin: auto; width: 34vh; height: 12vh; display: grid; place-items: center; border-radius: 2vh; background: #fdd835; color: #102027; font-size: 7vh; font-weight: 700; line-height: 1 }
+.halle .mitte { position: relative; grid-column: 1; grid-row: 2; display: grid; grid-template-columns: minmax(0, 1fr) auto minmax(0, 1fr); gap: 1.2vh; min-height: 0 } .halle .boden { height: 100%; min-height: 0; aspect-ratio: 1 }
+.halle .blase { position: absolute; z-index: 5; left: 1.5vh; right: 1.5vh; padding: 1.4vh 2vh; border-radius: 2.4vh; background: #fff; color: #102027; font-size: 2.9vh; line-height: 1.25; font-weight: 600; text-align: center; overflow-wrap: anywhere; box-shadow: 0 .8vh 2.4vh rgba(0, 0, 0, .55) }
+.halle .blase::after { content: ''; position: absolute; left: 6vh; border: 1.5vh solid transparent } .halle .oben .blase { top: calc(100% + 1.6vh); transform-origin: 7.5vh -1.5vh } .halle .oben .blase::after { bottom: 100%; border-bottom-color: #fff }
+.halle .unten .blase { bottom: calc(100% + 1.6vh); transform-origin: 7.5vh calc(100% + 1.5vh) } .halle .unten .blase::after { top: 100%; border-top-color: #fff }
+.halle .blase-enter-active { transition: transform .45s cubic-bezier(.3, 1.6, .5, 1), opacity .15s } .halle .blase-leave-active { transition: transform .3s ease-in, opacity .3s } .halle .blase-enter-from, .halle .blase-leave-to { transform: scale(0); opacity: 0 }
+.halle .unbesetzt { opacity: .3 } .halle .raum { font-size: 2.6vh; color: #fff; overflow-wrap: anywhere } .halle .sperre { position: absolute; inset: 0; z-index: 9; display: grid; place-content: center; gap: 2vh; text-align: center; background: #0b0f13; font-size: 2.6vh } .halle .sperre b { font-size: 5vh }
+html { overflow: hidden !important } .halle svg text { letter-spacing: 0 }
+.halle .achse { fill: #90a4ae; font-size: .5px; text-anchor: middle } .halle .kg { fill: #102027; font-size: .4px; font-weight: 700; text-anchor: middle }
+.halle .tafel { background: #182028; border-radius: 1vh; padding: 1.2vh; min-height: 0; overflow: hidden } .halle .zeile { padding: .55vh 0; border-bottom: 1px solid #2b3640 } .halle .erledigt { opacity: .5 }
+.halle .logbuch { grid-column: 2; grid-row: 1 / 4; display: flex; flex-direction: column } .halle .liste { flex: 1; min-height: 0; overflow: hidden; margin-bottom: 1.2vh } .halle .nein { color: #ff9e99 }
+.halle .rang div { display: flex; justify-content: space-between; font-size: 1.8vh; padding: .2vh 0 }
+.halle .punkt { display: inline-block; width: 1.5vh; height: 1.5vh; border-radius: 50%; margin-right: .8vh; vertical-align: -.2vh } .halle .gruen { background: #66ff6a } .halle .gelb { background: #ffe93b } .halle .rot { background: #ff4b45 }
+.halle .k { stroke-width: .13; stroke-linecap: round } .halle .f0 { stroke: #2b3640; stroke-width: .05 } .halle .f1 { stroke: #ff3b36 } .halle .f2 { stroke: #3ddc55 } .halle .f3 { stroke: #ffe02e } .halle .f4 { stroke: #3fa0ff } .halle .f5 { stroke: #b455ff } .halle .f6 { stroke: #fff }
+.halle .mb { animation: hblink 1.6s steps(2, jump-none) infinite } .halle .ml { stroke-dasharray: .2 .15; animation: hlauf 1s linear infinite }
+@keyframes hblink { from { opacity: 1 } to { opacity: .2 } } @keyframes hlauf { to { stroke-dashoffset: -.7 } } @keyframes hspindel { to { transform: scaleX(.3) } }
+</style>

@@ -7,14 +7,16 @@ const door = require("./door");
 
 const GIT_KINDS = ["git", "release"];
 
-// Teilt einen POST in die Einträge, die door.post kennt, und die git-Einträge.
+// Teilt einen POST in die Einträge, die door.post kennt, die git-Einträge und die Inhalte (flows.js).
 function split(body) {
   if (!body || typeof body !== "object" || Array.isArray(body) || body.v !== 1) throw new door.Malformed("body must be {\"v\": 1, ...}");
-  if ("remove" in body) return { rest: body, git: [] };
-  const items = door.list(body, "items");
-  const git = items.filter((i) => i && typeof i === "object" && GIT_KINDS.includes(i.kind));
-  const others = items.filter((i) => !git.includes(i));
-  return { rest: others.length || !git.length ? Object.assign({}, body, { items: others }) : null, git };
+  const field = "remove" in body ? "remove" : "items";
+  const items = door.list(body, field);
+  const is = (kinds) => (i) => i && typeof i === "object" && kinds.includes(i.kind);
+  const content = items.filter(is(["content"]));
+  const git = field === "items" ? items.filter(is(GIT_KINDS)) : [];
+  const others = items.filter((i) => !git.includes(i) && !content.includes(i));
+  return { rest: others.length || !(git.length + content.length) ? Object.assign({}, body, { [field]: others }) : null, git, content };
 }
 
 function row(item, result, note) {

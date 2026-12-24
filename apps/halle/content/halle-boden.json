@@ -1,0 +1,424 @@
+{
+ "content": "oaap.content/1",
+ "type": "nodered-flow",
+ "id": "halle-boden",
+ "version": "1.0.0",
+ "title": "Workshop-Halle: Boden, Maschinen, Aufträge",
+ "summary": "Zeigt die Halle als Dashboard und entscheidet, ob ein Befehl gilt.",
+ "params": {
+  "THEMA": {
+   "kind": "word",
+   "label": "Instanz der Hallen-App"
+  },
+  "ORDNER": {
+   "kind": "text",
+   "label": "Ordner für den Spielstand",
+   "default": "/data"
+  }
+ },
+ "body": {
+  "label": "Halle",
+  "info": "Kommt mit der App Workshop-Halle. Von Hand geändert, wird dieser Reiter nie mehr ersetzt.",
+  "mqtt_trees": {
+   "THEMA": [
+    "read",
+    "write"
+   ]
+  },
+  "nodes": [
+   {
+    "id": "h-ein",
+    "type": "mqtt in",
+    "name": "Befehle",
+    "x": 140,
+    "y": 100,
+    "wires": [
+     [
+      "h-richter"
+     ]
+    ],
+    "topic": "${THEMA}/+/befehl/#",
+    "qos": "1",
+    "datatype": "auto-detect",
+    "broker": "h-broker",
+    "nl": false,
+    "rap": true,
+    "rh": "2",
+    "inputs": 0
+   },
+   {
+    "id": "h-liste",
+    "type": "mqtt in",
+    "name": "Räume",
+    "x": 140,
+    "y": 60,
+    "wires": [
+     [
+      "h-richter"
+     ]
+    ],
+    "topic": "${THEMA}/raeume",
+    "qos": "1",
+    "datatype": "auto-detect",
+    "broker": "h-broker",
+    "nl": false,
+    "rap": true,
+    "rh": "0",
+    "inputs": 0
+   },
+   {
+    "id": "h-takt",
+    "type": "inject",
+    "name": "alle 200 ms",
+    "x": 140,
+    "y": 160,
+    "wires": [
+     [
+      "h-richter"
+     ]
+    ],
+    "props": [
+     {
+      "p": "takt",
+      "v": "true",
+      "vt": "bool"
+     }
+    ],
+    "repeat": "0.2",
+    "crontab": "",
+    "once": true,
+    "onceDelay": 0.5,
+    "topic": ""
+   },
+   {
+    "id": "h-richter",
+    "type": "function",
+    "name": "Räume und Schiedsrichter",
+    "x": 380,
+    "y": 120,
+    "wires": [
+     [
+      "h-aus"
+     ],
+     [
+      "h-anzeige"
+     ],
+     [
+      "h-lies"
+     ],
+     [
+      "h-schreib"
+     ],
+     [
+      "h-weg"
+     ]
+    ],
+    "func": "const spiel = (msg, flow, env) => {\n// Einziger Schiedsrichter EINES Raums; verteiler.js ruft ihn je Raum mit eigenem flow und env. Eingang: Befehle von MQTT oder msg.takt (alle 200 ms).\n// Ausgang 1: MQTT-Nachrichten, 2: ganzes Bild fürs Dashboard, 3: Spielstand lesen, 4: Spielstand schreiben.\n// Antworten: ein festes Thema je Team, die Nummer des Befehls steht darin. Ein neues Thema je Befehl kostet am Broker jedes Mal eine Rückfrage (RFC-0162 M4).\nconst antwortthema = t => 'ergebnis/' + ([1, 2, 3, 4, 5, 6].includes(Number(t)) ? Number(t) : 0);\nconst P = env.get('PRAEFIX'), jetzt = msg.jetzt || Date.now(), RUEST_MS = 8000, BLASE_MS = 9000, STAND_V = 3;\n// Fahrzeuge (Plan §13): Lager je Maschine, Halteplatz vor jeder Maschine, vier Tore am rechten Rand (T9 bis T12) zum unsichtbaren Hauptlager.\nconst PLATZ = 80, LADUNG = 40, LADE_MS = 3000, HALT = [3, 10, 17, 383, 390, 397], TORE = [179, 199, 219, 239], WAS = { bringen: 'Teile bringen', abholen: 'Teile abholen' };\nconst flotte = n => Array.from({ length: n }, (_, i) => ({ nr: i + 1, ort: -1, tor: TORE[i % 4], tut: 'depot', m: 0, bis: 0, seit: 0, defekt: 0, geholt: false, steht: false }));\nconst FARBEN = { aus: '0', rot: '1', 'grün': '2', gelb: '3', blau: '4', violett: '5', 'weiß': '6' };\nconst MUSTER = { an: 'a', blinken: 'b', lauf: 'l' };\nconst auftrag = (nummer, material, soll, hoechst, hinweis = '') => ({ nummer, material, soll, hoechst, hinweis, ist: 0, maschine: 0, status: 'offen' });\nconst neu = () => ({\n    v: STAND_V, nr: 0, naechste: 1008, pause: false, fertig: [0, 0, 0, 0, 0, 0],\n    f: Array(840).fill('0'), m: Array(840).fill('a'), kg: {},\n    masch: [1, 2, 3, 4, 5, 6].map(nr => ({ nr, status: 'frei', text: 'bereit für einen Auftrag', auftrag: 0, stueck: 0, lauf: 0, ein: PLATZ, aus: 0, wartet: '' })),\n    grad: 0, tempo: 2, fz: [], best: [], zonen: [], schlag: 0, ausfall: 0,\n    auftraege: [auftrag(1000, 'Gehäuse G1', 120, 40), auftrag(1001, 'Welle W20', 60, 30), auftrag(1002, 'Flansch F8', 90, 30, 'eilt'),\n        auftrag(1003, 'Deckel D4', 100, 50), auftrag(1004, 'Lager L6', 80, 20), auftrag(1005, 'Zahnrad Z32', 75, 25),\n        auftrag(1006, 'Platte P2', 60, 20), auftrag(1007, 'Buchse B10', 150, 50)],\n    punkte: [0, 0, 0, 0, 0, 0], log: [], gesehen: {}, reihe: [], frisch: true, demo: !!env.get('VORFUEHRUNG'), start: Number(env.get('AUFTRAEGE')) || 0\n});\nlet S = flow.get('S');\n// ---- Neustart: Der Spielstand liegt abwechselnd in zwei Dateien; bricht ein Schreiben ab, gilt die andere. Vor dem Laden wirkt kein Befehl.\nconst datei = i => `${env.get('STAND')}-${i}.json`;\nif (!S) {\n    const L = flow.get('L') || { offen: null, beste: null }; flow.set('L', L);\n    if (msg.geladen !== undefined) {\n        if (!L.offen || !L.offen.includes(msg.geladen)) return null;\n        L.offen = L.offen.filter(i => i !== msg.geladen); let x = null;\n        if (!msg.error) { try { x = JSON.parse(msg.payload); } catch (e) { node.warn('Spielstand ' + msg.geladen + ' ist unlesbar'); } }\n        if (x && x.v === STAND_V && Array.isArray(x.f) && x.f.length === 840 && x.m.length === 840 && x.masch.length === 6 && (!L.beste || x.nr > L.beste.nr)) L.beste = { ...neu(), ...x, masch: x.masch.map(m => ({ ein: PLATZ, aus: 0, wartet: '', ...m })) };   // ältere Stände kennen keine Lager\n        if (L.offen.length) return null;\n        S = L.beste || neu(); Object.assign(S, { frisch: true, boden: true, dirty: true, puls: 0 }); flow.set('S', S); flow.set('L', undefined);\n        return null;\n    }\n    if (msg.takt) { if (L.offen) return null; L.offen = [0, 1]; return [null, null, [0, 1].map(i => ({ geladen: i, filename: datei(i) })), null]; }\n    let id, tm; try { ({ id, team: tm } = Buffer.isBuffer(msg.payload) || typeof msg.payload !== 'object' ? JSON.parse(String(msg.payload)) : msg.payload); } catch (e) { }\n    return !msg.retain && /^[\\w-]{1,64}$/.test(id || '') ? [[{ topic: P + antwortthema(tm), payload: JSON.stringify({ id, ok: false, text: 'Die Halle startet gerade. Nichts ausgeführt, in ein paar Sekunden noch einmal.', werte: {} }), retain: false }], null, null, null] : null;\n}\nif (msg.geladen !== undefined) return null;\nconst aus = [], sende = (thema, inhalt, halten) => aus.push({ topic: P + thema, payload: JSON.stringify(inhalt), retain: !!halten });\nconst nein = text => { const e = new Error(text); e.regel = true; throw e; };\nconst ampel = m => m.wartet ? 'gelb' : ({ ruesten: 'gelb', bereit: 'gelb', produktion: 'gruen', stoerung: 'rot' })[m.status] || 'aus';\nconst finde = n => S.auftraege.find(a => a.nummer === Number(n)) || nein(`Auftrag ${n} gibt es nicht.`);\nconst maschinenbild = m => { const a = S.auftraege.find(x => x.nummer === m.auftrag);\n    return { nr: m.nr, team: m.nr, status: m.status, ampel: ampel(m), text: m.text, auftrag: m.auftrag || null, material: a ? a.material : '',\n        soll: a ? a.soll : 0, ist: a ? a.ist : 0, hoechst: a ? a.hoechst : 0, ungemeldet: m.stueck,\n        blase: m.blase ? m.blase.text : '', blase_nr: m.blase ? m.blase.bis : 0,\n        ...(S.grad ? { lager: { material: m.ein, fertigteile: m.aus, platz: PLATZ }, wartet: m.wartet, bestellt: S.best.filter(o => o.m === m.nr).map(o => o.art) } : {}) }; };\nconst zeigeMaschine = m => { sende('zustand/maschine/' + m.nr, maschinenbild(m), true); S.dirty = true; };\nconst zeigeAuftraege = () => { sende('zustand/auftraege', S.auftraege, true); sende('zustand/rangliste', S.punkte.map((punkte, i) => ({ team: i + 1, punkte, auftraege: S.fertig[i] })), true); S.dirty = true; };\n\nconst zeigeBoden = () => { if (S.boden) { S.boden = false; sende('zustand/boden', { f: S.f.join(''), m: S.m.join(''), kg: S.kg }, true); } };\nconst zeigeHalle = () => { S.puls = jetzt; sende('zustand/halle', { zeit: jetzt, vorfuehrung: S.demo, pause: S.pause }, true); };   // Lebenszeichen, daran erkennt die App einen alten Stand\nconst feldname = i => String.fromCharCode(65 + i % 20) + (Math.floor(i / 20) + 1);\nconst fahrzeugbild = () => ({ grad: S.grad, tempo: S.tempo, ladung: LADUNG, zonen: S.zonen.map(feldname),\n    fahrzeuge: S.fz.map(v => ({ nr: v.nr, feld: v.ort < 0 ? null : feldname(v.ort), tor: feldname(v.tor), status: v.defekt ? 'defekt' : v.steht ? 'kein Weg' : v.tut, maschine: v.m || null,\n        ladung: v.tut === 'hin' && S.best.some(o => o.f === v.nr && o.art === 'bringen') ? 'material' : v.geholt ? 'fertigteile' : '' })),\n    bestellungen: S.best.map(o => ({ maschine: o.m, art: o.art, fahrzeug: o.f || null })) });\nconst zeigeFahrzeuge = () => { S.fneu = false; S.fzeit = jetzt; sende('zustand/fahrzeuge', fahrzeugbild(), true); };\n// Text aufs Bild: ohne Steuer- und Richtungszeichen (Emoji-Verbinder bleiben), höchstens zwei Zeichen übereinander.\nconst saeubern = t => String(t).replace(/(?!\\u200D)[\\p{Cc}\\p{Cf}\\p{Zl}\\p{Zp}]/gu, ' ').replace(/(\\p{Mn}{2})\\p{Mn}+/gu, '$1').replace(/\\s+/g, ' ').trim();\n\n// ---- Boden: Spalten A-T, Zeilen 1-20. Kanten 0-419 waagerecht, 420-839 senkrecht (siehe Plan §3).\nconst feld = t => { const x = /^([A-T])([1-9]|1\\d|20)$/.exec(String(t).trim().toUpperCase()); return x ? [x[1].charCodeAt(0) - 65, Number(x[2]) - 1] : nein(`„${String(t).slice(0, 20)}“ ist kein Feld. Felder heißen A1 bis T20.`); };\nconst strecke = ([a, b], [c, d]) => { if (a !== c && b !== d) nein('Ein Weg geht nur gerade: Nenne jeden Eckpunkt, zum Beispiel E3>E15>K15.');\n    const n = Math.max(Math.abs(c - a), Math.abs(d - b)), r = []; for (let i = 0; i <= n; i++) r.push([a + Math.sign(c - a) * i, b + Math.sign(d - b) * i]); return r; };\nconst felder = bereich => { const r = new Map(); if (typeof bereich !== 'string' || !bereich.trim() || bereich.length > 200) nein('Es fehlt der Bereich: ein Feld (E15), ein Rechteck (E3:H8) oder ein Weg (E3>E15>K15).');\n    for (const teil of bereich.split(',')) { let l;\n        if (teil.includes('>')) { const p = teil.split('>').map(feld); l = p.slice(1).flatMap((q, i) => strecke(p[i], q)); }\n        else if (teil.includes(':')) { const e = teil.split(':'); if (e.length !== 2) nein('Ein Rechteck hat genau zwei Ecken, zum Beispiel E3:H8.'); const [p, q] = e.map(feld); l = [];\n            for (let s = Math.min(p[0], q[0]); s <= Math.max(p[0], q[0]); s++) for (let z = Math.min(p[1], q[1]); z <= Math.max(p[1], q[1]); z++) l.push([s, z]); }\n        else l = [feld(teil)];\n        for (const [s, z] of l) r.set(s + '/' + z, [s, z]); }\n    return [...r.values()]; };\nconst kanten = (fl, nurAussen) => { const z = new Map(); for (const [s, y] of fl) for (const k of [y * 20 + s, (y + 1) * 20 + s, 420 + y * 21 + s, 421 + y * 21 + s]) z.set(k, (z.get(k) || 0) + 1);\n    return [...z].filter(([, n]) => !nurAussen || n === 1).map(([k]) => k); };\n\nconst BODEN = { faerben (w) {\n    const farbe = w.farbe === 'gruen' ? 'grün' : w.farbe === 'weiss' ? 'weiß' : w.farbe, muster = w.muster || 'an';\n    if (!Object.hasOwn(FARBEN, farbe)) nein('Diese Farbe gibt es nicht. Möglich: ' + Object.keys(FARBEN).join(', ') + '.');\n    if (!Object.hasOwn(MUSTER, muster)) nein('Dieses Muster gibt es nicht. Möglich: ' + Object.keys(MUSTER).join(', ') + '.');\n    if (!['alle', 'außen', 'aussen', undefined].includes(w.kanten)) nein('Kanten: alle oder außen.');\n    const fl = felder(w.bereich), k = kanten(fl, w.kanten === 'außen' || w.kanten === 'aussen');\n    for (const i of k) { S.f[i] = FARBEN[farbe]; S.m[i] = farbe === 'aus' ? 'a' : MUSTER[muster]; }\n    S.boden = S.dirty = true;\n    return [`${w.bereich.toUpperCase()} ${farbe}${muster === 'an' ? '' : ', ' + muster}`, { felder: fl.length, kanten: k.length }];\n} };\nconst GEWICHT = { setzen (w) {\n    const [s, z] = feld(w.feld), kg = w.kg, name = String.fromCharCode(65 + s) + (z + 1);\n    if (typeof kg !== 'number' || !(kg >= 0 && kg <= 1000)) nein('Das Gewicht ist eine Zahl von 0 bis 1000 kg.');\n    if (kg === 0) delete S.kg[name]; else S.kg[name] = kg;\n    S.boden = S.dirty = true; return [`${name} trägt ${kg} kg`, { feld: name, kg }];\n} };\nconst MASCHINE = {\n    ruesten (m, w) {\n        if (!['frei', 'bereit'].includes(m.status)) nein(`Maschine ${m.nr} ist nicht frei (${m.text}).`);\n        const a = finde(w.auftrag); if (a.status === 'erledigt') nein(`Auftrag ${a.nummer} ist schon erledigt.`);\n        if (a.maschine && a.maschine !== m.nr) nein(`Auftrag ${a.nummer} läuft schon auf Maschine ${a.maschine}.`);\n        const alt = S.auftraege.find(x => x.nummer === m.auftrag); if (alt && alt !== a) { alt.maschine = 0; alt.status = 'offen'; }\n        a.maschine = m.nr; a.status = 'in Arbeit';\n        Object.assign(m, { status: 'ruesten', text: `rüstet für ${a.material}`, auftrag: a.nummer, stueck: 0, bis: jetzt + RUEST_MS });\n        zeigeAuftraege(); return [`Maschine ${m.nr} rüstet für Auftrag ${a.nummer}`, { fertig_in_sekunden: RUEST_MS / 1000 }];\n    },\n    starten (m) {\n        if (m.status !== 'bereit') nein(m.status === 'ruesten' ? `Maschine ${m.nr} rüstet noch ${Math.ceil((m.bis - jetzt) / 1000)} Sekunden.` : m.status === 'frei' ? `Maschine ${m.nr} hat keinen Auftrag. Zuerst rüsten.`\n            : m.status === 'fertig' ? `Zuerst die ${m.stueck} gefertigten Stück melden.` : `Maschine ${m.nr} kann nicht starten (${m.text}).`);\n        const a = finde(m.auftrag); m.lauf = Math.min(a.hoechst, a.soll - a.ist);\n        Object.assign(m, { status: 'produktion', text: `fertigt ${m.lauf} Stück`, stueck: 0, start: jetzt });\n        const reicht = Math.min(m.ein, PLATZ - m.aus);\n        return [`Maschine ${m.nr} fertigt ${m.lauf} Stück`, { menge: m.lauf, fertig_in_sekunden: m.lauf / 2,\n            ...(S.grad && reicht < m.lauf ? { achtung: `Die Lager reichen für ${reicht} von ${m.lauf} Stück, danach wartet die Maschine auf ein Fahrzeug.` } : {}) }];\n    },\n    beheben (m) {\n        if (m.status !== 'stoerung') nein(`Maschine ${m.nr} hat keine Störung.`);\n        const v = m.vor; Object.assign(m, { status: v.status, text: v.text, bis: jetzt + v.rest, start: jetzt - v.lief }); delete m.vor;\n        return [`Störung an Maschine ${m.nr} behoben`, {}];\n    },\n    bringen: m => bestelle(m, 'bringen'), abholen: m => bestelle(m, 'abholen'),\n    sagen (m, w) {   // Sprechblase, klappt nach BLASE_MS von selbst zu; ein neuer Text ersetzt den alten\n        if (typeof w.text !== 'string') nein('Es fehlt der Text.');\n        const text = saeubern(w.text), n = [...text].length;\n        if (n > 80) nein(`Eine Sprechblase fasst 80 Zeichen, das sind ${n}.`);\n        if (!text) { delete m.blase; return [`Maschine ${m.nr}: Sprechblase zugeklappt`, {}]; }\n        m.blase = { text, bis: jetzt + BLASE_MS }; return [`Maschine ${m.nr} sagt: ${text}`, { sichtbar_sekunden: BLASE_MS / 1000 }];\n    },\n    melden (m, w) {\n        const a = finde(w.auftrag), n = w.menge; if (m.auftrag !== a.nummer) nein(`Auftrag ${a.nummer} läuft nicht auf Maschine ${m.nr}.`);\n        if (!Number.isInteger(n) || n < 1) nein('Die Menge ist eine ganze Zahl ab 1.');\n        if (n > a.hoechst) nein(`Höchstmenge je Vorgang ist ${a.hoechst}, gemeldet wurden ${n}. In mehreren Vorgängen fertigen.`);\n        if (m.status !== 'fertig') nein(`Maschine ${m.nr} ist noch nicht fertig (${m.text}).`);\n        if (n > m.stueck) nein(`Gefertigt sind nur ${m.stueck} Stück, gemeldet wurden ${n}.`);\n        a.ist += n; m.stueck -= n; S.punkte[m.nr - 1] += n;\n        if (a.ist >= a.soll) { a.status = 'erledigt'; S.fertig[m.nr - 1]++; Object.assign(m, { status: 'frei', text: `Auftrag ${a.nummer} erledigt`, auftrag: 0, stueck: 0 }); }\n        else if (m.stueck) m.text = `noch ${m.stueck} Stück melden`; else Object.assign(m, { status: 'bereit', text: 'gerüstet, nächster Vorgang möglich' });\n        zeigeAuftraege(); return [`${n} Stück gemeldet, Auftrag ${a.nummer}: ${a.ist} von ${a.soll}`, { ist: a.ist, soll: a.soll, rest: a.soll - a.ist }];\n    }\n};\n// ---- Fahrzeuge. Teams bestellen eine Leistung; welches Fahrzeug wann welchen Weg fährt, entscheidet nur dieser Leitstand.\nconst bestelle = (m, art) => {\n    if (!S.grad) nein('Zurzeit fahren keine Fahrzeuge. Material und Platz sind immer genug da.');\n    if (S.grad === 1) nein('Die Fahrzeuge fahren zurzeit von selbst, Bestellen ist nicht nötig.');\n    const davor = o => S.best.slice(0, S.best.indexOf(o)).filter(x => !x.f).length, da = S.best.find(o => o.m === m.nr && o.art === art);\n    if (da) nein(`„${WAS[art]}“ ist für Maschine ${m.nr} schon bestellt: ${da.f ? `Fahrzeug ${da.f} ist unterwegs` : `noch ${davor(da)} Bestellungen davor`}. Warten genügt.`);\n    if (art === 'bringen' && m.ein >= PLATZ) nein(`Das Materiallager von Maschine ${m.nr} ist voll.`);\n    if (art === 'abholen' && !m.aus) nein(`Bei Maschine ${m.nr} liegen keine Fertigteile.`);\n    const o = { m: m.nr, art, f: 0 }; S.best.push(o); zeigeFahrzeuge();\n    return [`Maschine ${m.nr}: ${WAS[art]} bestellt`, { bestellungen_davor: davor(o), ladung_hoechstens: LADUNG }];\n};\nconst nachbarn = i => [i % 20 ? i - 1 : -1, i % 20 < 19 ? i + 1 : -1, i - 20, i < 380 ? i + 20 : -1].filter(x => x >= 0);\n// Entfernung jedes Feldes zum nächsten Ziel. Defekte Fahrzeuge und Gefahrenzonen sperren; ab 1000: in einer Zone, von dort geht es nur hinaus.\nconst karte = ziele => { const d = Array(400).fill(Infinity), zu = new Set(S.zonen), fest = new Set(S.fz.filter(v => v.defekt).map(v => v.ort));\n    let q = ziele.filter(i => !zu.has(i) && !fest.has(i)); q.forEach(i => { d[i] = 0; });\n    for (let k = 0; k < q.length; k++) for (const n of nachbarn(q[k])) if (d[n] === Infinity && !zu.has(n) && !fest.has(n)) { d[n] = d[q[k]] + 1; q.push(n); }\n    for (let k = 0; k < q.length; k++) for (const n of nachbarn(q[k])) if (d[n] === Infinity && zu.has(n) && !fest.has(n)) { d[n] = Math.max(1000, d[q[k]] + 1); q.push(n); }\n    return d; };\nconst erreichbar = m => { const d = karte([HALT[m - 1]]); return TORE.some(t => d[t] < 1000); };\nconst ausfallen = (v, bis) => { v.defekt = bis; for (const o of S.best) if (o.f === v.nr) o.f = 0; v.m = 0; v.steht = false; v.tut = v.ort < 0 ? 'depot' : 'zurueck'; };   // Bestellungen gehen zurück in die Reihe\nconst schlag = t => {   // ein gemeinsamer Takt: jedes Fahrzeug geht höchstens ein Feld weiter\n    if (S.grad === 1) for (const m of S.masch) for (const art of ['bringen', 'abholen'])\n        if ((art === 'bringen' ? m.ein <= PLATZ - LADUNG : m.aus >= LADUNG) && !S.best.some(o => o.m === m.nr && o.art === art)) S.best.push({ m: m.nr, art, f: 0 });\n    if (S.grad === 3) { if (!S.ausfall) S.ausfall = t + 90000 + Math.random() * 60000;\n        else if (t >= S.ausfall) { S.ausfall = 0; const l = S.fz.filter(v => v.ort >= 0 && !v.defekt && v.tut !== 'dock'); if (l.length && !S.fz.some(v => v.defekt)) ausfallen(l[Math.floor(Math.random() * l.length)], t + 20000); } }\n    for (const v of S.fz) {\n        if (v.defekt > 1 && t >= v.defekt) v.defekt = 0;     // 1: bis die Leitung es wieder einschaltet\n        if (v.defekt) continue;\n        if (v.tut === 'zurueck' && TORE.includes(v.ort)) Object.assign(v, { tor: v.ort, ort: -1, tut: 'depot', geholt: false, bis: t });\n        if (v.tut === 'dock' && t >= v.bis) { const m = S.masch[v.m - 1];\n            for (const o of S.best) if (o.f === v.nr) { if (o.art === 'bringen') m.ein = Math.min(PLATZ, m.ein + LADUNG); else { m.aus = Math.max(0, m.aus - LADUNG); v.geholt = true; } }\n            S.best = S.best.filter(o => o.f !== v.nr); Object.assign(v, { tut: 'zurueck', m: 0 }); zeigeMaschine(m); S.sichern = true; }\n    }\n    // Fährt schon eines zu dieser Maschine, nimmt es die zweite Bestellung mit: Fertigteile immer, Material nur, solange es noch lädt.\n    for (const o of S.best) if (!o.f) { const v = S.fz.find(x => x.m === o.m && !x.defekt && (x.tut === 'laden' || o.art === 'abholen')); if (v) { o.f = v.nr; if (o.art === 'bringen') v.bis = Math.max(v.bis, t + LADE_MS); } }\n    for (const o of S.best) { if (o.f) continue; const v = S.fz.find(x => x.tut === 'depot' && !x.defekt); if (!v) break;\n        if (!erreichbar(o.m)) continue;\n        o.f = v.nr; for (const x of S.best) if (x.m === o.m && !x.f) x.f = v.nr;     // beides auf einer Fahrt\n        Object.assign(v, { m: o.m, tut: 'laden', bis: t + (S.best.some(x => x.f === v.nr && x.art === 'bringen') ? LADE_MS : 0) }); }\n    for (const v of S.fz) if (v.tut === 'laden' && !v.defekt && t >= v.bis) { const d = karte([HALT[v.m - 1]]), frei = TORE.filter(i => d[i] < 1000 && !S.fz.some(x => x.ort === i)).sort((a, b) => d[a] - d[b]);\n        if (frei.length) { Object.assign(v, { ort: frei[0], tor: frei[0], tut: 'hin', seit: t }); } }\n    // Vorrang hat, wer am längsten unterwegs ist. Wer im Weg steht, muss zuerst ausweichen (PIBT): kein Zusammenstoß, kein Platztausch, kein Verklemmen.\n    const auf = S.fz.filter(v => v.ort >= 0), faehrt = auf.filter(v => !v.defekt && v.tut !== 'dock').sort((a, b) => a.seit - b.seit || a.nr - b.nr), zu = new Set(S.zonen), nach = new Map(), D = new Map();\n    for (const v of auf) if (!faehrt.includes(v)) nach.set(v, v.ort);\n    for (const v of faehrt) { D.set(v, karte(v.tut === 'hin' ? [HALT[v.m - 1]] : TORE)); v.steht = D.get(v)[v.ort] === Infinity; }\n    const zug = (v, fuer) => { const d = D.get(v), besetzt = i => auf.some(x => x !== v && x.ort === i);\n        const wahl = [v.ort, ...nachbarn(v.ort)].filter(i => i === v.ort || !zu.has(i) || zu.has(v.ort)).sort((a, b) => (d[a] === d[b] ? 0 : d[a] - d[b]) || besetzt(a) - besetzt(b));\n        for (const i of wahl) {\n            if ([...nach].some(([x, n]) => x !== v && n === i) || (fuer && fuer.ort === i) || [...nach].some(([x, n]) => x !== v && x.ort === i && n === v.ort)) continue;\n            nach.set(v, i); const x = auf.find(y => y !== v && y.ort === i); if (x && !nach.has(x) && !zug(x, v)) continue;\n            return true; }\n        nach.set(v, v.ort); return false; };\n    for (const v of faehrt) if (!nach.has(v)) zug(v);\n    for (const v of faehrt) { v.ort = nach.get(v); if (v.tut === 'hin' && v.ort === HALT[v.m - 1]) { Object.assign(v, { tut: 'dock', bis: t + LADE_MS }); } }\n    S.fneu = S.dirty = true;\n};\n// ---- Leitung\nconst zufall = l => l[Math.floor(Math.random() * l.length)], OFFEN_MAX = 12;   // so viele Aufträge passen aufs Bild\nconst TEILE = ['Gehäuse G1', 'Welle W20', 'Flansch F8', 'Deckel D4', 'Lager L6', 'Zahnrad Z32', 'Platte P2', 'Buchse B10', 'Kolben K5', 'Ventil V12', 'Hebel H3', 'Ritzel R16', 'Träger T9', 'Rolle R40', 'Nabe N7', 'Spindel S25'];\nconst wuerfle = n => { const teile = [...TEILE];\n    return Array.from({ length: n }, () => { const hoechst = zufall([20, 25, 30, 40, 50]);   // immer mindestens zwei Vorgänge, der letzte oft kleiner\n        return auftrag(S.naechste++, teile.splice(Math.floor(Math.random() * teile.length), 1)[0], hoechst * zufall([2, 3, 4]) - zufall([0, 0, 5, 10]), hoechst, zufall(['', '', '', 'eilt', 'Kunde wartet'])); }); };\nconst zeigeAlles = () => { S.frisch = false; S.boden = true; S.masch.forEach(zeigeMaschine); zeigeAuftraege(); zeigeFahrzeuge(); };\nconst leeren = () => { const { log, gesehen, reihe, demo, pause, naechste, nr, grad, tempo, zonen, fz } = S;\n    S = Object.assign(neu(), { log, gesehen, reihe, demo, pause, naechste, nr, grad, tempo, zonen, fz: flotte(fz.length), start: 0 }); flow.set('S', S); };\nconst LEITUNG = {\n    wuerfeln (w) {   // dazu: weitere Aufträge in die laufende Runde; sonst neue Runde mit leerer Halle\n        if (!Number.isInteger(w.anzahl) || w.anzahl < 1 || w.anzahl > OFFEN_MAX) nein(`Die Anzahl ist eine ganze Zahl von 1 bis ${OFFEN_MAX}.`);\n        if (w.dazu) { const offen = S.auftraege.filter(a => a.status !== 'erledigt').length;\n            if (offen + w.anzahl > OFFEN_MAX) nein(`Höchstens ${OFFEN_MAX} unerledigte Aufträge zugleich, jetzt sind es ${offen}.`);\n            const n = wuerfle(w.anzahl); S.auftraege.push(...n); while (S.auftraege.length > 40) S.auftraege.splice(S.auftraege.findIndex(a => a.status === 'erledigt'), 1);\n            zeigeAuftraege(); return [`Neue Aufträge: ${n.map(a => a.nummer).join(', ')}`, { auftraege: n.map(a => a.nummer) }]; }\n        leeren(); S.demo = false; S.auftraege = wuerfle(w.anzahl); zeigeAlles(); zeigeHalle();\n        return [`Neue Runde mit ${w.anzahl} ${w.anzahl === 1 ? 'Auftrag' : 'Aufträgen'}`, { auftraege: S.auftraege.map(a => a.nummer) }];\n    },\n    pause (w) {\n        if (typeof w.an !== 'boolean') nein('Pause: an ist true oder false.');\n        S.pause = w.an; S.dirty = true; zeigeHalle(); return [w.an ? 'Pause: Die Halle nimmt keine Befehle an' : 'Es geht weiter', {}];\n    },\n    freigeben (w) {   // hilft einem Team, das feststeckt; Ungemeldetes verfällt\n        const m = S.masch[w.maschine - 1] || nein('Maschinen heißen 1 bis 6.'), a = S.auftraege.find(x => x.nummer === m.auftrag); if (a) { a.maschine = 0; a.status = 'offen'; }\n        delete m.vor; Object.assign(m, { status: 'frei', text: 'bereit für einen Auftrag', auftrag: 0, stueck: 0, lauf: 0, wartet: '' }); zeigeMaschine(m); zeigeAuftraege();\n        return [`Maschine ${m.nr} freigegeben${a ? `, Auftrag ${a.nummer} wieder offen` : ''}`, {}];\n    },\n    boden_leeren () { S.f.fill('0'); S.m.fill('a'); S.kg = {}; S.boden = S.dirty = true; return ['Boden und Gewichte geleert', {}]; },\n    stoerung (w) {   // Maschine 0: eine, die gerade arbeitet\n        const m = w.maschine === 0 ? zufall(S.masch.filter(x => ['ruesten', 'produktion'].includes(x.status))) || nein('Gerade arbeitet keine Maschine.') : S.masch[w.maschine - 1] || nein('Maschinen heißen 1 bis 6.'); if (m.status === 'stoerung') nein(`Maschine ${m.nr} ist schon gestört.`);\n        m.wartet = ''; m.vor = { status: m.status, text: m.text, rest: (m.bis || jetzt) - jetzt, lief: jetzt - (m.start || jetzt) };\n        Object.assign(m, { status: 'stoerung', text: saeubern(w.text || '').slice(0, 60) || zufall(['Werkzeugbruch', 'Kühlmittel leer', 'Schutztür offen', 'Sensor verschmutzt', 'Material klemmt']) }); zeigeMaschine(m); return [`Störung an Maschine ${m.nr}: ${m.text}`, {}];\n    },\n    fahrzeuge (w) {   // Grad 0 ohne, 1 Automatik, 2 auf Zuruf, 3 knapp; Lager und Bestellungen beginnen von vorn, Aufträge und Punkte bleiben\n        if (![0, 1, 2, 3].includes(w.grad)) nein('Der Schwierigkeitsgrad ist 0, 1, 2 oder 3.'); const n = w.grad === 3 ? w.anzahl ?? 3 : w.grad ? 4 : 0;\n        if (w.grad === 3 && ![2, 3].includes(n)) nein('Im Grad 3 fahren 2 oder 3 Fahrzeuge.'); if (![2, 3].includes(w.tempo ?? 2)) nein('Das Tempo ist 2 oder 3 Felder je Sekunde.');\n        Object.assign(S, { grad: w.grad, tempo: w.tempo ?? 2, fz: flotte(n), best: [], schlag: 0, ausfall: 0 });\n        for (const m of S.masch) { Object.assign(m, { ein: PLATZ, aus: 0, wartet: '' }); zeigeMaschine(m); } zeigeFahrzeuge();\n        return [['Fahrzeuge: keine', 'Fahrzeuge: vier, fahren von selbst', 'Fahrzeuge: vier, fahren auf Bestellung', `Fahrzeuge: ${n}, fahren auf Bestellung und fallen manchmal aus`][w.grad], {}];\n    },\n    fahrzeug (w) {   // 0: irgendeines, das gerade fährt\n        if (typeof w.an !== 'boolean') nein('Fahrzeug: an ist true oder false.'); const v = w.nr === 0 && !w.an ? zufall(S.fz.filter(x => x.ort >= 0 && !x.defekt)) || nein('Gerade fährt keines.') : S.fz.find(x => x.nr === w.nr) || nein('Dieses Fahrzeug gibt es zurzeit nicht.');\n        if (!!v.defekt !== w.an) nein(`Fahrzeug ${v.nr} ist schon ${w.an ? 'in' : 'außer'} Betrieb.`);\n        if (w.an) v.defekt = 0; else ausfallen(v, 1); S.dirty = true; zeigeFahrzeuge(); return [`Fahrzeug ${v.nr} ${w.an ? 'wieder in' : 'außer'} Betrieb`, {}];\n    },\n    zone (w) {   // nur die Leitung: vom Team gefärbte Felder halten kein Fahrzeug auf\n        if (typeof w.an !== 'boolean') nein('Zone: an ist true oder false.'); const l = felder(w.bereich).map(([s, z]) => z * 20 + s), z = new Set(S.zonen);\n        for (const i of l) if (w.an) z.add(i); else z.delete(i); S.zonen = [...z].sort((a, b) => a - b); S.dirty = true; zeigeFahrzeuge();\n        const weg = w.an ? [1, 2, 3, 4, 5, 6].filter(m => !erreichbar(m)) : [];\n        return [`Gefahrenzone ${w.bereich.toUpperCase()} ${w.an ? 'gesperrt' : 'aufgehoben'}${weg.length ? `. Kein Fahrzeug erreicht mehr Maschine ${weg.join(', ')}` : ''}`, { felder: l.length, nicht_erreichbar: weg }];\n    },\n    zuruecksetzen () { leeren(); zeigeAlles(); return ['Halle zurückgesetzt', {}]; },\n    vorfuehrung (w) {   // aus = Runde beginnt: ohne Reste der künstlichen Befehle\n        if (typeof w.an !== 'boolean') nein('Vorführung: an ist true oder false.');\n        S.demo = w.an; if (w.an) S.pause = false; else { leeren(); zeigeAlles(); } zeigeHalle(); return [w.an ? 'Vorführung läuft' : 'Vorführung beendet, Halle zurückgesetzt', {}];\n    }\n};\n\n// Aufs Bild passen 12: bei mehr fallen die ältesten erledigten weg.\nconst bildAuftraege = () => { let zuviel = S.auftraege.length - OFFEN_MAX; return S.auftraege.filter(a => !(zuviel > 0 && a.status === 'erledigt' && zuviel--)); };\nif (msg.takt) {\n    if (S.frisch) { if (S.start) { S.auftraege = wuerfle(S.start); S.start = 0; S.sichern = true; } zeigeAlles(); }\n    if (!(jetzt - S.puls < 5000)) zeigeHalle();\n    for (const m of S.masch) {\n        if (m.blase && jetzt >= m.blase.bis) { delete m.blase; zeigeMaschine(m); }\n        if (m.status === 'ruesten' && jetzt >= m.bis) { Object.assign(m, { status: 'bereit', text: 'gerüstet, bereit zum Start' }); zeigeMaschine(m); }\n        if (m.status === 'produktion') { let n = Math.min(m.lauf, Math.floor((jetzt - m.start) / 500)), wartet = '';\n            if (S.grad) { const kann = m.stueck + Math.min(m.ein, PLATZ - m.aus);     // ohne Material oder Platz steht die Zeit der Maschine still\n                if (n > kann || (m.wartet && kann === m.stueck)) { n = kann; m.start = jetzt - n * 500; wartet = m.aus + n - m.stueck >= PLATZ ? 'platz' : 'material'; }\n                m.ein -= n - m.stueck; m.aus += n - m.stueck; }\n            const text = wartet === 'platz' ? 'wartet: Fertiglager voll' : wartet ? 'wartet: kein Material' : `fertigt ${m.lauf} Stück`;\n            if (n !== m.stueck || text !== m.text) { Object.assign(m, { stueck: n, wartet, text }); if (n >= m.lauf) Object.assign(m, { status: 'fertig', wartet: '', text: `${n} Stück fertig, bitte melden` }); zeigeMaschine(m); } }\n    }\n    if (S.grad) { const takt = 1000 / S.tempo; if (!(jetzt - S.schlag < 3000)) S.schlag = jetzt - takt;     // nach einem Neustart weiter, nicht nachholen\n        while (jetzt - S.schlag >= takt) { S.schlag += takt; schlag(S.schlag); }\n        if (S.fneu && !(jetzt - S.fzeit < 1000)) zeigeFahrzeuge(); }\n    zeigeBoden();\n    const bild = S.dirty ? { payload: { f: S.f.join(''), m: S.m.join(''), kg: S.kg, maschinen: S.masch.map(maschinenbild), auftraege: bildAuftraege(), punkte: S.punkte, fertig: S.fertig, fahrzeuge: fahrzeugbild(), pause: S.pause, log: S.log.slice(0, 16) } } : null;\n    S.dirty = false; let stand = null;   // höchstens 200 ms nach einem Befehl; was die Zeit allein ändert, rechnet der nächste Takt nach\n    if (S.sichern) { S.sichern = false; S.nr++; stand = { filename: datei(S.nr % 2), payload: JSON.stringify(S) }; }\n    return [aus, bild, null, stand];\n}\n\n// ---- Befehl\nlet b = msg.payload; try { if (typeof b !== 'object' || Buffer.isBuffer(b)) b = JSON.parse(String(b)); } catch (e) { b = null; }\nif (msg.retain || !b || typeof b !== 'object' || !/^[\\w-]{1,64}$/.test(b.id || '')) { node.warn('Befehl ohne gültige Form verworfen'); return null; }\nif (Object.hasOwn(S.gesehen, b.id)) { sende(antwortthema(b.team), { id: b.id, ...S.gesehen[b.id] }); return [aus, null, null, null]; }   // jede id wirkt nur einmal\nconst [art, nr] = msg.topic.slice((P + 'befehl/').length).split('/'), w = b.werte && typeof b.werte === 'object' ? b.werte : {}, team = Number(b.team), leitung = team === 0;\nlet erg;\ntry {\n    if (!Number.isInteger(team) || team < 0 || team > 6 || b.team === null || b.team === '') nein('Kein Team angegeben.');\n    const tafel = { boden: BODEN, gewicht: GEWICHT, maschine: MASCHINE, leitung: LEITUNG };\n    const tun = Object.hasOwn(tafel, art) && Object.hasOwn(tafel[art], b.aktion) ? tafel[art][b.aktion] : nein('Diese Aktion gibt es nicht.');\n    if (S.pause && !leitung && b.aktion !== 'sagen') nein('Pause: Die Leitung hat die Halle angehalten. Nichts ausgeführt; warten, bis es weitergeht.');\n    let r;\n    if (art === 'maschine') { const m = S.masch[Number(nr) - 1] || nein('Maschinen heißen 1 bis 6.');\n        if (!leitung && team !== m.nr) nein(`Team ${team} bedient nur Maschine ${team}.`); r = tun(m, w); zeigeMaschine(m); }\n    else { if (art === 'leitung' && !leitung) nein('Das darf nur die Leitung.'); r = tun(w); }\n    erg = { ok: true, text: r[0], werte: r[1] };\n} catch (e) { if (!e.regel) node.error(e.stack || String(e)); erg = { ok: false, text: e.regel ? e.message : 'Interner Fehler, nichts geändert.', werte: {} }; }\nS.gesehen[b.id] = erg; S.reihe.push(b.id); if (S.reihe.length > 300) delete S.gesehen[S.reihe.shift()];\nconst zeile = { zeit: jetzt, team, aktion: String(b.aktion).slice(0, 20), ok: erg.ok, kommando: erg.text, vorfuehrung: b.person === 'Vorführung' };\nS.log.unshift(zeile); S.log.length = Math.min(S.log.length, 200); S.dirty = S.sichern = true;\nzeigeBoden(); sende('ereignis/logbuch', zeile); sende(antwortthema(team), { id: b.id, ...erg });   // Antwort zuletzt: wer danach liest, sieht schon die Wirkung\nreturn [aus, null, null, null];\n};\n// Räume: Die Hallen-App führt die Liste (<THEMA>/raeume, gehalten), hier läuft je Raum ein eigenes Spiel.\n// Davor setzt bauen.js: const spiel = (msg, flow, env) => { schiedsrichter.js }.\n// Ausgang 1: MQTT, 2: Bilder {raum, payload}, 3: Spielstand lesen, 4: schreiben, 5: löschen.\nconst BASIS = env.get('THEMA') + '/', R = flow.get('RAEUME') || {}, bekannt = !!flow.get('RAEUME'), raus = [[], [], [], [], []];\nconst stand = id => `${env.get('ORDNER')}/halle-stand-${id}`;\nconst spiele = (r, m) => {\n    const e = { PRAEFIX: BASIS + r.id + '/', STAND: stand(r.id), VORFUEHRUNG: false, AUFTRAEGE: r.start };\n    const x = spiel(m, { get: k => r.spiel[k], set: (k, v) => { r.spiel[k] = v; } }, { get: k => e[k] }); if (!x) return;\n    raus[0].push(...x[0] || []); if (x[1]) raus[1].push({ raum: r.id, payload: x[1].payload });\n    for (const l of x[2] || []) raus[2].push({ ...l, raum: r.id }); if (x[3]) raus[3].push(x[3]);\n};\nconst gib = () => raus.map(l => l.length ? l : null);\n\nif (msg.takt) { for (const r of Object.values(R)) spiele(r, msg); return gib(); }\nif (msg.geladen !== undefined) { if (Object.hasOwn(R, msg.raum)) spiele(R[msg.raum], msg); return gib(); }\n\nif (msg.topic === BASIS + 'raeume') {\n    let l = msg.payload; try { if (typeof l !== 'object' || Buffer.isBuffer(l)) l = JSON.parse(String(l)); } catch (e) { l = null; }\n    const gut = x => x && /^[a-z0-9-]{1,40}$/.test(x.id || '') && x.id !== 'raeume' && /^[A-Za-z0-9]{8,64}$/.test(x.anzeige || '') && Number.isInteger(x.teams) && x.teams >= 1 && x.teams <= 6;\n    if (!Array.isArray(l) || l.length > 6 || !l.every(gut) || new Set(l.map(x => x.id)).size !== l.length) { node.warn('Liste der Räume ist ungültig, die alte gilt weiter'); return null; }\n    for (const x of l) {\n        const r = R[x.id] || { id: x.id, spiel: {} }, start = Number.isInteger(x.start) && x.start >= 1 && x.start <= 12 ? x.start : 0;\n        Object.assign(r, { titel: String(x.titel || '').slice(0, 40), teams: x.teams, anzeige: x.anzeige, start }); R[x.id] = r;\n        if (r.spiel.S) r.spiel.S.dirty = true;      // Name oder Teams können neu sein: Bild noch einmal\n    }\n    for (const id of Object.keys(R)) if (!l.some(x => x.id === id)) {\n        delete R[id];\n        for (const t of ['boden', 'auftraege', 'rangliste', 'halle', 'fahrzeuge', ...[1, 2, 3, 4, 5, 6].map(n => 'maschine/' + n)]) raus[0].push({ topic: BASIS + id + '/zustand/' + t, payload: '', retain: true });\n        for (const i of [0, 1]) raus[4].push({ filename: `${stand(id)}-${i}.json` });\n    }\n    flow.set('RAEUME', R); return gib();\n}\n\nconst [, id, rest] = /^([a-z0-9-]{1,40})\\/(befehl\\/.+)$/.exec(String(msg.topic).slice(BASIS.length)) || [];\nif (!rest) return null;\nif (Object.hasOwn(R, id)) { spiele(R[id], msg); return gib(); }\nlet b = msg.payload; try { if (typeof b !== 'object' || Buffer.isBuffer(b)) b = JSON.parse(String(b)); } catch (e) { b = null; }\nif (msg.retain || !b || !/^[\\w-]{1,64}$/.test(b.id || '')) return null;\nraus[0].push({ topic: BASIS + id + '/ergebnis/' + ([1, 2, 3, 4, 5, 6].includes(Number(b.team)) ? Number(b.team) : 0), retain: false, payload: JSON.stringify({ id: b.id, ok: false, werte: {}, text: bekannt ? 'Diesen Raum gibt es nicht mehr.' : 'Die Halle startet gerade. Nichts ausgeführt, in ein paar Sekunden noch einmal.' }) });\nreturn gib();\n",
+    "outputs": 5,
+    "timeout": 0,
+    "noerr": 0,
+    "initialize": "",
+    "finalize": "",
+    "libs": []
+   },
+   {
+    "id": "h-anzeige",
+    "type": "function",
+    "name": "Bild je Raum",
+    "x": 640,
+    "y": 160,
+    "wires": [
+     [
+      "h-bild"
+     ]
+    ],
+    "func": "// Schickt jedem Bildschirm nur das Bild seines Raums. Der Bildschirm meldet alle zwei Sekunden den Code aus seiner Adresse (?raum=…).\n// Eingang: {raum, payload} vom Verteiler oder {anzeige, _client} vom Bildschirm. Nie eine Nachricht ohne _client: Die ginge an alle.\nconst R = flow.get('RAEUME'), V = context.get('V') || {}, B = context.get('B') || {}, jetzt = msg.jetzt || Date.now(), HOECHSTENS = 300; context.set('V', V); context.set('B', B);\nconst raum = code => Object.values(R || {}).find(r => r.anzeige === code);\nconst an = (socketId, payload) => ({ payload, _client: { socketId } });\nconst bild = r => ({ ...B[r.id], titel: r.titel, teams: r.teams });\nif (msg.anzeige !== undefined) {\n    const s = msg._client && msg._client.socketId; if (!s) return null;\n    for (const k of Object.keys(V)) if (V[k].bis < jetzt) delete V[k];\n    const code = String(msg.anzeige).slice(0, 64), r = raum(code), alt = V[s];\n    const sieht = !R ? '' : !r ? '?' : B[r.id] ? r.id : '';      // vor der ersten Liste weiß niemand, ob es den Raum gibt\n    if (!alt && Object.keys(V).length >= HOECHSTENS) return null;\n    V[s] = { code, bis: jetzt + 10000, sieht };\n    if (!sieht || (alt && alt.code === code && alt.sieht === sieht)) return null;\n    return an(s, r ? bild(r) : { unbekannt: true });\n}\nif (!msg.raum || !R || !Object.hasOwn(R, msg.raum)) return null;\nB[msg.raum] = msg.payload; for (const id of Object.keys(B)) if (!Object.hasOwn(R, id)) delete B[id];\nconst r = R[msg.raum], l = Object.entries(V).filter(([, v]) => v.bis >= jetzt && v.code === r.anzeige);\nfor (const [, v] of l) v.sieht = r.id;\nreturn l.length ? [l.map(([s]) => an(s, bild(r)))] : null;\n",
+    "outputs": 1,
+    "timeout": 0,
+    "noerr": 0,
+    "initialize": "",
+    "finalize": "",
+    "libs": []
+   },
+   {
+    "id": "h-lies",
+    "type": "file in",
+    "name": "Spielstand lesen",
+    "x": 640,
+    "y": 200,
+    "wires": [
+     [
+      "h-richter"
+     ]
+    ],
+    "filename": "filename",
+    "filenameType": "msg",
+    "format": "utf8",
+    "chunk": false,
+    "sendError": false,
+    "encoding": "none",
+    "allProps": true
+   },
+   {
+    "id": "h-keiner",
+    "type": "catch",
+    "name": "kein Spielstand",
+    "x": 140,
+    "y": 200,
+    "wires": [
+     [
+      "h-richter"
+     ]
+    ],
+    "scope": [
+     "h-lies"
+    ],
+    "uncaught": false
+   },
+   {
+    "id": "h-schreib",
+    "type": "file",
+    "name": "Spielstand schreiben",
+    "x": 650,
+    "y": 230,
+    "wires": [
+     []
+    ],
+    "filename": "filename",
+    "filenameType": "msg",
+    "appendNewline": false,
+    "createDir": false,
+    "overwriteFile": "true",
+    "encoding": "none"
+   },
+   {
+    "id": "h-weg",
+    "type": "file",
+    "name": "Spielstand löschen",
+    "x": 650,
+    "y": 260,
+    "wires": [
+     []
+    ],
+    "filename": "filename",
+    "filenameType": "msg",
+    "appendNewline": false,
+    "createDir": false,
+    "overwriteFile": "delete",
+    "encoding": "none"
+   },
+   {
+    "id": "h-nichts",
+    "type": "catch",
+    "name": "war schon weg",
+    "x": 140,
+    "y": 240,
+    "wires": [
+     []
+    ],
+    "scope": [
+     "h-weg"
+    ],
+    "uncaught": false
+   },
+   {
+    "id": "h-aus",
+    "type": "mqtt out",
+    "name": "Zustand, Ergebnis, Logbuch",
+    "x": 660,
+    "y": 100,
+    "wires": [],
+    "topic": "",
+    "qos": "1",
+    "retain": "",
+    "respTopic": "",
+    "contentType": "",
+    "userProps": "",
+    "correl": "",
+    "expiry": "",
+    "broker": "h-broker"
+   },
+   {
+    "id": "h-bild",
+    "type": "ui-template",
+    "name": "Hallenbild",
+    "x": 850,
+    "y": 160,
+    "wires": [
+     [
+      "h-anzeige"
+     ]
+    ],
+    "group": "h-group",
+    "page": "",
+    "ui": "",
+    "order": 1,
+    "width": "12",
+    "height": "1",
+    "head": "",
+    "format": "<template>\n  <div class=\"halle\"><div v-if=\"d.unbekannt || !code\" class=\"sperre\"><b>{{ code ? 'Diesen Bildschirm-Link gibt es nicht mehr.' : 'Hier fehlt der Raum.' }}</b><span>Den Link zeigt die Leitung in der Hallen-App unter „Zugänge“.</span></div>\n    <section class=\"reihe oben\"><div v-for=\"m in masch.slice(0, 3)\" :key=\"m.nr\" :class=\"['maschine', 's-' + m.status, { unbesetzt: m.nr > teams, wartet: m.wartet }]\"><transition name=\"blase\"><div v-if=\"m.blase\" :key=\"m.blase_nr\" class=\"blase\">{{ m.blase }}</div></transition><div class=\"bau\" v-html=\"bau\"></div>\n      <div class=\"daten\"><div class=\"kopf\"><b>Maschine {{ m.nr }}</b><span class=\"status\">{{ m.nr > teams ? 'nicht besetzt' : m.wartet ? 'wartet' : worte[m.status] }}</span></div><div class=\"text\">{{ m.text }}</div>\n        <div class=\"auftrag\">{{ m.auftrag ? 'Auftrag ' + m.auftrag + ' · ' + m.material : 'kein Auftrag' }}</div>\n        <div v-if=\"grad\" class=\"lager\"><span>Material</span><i><b :class=\"{ knapp: m.lager.material <= 20 }\" :style=\"{ width: anteil(m.lager.material, m.lager.platz) }\"></b></i><span>Fertig</span><i><b class=\"fertig\" :class=\"{ knapp: m.lager.fertigteile >= m.lager.platz - 20 }\" :style=\"{ width: anteil(m.lager.fertigteile, m.lager.platz) }\"></b></i></div>\n        <div class=\"balken\"><i :style=\"{ width: anteil(m.ist, m.soll) }\"></i><i class=\"offen\" :style=\"{ width: anteil(m.ungemeldet, m.soll) }\"></i></div>\n        <div class=\"menge\"><span>{{ m.auftrag ? m.ist + ' von ' + m.soll : '–' }}</span><span v-if=\"m.ungemeldet\">+{{ m.ungemeldet }} gefertigt</span></div></div></div></section>\n    <section class=\"mitte\">\n      <div class=\"tafel auftraege\"><h2>Aufträge</h2><div v-for=\"a in d.auftraege\" :key=\"a.nummer\" :class=\"['zeile', { erledigt: a.status === 'erledigt' }]\">\n        <div class=\"paar\"><span><b>{{ a.nummer }}</b> {{ a.material }}</span><span class=\"klein\">{{ a.maschine ? 'Maschine ' + a.maschine : a.status }}</span></div>\n        <div class=\"paar klein\"><span>{{ a.ist }} von {{ a.soll }} · höchstens {{ a.hoechst }}</span><span>{{ a.hinweis }}</span></div></div></div>\n      <svg viewBox=\"-1 -1 21.3 21.3\" class=\"boden\"><rect x=\"0\" y=\"0\" width=\"20\" height=\"20\" fill=\"#11161c\"/>\n        <text v-for=\"i in 20\" :key=\"'s' + i\" :x=\"i - .5\" y=\"-.35\" class=\"achse\">{{ String.fromCharCode(64 + i) }}</text><text v-for=\"i in 20\" :key=\"'z' + i\" x=\"-.5\" :y=\"i - .33\" class=\"achse\">{{ i }}</text>\n        <g v-for=\"g in gewichte\" :key=\"g.n\"><rect :x=\"g.x + .1\" :y=\"g.y + .2\" width=\".8\" height=\".6\" rx=\".12\" fill=\"#cfd8dc\"/><text :x=\"g.x + .5\" :y=\"g.y + .64\" class=\"kg\">{{ g.kg }}</text></g>\n        <g v-if=\"zonen.length\" class=\"zonen\"><g v-for=\"z in zonen\" :key=\"z.n\"><rect :x=\"z.x + .06\" :y=\"z.y + .06\" width=\".88\" height=\".88\" rx=\".1\"/><path :d=\"`M${z.x + .5} ${z.y + .2}l.32 .56h-.64z`\"/><text :x=\"z.x + .5\" :y=\"z.y + .7\">!</text></g></g>\n        <g ref=\"kanten\"></g>\n        <g v-if=\"grad\" class=\"halt\"><text v-for=\"(h, i) in halt\" :key=\"i\" :x=\"h[0]\" :y=\"h[1]\" v-show=\"i < teams\">M{{ i + 1 }}</text></g>\n        <g v-for=\"f in fahrzeuge\" :key=\"'f' + f.nr\" :class=\"['fz', { weg: !f.feld, defekt: f.status === 'defekt', steht: f.status === 'kein Weg' }]\" :style=\"{ transform: `translate(${f.x}px, ${f.y}px)`, transitionDuration: (1 / fz.tempo + .1) + 's' }\">\n          <rect x=\".08\" y=\".16\" width=\".84\" height=\".68\" rx=\".16\" class=\"wagen\"/><rect v-if=\"f.ladung\" x=\".2\" y=\".26\" width=\".6\" height=\".48\" rx=\".06\" :class=\"f.ladung\"/><text x=\".5\" y=\".66\">{{ f.nr }}</text></g></svg>\n      <transition name=\"blase\"><div v-if=\"d.pause\" class=\"pause\">Pause</div></transition>\n      <div class=\"tafel legende\"><h2 class=\"raum\">{{ d.titel }}</h2><h2>Boden</h2><p>Felder A1 bis T20.</p><p>Helle Kästen zeigen das Gewicht in kg.</p><h2>Ampel</h2><p><i class=\"punkt gruen\"></i>Produktion</p><p><i class=\"punkt gelb\"></i>Rüsten, gerüstet</p><p><i class=\"punkt rot\"></i>Störung</p>\n        <template v-if=\"grad\"><h2>Fahrzeuge{{ grad === 1 ? ' fahren von selbst' : ' auf Bestellung' }}</h2><p><i class=\"kiste material\"></i>bringt Material <i class=\"kiste fertigteile\"></i>holt Fertigteile</p><p v-if=\"zonen.length\" class=\"warn\">Rot gefüllt: Gefahrenzone</p>\n          <p v-for=\"f in fahrzeuge.filter(f => ['defekt', 'kein Weg'].includes(f.status))\" :key=\"'d' + f.nr\" class=\"warn\">Fahrzeug {{ f.nr }}: {{ f.status === 'defekt' ? 'außer Betrieb' : 'kein freier Weg' }}</p>\n          <template v-if=\"grad > 1\"><h2>Bestellungen</h2><p v-if=\"!fz.bestellungen.length\">keine offen</p><p v-for=\"b in fz.bestellungen.slice(0, 6)\" :key=\"b.maschine + b.art\">Maschine {{ b.maschine }}: {{ b.art }}{{ b.fahrzeug ? ' · Fahrzeug ' + b.fahrzeug : '' }}</p><p v-if=\"fz.bestellungen.length > 6\">und {{ fz.bestellungen.length - 6 }} weitere</p></template></template></div>\n    </section>\n    <section class=\"reihe unten\"><div v-for=\"m in masch.slice(3)\" :key=\"m.nr\" :class=\"['maschine', 's-' + m.status, { unbesetzt: m.nr > teams, wartet: m.wartet }]\"><transition name=\"blase\"><div v-if=\"m.blase\" :key=\"m.blase_nr\" class=\"blase\">{{ m.blase }}</div></transition><div class=\"bau\" v-html=\"bau\"></div>\n      <div class=\"daten\"><div class=\"kopf\"><b>Maschine {{ m.nr }}</b><span class=\"status\">{{ m.nr > teams ? 'nicht besetzt' : m.wartet ? 'wartet' : worte[m.status] }}</span></div><div class=\"text\">{{ m.text }}</div>\n        <div class=\"auftrag\">{{ m.auftrag ? 'Auftrag ' + m.auftrag + ' · ' + m.material : 'kein Auftrag' }}</div>\n        <div v-if=\"grad\" class=\"lager\"><span>Material</span><i><b :class=\"{ knapp: m.lager.material <= 20 }\" :style=\"{ width: anteil(m.lager.material, m.lager.platz) }\"></b></i><span>Fertig</span><i><b class=\"fertig\" :class=\"{ knapp: m.lager.fertigteile >= m.lager.platz - 20 }\" :style=\"{ width: anteil(m.lager.fertigteile, m.lager.platz) }\"></b></i></div>\n        <div class=\"balken\"><i :style=\"{ width: anteil(m.ist, m.soll) }\"></i><i class=\"offen\" :style=\"{ width: anteil(m.ungemeldet, m.soll) }\"></i></div>\n        <div class=\"menge\"><span>{{ m.auftrag ? m.ist + ' von ' + m.soll : '–' }}</span><span v-if=\"m.ungemeldet\">+{{ m.ungemeldet }} gefertigt</span></div></div></div></section>\n    <aside class=\"tafel logbuch\"><h2>Logbuch</h2><div class=\"liste\"><div v-for=\"l in d.log\" :key=\"l.zeit + l.kommando\" :class=\"['zeile', { nein: !l.ok }]\">\n        <div class=\"klein\">{{ uhr(l.zeit) }} · {{ l.team ? 'Team ' + l.team : 'Leitung' }}{{ l.ok ? '' : ' · abgelehnt' }}</div><div>{{ l.kommando }}</div></div></div>\n      <h2>Rangliste</h2><div class=\"rang\"><div v-for=\"r in rang\" :key=\"r.team\"><span>{{ r.platz }}. Team {{ r.team }}</span><span><b>{{ r.punkte }}</b> Stück · {{ r.fertig }} fertig</span></div></div></aside>\n  </div>\n</template>\n<script>\nexport default {\n  data () {\n    return { halt: [[3.5, .64], [10.5, .64], [17.5, .64], [3.5, 19.64], [10.5, 19.64], [17.5, 19.64]], code: new URLSearchParams(location.search).get('raum') || '', worte: { frei: 'frei', ruesten: 'Rüsten', bereit: 'gerüstet', produktion: 'Produktion', fertig: 'fertig', stoerung: 'Störung' },\n      bau: `<svg viewBox=\"0 0 120 100\"><rect x=\"6\" y=\"26\" width=\"92\" height=\"66\" rx=\"7\" fill=\"#455a64\"/><rect x=\"6\" y=\"26\" width=\"92\" height=\"12\" rx=\"6\" fill=\"#607d8b\"/>\n<rect x=\"14\" y=\"43\" width=\"56\" height=\"38\" rx=\"3\" fill=\"#0d1318\" stroke=\"#90a4ae\" stroke-width=\"2\"/><rect x=\"38\" y=\"43\" width=\"9\" height=\"13\" fill=\"#90a4ae\"/><g class=\"spindel\"><path d=\"M37 56h11l-3 8h-5z\" fill=\"#eceff1\"/><path d=\"M42.5 56v8\" stroke=\"#455a64\" stroke-width=\"2\"/></g>\n<rect x=\"26\" y=\"68\" width=\"33\" height=\"8\" fill=\"#b0bec5\"/><rect x=\"19\" y=\"76\" width=\"46\" height=\"4\" fill=\"#78909c\"/><rect x=\"76\" y=\"45\" width=\"16\" height=\"13\" rx=\"2\" fill=\"#4fc3f7\" opacity=\".8\"/><circle cx=\"80\" cy=\"66\" r=\"2.6\" fill=\"#eceff1\"/><circle cx=\"88\" cy=\"66\" r=\"2.6\" fill=\"#ef5350\"/>\n<rect x=\"12\" y=\"92\" width=\"14\" height=\"5\" fill=\"#263238\"/><rect x=\"78\" y=\"92\" width=\"14\" height=\"5\" fill=\"#263238\"/><rect x=\"106\" y=\"34\" width=\"3\" height=\"58\" fill=\"#78909c\"/>\n<circle class=\"l-rot\" cx=\"107.5\" cy=\"9\" r=\"6.5\"/><circle class=\"l-gelb\" cx=\"107.5\" cy=\"23\" r=\"6.5\"/><circle class=\"l-gruen\" cx=\"107.5\" cy=\"37\" r=\"6.5\"/></svg>` }\n  },\n  computed: {\n    d () { return (this.msg && this.msg.payload && (this.msg.payload.maschinen || this.msg.payload.unbekannt)) ? { ...this.leer(), ...this.msg.payload } : this.leer() },\n    masch () { return this.d.maschinen },\n    teams () { return this.d.teams || 6 },\n    gewichte () { return Object.entries(this.d.kg).map(([n, kg]) => ({ n, kg, x: n.charCodeAt(0) - 65, y: Number(n.slice(1)) - 1 })) },\n    fz () { return this.d.fahrzeuge || { grad: 0, tempo: 2, zonen: [], fahrzeuge: [], bestellungen: [] } }, grad () { return this.fz.grad },\n    fahrzeuge () { return this.fz.fahrzeuge.map(f => ({ ...f, ...(f.feld ? this.ort(f.feld) : { x: 20, y: this.ort(f.tor).y }) })) }, zonen () { return this.fz.zonen.map(n => ({ n, ...this.ort(n) })) },\n    rang () { return this.d.punkte.map((punkte, i) => ({ team: i + 1, punkte, fertig: this.d.fertig[i] })).slice(0, this.teams).sort((a, b) => b.punkte - a.punkte || b.fertig - a.fertig || a.team - b.team)\n      .map((r, i, l) => { const v = l[i - 1]; r.platz = v && v.punkte === r.punkte && v.fertig === r.fertig ? v.platz : i + 1; return r }) }\n  },\n  mounted () {\n    const g = this.$refs.kanten; this.linien = []; this.alt = { f: '', m: '' }\n    for (let k = 0; k < 840; k++) {\n      const l = document.createElementNS('http://www.w3.org/2000/svg', 'line'), w = k < 420, i = w ? k : k - 420, z = Math.floor(i / (w ? 20 : 21)), s = i % (w ? 20 : 21)\n      const p = w ? [s + 0.08, z, s + 0.92, z] : [s, z + 0.08, s, z + 0.92]; ['x1', 'y1', 'x2', 'y2'].forEach((a, n) => l.setAttribute(a, p[n]))\n      l.setAttribute('class', 'k f0'); g.appendChild(l); this.linien.push(l)\n    }\n    this.male(); this.melde(); this.uhrwerk = setInterval(this.melde, 2000)\n  },\n  unmounted () { clearInterval(this.uhrwerk) },\n  watch: { msg () { this.male() } },\n  methods: {\n    ort (n) { return { x: n.charCodeAt(0) - 65, y: Number(n.slice(1)) - 1 } },\n    melde () { if (this.code) this.send({ anzeige: this.code }) },\n    leer () { return { maschinen: [], auftraege: [], log: [], kg: {}, punkte: [], fertig: [] } },\n    anteil (a, b) { return (b ? Math.min(100, 100 * a / b) : 0) + '%' },\n    uhr (t) { return new Date(t).toLocaleTimeString('de-DE') },\n    male () { // immer das ganze Bild, gezeichnet wird nur der Unterschied\n      const { f, m } = this.d; if (!f || !this.linien) return\n      for (let k = 0; k < 840; k++) if (f[k] !== this.alt.f[k] || m[k] !== this.alt.m[k]) this.linien[k].setAttribute('class', 'k f' + f[k] + ' m' + m[k])\n      this.alt = { f, m }\n    }\n  }\n}\n</script>\n<style>\n.halle { position: fixed; inset: 0; z-index: 2000; box-sizing: border-box; padding: 1.2vh; background: #0b0f13; color: #eceff1; display: grid; gap: 1.2vh; grid-template: 15.5vh minmax(0, 1fr) 15.5vh / minmax(0, 1fr) 21vw; font-size: 1.55vh; line-height: 1.3; overflow: hidden }\n.halle h2 { font-size: 1.8vh; margin: 0 0 .7vh; color: #90caf9 } .halle .klein { font-size: 1.35vh; color: #b0bec5 } .halle p { margin: 0 0 .8vh }\n.halle .reihe { grid-column: 1; display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 1.2vh } .halle .oben { grid-row: 1 } .halle .unten { grid-row: 3 }\n.halle .maschine { position: relative; background: #182028; border-radius: 1vh; border-left: .7vh solid #546e7a; display: flex; gap: 1vh; padding: 1vh; min-width: 0 }\n.halle .s-produktion { border-color: #43a047 } .halle .s-ruesten, .halle .s-bereit { border-color: #fdd835 } .halle .s-stoerung { border-color: #e53935; background: #3a1a1c } .halle .s-fertig { border-color: #4fc3f7 }\n.halle .bau { flex: 0 0 15vh } .halle .bau svg { width: 100%; height: 100% } .halle .daten { flex: 1; min-width: 0; display: flex; flex-direction: column; justify-content: space-between }\n.halle .kopf { display: flex; justify-content: space-between; font-size: 2vh } .halle .status { font-weight: 700 } .halle .text, .halle .auftrag { white-space: nowrap; overflow: hidden; text-overflow: ellipsis }\n.halle .balken { height: 1.3vh; background: #37474f; border-radius: 1vh; overflow: hidden; display: flex } .halle .balken i { background: #43a047; transition: width .3s } .halle .balken i.offen { background: #4fc3f7 }\n.halle .lager { display: flex; align-items: center; gap: .6vh; font-size: 1.35vh; color: #b0bec5 } .halle .lager i { flex: 1; height: 1.1vh; background: #37474f; border-radius: .3vh; overflow: hidden } .halle .lager b { display: block; height: 100%; background: #ffb74d; transition: width .4s } .halle .lager b.fertig { background: #81d4fa } .halle .lager b.knapp { background: #ff5b55 }\n.halle .maschine.wartet { border-color: #fdd835; background: #2f2a14 } .halle .wartet .text { color: #ffe93b; font-weight: 700 } .halle .maschine.wartet .bau .l-gruen { fill: #263238 } .halle .maschine.wartet .bau .l-gelb { fill: #ffe93b; animation: hblink 1s steps(2, jump-none) infinite } .halle .maschine.wartet .spindel { animation: none }\n.halle .fz { transition: transform .6s linear, opacity .4s } .halle .fz.weg { opacity: 0 } .halle .fz text { font-size: .5px; font-weight: 700; text-anchor: middle; fill: #102027 } .halle .wagen { fill: #eceff1; stroke: #0b0f13; stroke-width: .06 } .halle .fz .material, .halle .kiste.material { fill: #ffb74d; background: #ffb74d } .halle .fz .fertigteile, .halle .kiste.fertigteile { fill: #81d4fa; background: #81d4fa }\n.halle .fz.defekt .wagen { fill: #ff4b45; animation: hblink 1s steps(2, jump-none) infinite } .halle .fz.steht .wagen { fill: #ffe93b } .halle .halt text { fill: #78909c; font-size: .42px; text-anchor: middle } .halle .kiste { display: inline-block; width: 1.5vh; height: 1.5vh; border-radius: .3vh; margin-right: .5vh; vertical-align: -.2vh } .halle .warn { color: #ff9e99 }\n.halle .zonen rect { fill: #b71c1c; opacity: .55 } .halle .zonen path { fill: #ffe02e } .halle .zonen text { fill: #102027; font-size: .42px; font-weight: 700; text-anchor: middle }\n.halle .menge { display: flex; justify-content: space-between; font-weight: 700 }\n.halle circle[class] { fill: #263238; stroke: #90a4ae } .halle .s-produktion .bau .l-gruen { fill: #66ff6a } .halle .s-ruesten .bau .l-gelb, .halle .s-bereit .bau .l-gelb { fill: #ffe93b } .halle .s-stoerung .bau .l-rot { fill: #ff4b45; animation: hblink 1s steps(2, jump-none) infinite }\n.halle .s-produktion .spindel { transform-origin: 42.5px 60px; animation: hspindel .5s steps(3, jump-none) infinite alternate }\n.halle .paar { display: flex; justify-content: space-between; gap: .6vh; white-space: nowrap }\n.halle .pause { position: absolute; z-index: 4; inset: 0; margin: auto; width: 34vh; height: 12vh; display: grid; place-items: center; border-radius: 2vh; background: #fdd835; color: #102027; font-size: 7vh; font-weight: 700; line-height: 1 }\n.halle .mitte { position: relative; grid-column: 1; grid-row: 2; display: grid; grid-template-columns: minmax(0, 1fr) auto minmax(0, 1fr); gap: 1.2vh; min-height: 0 } .halle .boden { height: 100%; min-height: 0; aspect-ratio: 1 }\n.halle .blase { position: absolute; z-index: 5; left: 1.5vh; right: 1.5vh; padding: 1.4vh 2vh; border-radius: 2.4vh; background: #fff; color: #102027; font-size: 2.9vh; line-height: 1.25; font-weight: 600; text-align: center; overflow-wrap: anywhere; box-shadow: 0 .8vh 2.4vh rgba(0, 0, 0, .55) }\n.halle .blase::after { content: ''; position: absolute; left: 6vh; border: 1.5vh solid transparent } .halle .oben .blase { top: calc(100% + 1.6vh); transform-origin: 7.5vh -1.5vh } .halle .oben .blase::after { bottom: 100%; border-bottom-color: #fff }\n.halle .unten .blase { bottom: calc(100% + 1.6vh); transform-origin: 7.5vh calc(100% + 1.5vh) } .halle .unten .blase::after { top: 100%; border-top-color: #fff }\n.halle .blase-enter-active { transition: transform .45s cubic-bezier(.3, 1.6, .5, 1), opacity .15s } .halle .blase-leave-active { transition: transform .3s ease-in, opacity .3s } .halle .blase-enter-from, .halle .blase-leave-to { transform: scale(0); opacity: 0 }\n.halle .unbesetzt { opacity: .3 } .halle .raum { font-size: 2.6vh; color: #fff; overflow-wrap: anywhere } .halle .sperre { position: absolute; inset: 0; z-index: 9; display: grid; place-content: center; gap: 2vh; text-align: center; background: #0b0f13; font-size: 2.6vh } .halle .sperre b { font-size: 5vh }\nhtml { overflow: hidden !important } .halle svg text { letter-spacing: 0 }\n.halle .achse { fill: #90a4ae; font-size: .5px; text-anchor: middle } .halle .kg { fill: #102027; font-size: .4px; font-weight: 700; text-anchor: middle }\n.halle .tafel { background: #182028; border-radius: 1vh; padding: 1.2vh; min-height: 0; overflow: hidden } .halle .zeile { padding: .55vh 0; border-bottom: 1px solid #2b3640 } .halle .erledigt { opacity: .5 }\n.halle .logbuch { grid-column: 2; grid-row: 1 / 4; display: flex; flex-direction: column } .halle .liste { flex: 1; min-height: 0; overflow: hidden; margin-bottom: 1.2vh } .halle .nein { color: #ff9e99 }\n.halle .rang div { display: flex; justify-content: space-between; font-size: 1.8vh; padding: .2vh 0 }\n.halle .punkt { display: inline-block; width: 1.5vh; height: 1.5vh; border-radius: 50%; margin-right: .8vh; vertical-align: -.2vh } .halle .gruen { background: #66ff6a } .halle .gelb { background: #ffe93b } .halle .rot { background: #ff4b45 }\n.halle .k { stroke-width: .13; stroke-linecap: round } .halle .f0 { stroke: #2b3640; stroke-width: .05 } .halle .f1 { stroke: #ff3b36 } .halle .f2 { stroke: #3ddc55 } .halle .f3 { stroke: #ffe02e } .halle .f4 { stroke: #3fa0ff } .halle .f5 { stroke: #b455ff } .halle .f6 { stroke: #fff }\n.halle .mb { animation: hblink 1.6s steps(2, jump-none) infinite } .halle .ml { stroke-dasharray: .2 .15; animation: hlauf 1s linear infinite }\n@keyframes hblink { from { opacity: 1 } to { opacity: .2 } } @keyframes hlauf { to { stroke-dashoffset: -.7 } } @keyframes hspindel { to { transform: scaleX(.3) } }\n</style>\n",
+    "storeOutMessages": true,
+    "passthru": false,
+    "resendOnRefresh": true,
+    "templateScope": "local",
+    "className": ""
+   },
+   {
+    "id": "h-vtakt",
+    "type": "inject",
+    "name": "alle 1,5 s",
+    "x": 140,
+    "y": 300,
+    "wires": [
+     [
+      "h-vor"
+     ]
+    ],
+    "props": [
+     {
+      "p": "takt",
+      "v": "true",
+      "vt": "bool"
+     }
+    ],
+    "repeat": "1.5",
+    "crontab": "",
+    "once": true,
+    "onceDelay": 0.5,
+    "topic": ""
+   },
+   {
+    "id": "h-vor",
+    "type": "function",
+    "name": "Vorführung",
+    "x": 380,
+    "y": 300,
+    "wires": [
+     [
+      "h-vaus"
+     ]
+    ],
+    "func": "const einer = (flow, env, context) => {\n// Künstliche Befehle für einen Raum, damit die Halle ohne Teams lebt; die Leitung schaltet sie ein. bauen.js ruft das je Raum auf.\nconst S = flow.get('S'); if (!S || !S.demo || S.pause) return null;\nconst n = (context.get('n') || 0) + 1; context.set('n', n);\nconst b = (thema, team, aktion, werte = {}) => ({ topic: env.get('PRAEFIX') + 'befehl/' + thema, payload: JSON.stringify({ id: `v-${Date.now()}-${n}`, zeit: Date.now(), team, person: 'Vorführung', aktion, werte }) });\nif (S.auftraege.every(a => a.status === 'erledigt')) return b('leitung', 0, 'zuruecksetzen');\nif (S.grad >= 2 && n % 2) for (const m of S.masch) for (const [art, not] of [['bringen', m.ein <= 40], ['abholen', m.aus >= 40]])\n    if (not && !S.best.some(o => o.m === m.nr && o.art === art)) return b('maschine/' + m.nr, m.nr, art);\nconst krank = S.masch.find(m => m.status === 'stoerung');\nif (krank && n % 6 === 0) return b('maschine/' + krank.nr, krank.nr, 'beheben');\nif (!krank && n % 23 === 0) { const l = S.masch.filter(m => m.status === 'produktion'); if (l.length) return b('leitung', 0, 'stoerung', { maschine: l[n % l.length].nr, text: ['Werkzeugbruch', 'Kühlmittel leer', 'Tür offen'][n % 3] }); }\nif (n % 7 === 3) { const t = 1 + n % 6; return b('maschine/' + t, t, 'sagen', { text: ['Läuft bei uns! 😎🚀', 'Kaffeepause? ☕🥐', 'Wer hat den 13er Schlüssel gesehen? 🔧👀', 'Schicht 1 grüßt Maschine 6 👋🤖', 'Rekord! 🏆🎉'][Math.floor(n / 7) % 5] }); }\nif (n % 4 === 1) { const t = 1 + n % 6; return [\n    b('boden', t, 'faerben', { bereich: 'A1>A10>T10', farbe: 'grün', muster: 'lauf', kanten: 'außen' }), b('boden', t, 'faerben', { bereich: 'E13:H17', farbe: 'gelb' }),\n    b('gewicht', t, 'setzen', { feld: 'F15', kg: 75 }), b('boden', t, 'faerben', { bereich: 'M3:P6', farbe: 'rot', muster: 'blinken', kanten: 'außen' }),\n    b('boden', t, 'faerben', { bereich: 'K12>K18>R18', farbe: 'blau', kanten: 'außen' }), b('gewicht', t, 'setzen', { feld: 'N5', kg: 320 }),\n    b('boden', t, 'faerben', { bereich: 'A1:T20', farbe: 'aus' }), b('boden', t, 'faerben', { bereich: 'C3:C6,S13:S16', farbe: 'violett' })][Math.floor(n / 4) % 8]; }\nconst m = S.masch[n % 6], a = S.auftraege.find(x => x.nummer === m.auftrag);\nif (m.status === 'frei') { const o = S.auftraege.find(x => x.status === 'offen'); return o ? b('maschine/' + m.nr, m.nr, 'ruesten', { auftrag: o.nummer }) : null; }\nif (m.status === 'bereit') return b('maschine/' + m.nr, m.nr, 'starten');\nif (m.status === 'fertig') return b('maschine/' + m.nr, m.nr, 'melden', { auftrag: a.nummer, menge: n % 5 === 0 ? a.hoechst + 10 : m.stueck });\nreturn null;\n};\nreturn [Object.values(flow.get('RAEUME') || {}).map(r => einer({ get: k => r.spiel[k] }, { get: () => env.get('THEMA') + '/' + r.id + '/' }, { get: () => r.vor, set: (k, v) => { r.vor = v; } })).filter(Boolean)];\n",
+    "outputs": 1,
+    "timeout": 0,
+    "noerr": 0,
+    "initialize": "",
+    "finalize": "",
+    "libs": []
+   },
+   {
+    "id": "h-vaus",
+    "type": "mqtt out",
+    "name": "künstliche Befehle",
+    "x": 640,
+    "y": 300,
+    "wires": [],
+    "topic": "",
+    "qos": "1",
+    "retain": "false",
+    "respTopic": "",
+    "contentType": "",
+    "userProps": "",
+    "correl": "",
+    "expiry": "",
+    "broker": "h-broker"
+   }
+  ],
+  "configs": [
+   {
+    "id": "h-broker",
+    "type": "mqtt-broker",
+    "name": "OAAP-Broker",
+    "broker": "${OAAP_MQTT_HOST}",
+    "port": "${OAAP_MQTT_PORT}",
+    "tls": "",
+    "clientid": "",
+    "autoConnect": true,
+    "usetls": false,
+    "credentials": {
+     "user": "${OAAP_MQTT_USER}",
+     "password": "${OAAP_MQTT_PASSWORD}"
+    },
+    "protocolVersion": "5",
+    "keepalive": "30",
+    "cleansession": true,
+    "autoUnsubscribe": true
+   },
+   {
+    "id": "h-base",
+    "type": "ui-base",
+    "name": "Halle",
+    "path": "/dashboard",
+    "appIcon": "",
+    "includeClientData": true,
+    "acceptsClientConfig": [
+     "ui-notification",
+     "ui-control",
+     "ui-template"
+    ],
+    "showPathInSidebar": false,
+    "headerContent": "page",
+    "navigationStyle": "none",
+    "titleBarStyle": "hidden",
+    "showReconnectNotification": true,
+    "notificationDisplayTime": 5,
+    "showDisconnectNotification": true,
+    "allowInstall": false
+   },
+   {
+    "id": "h-theme",
+    "type": "ui-theme",
+    "name": "dunkel",
+    "colors": {
+     "surface": "#182028",
+     "primary": "#0094ce",
+     "bgPage": "#0b0f13",
+     "groupBg": "#0b0f13",
+     "groupOutline": "#0b0f13"
+    },
+    "sizes": {
+     "density": "default",
+     "pagePadding": "0px",
+     "groupGap": "0px",
+     "groupBorderRadius": "0px",
+     "widgetGap": "0px"
+    }
+   },
+   {
+    "id": "h-page",
+    "type": "ui-page",
+    "name": "Halle",
+    "ui": "h-base",
+    "path": "/halle",
+    "icon": "factory",
+    "layout": "grid",
+    "theme": "h-theme",
+    "breakpoints": [
+     {
+      "name": "Default",
+      "px": "0",
+      "cols": "12"
+     }
+    ],
+    "order": 1,
+    "className": "",
+    "visible": "true",
+    "disabled": "false"
+   },
+   {
+    "id": "h-group",
+    "type": "ui-group",
+    "name": "Halle",
+    "page": "h-page",
+    "width": "12",
+    "height": "1",
+    "order": 1,
+    "showTitle": false,
+    "className": "",
+    "visible": "true",
+    "disabled": "false",
+    "groupType": "default"
+   }
+  ]
+ }
+}
