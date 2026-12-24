@@ -615,6 +615,26 @@ Ansicht konnte sich selbst auf eine fremde Adresse setzen (in Chrome gemessen, `
 Adresse stehen da, „Öffnen“ geht nach 0,7 Sekunden, Esc und „Abbrechen“ heißen Nein. Adressen mit Namen oder
 Passwort vor dem `@` lehnt er ab. Vorher ging die Seite nach einem Klick in der Ansicht sofort auf.
 
+**0.44.0 (RFC-0102 Stufe 5, CS 1334):** „Als Datei speichern“ an Tabelle, Codeblock, Diagramm und SVG (`POST /api/conv/<id>/keep`:
+Antwort und Nummer des Blocks). Den Inhalt liest der Server aus der Antwort (`keep.py`, zählt wie `static/md/markdown.js`); die Datei liegt
+neben den Dokumenten, das Modell erfährt nichts davon. Tabellen werden CSV mit Semikolon, Zellen mit `= + - @` am Anfang werden Text. SVG und
+Mermaid bleiben Markdown mit Codeblock. „Nicht zufrieden“ bietet dazu die Ansichten der Runde an, als Daten
+(`GET /api/conv/<id>/view-data?call=…`), die Argumente mit eigenem Haken. Behoben: Eine eingerückt beginnende Liste ließ die Seite
+einfrieren (`lib/mdview`, auch in Vorgänge).
+
+**0.43.0 (RFC-0102 Stufe 4, CS 1333):** „Nicht zufrieden“ zeigt die Anlagen der Frage, jede mit eigenem Haken, zunächst aus. Mit Haken
+nennt der Vorgang Name, Art, Größe und Prüfsumme; danach holt der Browser die Bytes hier ab und bringt sie mit dem Einmal-Schlüssel der App
+Vorgänge an `/platform/feedback/attachments/<schlüssel>`. Ohne Haken steht im Vorgang nur die Zahl. Nimmt die App Vorgänge noch keine Anlagen
+(vor 0.43.0), sagt der Dialog das. Was eine Datei ist, entscheidet jetzt `filecheck/` (Kopie aus `lib/`, dieselbe in Vorgänge).
+
+**0.42.0 (RFC-0102 Stufe 3, CS 1329):** Dokumente (Schalter `documents`): PDF, Text, Markdown, CSV, JSON. Der Browser liest die Datei,
+hochgeladen wird beim Senden nur ihr Text (`POST /api/conv/<id>/document`, UTF-8, höchstens 40.000 Zeichen je Nachricht). PDFs liest
+`static/doc/worker.js` in einem Arbeiter, dessen Antwort jede Verbindung verbietet. `documents.py` säubert, zählt und legt den Text neben
+den Bildern ab (`<sha256>.txt`, gemeinsamer Platz). Nennt das KI-Gateway `oaap_context`, sind es höchstens 1,5 Zeichen je Token. Ans Modell
+gehen die Dokumente der letzten zwei Nachrichten mit Dokumenten, jedes zwischen Marken mit seiner Prüfsumme. Danach gelten Freigaben im
+Gespräch nicht. Mitgeliefert: `pdfjs-dist` 6.5.438 (Apache-2.0, `static/doc/PDFJS-LICENSE`), unverändert; `test_chat.py` prüft die
+Prüfsummen. Bei einer Sicherheitslücke in pdf.js beide Dateien aus `build/` tauschen.
+
 **0.41.0 (RFC-0102 Stufe 2, CS 1328):** Bilder und Fotos (Schalter `images` und `photos`). Der Browser verkleinert auf 2.048
 Bildpunkte und zeichnet neu, hochgeladen wird erst beim Senden (`POST /api/conv/<id>/image?kind=…`, rohe Bytes, höchstens
 1,25 MB). `images.py` liest PNG, JPEG und WebP bis zum Ende, behält nur die Bilddaten und legt sie unter

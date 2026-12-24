@@ -61,6 +61,7 @@ import re
 import urllib.error
 import urllib.request
 
+import anlagen
 import anzeige
 import appframe as af
 import authz_client
@@ -77,7 +78,7 @@ from store import (ACCEPT_DAYS, BUTTON_KINDS, DEFAULT_QUEUE, ENDED, KIND_LABEL, 
                    MARK_LABEL, NEXT, OPEN, QUEUE_ID, RETENTION_MONTHS, REVIEW_REASON, REVIEW_RESULT,
                    STATUS_LABEL, SUBSTATUS, TASKS_MAX, Refused, Store, canonical)
 
-VERSION = "0.42.0"
+VERSION = "0.44.0"
 APP_ID = "vorgaenge"
 PORT = 8000
 DATA_DIR = os.environ.get("VORGAENGE_DATA_DIR", "/data")
@@ -501,6 +502,11 @@ def next_statuses(who, c):
 HERE = os.path.dirname(os.path.abspath(__file__))
 STATIC = {"/static/md/markdown.js": "markdown.js", "/static/md/view.js": "view.js",
           "/static/md/mermaid.min.js": "mermaid.min.js"}
+# 0.43.0 (RFC-0102 Stufe 4): Anlagen -- von der Seite, aus einer App (mit Schlüssel), zum Ansehen
+FILE_POST = re.compile(r"/v/[^/]+/anlage|/platform/feedback/attachments/[^/]+")
+FILE_DOOR = "/platform/feedback/attachments/"
+FILE_GET = re.compile(r"/v/([^/]+)/anlage/(\d{1,12})")
+FILE_TEXT_ROOM = 200_000           # so viel Text aus Anlagen zeigt eine Seite, der Rest nur zum Herunterladen
 _REQ = threading.local()          # wer gerade fragt -- für Reiter und Rechte-Hinweis
 
 APP_NAME = "Vorgänge"
@@ -559,7 +565,7 @@ STYLE = """
   #ueberblick{display:block;order:-1} .tp:target ~ #ueberblick{display:none}
 """
 HEAD = ('<script src="/static/md/markdown.js" defer></script>'
-        '<script src="/static/md/view.js" defer></script>')
+        '<script src="/static/md/view.js" defer></script><script src="/static/anlage.js" defer></script>')
 SCRIPTS = """<script>
 addEventListener("DOMContentLoaded", function () {
   if (window.OAAPView) { OAAPView.mode(); OAAPView.mount(document); }
@@ -577,6 +583,18 @@ addEventListener("DOMContentLoaded", function () {
 CSP = ("script-src 'self' 'sha256-"
        + base64.b64encode(hashlib.sha256(SCRIPTS[len("<script>"):-len("</script>")].encode()).digest()).decode()
        + "'; object-src 'none'; base-uri 'none'")
+
+
+def file_form(base, how):
+    """Anlagen hinzufügen (static/anlage.js bereitet Bilder vor und schickt die Bytes)."""
+    tick = {"tick": "<label style='display:inline;color:inherit'><input type=checkbox data-intern checked> intern "
+                    "(die meldende Person sieht sie nicht)</label>",
+            "intern": "<input type=checkbox data-intern checked hidden>"}.get(how, "")
+    return (f"<form data-anlage='{base}/anlage' class=anlage hidden><h2>Anlage</h2>"
+            f"<p>{tick} <button type=button>Anlage hinzufügen</button>"
+            "<input type=file multiple hidden accept='image/*,.pdf,.txt,.md,.csv,.json'></p>"
+            "<p class=muted>Bilder, PDF, Text, Markdown, CSV und JSON, höchstens 10 MB. Bilder werden vorher "
+            "verkleinert, ihr Standort fällt weg.</p><p role=status></p></form>")
 
 
 def rights_summary(who, store):
@@ -841,7 +859,9 @@ class Handler(anzeige.DisplayPages, tafel_web.BoardPages, BaseHTTPRequestHandler
             n = int(self.headers.get("Content-Length") or 0)
         except ValueError:
             n = -1
-        limit = self.UPLOAD_LIMIT if urlparse(self.path).path == "/prozesse" else self.BODY_LIMIT
+        p = urlparse(self.path).path
+        limit = (self.UPLOAD_LIMIT if p == "/prozesse" else anlagen.MAX_BYTES if FILE_POST.fullmatch(p)
+                 else self.BODY_LIMIT)
         if n < 0 or n > limit:
             self.close_connection = True
             return False
@@ -865,6 +885,9 @@ class Handler(anzeige.DisplayPages, tafel_web.BoardPages, BaseHTTPRequestHandler
             return self.display_get(p, parse_qs(u.query))
         if p == "/healthz":
             return self.send(200, "ok", "text/plain")
+        if p == "/static/anlage.js":
+            with open(os.path.join(HERE, "static", "anlage.js"), "rb") as fh:
+                return self.send(200, fh.read(), "application/javascript; charset=utf-8")
         if p in STATIC:
             # 0.7.0: Markdown, Mermaid, SVG -- Kopie aus lib/mdview, nur diese Namen
             with open(os.path.join(HERE, "static", "md", STATIC[p]), "rb") as fh:
@@ -914,6 +937,9 @@ class Handler(anzeige.DisplayPages, tafel_web.BoardPages, BaseHTTPRequestHandler
         if p.startswith("/v/") and p.endswith("/uebergabe"):
             return self.handover_form(who, p[3:-len("/uebergabe")],
                                       (q.get("partner") or [""])[0])
+        m = FILE_GET.fullmatch(p)
+        if m:
+            return self.file_get(who, m.group(1), int(m.group(2)), "laden" in q)
         if p.startswith("/v/"):
             return self.case_page(who, p[3:], (q.get("m") or [""])[0])
         return self.send(404, page("Nicht gefunden", af.empty("Diese Seite gibt es nicht. <a href='/'>Zur Übersicht</a>")))
@@ -927,6 +953,8 @@ class Handler(anzeige.DisplayPages, tafel_web.BoardPages, BaseHTTPRequestHandler
             return self.display_post(p)
         if p == "/platform/feedback":
             return self.feedback_post()
+        if p.startswith(FILE_DOOR):
+            return self.file_arrive(p[len(FILE_DOOR):])
         if p.startswith("/platform/feedback/mine/"):
             return self.feedback_mine_post(p[len("/platform/feedback/mine/"):])
         if p.startswith("/platform/cases/desk/"):
@@ -957,6 +985,8 @@ class Handler(anzeige.DisplayPages, tafel_web.BoardPages, BaseHTTPRequestHandler
             return self.json(403, {"fehler": "Das ist die Vorschau. Vorschläge nimmt hier nur der Bildschirm an."})
         if p == "/prozesse":
             return self.processes_post(who)
+        if FILE_POST.fullmatch(p):
+            return self.file_post(who, p.split("/")[2])
         try:
             f = self.form()
             if p == "/neu":
@@ -1210,7 +1240,7 @@ class Handler(anzeige.DisplayPages, tafel_web.BoardPages, BaseHTTPRequestHandler
         if not src or not uid:
             # nicht ueber das Gateway gekommen, oder ohne Sitzung: nichts zeigen
             return self.json(404, {"ok": False})
-        return self.json(200, {"ok": True, "kinds": list(BUTTON_KINDS), "fields": True})
+        return self.json(200, {"ok": True, "kinds": list(BUTTON_KINDS), "fields": True, "attachments": True})
 
     def feedback_mine(self, q):
         """0.6.0 (RFC-0101 D11): der Status eigener Vorgänge für die Seite einer App --
@@ -1290,6 +1320,7 @@ class Handler(anzeige.DisplayPages, tafel_web.BoardPages, BaseHTTPRequestHandler
             # Assistenten, RFC-0101 D6); unbekannt oder ungültig -> Eingang
             queue = doc.get("queue")
             queue = queue if isinstance(queue, str) and QUEUE_ID.fullmatch(queue) else DEFAULT_QUEUE
+            files = self.store.files.announced(doc.get("attachments"))
             made = self.store.create(kind=doc.get("kind"), title=doc.get("title"),
                                 body=doc.get("body") or "", reporter=who.id,
                                 reporter_name=who.name, obj=doc.get("object"),
@@ -1299,7 +1330,112 @@ class Handler(anzeige.DisplayPages, tafel_web.BoardPages, BaseHTTPRequestHandler
         except (Refused, ValueError) as e:
             return self.json(400, {"error": str(e) if isinstance(e, Refused) else "Ungültige Meldung."})
         print(f"case {made['number']} from {src['instance']}", flush=True)
-        return self.json(201, {"ok": True, "number": made["number"], "id": made["id"]})
+        # 0.43.0 (RFC-0102 §7): je angekündigter Anlage ein Schlüssel für ihre Bytes
+        tickets = self.store.files.announce(made["id"], who.id, who.name, files) if files else []
+        return self.json(201, {"ok": True, "number": made["number"], "id": made["id"],
+                               **({"attachments": tickets} if tickets else {})})
+
+    # --- 0.43.0 (RFC-0102 Stufe 4): Anlagen
+    def file_arrive(self, token):
+        """Schritt 2 aus einer App: die Bytes zu einem Schlüssel aus feedback_post."""
+        src, who = self.attested(), self.who()
+        if not src or not who:
+            return self.json(404, {"ok": False})
+        if not self.same_origin():
+            return self.json(403, {"error": "Diese Anlage kam nicht von der Seite der App."})
+        row = self.store.files.ticket(token)
+        if not row:
+            return self.json(404, {"error": "Diesen Schlüssel gibt es nicht."})
+        if row["actor"] != who.id:
+            return self.json(403, {"error": "Dieser Schlüssel gehört einer anderen Person."})
+        try:
+            self.store.files.arrive(row, self.body())
+        except anlagen.Gone:
+            return self.json(410, {"error": "Dieser Schlüssel ist benutzt oder abgelaufen."})
+        except Refused as e:
+            return self.json(400, {"error": str(e)})
+        return self.json(200, {"ok": True})
+
+    def file_post(self, who, number):
+        """Eine Anlage von der Seite des Vorgangs: dieselben Rechte wie ein Kommentar. Rohe Bytes;
+        der Name steht im Kopf, damit er in keinem Zugriffsprotokoll landet."""
+        c = self.store.get(number)
+        if not c or not can_see(who, c):
+            return self.json(404, {"error": "Diesen Vorgang gibt es nicht, oder er liegt nicht in deinen Bereichen."})
+        internal = self.headers.get("X-Anlage-Intern") == "1"
+        if not can_comment(who, c) or internal and not can_read_internal(who, c):
+            return self.json(403, {"error": "Anlagen hinzufügen dürfen hier nur die Meldende und der Bereich."})
+        try:
+            self.store.files.add(c, who.id, who.name, unquote(self.headers.get("X-Anlage-Name") or ""),
+                                 self.body(), internal)
+        except Refused as e:
+            return self.json(400, {"error": str(e)})
+        return self.json(201, {"ok": True})
+
+    def file_get(self, who, number, aid, load):
+        c = self.store.get(number)
+        row = next((r for e in (visible_entries(who, c) if c and can_see(who, c) else ())
+                    for r in [c["attachments"].get(e["seq"])] if r and r["id"] == aid), None)
+        data = self.store.files.bytes_of(row) if row else None
+        if data is None:
+            return self.send(404, page("Nicht gefunden", af.empty("Diese Anlage gibt es nicht.")))
+        show = row["type"] in anlagen.PICTURES and not load
+        name = anlagen.download_name(row["name"], row["type"])
+        return self.send(200, data, row["type"] + ("; charset=utf-8" if row["type"] in anlagen.TEXTS else ""),
+                         {"Content-Security-Policy": "default-src 'none'; sandbox", "X-Content-Type-Options": "nosniff",
+                          "Content-Disposition": ("inline" if show else "attachment")
+                          + "; filename*=UTF-8''" + quote(name, safe="")})
+
+    @staticmethod
+    def view_card(data):
+        """0.44.0 (RFC-0102 §6, D7): eine Ansicht als Daten. Ihr HTML liegt nicht vor und läuft hier nie."""
+        d = anlagen.view_of(data or b"")
+        if d is None:
+            return ""
+        pre = lambda v: ("<pre style='max-height:24rem;overflow:auto;white-space:pre-wrap'>"  # noqa: E731
+                         f"{esc(json.dumps(v, ensure_ascii=False, indent=1))}</pre>")
+        t = anlagen.view_table(d["result"])
+        if t:
+            head, rows, n = t
+            body = ("<div style='overflow:auto;max-height:24rem'><table><tr>" + "".join(f"<th>{esc(h)}</th>" for h in head)
+                    + "</tr>" + "".join("<tr>" + "".join(f"<td>{esc(v)}</td>" for v in r) + "</tr>" for r in rows)
+                    + "</table></div>"
+                    + (f"<p class=muted>{len(rows)} von {n} Zeilen, alle in der Datei.</p>" if n > len(rows) else ""))
+        else:
+            body = pre(d["result"])
+        args = f"<p class=muted>Angaben beim Aufruf</p>{pre(d['arguments'])}" if "arguments" in d else ""
+        return (f"<details><summary class=muted>Ansehen: Ergebnis des Werkzeugs {esc(d['tool'])}</summary>"
+                f"<p class=muted>Die Daten der Ansicht {esc(d['view'])}, ohne ihr Aussehen.</p>{body}{args}</details>")
+
+    def file_card(self, c, row, left):
+        """Eine Anlage im Verlauf. `left`: so viele Zeichen Text zeigt die Seite noch."""
+        meta = f"{anlagen.WORDS.get(row['type'], 'Datei')}, {anlagen.size_word(row['size'])}"
+        if row["state"] == "removed":
+            return f"<div class=muted>Anlage ({esc(meta)}), mit der Löschfrist entfernt</div>", left
+        if row["origin"]:
+            meta += f", laut Meldung aus einer KI-Antwort ({row['origin']})"
+        head = f"<div><b>{esc(row['name'])}</b> <span class=muted>{esc(meta)}</span>"
+        if row["state"] == "announced":
+            late = row["until"] < time.time()
+            return head + f" · {'angekündigt, nicht angekommen' if late else 'wird übertragen'}</div>", left
+        href = f"/v/{quote(c['number'])}/anlage/{row['id']}"
+        head += f" · <a href='{href}?laden=1'>Herunterladen</a></div>"
+        if row["type"] in anlagen.PICTURES:
+            return (head + f"<a href='{href}' target=_blank rel=noopener><img src='{href}' loading=lazy "
+                    f"alt='{esc(row['name'])}' style='max-width:100%;max-height:20rem;margin-top:.4rem'></a>"), left
+        if row["type"] == anlagen.VIEW and row["size"] <= left:
+            return head + self.view_card(self.store.files.bytes_of(row)), left - row["size"]
+        if row["type"] in anlagen.TEXTS and row["size"] <= left:
+            text = (self.store.files.bytes_of(row) or b"").decode("utf-8", "replace")
+            if row["type"] == "application/json":
+                try:
+                    text = json.dumps(json.loads(text), ensure_ascii=False, indent=1)
+                except (ValueError, RecursionError):
+                    pass
+            body = (f"<div class=body data-md>{esc(text)}</div>" if row["type"] == "text/markdown"
+                    else f"<pre style='max-height:24rem;overflow:auto;white-space:pre-wrap'>{esc(text)}</pre>")
+            return head + f"<details><summary class=muted>Ansehen</summary>{body}</details>", left - row["size"]
+        return head, left
 
     # --- Vorgaenge aus dem Backend einer App (RFC-0061 §3.2)
     def backend_app(self):
@@ -2963,6 +3099,7 @@ Betreff und Text.</p>
                         f"(Unterart <code>{esc(tech['subkind'])}</code>, von der Seite mitgegeben, "
                         f"nicht beglaubigt)</summary><table class=oaap-table>{rows}</table></details>")
         ent, ent_int = [], []
+        room, n_files = FILE_TEXT_ROOM, 0
         names = {p["uid"]: p["name"] for p in self.store.people()}
         decided = {e["data"].get("plan"): e for e in c["entries"] if e["type"] == "approval"}
         specs = self.store.specialists()
@@ -2985,6 +3122,12 @@ Betreff und Text.</p>
                         f"{esc(qt.get(d.get('to'), d.get('to', '')))}")
             elif e["type"] == "retention":
                 head = "Löschfrist"
+            elif e["type"] == "attachment" and e["seq"] in c["attachments"]:
+                card, room = self.file_card(c, c["attachments"][e["seq"]], room)
+                n_files += 1
+                box.append(f"<div class='card{' c-int' if e.get('internal') else ''}'>"
+                           f"<div class=muted>{when} · {who_} · Anlage</div>{card}</div>")
+                continue
             elif e["type"] == "handover":
                 head = "übergeben (freigegeben)"
             elif e["type"] == "received":
@@ -3185,12 +3328,13 @@ Betreff und Text.</p>
                     if can_read_internal(who, c) else "")
             comment_form = (f"<h2>Kommentar</h2><form method=post action='{base}/comment'>"
                             f"<textarea name=text maxlength=10000 required></textarea>"
-                            f"<p>{tick}<button>Kommentieren</button></p></form>")
+                            f"<p>{tick}<button>Kommentieren</button></p></form>"
+                            + file_form(base, "tick" if can_read_internal(who, c) else ""))
             if can_read_internal(who, c):
                 intern_form = (f"<h2>Interner Kommentar</h2><form method=post action='{base}/comment'>"
                                f"<input type=hidden name=internal value=1>"
                                f"<textarea name=text maxlength=10000 required></textarea>"
-                               f"<p><button>Intern kommentieren</button></p></form>")
+                               f"<p><button>Intern kommentieren</button></p></form>" + file_form(base, "intern"))
         if can_set_roles(who, c) and c["status"] not in ("closed", "rejected"):
             forms += self._roles_form(c, base)
         nxt = next_statuses(who, c)
@@ -3285,6 +3429,9 @@ Betreff und Text.</p>
                     + f" · Bereich "
                     f"{esc(qt.get(c['queue'], c['queue']))} · "
                     f"gemeldet von {esc(c['reporter_name'])}</div>{obj}{src}{observers}"
+                    + (f"<div class=muted>Anlagen: {n_files}, im <a href='#verlauf'>Verlauf</a>"
+                       + (" oder unter <a href='#intern'>Intern</a>" if can_read_internal(who, c) else "") + "</div>"
+                       if n_files else "") +
                     f"<div class=body data-md style='margin-top:.6rem'>{esc(c['body'])}</div></div>"
                     + (self.process_card(who, c, base) if proc_case and handles(who, c) else "")
                     + ((f"<details class=card><summary>Weitere Möglichkeiten</summary>{rights}{forms}</details>"

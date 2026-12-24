@@ -217,6 +217,10 @@ Sicherheitshinweise, Bewertungen, Support, kaskadierende Marketplaces (Folge-RFC
 - Lesen über `/api/v1/assets/<id>/comments`; `marketplace_read` nennt die letzten zehn. Mails gibt es nicht (RFC-0158 D12).
 - Behoben: Bei Einträgen mit lesbaren Dateien fehlte die Meldung oben auf der Seite.
 
+## 0.11.3 (CS 1334)
+
+- Nur die Kopie von `lib/mdview` nachgezogen. Der Marktplatz wandelt Markdown auf dem Server um (`render.py`) und war vom Fehler darin nicht betroffen.
+
 ## 0.11.2 (CS 1322, neunte Suchrunde)
 
 - **Grenze des Betreibers:** Setzt er die Sichtbarkeit, steht sie als `limit` neben ihr (`access.limit_of`). Der Autor geht enger, nie weiter.

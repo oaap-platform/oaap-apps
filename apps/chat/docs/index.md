@@ -34,9 +34,11 @@ Auf dem Telefon ist die Leiste eine Schublade (☰).
   oder ändern, siehst Du Werkzeug und Angaben und klickst *Ausführen* oder
   *Ablehnen* – jedes Mal.
 - **Codes statt Tippen.** Ist es beim Assistenten erlaubt, scannst Du QR- und
-  Strichcodes mit der Kamera ([Codes, Bilder und Fotos](eingaben.md)).
+  Strichcodes mit der Kamera ([Codes, Bilder, Fotos und Dokumente](eingaben.md)).
 - **Bild statt Beschreibung.** Ist es erlaubt und versteht das Modell Bilder,
   schickst Du ein Bild oder Foto mit.
+- **Dokument statt Abtippen.** Ist es erlaubt, fragst Du zu einer PDF- oder
+  Textdatei; ins Gespräch geht nur ihr Text.
 - **Manches geht ohne KI.** Hat der Assistent ein **Bedienfeld**, löst Du
   Werkzeuge per Knopf oder Formular selbst aus.
 - **Dein Verlauf gehört Dir.** Nur Du siehst, änderst und löschst Deine

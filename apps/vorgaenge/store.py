@@ -17,6 +17,7 @@ Server zu starten:
 import calendar
 import hashlib
 import json
+import os
 import random
 import re
 import sqlite3
@@ -25,6 +26,7 @@ import time
 import uuid
 from urllib.parse import unquote, urlsplit
 
+import anlagen
 import einheiten
 import prozess
 
@@ -435,6 +437,7 @@ class Store:
         # 0.38.0 (RFC-0159 Stufe 1): Tafeln, Phase und Karte
         import tafel
         self.boards = tafel.Boards(self)
+        self.files = anlagen.Files(self, os.path.join(os.path.dirname(os.path.abspath(path)), "files"), Refused)
         # 0.26.0 (RFC-0152 Stufe 1): Prozesse als BPMN, je Kennung unveränderliche Versionen
         with self.lock, self.db:
             self.db.execute("CREATE TABLE IF NOT EXISTS processes (key TEXT NOT NULL, version INTEGER NOT NULL, "
@@ -855,6 +858,7 @@ class Store:
             c["entries"] = [dict(e, data=json.loads(e["data"] or "{}")) for e in
                             self.db.execute("SELECT * FROM entries WHERE case_id=? "
                                             "ORDER BY seq", (c["id"],))]
+            c["attachments"] = self.files.rows_in(c["id"])
             c["observers"] = [o["queue"] for o in self.db.execute(
                 "SELECT queue FROM observers WHERE case_id=? ORDER BY queue", (c["id"],))]
             # 0.10.0 (D3): alle, die je verantwortlich oder zugewiesen waren
@@ -995,13 +999,17 @@ class Store:
             raise Refused(f"Höchstens {BODY_MAX} Zeichen.")
         with self.lock, self.db:
             self._entry(c["id"], actor, actor_name, "comment", text, internal=internal)
-            if (not internal and actor and actor == c["reporter"]
-                    and c["status"] == "waiting_reporter"
-                    and self.db.execute("UPDATE cases SET status='in_progress' WHERE id=? "
-                                        "AND status='waiting_reporter'", (c["id"],)).rowcount):
-                self._entry(c["id"], "system", "Automatisch", "status",
-                            "Die Meldende hat geantwortet.",
-                            {"from": "waiting_reporter", "to": "in_progress"})
+            self._reporter_answered(c, actor, internal)
+
+    def _reporter_answered(self, c, actor, internal):
+        """In der Sperre: ein Kommentar oder (0.43.0) eine Anlage der Meldenden beantwortet die Rückfrage."""
+        if (not internal and actor and actor == c["reporter"]
+                and c["status"] == "waiting_reporter"
+                and self.db.execute("UPDATE cases SET status='in_progress' WHERE id=? "
+                                    "AND status='waiting_reporter'", (c["id"],)).rowcount):
+            self._entry(c["id"], "system", "Automatisch", "status",
+                        "Die Meldende hat geantwortet.",
+                        {"from": "waiting_reporter", "to": "in_progress"})
 
     def set_status(self, c, actor, actor_name, new, text=""):
         if new not in NEXT.get(c["status"], ()):
@@ -1618,6 +1626,8 @@ class Store:
                 (*ENDED, cutoff)).fetchall()
             stamp = time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime(now))
             for r in rows:
+                if not self.files.forget_in(r["id"], r["reporter"]):
+                    continue
                 tech = json.loads(r["tech"] or "{}")
                 att = dict(tech.get("attested") or {})
                 att.pop("user_id", None)

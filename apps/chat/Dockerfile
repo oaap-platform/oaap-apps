@@ -12,9 +12,10 @@ RUN apt-get update \
 RUN useradd --uid 10001 --create-home --shell /usr/sbin/nologin chat
 WORKDIR /srv
 # ACHTUNG: jedes neue Modul einzeln hier nennen.
-COPY app.py codes.py images.py kipunkte.py loop.py panel.py store.py authz_client.py workspace.py qr.py reader.py page.html /srv/
+COPY app.py codes.py documents.py images.py keep.py kipunkte.py loop.py panel.py store.py authz_client.py workspace.py qr.py reader.py page.html /srv/
 # 0.9.0: Prüfung und Sichtbarkeit von Assistenten, Kopie aus lib/assistants (check-shared.py)
 COPY sameorigin/ /srv/sameorigin/
+COPY filecheck/ /srv/filecheck/
 COPY assistants/ /srv/assistants/
 COPY static/ /srv/static/
 USER 10001

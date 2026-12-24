@@ -684,6 +684,27 @@ in `tafel_web.py` nehmen dieselben Regeln wie die Seite (`board_doc`, `card_to_c
   bearbeitet, mit eindeutigem Namen; sonst nennt die Ablehnung die Namen.
 - Zahlen je Person gibt es nicht.
 
+### Ansichten und KI-Dateien (0.44.0, RFC-0102 Stufe 5)
+
+- Typ `application/vnd.oaap.view+json`, nur aus einer Meldung: `{tool, view, result[, arguments]}`. Die Seite zeigt das Ergebnis als
+  Tabelle (Liste gleichartiger Sätze, bis 100 Zeilen und 12 Spalten) oder als JSON. HTML einer Ansicht liegt nie vor und läuft hier nie.
+- `origin: ai` mit `by` (Assistent und Revision) steht an der Anlage als „laut Meldung aus einer KI-Antwort“: eine Angabe, kein Beleg.
+- Behoben: Ein Kommentar mit einer eingerückt beginnenden Liste ließ die Seite einfrieren (`lib/mdview`).
+
+### Anlagen (0.43.0, RFC-0102 Stufe 4)
+
+`anlagen.py`, `static/anlage.js`, `filecheck/` (Kopie aus `lib/`, dieselbe im Chat). Jede Anlage ist ein Eintrag `attachment` und eine Zeile
+in `attachments`; die Bytes liegen unter `/data/files/<vorgang>/<sha256>`.
+
+- Hinzufügen darf, wer kommentieren darf; *intern* gilt wie bei Kommentaren. Die Meldende beantwortet damit auch eine Rückfrage.
+- PNG, JPEG, WebP, PDF, Text, Markdown, CSV, JSON; entschieden an den Bytes. Je Datei 10 MB (Text 2 MB), je Vorgang 40 Anlagen und 50 MB.
+- Bilder zeigt die Seite, Texte als Text; alles andere und jede PDF nur zum Herunterladen, mit `sandbox` und `nosniff`.
+- Aus einer App: `POST /platform/feedback` mit `attachments: [{name, type, size, sha256}]` (höchstens 10) antwortet je Anlage mit `token`;
+  die Bytes gehen an `/platform/feedback/attachments/<token>`. Einmal, 15 Minuten, nur dieselbe Person, nur diese Bytes. Was nicht kommt,
+  steht als „angekündigt, nicht angekommen“ da. `GET /platform/feedback/session` sagt `attachments: true`.
+- Löschfrist: Anlagen der Meldenden fallen weg, Prüfsumme, Art und Größe bleiben; die des Bereichs bleiben. Eine Übergabe nimmt keine mit.
+- Ein Modell (MCP-Tür, Spezialist) liest nur Name, Art und Größe, nicht den Inhalt.
+
 ### Bildschirm ohne Anmeldung (Stufe 2b, 0.39.0, Plattform ab 0.1.554)
 
 `anzeige.py`, `static/anzeige.js`, `static/anzeige.css`. Ein gekoppelter Bildschirm kommt mit
