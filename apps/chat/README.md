@@ -615,6 +615,14 @@ Ansicht konnte sich selbst auf eine fremde Adresse setzen (in Chrome gemessen, `
 Adresse stehen da, „Öffnen“ geht nach 0,7 Sekunden, Esc und „Abbrechen“ heißen Nein. Adressen mit Namen oder
 Passwort vor dem `@` lehnt er ab. Vorher ging die Seite nach einem Klick in der Ansicht sofort auf.
 
+**0.42.0 (RFC-0102 Stufe 3, CS 1329):** Dokumente (Schalter `documents`): PDF, Text, Markdown, CSV, JSON. Der Browser liest die Datei,
+hochgeladen wird beim Senden nur ihr Text (`POST /api/conv/<id>/document`, UTF-8, höchstens 40.000 Zeichen je Nachricht). PDFs liest
+`static/doc/worker.js` in einem Arbeiter, dessen Antwort jede Verbindung verbietet. `documents.py` säubert, zählt und legt den Text neben
+den Bildern ab (`<sha256>.txt`, gemeinsamer Platz). Nennt das KI-Gateway `oaap_context`, sind es höchstens 1,5 Zeichen je Token. Ans Modell
+gehen die Dokumente der letzten zwei Nachrichten mit Dokumenten, jedes zwischen Marken mit seiner Prüfsumme. Danach gelten Freigaben im
+Gespräch nicht. Mitgeliefert: `pdfjs-dist` 6.5.438 (Apache-2.0, `static/doc/PDFJS-LICENSE`), unverändert; `test_chat.py` prüft die
+Prüfsummen. Bei einer Sicherheitslücke in pdf.js beide Dateien aus `build/` tauschen.
+
 **0.41.0 (RFC-0102 Stufe 2, CS 1328):** Bilder und Fotos (Schalter `images` und `photos`). Der Browser verkleinert auf 2.048
 Bildpunkte und zeichnet neu, hochgeladen wird erst beim Senden (`POST /api/conv/<id>/image?kind=…`, rohe Bytes, höchstens
 1,25 MB). `images.py` liest PNG, JPEG und WebP bis zum Ende, behält nur die Bilddaten und legt sie unter

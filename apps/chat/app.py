@@ -47,6 +47,7 @@ from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 
 import authz_client
 import codes
+import documents
 import images
 import kipunkte
 import loop
@@ -57,7 +58,7 @@ import store
 import workspace
 from sameorigin import OriginGuard
 
-VERSION = "0.41.0"
+VERSION = "0.42.0"
 PORT = int(os.environ.get("PORT", "8000"))
 DATA = os.environ.get("CHAT_DATA_DIR", "/data")
 CLIENT_KEY = (os.environ.get("OAAP_MCP_CLIENT_KEY") or "").strip()
@@ -676,7 +677,7 @@ def model_ready():
 POINTS_RATE_HEADER = "X-OAAP-Points-Rate"
 
 
-def ask_model(assistant, person_name, msgs, tools, light="", assertion="", context="", pics=None):
+def ask_model(assistant, person_name, msgs, tools, light="", assertion="", context="", pics=None, docs=None):
     way = model_way(assertion)
     d = datetime.now()
     today = WEEKDAYS[d.weekday()] + d.strftime(", %d.%m.%Y")
@@ -685,7 +686,7 @@ def ask_model(assistant, person_name, msgs, tools, light="", assertion="", conte
     if context:
         system += "\n\n" + context          # 0.22.0 (RFC-0121 §5.2): der Arbeitsraum
     body = dict(MODEL_EXTRA, model=assistant["model"], stream=False,
-                messages=[{"role": "system", "content": system}] + loop.for_model(msgs, pics))
+                messages=[{"role": "system", "content": system}] + loop.for_model(msgs, pics, docs))
     body.setdefault("temperature", 0.2)
     if tools:
         body["tools"] = tools
@@ -932,7 +933,7 @@ def step(person, person_name, assertion, assistant, conv, decision):
     conv["ui"] = loop.ui_map(listed) if assistant.get("views") else {}
     model = conv_model(conv, assistant)
     reply = ask_model(dict(assistant, model=model), person_name, msgs, tools, conv_light(conv), assertion,
-                      conv.get("ws_context", ""), pictures(person, conv, assistant, model, assertion))
+                      conv.get("ws_context", ""), *attachments(person, conv, assistant, model, assertion))
     reply["at"] = now()
     if assistant.get("rev"):
         reply["rev"] = assistant["rev"]       # für Bewertungen (RFC-0101 Stufe 2)
@@ -954,13 +955,29 @@ def step(person, person_name, assertion, assistant, conv, decision):
     return "more" if reply.get("tool_calls") else "done"
 
 
-def pictures(person, conv, assistant, model, assertion):
-    """0.41.0 (RFC-0102 §4): die Bilder, die dieser Modellzug mitbekommt, oder {}. Gefragt wird
-    jedes Mal: Schalter, Mandant und Modell können sich seit dem Hochladen geändert haben."""
-    kinds = {k for k in images.KINDS if may_input(assistant, k)}
-    if not kinds or not images.named(conv) or sees(model, assertion)[0] is not True:
-        return {}
-    return images.for_model(conv["messages"], person_dir(person), conv["id"], kinds)
+def attachments(person, conv, assistant, model, assertion):
+    """(Bilder, Dokumente), die dieser Modellzug mitbekommt (RFC-0102 §4). Gefragt wird jedes
+    Mal: Schalter, Mandant und Modell können sich seit dem Hochladen geändert haben."""
+    kinds = {k for k in images.KINDS + (documents.KIND,) if may_input(assistant, k)}
+    if not kinds or not images.named(conv):
+        return {}, {}
+    models, _err = ki_models(assertion)
+    facts = next((m for m in models if m["id"] == model), {})
+    msgs, where = conv["messages"], (person_dir(person), conv["id"])
+    return (images.for_model(msgs, *where, kinds) if kinds & set(images.KINDS) and facts.get("vision") is True else {},
+            documents.for_model(msgs, *where, documents.limit(facts.get("context"))[1])
+            if documents.KIND in kinds else {})
+
+
+def reads(docs, model, assertion):
+    """0.42.0 (D18): "" oder der Satz, warum diese Dokumente nicht zu diesem Modell passen."""
+    models, err = ki_models(assertion)
+    if err:
+        return err
+    most = documents.limit(next((m for m in models if m["id"] == model), {}).get("context"))[0]
+    chars = sum(d["chars"] for d in docs)
+    return "" if chars <= most else (f"Das Modell {model} nimmt höchstens {most} Zeichen aus Dokumenten, das sind {chars}. "
+                                     "Es ist nichts abgeschickt.")
 
 
 def sees(model, assertion):
@@ -1001,6 +1018,10 @@ STATIC = {"md/markdown.js": "application/javascript; charset=utf-8",
           "scan/worker.js": "application/javascript; charset=utf-8",
           "scan/zxing.js": "application/javascript; charset=utf-8",
           "scan/zxing_reader.wasm": "application/wasm",
+          # 0.42.0 (RFC-0102 Stufe 3): Text aus einer PDF, geladen beim ersten Mal
+          "doc/worker.js": "application/javascript; charset=utf-8",
+          "doc/pdf.min.mjs": "application/javascript; charset=utf-8",
+          "doc/pdf.worker.min.mjs": "application/javascript; charset=utf-8",
           # 0.17.0: Symbol im Reiter und auf dem Homescreen (iOS braucht PNG ohne Transparenz)
           "favicon.svg": "image/svg+xml", "icon-180.png": "image/png",
           "icon-192.png": "image/png", "icon-512.png": "image/png"}
@@ -1017,6 +1038,9 @@ def page_html():
 # 0.40.0: Der Leser braucht WebAssembly. Ein Worker folgt der Regel SEINER Antwort, also darf es
 # nur er; die Regel der Chatseite bleibt, wie sie ist.
 SCAN_CSP = "default-src 'none'; script-src 'self' 'wasm-unsafe-eval'; connect-src 'self'"
+# 0.42.0: Der PDF-Leser öffnet fremde Dateien. Er darf rechnen, aber mit niemandem reden.
+DOC_CSP = "default-src 'none'; script-src 'self'"
+WORKER_CSP = {"scan/worker.js": SCAN_CSP, "doc/worker.js": DOC_CSP}
 
 
 def page_csp():
@@ -1399,7 +1423,8 @@ def light_report(a, assertion):
     other = next((x["id"] for x in models if x.get("vision") is True
                   and LIGHT_RANK.get(x.get("light"), 9) <= top), "")
     return {"model": {"id": a.get("model"), "light": mlight, "vision": (m or {}).get("vision"),
-                      "sees": "" if (m or {}).get("vision") is True else other},
+                      "sees": "" if (m or {}).get("vision") is True else other,
+                      "docs": documents.limit((m or {}).get("context"))[0]},      # 0.42.0 (D18): Zeichen je Nachricht
             # 0.32.1 (V24): the gateway (from 0.55.1) names the sources that decide the light
             "view": {"name": a.get("view"), "light": vlight,
                      "light_by": [str(x) for x in (v.get("light_by") or [])][:5] if v else []},
@@ -1432,7 +1457,7 @@ def public(a, origin, who):
     manage = (origin == "chat" and store.can_manage(a, who)) or (origin == "gateway" and a.get("manage") is True)
     return dict({k: a.get(k) for k in PUBLIC + ("views",)}, origin=origin, manage=manage,
                 panel=bool(a.get("panel") and a.get("view")),      # 0.39.0 (RFC-0160)
-                inputs={k: may_input(a, k) for k in ("codes",) + images.KINDS},   # 0.40.0 (RFC-0102): was gilt
+                inputs={k: may_input(a, k) for k in ("codes",) + images.KINDS + (documents.KIND,)},   # 0.40.0 (RFC-0102): was gilt
                 rev=a.get("rev"), state=a.get("state") or "active")
 
 
@@ -1869,7 +1894,7 @@ def view_of(conv):
     used = kipunkte.per_answer(conv["messages"])
     for i, m in enumerate(conv["messages"]):
         x = {k: m[k] for k in ("role", "content", "name", "confirmed", "seconds", "at", "command",
-                               "tool_call_id", "stars", "codes", "images") if k in m}
+                               "tool_call_id", "stars", "codes", "images", "documents") if k in m}
         if rateable(m):
             x["rate"] = True
         if m.get("view"):
@@ -1905,7 +1930,8 @@ def view_of(conv):
 
 
 NOT_ALLOWED = {"images": "Bilder sind bei diesem Assistenten nicht erlaubt.",
-               "photos": "Fotos sind bei diesem Assistenten nicht erlaubt."}
+               "photos": "Fotos sind bei diesem Assistenten nicht erlaubt.",
+               "documents": "Dokumente sind bei diesem Assistenten nicht erlaubt."}
 
 
 class Handler(OriginGuard, BaseHTTPRequestHandler):
@@ -1972,7 +1998,7 @@ class Handler(OriginGuard, BaseHTTPRequestHandler):
         if path.startswith("/static/") and path[8:] in STATIC:
             with open(os.path.join(STATIC_DIR, path[8:]), "rb") as f:
                 return self.send(200, STATIC[path[8:]], f.read(),
-                                 [("Content-Security-Policy", SCAN_CSP)] if path[8:] == "scan/worker.js" else (),
+                                 [("Content-Security-Policy", WORKER_CSP[path[8:]])] if path[8:] in WORKER_CSP else (),
                                  cache="private, max-age=3600")
         person = self.person()
         if not person:
@@ -1987,6 +2013,16 @@ class Handler(OriginGuard, BaseHTTPRequestHandler):
             if hit is None:
                 return self.json(404, {"error": "Dieses Bild gibt es nicht."})
             return self.send(200, hit[1], hit[0],
+                             [("Content-Security-Policy", "default-src 'none'; sandbox"),
+                              ("X-Content-Type-Options", "nosniff")], cache="private, max-age=3600")
+        mi = re.match(r"^/api/conv/([a-z0-9]{12})/document/([0-9a-f]{64})$", path)
+        if mi:
+            # 0.42.0: der Text eines eigenen Dokuments, genau wie das Modell ihn liest
+            text = (documents.get(person_dir(person), mi.group(1), "sha256:" + mi.group(2))
+                    if load_conv(person, mi.group(1)) else None)
+            if text is None:
+                return self.json(404, {"error": "Dieses Dokument gibt es nicht."})
+            return self.send(200, "text/plain; charset=utf-8", text,
                              [("Content-Security-Policy", "default-src 'none'; sandbox"),
                               ("X-Content-Type-Options", "nosniff")], cache="private, max-age=3600")
         if path == "/api/qr":
@@ -2313,9 +2349,9 @@ class Handler(OriginGuard, BaseHTTPRequestHandler):
         person = self.person()
         if not person:
             return self.json(401, {"error": "Keine angemeldete Person."})
-        mi = re.match(r"^/api/conv/([a-z0-9]{12})/image$", path)
+        mi = re.match(r"^/api/conv/([a-z0-9]{12})/(image|document)$", path)
         if mi:
-            return self.image_post(person, mi.group(1))
+            return self.image_post(person, mi.group(1), doc=mi.group(2) == "document")
         try:
             body = self.body()
         except ValueError:
@@ -2540,17 +2576,19 @@ class Handler(OriginGuard, BaseHTTPRequestHandler):
         finally:
             lock.release()
 
-    def image_post(self, person, cid):
-        """0.41.0 (RFC-0102 §3): ein Bild, als rohe Bytes. Es liegt danach im Gespräch, aber in
-        keiner Nachricht; das macht erst `send`. Zu Großes wird abgelehnt, ohne es zu lesen."""
-        kind = url_qs(url_parse(self.path).query).get("kind", [""])[0]
+    def image_post(self, person, cid, doc=False):
+        """0.41.0 (RFC-0102 §3): ein Bild als rohe Bytes, seit 0.42.0 auch der Text eines Dokuments
+        (UTF-8). Es liegt danach im Gespräch, aber in keiner Nachricht; das macht erst `send`. Zu
+        Großes wird abgelehnt, ohne es zu lesen."""
+        kind = documents.KIND if doc else url_qs(url_parse(self.path).query).get("kind", [""])[0]
         n = self.headers.get("Content-Length") or ""
-        if not n.isdigit() or not 0 < int(n) <= images.MAX_BYTES:
+        if not n.isdigit() or not 0 < int(n) <= (documents.MAX_BYTES if doc else images.MAX_BYTES):
             self.close_connection = True
             return self.json(413 if n.isdigit() and int(n) else 411, {
-                "error": f"Ein Bild hat höchstens {images.MAX_BYTES / 1e6:.2f} MB.".replace(".", ",", 1)})
+                "error": f"Eine Nachricht trägt höchstens {documents.MAX_CHARS} Zeichen aus Dokumenten." if doc else
+                         f"Ein Bild hat höchstens {images.MAX_BYTES / 1e6:.2f} MB.".replace(".", ",", 1)})
         data = self.rfile.read(int(n))
-        if kind not in images.KINDS:
+        if not doc and kind not in images.KINDS:
             return self.json(400, {"error": "kind: " + " oder ".join(images.KINDS) + "."})
         lock = conv_lock(person, cid)
         if not lock.acquire(timeout=10):
@@ -2566,6 +2604,9 @@ class Handler(OriginGuard, BaseHTTPRequestHandler):
                 return self.json(403, {"error": NOT_ALLOWED[kind]})
             images.sweep(person_dir(person), cid, conv)
             try:
+                if doc:
+                    ident, chars = documents.put(person_dir(person), cid, data, FILES_QUOTA)
+                    return self.json(200, {"id": ident, "chars": chars})
                 return self.json(200, {"id": images.put(person_dir(person), cid, data, FILES_QUOTA)})
             except images.Refused as exc:
                 return self.json(400, {"error": str(exc)})
@@ -2694,7 +2735,14 @@ class Handler(OriginGuard, BaseHTTPRequestHandler):
                         return self.json(403, {"error": NOT_ALLOWED[p["kind"]]})
                 if pics and COMMAND.match(text):
                     return self.json(400, {"error": "Ein Befehl nimmt keine Bilder mit. Sende sie einzeln."})
-                if len(text) > MAX_TEXT or not (text or got or pics):
+                docs, bad = documents.attach(body.get("documents"), person_dir(person), conv["id"], conv_light(conv))
+                if bad:
+                    return self.json(400, {"error": bad})
+                if docs and not may_input(a, documents.KIND):
+                    return self.json(403, {"error": NOT_ALLOWED[documents.KIND]})
+                if docs and COMMAND.match(text):
+                    return self.json(400, {"error": "Ein Befehl nimmt keine Dokumente mit. Sende sie einzeln."})
+                if len(text) > MAX_TEXT or not (text or got or pics or docs):
                     return self.json(400, {"error": f"Eine Nachricht hat 1 bis {MAX_TEXT} Zeichen."})
                 if loop.pending_calls(conv["messages"]):
                     return self.json(409, {"error": "Erst den offenen Werkzeugaufruf bestätigen "
@@ -2702,6 +2750,10 @@ class Handler(OriginGuard, BaseHTTPRequestHandler):
                 if pics:
                     ok_, why = sees(conv_model(conv, a), assertion)     # vor dem Senden, nicht danach
                     if not ok_:
+                        return self.json(409, {"error": why})
+                if docs:
+                    why = reads(docs, conv_model(conv, a), assertion)
+                    if why:
                         return self.json(409, {"error": why})
                 if workspace_command(person, self.person_name(), assertion, a, conv, text):
                     pass
@@ -2711,9 +2763,10 @@ class Handler(OriginGuard, BaseHTTPRequestHandler):
                 else:
                     conv["messages"].append(dict({"role": "user", "content": text, "at": now()},
                                                  **({"codes": got} if got else {}),
-                                                 **({"images": pics} if pics else {})))
+                                                 **({"images": pics} if pics else {}),
+                                                 **({"documents": docs} if docs else {})))
                 if conv.pop("title_from", None) or not conv.get("title"):
-                    conv["title"] = (text or codes.said({"codes": got, "images": pics}).replace("\n", " "))[:60]
+                    conv["title"] = (text or codes.said({"codes": got, "images": pics, "documents": docs}).replace("\n", " "))[:60]
                 save_conv(person, conv)
             decision = body.get("decision") if isinstance(body.get("decision"), dict) else None
             state = step(person, self.person_name(), assertion, a, conv, decision)

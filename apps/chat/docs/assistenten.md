@@ -47,13 +47,20 @@ Die Haken **Bilder hinzufügen** und **Fotos aufnehmen** erlauben Bilder in
 einer Nachricht. Dafür braucht der Assistent ein Modell, das Bilder versteht;
 in der Auswahl steht das beim Modell dabei. Passt es nicht, sagt das Formular
 es, und die Knöpfe bleiben gesperrt. Was die Person damit tun kann, steht unter
-[Codes, Bilder und Fotos](eingaben.md).
+[Codes, Bilder, Fotos und Dokumente](eingaben.md).
+
+## Dokumente erlauben
+
+Der Haken **Dokumente hinzufügen** erlaubt PDF, Text, Markdown, CSV und JSON.
+Das geht mit jedem Modell. Wie viel Text hineinpasst, hängt von ihm ab; der Chat
+kennt die Grenze, wenn im KI-Gateway beim Modell der Kontext eingetragen ist.
+Für ganze Handbücher eignen sich die Ablagen eines Arbeitsraums besser.
 
 ## Codes scannen erlauben
 
 Der Haken **Codes scannen** im Formular des Assistenten gibt allen, die ihn
 benutzen, das Symbol neben der Eingabezeile. Ohne Haken fehlt es. Mehr unter
-[Codes, Bilder und Fotos](eingaben.md).
+[Codes, Bilder, Fotos und Dokumente](eingaben.md).
 
 ## Ein Bedienfeld pflegen
 

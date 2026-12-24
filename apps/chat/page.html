@@ -248,6 +248,13 @@ form.send textarea{flex:1;resize:none;max-height:12rem;line-height:1.4}
 .pics img{max-height:11rem;max-width:100%;border-radius:.5rem;display:block}
 #picdlg img{display:block;max-width:100%;max-height:75vh;margin:0 auto}
 #photovid{display:block;width:100%;max-height:60vh;object-fit:contain;background:#000;border-radius:.5rem} #photovid[hidden]{display:none}
+/* 0.42.0 (RFC-0102 Stufe 3): Dokumente */
+.codechip .doc,.docs button{font:inherit;color:inherit;text-align:left;padding:0;display:inline-flex;gap:.4rem;align-items:center;min-width:0;max-width:100%}
+.codechip .doc{border:0;background:none;color:inherit} .codechip .cut{color:var(--warn)}
+.docs{display:flex;flex-wrap:wrap;gap:.4rem;margin-top:.35rem} .docs:first-child{margin-top:0}
+.docs button{border:1px solid var(--line);background:var(--tool);color:var(--ink);border-radius:.5rem;padding:.3rem .55rem;cursor:pointer;font-size:.88rem}
+.docs svg,.codechip .doc svg{width:1.05rem;height:1.05rem;flex:none} .docs b,.codechip .doc b{overflow:hidden;text-overflow:ellipsis;white-space:nowrap;font-weight:600}
+#doctext{white-space:pre-wrap;overflow-wrap:anywhere;max-height:58vh;overflow:auto;border:1px solid var(--line);border-radius:.5rem;padding:.6rem;font-size:.85rem;margin:.5rem 0;tab-size:4}
 .composer.drop{outline:2px dashed var(--muted);outline-offset:-4px}
 .pausego{align-self:flex-start;margin-top:calc(var(--gap) * -.4)}
 .crow{display:flex;gap:.5rem;align-items:center;font-size:.8rem;color:var(--muted);margin-top:.35rem;flex-wrap:wrap}
@@ -579,7 +586,9 @@ dialog input,dialog textarea,dialog select{width:100%}
       <form id="f" class="send"><button type="button" class="scanbtn" id="scanbtn" hidden aria-label="Code scannen" title="Code scannen"><svg viewBox="0 0 24 24" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><path d="M4 8V4h4M16 4h4v4M20 16v4h-4M8 20H4v-4M8 8v8M12 8v8M16 8v8"/></svg></button>
         <button type="button" class="scanbtn" id="imgbtn" hidden aria-label="Bild hinzufügen" title="Bild hinzufügen"><svg viewBox="0 0 24 24" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect x="3" y="4" width="18" height="16" rx="2"/><circle cx="8.5" cy="9.5" r="1.5"/><path d="M4 18l5.5-5 3.5 3 3-2.5 4 4"/></svg></button>
         <button type="button" class="scanbtn" id="photobtn" hidden aria-label="Foto aufnehmen" title="Foto aufnehmen"><svg viewBox="0 0 24 24" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M4 8h3l1.5-3h7L17 8h3a1 1 0 0 1 1 1v9a1 1 0 0 1-1 1H4a1 1 0 0 1-1-1V9a1 1 0 0 1 1-1z"/><circle cx="12" cy="13" r="3.5"/></svg></button>
+        <button type="button" class="scanbtn" id="docbtn" hidden aria-label="Dokument hinzufügen" title="Dokument hinzufügen"><svg viewBox="0 0 24 24" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M14 3H6a1 1 0 0 0-1 1v16a1 1 0 0 0 1 1h12a1 1 0 0 0 1-1V8z"/><path d="M14 3v5h5M9 13h6M9 17h6"/></svg></button>
         <input type="file" id="imgfile" accept="image/*" multiple hidden>
+        <input type="file" id="docfile" accept=".pdf,.txt,.md,.markdown,.csv,.json" multiple hidden>
         <textarea id="t" rows="1" placeholder="Nachricht … (/ für Befehle)" maxlength="4000" aria-label="Nachricht"></textarea>
         <button class="primary" id="go" aria-label="Senden" title="Senden"><svg viewBox="0 0 24 24" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M4 12l16-8-6 16-2.5-6.5z"/><path d="M11.5 13.5L20 4"/></svg></button></form>
       <div class="crow"><label for="pick">Assistent</label><select id="pick"></select>
@@ -841,6 +850,13 @@ dialog input,dialog textarea,dialog select{width:100%}
   <img id="picbig" alt="">
 </dialog>
 
+<dialog id="docdlg">
+  <div class="dhead"><b id="docname"></b><button id="docclose" type="button" class="hbtn">Schließen</button></div>
+  <p id="docsay" class="muted"></p>
+  <div id="doctext" tabindex="0"></div>
+  <div class="row"><button type="button" id="docagain" hidden>Noch einmal mitschicken</button></div>
+</dialog>
+
 <dialog id="dlg">
   <div class="dhead"><b id="dtitle">Neuer Assistent</b><button id="dclose" type="button" class="hbtn">Schließen</button></div>
   <form id="af">
@@ -868,6 +884,7 @@ dialog input,dialog textarea,dialog select{width:100%}
     <label><input type="checkbox" name="in_codes" style="width:auto"> Codes scannen (QR- und Strichcodes; ins Gespräch geht nur der Text)</label>
     <label><input type="checkbox" name="in_images" style="width:auto"> Bilder hinzufügen (braucht ein Modell, das Bilder versteht)</label>
     <label><input type="checkbox" name="in_photos" style="width:auto"> Fotos aufnehmen (dasselbe, mit der Kamera)</label>
+    <label><input type="checkbox" name="in_documents" style="width:auto"> Dokumente hinzufügen (PDF, Text, Markdown, CSV, JSON; ins Gespräch geht nur der Text)</label>
     <div id="inhint" style="font-size:.8rem;opacity:.75"></div>
     <p class="err" id="aerr"></p>
     <div class="row"><button class="primary">Speichern</button></div>
@@ -1885,7 +1902,8 @@ function msgNodes(m, i){
     if (m.content) d.appendChild(document.createTextNode(m.content));
     for (const c of m.codes || []) d.appendChild(el("span", "code", c.format + ": " + c.text));   // immer Text, nie ein Link
     if (m.images && C) d.appendChild(picsNode(m.images, C.id));
-    out.push(withCtx(d, (m.command ? "/" + m.command + " " : "") + codesSaid(m.content, m.codes, m.images), null));
+    if (m.documents && C) d.appendChild(docsNode(m.documents, C.id));
+    out.push(withCtx(d, (m.command ? "/" + m.command + " " : "") + codesSaid(m.content, m.codes, m.images, m.documents), null));
   } else if (m.role === "assistant" && m.by === "person") {
     out.push(pressNode(m));
     return out;
@@ -1996,7 +2014,7 @@ function confirmCard(k, from, onDecide, tile){
     }
     if (k.destructive) box.appendChild(el("div", "undo", "Lässt sich nicht rückgängig machen."));
   }
-  if (k.scan) box.appendChild(el("div", "muted", (k.scan === "image" ? "In diesem Gespräch liegt ein Bild." : "In diesem Gespräch wurde ein Code gescannt.") + " Der Chat fragt darum jedes Mal, auch bei einer Freigabe."));
+  if (k.scan) box.appendChild(el("div", "muted", (k.scan === "image" ? "In diesem Gespräch liegt ein Bild." : k.scan === "document" ? "In diesem Gespräch liegt ein Dokument." : "In diesem Gespräch wurde ein Code gescannt.") + " Der Chat fragt darum jedes Mal, auch bei einer Freigabe."));
   if (k.note) box.appendChild(el("div", "", "⚠ " + k.note));
   const pre = el("pre", "", k.name + " " + JSON.stringify(k.arguments, null, 2));
   if (chat) box.appendChild(pre);
@@ -2408,17 +2426,20 @@ async function ensureConv(){
 }
 $("f").onsubmit = async ev => {
   ev.preventDefault();
-  const text = $("t").value.trim(), codes = CODES, pics = IMAGES; if ((!text && !codes.length && !pics.length && !PREPARING) || busy) return;
+  const text = $("t").value.trim(), codes = CODES, pics = IMAGES, docs = DOCS; if ((!text && !codes.length && !pics.length && !docs.length && !PREPARING && !READING) || busy) return;
   if (PREPARING) { toast("Ein Bild wird noch vorbereitet. Sende gleich noch einmal."); return; }
+  if (READING) { toast("Ein Dokument wird noch gelesen. Sende gleich noch einmal."); return; }
+  if (docs.length && text.startsWith("/")) { toast("Ein Befehl nimmt keine Dokumente mit. Sende sie einzeln."); return; }
   if (pics.length && text.startsWith("/")) { toast("Ein Befehl nimmt keine Bilder mit. Sende sie einzeln."); return; }
   if (pics.length && !picsReady()) return;
   if (codes.length && text.startsWith("/")) { toast("Ein Befehl nimmt keine Codes mit. Sende sie einzeln."); return; }
   const own = text.startsWith("/") && !/\s/.test(text) ? ownCmd(text.slice(1)) : null;
   if (own) { $("t").value = ""; grow(); showCommands(); own.run(); return; }
   if (!lightOk()) { render(); return; }
-  $("t").value = ""; CODES = []; IMAGES = []; codeChips(); grow(); showCommands();
-  PENDING = codesSaid(text, codes, pics);
-  const back = () => { $("t").value = text; CODES = codes; IMAGES = pics; codeChips(); grow(); };
+  $("t").value = ""; const parts = docParts(docs);      // so, wie es über der Eingabezeile stand
+  CODES = []; IMAGES = []; DOCS = []; codeChips(); grow(); showCommands();
+  PENDING = codesSaid(text, codes, pics, docs);
+  const back = () => { $("t").value = text; CODES = codes; IMAGES = pics; DOCS = docs; codeChips(); grow(); };
   const r = await ensureConv();
   if (r) { back();
     if (r.needs_light) { LRETRY = true; openLight(r.needs_light, r.needs_light, r.error); }  // der Arbeitsraum ist strenger
@@ -2430,9 +2451,15 @@ $("f").onsubmit = async ev => {
     if (up.error) { PENDING = null; setBusy(false); render(el("div", "err", up.error)); back(); await refreshState(); return; }
     body.images = up.images;
   }
+  if (docs.length) {
+    setBusy(true, "Der Text der Dokumente wird übertragen …");
+    const up = await uploadDocs(docs, parts, C.id);
+    if (up.error) { PENDING = null; setBusy(false); render(el("div", "err", up.error)); back(); await refreshState(); return; }
+    body.documents = up.documents;
+  }
   const n = C.messages.length;
   await drive("api/conv/" + C.id + "/send", body, "Das Modell denkt …");
-  if (pics.length && C && C.messages.length === n) back();          // abgelehnt: nichts verlieren
+  if ((pics.length || docs.length) && C && C.messages.length === n) back();          // abgelehnt: nichts verlieren
   else pics.forEach(p => URL.revokeObjectURL(p.url));
 };
 $("t").addEventListener("keydown", ev => {
@@ -2452,8 +2479,8 @@ const CODENAME = {QRCode: "QR-Code", DataMatrix: "Data Matrix", EAN13: "EAN-13",
 const MAXCODES = 5, MAXCODE = 1000;
 let CODES = [], SCANNER = null, SCANRUN = null;
 const codesOn = () => { const a = current(); return !!(a && a.inputs && a.inputs.codes); };
-const codesSaid = (text, codes, pics) => [text].filter(Boolean).concat((codes || []).map(c => (CODENAME[c.format] || c.format) + ": " + c.text),
-  (pics || []).map(p => "Bild: " + p.name)).join("\n");
+const codesSaid = (text, codes, pics, docs) => [text].filter(Boolean).concat((codes || []).map(c => (CODENAME[c.format] || c.format) + ": " + c.text),
+  (pics || []).map(p => "Bild: " + p.name), (docs || []).map(d => "Dokument: " + d.name)).join("\n");
 const codeClean = t => t.replace(/\r\n/g, "\n").replace(/\p{Cc}/gu, c => c === "\n" ? c : " ").replace(/[\p{Cf}\p{Cs}\p{Co}\u2028\u2029]/gu, "").trim();
 function codeChips(){
   if (CODES.length && !codesOn()) CODES = [];          // anderer Assistent, der es nicht erlaubt
@@ -2471,6 +2498,7 @@ function codeChips(){
     d.append(im, el("span", "", p.name), el("span", "muted", Math.max(1, Math.round(p.blob.size / 1000)) + " KB"), x); d.title = p.name; box.appendChild(d);
   });
   if (PREPARING) box.appendChild(el("span", "codechip muted", "Bild wird vorbereitet …"));
+  docChips(box);
 }
 // ---- 0.41.0 (RFC-0102 Stufe 2): Bilder und Fotos. Das Bild wird hier verkleinert und neu gezeichnet;
 // so bleiben Standort und andere Zusatzdaten auf dem Gerät. Hochgeladen wird erst beim Senden.
@@ -2492,6 +2520,8 @@ function picButtons(){
     const b = $(id); b.hidden = !kindOn(kind); b.classList.toggle("off", !seesPics());
     b.title = seesPics() ? word : picsWhy();
   }
+  if (DOCS.length && !kindOn("documents")) DOCS = [];
+  $("docbtn").hidden = !kindOn("documents");
   $("f").classList.toggle("many", document.querySelectorAll("#f .scanbtn:not([hidden])").length > 1);     // Telefon: das Textfeld bekommt seine Zeile
 }
 const toBlob = (c, type, q) => new Promise(ok => c.toBlob(ok, type, q));
@@ -2562,14 +2592,126 @@ $("picclose").onclick = () => $("picdlg").close();
 $("picdlg").addEventListener("close", () => $("picbig").removeAttribute("src"));
 $("imgbtn").onclick = () => { if (!busy && picsReady()) $("imgfile").click(); };
 $("imgfile").onchange = ev => { const l = [...ev.target.files]; ev.target.value = ""; addFiles(l); };
+// ---- 0.42.0 (RFC-0102 Stufe 3): Dokumente. Gelesen wird die Datei hier; hoch geht nur ihr Text, erst
+// beim Senden. PDFs liest ein eigener Arbeiter, der mit niemandem reden darf.
+const DOCKIND = {pdf: "pdf", txt: "text", md: "markdown", markdown: "markdown", csv: "csv", json: "json"};
+const DOCWORD = {pdf: "PDF", text: "Text", markdown: "Markdown", csv: "CSV", json: "JSON"};
+const MAXDOCS = 5, DOCFILE = 10000000, DOCWAIT = 30000, DOCLEAST = 200;
+let DOCS = [], READING = 0;
+const docMost = () => LIGHT && LIGHT.model && LIGHT.model.docs || 40000;          // Zeichen je Nachricht, vom Server
+const num = n => n.toLocaleString("de-DE");
+const docClean = t => t.replace(/\r\n?/g, "\n").replace(/\p{Cc}/gu, c => c === "\n" || c === "\t" ? c : " ").replace(/[\p{Cf}\p{Cs}\p{Co}\u2028\u2029]/gu, "").trim();
+// Wie viel von jedem Dokument mitgeht: der Reihe nach, bis der Platz der Nachricht voll ist
+function docParts(docs){
+  let left = docMost();
+  return docs.map(d => { let n = Math.min(left, d.text.length); if (n < d.text.length && /[\uD800-\uDBFF]/.test(d.text[n - 1] || "")) n--; left -= n; return d.text.slice(0, n).trimEnd(); });
+}
+const docCut = (d, part) => Math.max(d.total, d.text.length) > part.length;
+const DOCSVG = () => { const s = $("docbtn").querySelector("svg").cloneNode(true); return s; };
+function docChips(box){
+  const parts = docParts(DOCS);
+  DOCS.forEach((d, i) => {
+    const c = el("span", "codechip"), b = el("button", "doc"), x = el("button", "", "✕"); b.type = x.type = "button";
+    b.title = d.name + " ansehen"; x.setAttribute("aria-label", "Dokument entfernen"); x.onclick = () => { DOCS.splice(i, 1); codeChips(); };
+    b.append(DOCSVG(), el("b", "", d.name), docCut(d, parts[i]) ? el("span", "cut", parts[i].length ? "nur " + num(parts[i].length) + " von " + num(Math.max(d.total, d.text.length)) + " Zeichen" : "kein Platz mehr")
+      : el("span", "muted", (d.pages ? d.pages + (d.pages === 1 ? " Seite" : " Seiten") : num(d.text.length) + " Zeichen")));
+    b.onclick = () => docShow({name: d.name, type: d.type, pages: d.pages, chars: parts[i].length, total: Math.max(d.total, d.text.length)}, parts[i], null);
+    c.append(b, x); box.appendChild(c);
+  });
+  if (READING) box.appendChild(el("span", "codechip muted", "Dokument wird gelesen …"));
+}
+function docShow(d, text, again){
+  $("docname").textContent = d.name;
+  $("docsay").textContent = DOCWORD[d.type] + (d.pages ? ", " + d.pages + (d.pages === 1 ? " Seite" : " Seiten") : "") + ". "
+    + (d.total > d.chars ? "Mit gehen die ersten " + num(d.chars) + " von " + num(d.total) + " Zeichen. Das Ende fehlt dem Modell." : "Genau das liest das Modell (" + num(d.chars) + " Zeichen).")
+    + (d.type === "pdf" ? " Bilder und Aufbau der PDF sind nicht dabei." : "");
+  $("doctext").textContent = text; $("docagain").hidden = !again; $("docagain").onclick = again; $("docdlg").showModal(); $("doctext").scrollTop = 0;
+}
+$("docclose").onclick = () => $("docdlg").close();
+$("docdlg").addEventListener("close", () => { $("doctext").textContent = ""; });
+function pdfText(buf){
+  return new Promise((ok, no) => {
+    const w = new Worker("static/doc/worker.js", {type: "module"});
+    const end = (f, v) => { clearTimeout(t); w.terminate(); f(v); };
+    const t = setTimeout(() => end(no, new Error("Diese PDF ist zu aufwendig zum Lesen.")), DOCWAIT);
+    w.onerror = e => { e.preventDefault(); end(no, new Error("Der PDF-Leser startet nicht. Lade die Seite neu.")); };
+    w.onmessage = e => {
+      const d = e.data;
+      if (d.ready) w.postMessage(new Uint8Array(buf), [buf]);
+      else if (d.error) end(no, new Error(d.error === "PasswordException" ? "Diese PDF hat ein Passwort. Speichere sie ohne Passwort." : "Diese PDF ist beschädigt oder keine PDF."));
+      else end(ok, d);
+    };
+  });
+}
+function fileText(buf){
+  const b = new Uint8Array(buf), bom = b[0] === 0xFF && b[1] === 0xFE ? "utf-16le" : b[0] === 0xFE && b[1] === 0xFF ? "utf-16be" : "";
+  if (bom) return new TextDecoder(bom).decode(b);
+  if (b.includes(0)) throw new Error("Das ist keine Textdatei.");
+  try { return new TextDecoder("utf-8", {fatal: true}).decode(b); } catch (e) { return new TextDecoder("windows-1252").decode(b); }     // CSV aus Excel
+}
+async function readDoc(f){
+  const end = (/\.([^.]+)$/.exec(f.name) || [])[1], type = DOCKIND[(end || "").toLowerCase()];
+  if (!type) throw new Error("„" + f.name + "“ geht nicht. Dokumente sind PDF, Text, Markdown, CSV und JSON." + (/^(docx?|odt|pptx?|odp|rtf)$/i.test(end) ? " Speichere es als PDF." : /^(xlsx?|ods)$/i.test(end) ? " Speichere es als CSV." : ""));
+  if (f.size > DOCFILE) throw new Error("„" + f.name + "“ ist zu groß (höchstens 10 MB).");
+  let buf; try { buf = await f.arrayBuffer(); } catch (e) { throw new Error("„" + f.name + "“ lässt sich nicht lesen."); }
+  const got = type === "pdf" ? await pdfText(buf) : {text: fileText(buf), pages: 0}, text = docClean(got.text);
+  if (!text) throw new Error(type === "pdf" ? "In „" + f.name + "“ steht kein Text, vermutlich ist sie eingescannt." + (kindOn("images") && seesPics() ? " Schicke die Seite als Bild." : "") : "„" + f.name + "“ ist leer.");
+  // Sehr lange Dokumente: Mehr als das passt nie in eine Nachricht, die ganze Länge bleibt bekannt
+  return {name: f.name.slice(0, 200), type, pages: got.pages, text: text.slice(0, 40001), total: text.length};
+}
+async function addDocs(files){
+  if (busy) return;
+  for (const f of files) {
+    if (DOCS.length + READING >= MAXDOCS) { toast("Eine Nachricht trägt höchstens " + MAXDOCS + " Dokumente."); return; }
+    if (docMost() - docParts(DOCS).reduce((n, p) => n + p.length, 0) < DOCLEAST) { toast("Diese Nachricht ist voll. Sende „" + f.name + "“ mit der nächsten."); return; }
+    READING++; codeChips();
+    try { DOCS.push(await readDoc(f)); } catch (e) { toast(e.message); }
+    finally { READING--; codeChips(); }
+  }
+  $("t").focus();
+}
+async function uploadDocs(docs, parts, cid){
+  const out = [];
+  for (let i = 0; i < docs.length; i++) {
+    const d = docs[i]; if (!parts[i]) continue;
+    let doc = {};
+    try {
+      const r = await fetch("api/conv/" + cid + "/document", {method: "POST", headers: {"Content-Type": "text/plain; charset=utf-8"}, body: parts[i]});
+      try { doc = await r.json(); } catch (e) { doc = {error: "Das Dokument kam nicht an (Antwort " + r.status + ")."}; }
+    } catch (e) { doc = {error: "Das Dokument kam nicht an. Prüfe die Verbindung und sende noch einmal."}; }
+    if (!doc.id) return {error: doc.error || "Das Dokument kam nicht an."};
+    out.push({id: doc.id, name: d.name, type: d.type, pages: d.pages, total: docCut(d, parts[i]) ? Math.max(d.total, d.text.length) : 0});
+  }
+  return {documents: out};
+}
+function docsNode(list, cid){
+  const box = el("div", "docs");
+  for (const d of list) {
+    const b = el("button"); b.type = "button"; b.title = d.name + " ansehen";
+    b.append(DOCSVG(), el("b", "", d.name), el("span", "muted", d.total > d.chars ? "Auszug" : DOCWORD[d.type] || ""));
+    b.onclick = async () => {
+      let text; try { const r = await fetch("api/conv/" + cid + "/document/" + String(d.id).slice(7)); if (!r.ok) throw 0; text = await r.text(); }
+      catch (e) { toast("Dieses Dokument lässt sich gerade nicht laden."); return; }
+      docShow(d, text, kindOn("documents") && !busy ? () => { $("docdlg").close();
+        if (DOCS.length >= MAXDOCS) { toast("Eine Nachricht trägt höchstens " + MAXDOCS + " Dokumente."); return; }
+        DOCS.push({name: d.name, type: d.type, pages: d.pages, text, total: d.total}); codeChips(); $("t").focus(); } : null);
+    };
+    box.appendChild(b);
+  }
+  return box;
+}
+$("docbtn").onclick = () => { if (!busy) $("docfile").click(); };
+$("docfile").onchange = ev => { const l = [...ev.target.files]; ev.target.value = ""; addDocs(l); };
 const picFiles = dt => [...(dt && dt.files || [])].filter(f => f.type.startsWith("image/") || /\.hei[cf]$/i.test(f.name));
 $("t").addEventListener("paste", ev => { const l = picFiles(ev.clipboardData); if (l.length && kindOn("images")) { ev.preventDefault(); addFiles(l); } });
 const DROP = document.querySelector("#chatview"), dropMark = on => DROP.querySelector(".composer").classList.toggle("drop", on);
-DROP.addEventListener("dragover", ev => { if (kindOn("images") && [...ev.dataTransfer.types].includes("Files")) { ev.preventDefault(); dropMark(true); } });
+DROP.addEventListener("dragover", ev => { if ((kindOn("images") || kindOn("documents")) && [...ev.dataTransfer.types].includes("Files")) { ev.preventDefault(); dropMark(true); } });
 DROP.addEventListener("dragleave", ev => { if (!DROP.contains(ev.relatedTarget)) dropMark(false); });
 DROP.addEventListener("drop", ev => {
-  dropMark(false); if (!kindOn("images") || !ev.dataTransfer.files.length) return;
-  ev.preventDefault(); const l = picFiles(ev.dataTransfer); if (l.length) addFiles(l); else toast("Hier gehen nur Bilder.");
+  dropMark(false); const im = kindOn("images"), dc = kindOn("documents"); if (!(im || dc) || !ev.dataTransfer.files.length) return;
+  ev.preventDefault(); const l = picFiles(ev.dataTransfer), rest = [...ev.dataTransfer.files].filter(f => !l.includes(f));
+  if (l.length && !im) toast("Hier gehen nur Dokumente."); else if (l.length) addFiles(l);
+  if (rest.length && !dc) toast("Hier gehen nur Bilder."); else if (rest.length) addDocs(rest);
 });
 function photoStop(run){
   if (!run) return;
@@ -3035,7 +3177,7 @@ function fill(a){
   F.elements.team.value = (a.visibility.context || {}).team || "";
   F.elements.commands.checked = !!a.commands;
   F.elements.views.checked = !!a.views;
-  for (const k of ["codes", "images", "photos"]) F.elements["in_" + k].checked = !!(a.inputs && a.inputs[k]);
+  for (const k of ["codes", "images", "photos", "documents"]) F.elements["in_" + k].checked = !!(a.inputs && a.inputs[k]);
 }
 let FINPUTS = null;     // 0.40.0: Schalter, die dieses Formular noch nicht zeigt, bleiben, wie sie sind
 let FPANEL = null;      // 0.39.0: das Formular pflegt das Bedienfeld nicht, darf es aber nicht verlieren
@@ -3096,7 +3238,7 @@ function asstCard(a){
                      a.rev ? "Fassung " + a.rev : "", a.state === "inactive" ? "deaktiviert" : "",
                      a.tools_gone === "all" ? "Werkzeuge gibt es nicht mehr" :
                        a.tools_gone === "some" ? "ein Teil der Werkzeuge fehlt" : "",
-                     a.views ? "Ansichten" : "", a.commands ? "/Befehle" : "", a.panel ? "Bedienfeld" : "", a.inputs && a.inputs.codes ? "Codes" : "", a.inputs && a.inputs.images ? "Bilder" : "", a.inputs && a.inputs.photos ? "Fotos" : ""])
+                     a.views ? "Ansichten" : "", a.commands ? "/Befehle" : "", a.panel ? "Bedienfeld" : "", a.inputs && a.inputs.codes ? "Codes" : "", a.inputs && a.inputs.images ? "Bilder" : "", a.inputs && a.inputs.photos ? "Fotos" : "", a.inputs && a.inputs.documents ? "Dokumente" : ""])
       if (t) tags.appendChild(el("span", "badge", t));
     card.appendChild(tags);
     const g = (a.greeting || "").replace(/[*_`#>\[\]]/g, "");
@@ -3136,7 +3278,7 @@ F.onsubmit = async ev => {
   if (F.elements.view.value.trim()) { a.view = F.elements.view.value.trim(); if (FPANEL) a.panel = FPANEL; }
   else { a.commands = false; a.views = false; }
   // 0.40.0: nur mitschicken, wenn es etwas sagt -- ein MCP-Gateway vor 0.60 kennt das Feld nicht
-  const inp = {}; for (const k of ["codes", "images", "photos"]) inp[k] = F.elements["in_" + k].checked;
+  const inp = {}; for (const k of ["codes", "images", "photos", "documents"]) inp[k] = F.elements["in_" + k].checked;
   if (FINPUTS || Object.values(inp).some(Boolean)) a.inputs = Object.assign({}, FINPUTS, inp);
   if (F.elements.greeting.value.trim()) a.greeting = F.elements.greeting.value.trim();
   if (F.elements.gateway.value.trim()) a.gateway = F.elements.gateway.value.trim();

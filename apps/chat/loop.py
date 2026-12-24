@@ -12,6 +12,7 @@ lange dauern). Ein Werkzeugaufruf geschieht also nie mit einer Zusicherung,
 die ein langsames Modell schon gealtert hat.
 """
 import codes
+import documents
 import images
 import json
 import re
@@ -249,17 +250,18 @@ PRESSED = ("[Vermerk des Chats] Die Person hat dieses Werkzeug selbst im Bedienf
 PRESSES_FOR_MODEL = 12              # so viele Aufrufe der Person gehen mit vollem Ergebnis ans Modell
 
 
-def said_with_images(m, urls):
+def said_with_images(m, urls, before):
     """0.41.0 (RFC-0102): eine Nachricht mit Bildern fürs Modell. Mit `urls` gehen sie als
-    Teile mit; ohne steht nur da, dass es sie gab. Namen in Anführungszeichen wie Codes."""
+    Teile mit; ohne steht nur da, dass es sie gab. Namen in Anführungszeichen wie Codes.
+    `before` ist der Text davor (Person, Codes, Dokumente)."""
     names = "\n".join(f"- {json.dumps(p['name'], ensure_ascii=False)}" for p in m["images"])
-    text = "\n\n".join([codes.for_model(m)] * bool(codes.for_model(m))
+    text = "\n\n".join([before] * bool(before)
                        + [(images.MARK if urls else images.GONE) + "\n" + names])
     return text if not urls else [{"type": "text", "text": text}] + [
         {"type": "image_url", "image_url": {"url": u}} for u in urls]
 
 
-def for_model(msgs, pics=None):
+def for_model(msgs, pics=None, docs=None):
     """Nur die Felder, die das Modell kennt -- eigene Vermerke bleiben in der Datei.
 
     0.22.0 (RFC-0121 §5.3): was der CHAT selbst aufrief (`by: chat`, das Ablegen des
@@ -276,8 +278,11 @@ def for_model(msgs, pics=None):
         if m.get("by") == "chat" or (role == "tool" and m.get("tool_call_id") in own):
             continue
         if role == "user":
-            out.append({"role": "user", "content": said_with_images(m, (pics or {}).get(i))
-                        if m.get("images") else codes.for_model(m)})     # 0.40.0: mit gescannten Codes
+            text = codes.for_model(m)                     # 0.40.0: mit gescannten Codes
+            if m.get("documents"):                        # 0.42.0: der Text der Dokumente
+                text = "\n\n".join([text] * bool(text) + [documents.said(m["documents"], (docs or {}).get(i))])
+            out.append({"role": "user", "content": said_with_images(m, (pics or {}).get(i), text)
+                        if m.get("images") else text})
         elif role == "assistant":
             if m.get("by") == "person":
                 out.append({"role": "user", "content": PRESSED + ", ".join(

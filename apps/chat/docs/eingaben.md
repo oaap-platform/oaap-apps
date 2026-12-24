@@ -1,4 +1,4 @@
-# Codes, Bilder und Fotos
+# Codes, Bilder, Fotos und Dokumente
 
 Neben der Eingabezeile stehen Symbole für das, was der Assistent außer Text
 annimmt. Fehlt eines, ist es bei diesem Assistenten nicht eingeschaltet.
@@ -32,6 +32,33 @@ Gut zu wissen:
 
 HEIC-Bilder vom iPhone öffnet nicht jeder Browser. Der Chat sagt es dann;
 speichere das Bild als JPEG.
+
+## Ein Dokument mitschicken
+
+**Dokument hinzufügen** nimmt PDF, Text, Markdown, CSV und JSON. Am PC kannst Du
+Dateien auch in das Gespräch ziehen. Schreib Deine Frage dazu und sende.
+
+Über der Eingabezeile steht jedes Dokument mit seinem Umfang. Tippe es an, dann
+siehst Du genau den Text, den das Modell liest.
+
+Gut zu wissen:
+
+- **Die Datei bleibt auf Deinem Gerät.** Ins Gespräch geht nur ihr Text, und
+  erst beim Senden. Bilder, Farben und der Aufbau einer PDF sind nicht dabei.
+- **Nicht jedes Dokument passt ganz hinein.** Eine Nachricht trägt höchstens
+  40.000 Zeichen, das sind rund 15 Seiten, bei kleinen Modellen weniger. Steht dort
+  „nur 40.000 von 90.000 Zeichen“, fehlt dem Modell das Ende.
+- **Eingescannte PDFs haben keinen Text.** Der Chat sagt es dann. Nimmt der
+  Assistent Bilder an, schicke die Seite als Bild.
+- **Word und Excel** speicherst Du vorher als PDF oder CSV.
+- **Nur Du siehst Deine Dokumente.** Löschst Du das Gespräch, sind sie weg.
+  Meldest Du mit „Nicht zufrieden“ einen Vorgang, geht nur der Name mit.
+- **Ältere Dokumente liest das Modell nicht mehr.** Mit gehen die der letzten
+  zwei Nachrichten, die welche haben. Für ein älteres: im Verlauf antippen und
+  **Noch einmal mitschicken**.
+- **Nach einem Dokument fragt der Chat immer,** bevor er etwas ändert, wie nach
+  einem Scan. Auch in einem Dokument können Sätze stehen, die den Assistenten
+  lenken sollen.
 
 ## Codes scannen
 
@@ -71,7 +98,7 @@ selbst.
 ## Einschalten
 
 Wer den Assistenten pflegt, setzt beim **Ändern** die Haken **Codes scannen**,
-**Bilder hinzufügen** und **Fotos aufnehmen**.
+**Bilder hinzufügen**, **Fotos aufnehmen** und **Dokumente hinzufügen**.
 Sag dem Assistenten in seiner Anweisung auch, was ein Code bei Euch bedeutet,
 zum Beispiel: „Scannt die Person einen Code, suche nach dem Text des Codes.“
 Kleine Modelle greifen sonst manchmal nicht zum Werkzeug.

@@ -48,19 +48,21 @@ def read(raw):
 
 
 def scanned(conv):
-    """Trägt dieses Gespräch einen gescannten Code ("code") oder ein Bild ("image")? Sonst "". Dann gelten Freigaben für die KI hier nicht
+    """Trägt dieses Gespräch einen gescannten Code ("code") oder ein Bild ("image") oder ein Dokument ("document")? Sonst "". Dann gelten Freigaben für die KI hier nicht
     (Jörg, 24.12.2026): Das Modell liest den Code mit jeder weiteren Nachricht, und ein Etikett
     kann einen Auftrag enthalten. 0.41.0: Ein Bild ebenso, denn auch darin können Sätze stehen."""
     msgs = conv.get("messages") or []
     return ("code" if any(m.get("codes") for m in msgs) else
-            "image" if any(m.get("images") for m in msgs) else "")
+            "image" if any(m.get("images") for m in msgs) else
+            "document" if any(m.get("documents") for m in msgs) else "")
 
 
 def said(m):
-    """Was die Person sagte, für Menschen: ihr Text, darunter die Codes und die Namen der Bilder."""
+    """Was die Person sagte, für Menschen: ihr Text, darunter die Codes und die Namen der Bilder und Dokumente."""
     return "\n".join([m.get("content") or ""] * bool(m.get("content"))
                      + [f"{c['format']}: {c['text']}" for c in m.get("codes") or []]
-                     + [f"Bild: {p['name']}" for p in m.get("images") or []])
+                     + [f"Bild: {p['name']}" for p in m.get("images") or []]
+                     + [f"Dokument: {d['name']}" for d in m.get("documents") or []])
 
 
 def for_model(m):
