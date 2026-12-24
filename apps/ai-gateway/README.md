@@ -381,6 +381,9 @@ Rechnung, was eine Rechnung hinterher nicht tut.
 `custom`). Werkzeuge, die beim Anbieter laufen (Websuche, fremder MCP-Server), fallen weg und zählen in
 `X-OAAP-Dropped-Fields` mit; das Log nennt ihre Art.
 
+**Seit 0.20.8 (CS 1305)** nennt sich das Gateway bei den Quellen `oaap-ai-gateway`. Mit der Kennung von Python lehnte
+Groq jeden Aufruf mit 403 ab, auch mit gültigem Schlüssel.
+
 **Seit 0.20.6 (CS 1302)** gelten Zugangsdaten nur für den Server, für den sie eingetragen wurden: Eine andere
 Adresse verlangt sie neu oder „entfernen“. Ein anderer Pfad am selben Server behält sie.
 

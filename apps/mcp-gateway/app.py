@@ -69,7 +69,7 @@ from gwcore import report as greport
 from gwcore.vault import Vault, VaultError
 from authz_client import Authz
 
-VERSION = "0.58.3"
+VERSION = "0.59.0"
 PORT = 8000
 
 DATA_DIR = os.environ.get("MCPGW_DATA_DIR", "/data")
@@ -128,7 +128,8 @@ ASSISTANT_REV_RE = re.compile(r"^([a-z0-9][a-z0-9-]{0,47})(?:@([1-9][0-9]{0,8}))
 CONFIRMED_HEADER = "X-OAAP-Confirmed"
 # 0.50 (Chat-Freigaben): woher die Zustimmung einer Person kam -- Klick oder Freigabe mit Reichweite
 CONSENT_HEADER = "X-OAAP-Consent"
-CONSENT_WORDS = {"click": "Person: Klick", "grant:conversation": "Person: Freigabe (Gespräch)",
+CONSENT_WORDS = {"click": "Person: Klick", "form": "Person: Formular",   # form: 0.59.0 (RFC-0160 §4)
+                 "grant:conversation": "Person: Freigabe (Gespräch)",
                  "grant:assistant": "Person: Freigabe (Assistent)",
                  "grant:workspace": "Person: Freigabe (Arbeitsraum)"}
 
@@ -5308,7 +5309,7 @@ SETUP_FIELDS = {
     "view": {"accesses", "tools", "max_effect", "prompts", "writes"},   # prompts 0.42.0, writes 0.43.0 (RFC-0119 3a/3b)
     "profile": {"group", "views", "ceiling", "max_effect", "stores"},   # stores 0.51.0 (RFC-0133 §3)
     "assistant": {"title", "view", "gateway", "model", "greeting", "visibility", "system",
-                  "commands", "views", "support_queue"},
+                  "commands", "views", "support_queue", "panel"},   # panel 0.59.0 (RFC-0160)
     "server": {"address", "auth", "light"},
     # 0.32 (RFC-0114): ein Zielsystem der Landschaft; `type` ist seine Art (sap, jira)
     "system": {"title", "role", "type", "active", "facts", "light", "description", "servers"},

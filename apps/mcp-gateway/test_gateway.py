@@ -1846,6 +1846,13 @@ st, d = ax("POST", "", adoc("a-sq", support_queue="sap-support"))
 st2, d2 = ax("GET", "/a-sq")
 check("support_queue wird gespeichert und mit der Revision gelesen",
       st == 200 and st2 == 200 and d2.get("support_queue") == "sap-support", (st, d, d2))
+_pn = {"groups": [{"title": "Maschine", "tiles": [{"id": "r", "tool": "ruesten", "label": "Rüsten"}]}], "all_tools": True}
+st, d = ax("POST", "", adoc("a-pn", panel=_pn))
+st2, d2 = ax("GET", "/a-pn")
+check("0.59.0 (RFC-0160): das Bedienfeld wird mit der Revision gespeichert und gelesen",
+      st == 200 and st2 == 200 and d2.get("panel") == _pn, (st, d, d2))
+st, d = ax("POST", "", adoc("a-pn2", panel={"groups": [{"title": "M", "tiles": [{"id": "r", "tool": "x", "label": "X", "url": "y"}]}]}))
+check("0.59.0: ein Bedienfeld mit unbekanntem Feld: abgelehnt mit einem Satz", st == 400 and "url" in json.dumps(d), (st, d))
 st, d = ax("POST", "", adoc("a-sq2", support_queue="Kein Bereich!"))
 check("support_queue, die keine Bereichskennung ist: abgelehnt mit einem Satz",
       st == 400 and "support_queue" in json.dumps(d, ensure_ascii=False), (st, d))
@@ -2140,7 +2147,7 @@ check("0.7.2: X-OAAP-Confirmed: yes vom Chat -> confirmed=yes in der Messzeile (
       row and row[-1]["confirmed"] == "yes" and row[-1]["procedure"] == "A", [dict(r) for r in row][-2:])
 # 0.50: Herkunft der Zustimmung einer Person (Chat-Freigaben) -- nur bekannte Wörter
 check("0.50: X-OAAP-Consent wird zu einem festen Satz, Fremdes fällt weg",
-      app.consent_word("click") == "Person: Klick" and app.consent_word("GRANT:workspace") == "Person: Freigabe (Arbeitsraum)"
+      app.consent_word("click") == "Person: Klick" and app.consent_word("form") == "Person: Formular" and app.consent_word("GRANT:workspace") == "Person: Freigabe (Arbeitsraum)"
       and app.consent_word("grant:conversation") == "Person: Freigabe (Gespräch)"
       and app.consent_word("grant:assistant") == "Person: Freigabe (Assistent)"
       and app.consent_word("Anna hat es erlaubt") == "" and app.consent_word(None) == "")

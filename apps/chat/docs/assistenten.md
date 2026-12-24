@@ -41,6 +41,23 @@ Revision, wie oft er benutzt wurde, Fehler, die Verteilung der Sterne und
 die Meldungen „Nicht zufrieden“. „Revisionen vergleichen“ zeigt, ob eine
 Änderung besser geworden ist.
 
+## Ein Bedienfeld pflegen
+
+Wer einen Assistenten pflegt, gibt ihm im Menü ⋯ seiner Karte unter
+**Bedienfeld …** Kacheln (nur am großen Bildschirm):
+
+1. **+ Gruppe**, dann **+ Kachel**. Werkzeug wählen und beschriften.
+2. Je Feld entscheiden: **fragen**, **vorbelegen** oder **fest**. Sind alle
+   Felder fest, wird die Kachel ein Knopf, sonst ein Formular. Das steht
+   gleich neben der Kachel.
+3. Freiwillig: **Dieselbe Aktion als Satz**. In geschweiften Klammern
+   steht der Name eines Felds, zum Beispiel `{auftrag}`.
+4. **Speichern**. Das gibt eine neue Fassung des Assistenten.
+
+Der Haken **Zusätzlich alle übrigen Werkzeuge der Sicht als Kacheln
+anbieten** zeigt sie in der Gruppe „Alle Werkzeuge“. Feste Werte können
+alle lesen, die den Assistenten benutzen: Trage dort keine Geheimnisse ein.
+
 ## Export und Import
 
 Assistenten lassen sich als Datei exportieren und wieder importieren. Ein

@@ -615,6 +615,13 @@ Ansicht konnte sich selbst auf eine fremde Adresse setzen (in Chrome gemessen, `
 Adresse stehen da, „Öffnen“ geht nach 0,7 Sekunden, Esc und „Abbrechen“ heißen Nein. Adressen mit Namen oder
 Passwort vor dem `@` lehnt er ab. Vorher ging die Seite nach einem Klick in der Ansicht sofort auf.
 
+**0.39.0 (RFC-0160 Stufen 1 und 2):** Ein Assistent kann ein Bedienfeld haben. Eine Kachel ruft ein Werkzeug seiner Sicht
+auf, ohne Modell: Sind alle Felder fest, ist sie ein Knopf, sonst ein Formular aus dem Eingabeschema. Die Tür ist dieselbe
+(`McpWay`, als die Person, mit Ampel und Arbeitsraum). Das Formular ist selbst die Zustimmung (`X-OAAP-Consent: form`), ein
+Knopf zeigt erst die Karte. Der Browser schickt nur Werte offener Felder und die Prüfsumme dessen, was er zeigte; hat sich
+etwas geändert, läuft nichts (`panel.py`, `press()` in `app.py`). Das Modell erfährt vom Druck mit der nächsten Nachricht.
+Braucht das MCP-Gateway ab 0.59.0.
+
 **0.38.0:** Ruft eine Ansicht selbst ein Werkzeug, darf dessen Antwort bis 1,1 MB groß sein, damit ein Bild hineinpasst.
 Sie geht nur an die Ansicht, nicht ans Modell und nicht in den Verlauf. Dort gilt weiter die Grenze von 60 KB.
 

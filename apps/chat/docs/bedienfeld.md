@@ -1,0 +1,34 @@
+# Mit Kacheln und Formularen arbeiten
+
+Manche Assistenten haben ein **Bedienfeld** rechts neben dem Gespräch. Eine
+Kachel löst ein Werkzeug direkt aus, **ohne KI**. Das kostet keine
+KI-Punkte und geht auch, wenn gerade kein Modell erreichbar ist. Du
+brauchst dafür dieselben Rechte wie sonst.
+
+Ein- und ausblenden kannst Du es mit **Bedienfeld** unter der Eingabezeile.
+Auf dem Telefon kommt es nach einem Tipp darauf von unten.
+
+## Knopf oder Formular
+
+- Eine Kachel mit „…“ öffnet ein **Formular**. Felder mit * brauchst Du,
+  die anderen darfst Du leer lassen. **Ausführen** startet das Werkzeug.
+- Eine Kachel ohne „…“ ist ein **Knopf**. Liest das Werkzeug nur, läuft es
+  sofort. Ändert es etwas, siehst Du erst, was genau geschieht, und
+  bestätigst mit **Ausführen**. Willst Du nicht jedes Mal gefragt werden,
+  wähle dort „in diesem Gespräch erlauben“.
+- Eine **graue** Kachel geht gerade nicht. Der Grund steht darauf.
+
+Solange der Assistent arbeitet oder auf Deine Zustimmung wartet, sind alle
+Kacheln gesperrt.
+
+## Im Gespräch
+
+Was Du gedrückt hast, steht mit dem Ergebnis im Verlauf, als Tabelle oder
+als „Feld: Wert“. Unter **Details** siehst Du den genauen Aufruf. Bei
+Deiner nächsten Nachricht weiß der Assistent davon.
+
+## Vom Knopf zum Satz
+
+Steht unter Deinem Druck **Als Satz an die KI**, übernimmt ein Klick
+darauf den Satz in die Eingabezeile. Du kannst ihn ändern und abschicken;
+dann macht der Assistent dasselbe.

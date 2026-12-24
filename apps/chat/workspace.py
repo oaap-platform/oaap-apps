@@ -137,7 +137,8 @@ def transcript(conv, assistant_title, person, ws_title):
                 except ValueError:
                     args = {}
                 where = args.get("path") or ""
-                out.append(f"- Werkzeug `{fn.get('name')}`" + (f" → `{where}`" if where else ""))
+                who = f"{person} im Bedienfeld: " if m.get("by") == "person" else ""
+                out.append(f"- {who}Werkzeug `{fn.get('name')}`" + (f" → `{where}`" if where else ""))
             if m.get("tool_calls"):
                 out.append("")
         elif role == "tool":

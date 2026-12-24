@@ -33,6 +33,8 @@ Auf dem Telefon ist die Leiste eine Schublade (☰).
 - **Was etwas ändert, fragt vorher.** Will der Assistent etwas schreiben
   oder ändern, siehst Du Werkzeug und Angaben und klickst *Ausführen* oder
   *Ablehnen* – jedes Mal.
+- **Manches geht ohne KI.** Hat der Assistent ein **Bedienfeld**, löst Du
+  Werkzeuge per Knopf oder Formular selbst aus.
 - **Dein Verlauf gehört Dir.** Nur Du siehst, änderst und löschst Deine
   Gespräche.
 - **Die Ampel schützt vor Versehen.** Jedes Gespräch hat eine Farbe, die
@@ -42,6 +44,7 @@ Auf dem Telefon ist die Leiste eine Schublade (☰).
 ## Weiterlesen
 
 - [Gespräche führen](gespraeche.md)
+- [Mit Kacheln und Formularen arbeiten](bedienfeld.md)
 - [Assistenten wählen und pflegen](assistenten.md)
 - [Ampel, Sterne und „Nicht zufrieden“](ampel-und-rueckmeldung.md)
 - [Deine Vorgänge im Chat](vorgaenge.md)

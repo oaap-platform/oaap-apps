@@ -1647,12 +1647,183 @@ check("0.20.0: kein Rahmen-Skript, keine Rollen in der Leiste",
 check("0.20.0: der Sprung aus „Fragen“ (?frage=) bleibt", "const ASK = (() =>" in _pg and 'q.get("frage")' in _pg, None)
 _pg = open(os.path.join(os.path.dirname(os.path.abspath(__file__)), "page.html"), encoding="utf-8").read()
 check("0.33.0 (RFC-0154 D1): kein Popup für Ansichten mehr, dieselbe Karte",
-      'confirm("Die Ansicht' not in _pg and "VIEWASK.push(" in _pg and _pg.count("confirmCard(") == 3, None)
+      'confirm("Die Ansicht' not in _pg and "VIEWASK.push(" in _pg and _pg.count("confirmCard(") == 4, None)
 check("0.34.0: die Karte nennt die Quelle („in „Vorgänge““)",
       '(says.source ? "in „" + says.source + "“ " : "")' in _pg, None)
 check("0.33.0 (D8): „Abbrechen“ statt „Ablehnen“; das JSON unter „Details“; rote Zeile bei Löschen",
       'el("button", "", "Abbrechen")' in _pg and 'el("summary", "", "Details")' in _pg
       and '"Lässt sich nicht rückgängig machen."' in _pg and '" · von dir abgelehnt"' in _pg, None)
+# ------------------------------------------------ 0.39.0: Kacheln und Formulare (RFC-0160)
+import panel  # noqa: E402
+import assistants as arules  # noqa: E402
+
+_T = {"name": "ruesten", "title": "Maschine rüsten", "description": "Bereitet vor.", "_meta": {"oaap/effect": "write"},
+      "annotations": {"oaap/values": {"farbe": {"r": "rot"}}},
+      "inputSchema": {"type": "object", "required": ["auftrag"], "properties": {
+          "auftrag": {"type": "integer", "title": "Auftrag", "minimum": 1},
+          "farbe": {"type": "string", "enum": ["r", "g"]},
+          "kg": {"anyOf": [{"type": "number"}, {"type": "null"}]},
+          "ja": {"type": ["boolean", "null"]},
+          "text": {"type": "string", "maxLength": 500},
+          "liste": {"type": "array", "items": {"type": "string"}}}}}
+_f, _skip, _block = panel.split(_T)
+check("0.39.0: Felder aus dem Schema, in seiner Reihenfolge; „oder null“ ist ein freiwilliges Feld, eine Liste bleibt draußen",
+      [(x["name"], x["type"], x["required"]) for x in _f] == [("auftrag", "integer", True), ("farbe", "choice", False),
+      ("kg", "number", False), ("ja", "boolean", False), ("text", "string", False)] and _skip == ["liste"] and not _block, (_f, _skip))
+check("0.39.0: Feldname, Grenzen, Wörter des Gateways an der Auswahl, viele Zeichen = mehrere Zeilen",
+      _f[0]["label"] == "Auftrag" and _f[0]["min"] == 1 and [o["label"] for o in _f[1]["options"]] == ["rot", "g"] and _f[4]["lines"], _f)
+_k = {"id": "r", "tool": "ruesten", "label": "Rüsten", "fixed": {"farbe": "r"}, "preset": {"kg": 2}, "say": "Rüste für {auftrag} in {farbe}."}
+_v = panel.tile_of(_k, _T)
+check("0.39.0: offene Felder = Formular; das feste steht als Wort da, das vorbelegte trägt seinen Wert",
+      _v["kind"] == "form" and _v["fixed"] == [["farbe", "rot"]] and [f["name"] for f in _v["fields"]] == ["auftrag", "kg", "ja", "text"]
+      and _v["fields"][1]["preset"] == 2 and _v["effect"] == "write", _v)
+_a, _e = panel.arguments(_k, _v, {"auftrag": "1000", "kg": "2,5", "ja": False, "text": ""})
+check("0.39.0: Argumente: feste Werte dazu, Zahlen als Zahl, „nein“ geht mit, ein leeres freiwilliges Feld nicht",
+      _a == {"farbe": "r", "auftrag": 1000, "kg": 2.5, "ja": False} and not _e, (_a, _e))
+check("0.39.0: der Satz aus den Werten; fehlt einer, kein halber Satz",
+      panel.sentence(_k, _T, _a) == "Rüste für 1000 in rot." and panel.sentence(_k, _T, {"farbe": "r"}) == "", None)
+for _vals, _want in (({"auftrag": 1, "farbe": "g"}, "nicht offen"), ({"auftrag": 1, "x": 1}, "nicht offen"), ({}, "fehlt noch"),
+                     ({"auftrag": "1.5"}, "ganze Zahl"), ({"auftrag": True}, "Zahl"), ({"auftrag": 1, "ja": "ja"}, "ja oder nein")):
+    check(f"0.39.0: abgelehnt: {_vals}", _want in " ".join(panel.arguments(_k, _v, _vals)[1]), panel.arguments(_k, _v, _vals))
+_n = {"name": "n", "inputSchema": {"type": "object", "required": ["liste"], "properties": {"liste": {"type": "array"}}}}
+check("0.39.0: ein nötiges Feld, das eine Liste ist: aus, mit Grund -- fest gesetzt wird ein Knopf daraus",
+      panel.tile_of({"id": "n", "tool": "n", "label": "N"}, _n)["kind"] == "off"
+      and "Nur im Gespräch" in panel.tile_of({"id": "n", "tool": "n", "label": "N"}, _n)["why"]
+      and panel.tile_of({"id": "n", "tool": "n", "label": "N", "fixed": {"liste": [1]}}, _n)["kind"] == "button", None)
+check("0.39.0: Werkzeug fehlt oder unbekanntes festes Feld: aus, mit Grund",
+      "gibt es in dieser Sicht nicht" in panel.tile_of(_k, None)["why"]
+      and "kein Feld nix" in panel.tile_of(dict(_k, fixed={"nix": 1}), _T)["why"], None)
+check("0.39.0: die Prüfsumme ändert sich mit festen Werten und mit dem Werkzeug",
+      len({panel.tile_of(x, y)["digest"] for x, y in ((_k, _T), (dict(_k, fixed={"farbe": "g"}), _T),
+           (_k, dict(_T, _meta={"oaap/effect": "execute"})), (_k, dict(_T, title="Anders")))}) == 4, None)
+_r = panel.readable({"structuredContent": {"team": 1, "ok": True, "namen": ["a", "b"], "x\u202ey": None,
+                                           "liste": [{"nr": i, "b": "<b>"} for i in range(60)]}})
+check("0.39.0: Ergebnis lesbar: einfache Werte als Felder, Liste als Tabelle mit 50 Zeilen und Rest, Text bleibt Text",
+      _r[0]["fields"] == [["team", "1"], ["ok", "ja"], ["namen", "a, b"], ["x y", ""]] and _r[1]["title"] == "liste"
+      and len(_r[1]["rows"]) == 50 and _r[1]["more"] == 10 and _r[1]["rows"][0] == ["0", "<b>"], _r[0])
+check("0.39.0: Text, Fehler und Leeres ergeben keine Tabelle; JSON als Text und {result: [...]} schon",
+      panel.readable({"content": [{"type": "text", "text": "Hallo"}]}) == [] and panel.readable({"isError": True, "structuredContent": {"a": 1}}) == []
+      and panel.readable({"structuredContent": []}) == [{"empty": True}] and panel.readable({"content": [{"type": "text", "text": '[{"a": 1}]'}]})[0]["rows"] == [["1"]]
+      and panel.readable({"structuredContent": {"result": [{"a": 1}]}})[0]["cols"] == ["a"], None)
+_PN = {"groups": [{"title": "G", "tiles": [dict(_k)]}], "all_tools": True}
+check("0.39.0: das Format nimmt ein gültiges Bedienfeld", arules.check_panel(_PN) == [], arules.check_panel(_PN))
+_bad = lambda **kw: " ".join(arules.check_panel({"groups": [{"title": "G", "tiles": [dict(_k, **kw)]}]}))
+check("0.39.0: ... und lehnt Unbekanntes, Doppeltes und zu viel ab",
+      all((_bad(url="x"), _bad(icon="nix"), _bad(color="gelb"), _bad(label=""), _bad(label="x" * 41), _bad(say=5), _bad(id="A b"),
+           "nicht beides" in _bad(preset={"farbe": "g"}), _bad(preset={"kg": [1]}), _bad(fixed={"farbe": "x" * 5000}),
+           arules.check_panel([]), arules.check_panel({"all_tools": 1}), arules.check_panel({"groups": [1]}),
+           arules.check_panel({"groups": [{"title": "G", "tiles": [_k, _k]}]}),
+           arules.check_panel({"groups": [{"title": "G", "tiles": [dict(_k, id=f"r{i}") for i in range(25)]}]}))), None)
+check("0.39.0: ein Bedienfeld ohne Sicht wird abgelehnt",
+      "panel ohne view" in " ".join(arules.check({k: v for k, v in dict(app.CONFIGURED[0], panel=_PN).items() if k != "view"})), None)
+
+_, cp = req("POST", "/api/conv", {"assistant": "projekte"})
+pid = cp["id"]
+_, r = req("GET", f"/api/panel?conv={pid}")
+check("0.39.0: ein Assistent ohne Bedienfeld hat keine Kacheln (D2: nichts von selbst)", r == {"groups": []}, r)
+st, r = req("POST", f"/api/conv/{pid}/press", {"tile": "alle:list_projects", "values": {}})
+check("0.39.0: ... und lässt sich auch mit erfundener Kennung nicht drücken", st == 409 and r.get("stale"), (st, r))
+EXTRA["remove"] = True
+app.CONFIGURED[0]["panel"] = {"all_tools": True, "groups": [{"title": "Meine", "tiles": [
+    {"id": "neu", "tool": "add_entry", "label": "Eintrag", "fixed": {"project": "pA"}, "say": "Trage {text} ein."},
+    {"id": "fest", "tool": "add_entry", "label": "Fester Eintrag", "fixed": {"project": "pA", "text": "x"}},
+    {"id": "weg", "tool": "gibtsnicht", "label": "Weg"}]}]}
+st, r = req("GET", "/api/panel?assistant=projekte")
+tl = {t["id"]: t for g in r["groups"] for t in g["tiles"]}
+check("0.39.0: Kacheln schon vor dem Gespräch: Formular, Knopf, aus mit Grund; dahinter „Alle Werkzeuge“ ohne die eigenen",
+      [g["title"] for g in r["groups"]] == ["Meine", "Alle Werkzeuge"] and tl["neu"]["kind"] == "form" and tl["fest"]["kind"] == "button"
+      and tl["weg"]["kind"] == "off" and set(tl) == {"neu", "fest", "weg", "alle:list_projects", "alle:legacy", "alle:remove_entry"}, r)
+_, s_ = req("GET", "/api/state")
+check("0.39.0: der Zustand sagt nur, dass es ein Bedienfeld gibt", [a["panel"] for a in s_["assistants"] if a["id"] == "projekte"] == [True], None)
+
+
+def pr(tile, values=None, **kw):
+    return req("POST", f"/api/conv/{pid}/press", dict({"tile": tile, "digest": tl[tile]["digest"], "values": values or {}}, **kw))
+
+
+calls, models = len(DOOR), len(MODEL)
+st, r = pr("alle:list_projects")
+pm, tm = r["messages"][-2:]
+check("0.39.0: ein lesender Knopf läuft sofort, als die Person, ohne Modellzug, und steht mit Ergebnis im Verlauf",
+      st == 200 and r["pressed"] and len(DOOR) == calls + 1 and len(MODEL) == models and DOOR[-1][1].startswith("ZS-anna-")
+      and pm["by"] == "person" and pm["press"]["label"] == "list_projects" and tm["by"] == "person"
+      and tm["content"] == "Ergebnis list_projects für anna" and CONFIRMED[-1] == "" and "confirmed" not in tm, (st, r))
+check("0.39.0: bis zur ersten Nachricht heißt das Gespräch wie die Kachel", r["title"] == "list_projects", r["title"])
+st, r = pr("neu", {"text": "neu"})
+pm, tm = r["messages"][-2:]
+check("0.39.0: das Formular ist die Zustimmung (D3): läuft, das Gateway erfährt „form“, feste Werte vom Server, der Satz dazu",
+      st == 200 and DOOR[-1][3] == {"project": "pA", "text": "neu"} and CONSENT[-1] == "form" and CONFIRMED[-1] == "yes"
+      and pm["press"]["say"] == "Trage neu ein." and pm["press"]["fields"] == [["Text", "neu"], ["project", "pA"]] and tm["confirmed"], (st, r))
+calls = len(DOOR)
+st, r = pr("fest")
+check("0.39.0: ein Knopf, der etwas ändert, zeigt erst die Karte mit dem Titel des Werkzeugs; die Tür ist nicht gerufen",
+      st == 409 and r["confirm"]["says"]["title"] == "Eintrag anlegen" and r["confirm"]["arguments"] == {"project": "pA", "text": "x"}
+      and r["confirm"]["scopes"] == ["conversation", "assistant"] and len(DOOR) == calls, (st, r))
+st, r = req("POST", f"/api/conv/{pid}/press", {"tile": "fest", "values": {}, "ok": True})
+check("0.39.0: Zustimmung ohne Prüfsumme dessen, was zu sehen war, gilt nicht", st == 409 and r["stale"] and len(DOOR) == calls, (st, r))
+_old = dict(app.CONFIGURED[0]["panel"]["groups"][0]["tiles"][1])
+app.CONFIGURED[0]["panel"]["groups"][0]["tiles"][1]["fixed"] = {"project": "pB", "text": "x"}
+st, r = pr("fest", ok=True)
+check("0.39.0: wurde das Bedienfeld zwischen Karte und Klick geändert, läuft nichts", st == 409 and r["stale"] and len(DOOR) == calls, (st, r))
+app.CONFIGURED[0]["panel"]["groups"][0]["tiles"][1] = _old
+st, r = pr("neu", {"text": "x", "project": "pB"})
+check("0.39.0: ein Wert für ein festes Feld ist ein Fehler, er wird nicht übergangen", st == 400 and "nicht offen" in r["errors"][0] and len(DOOR) == calls, (st, r))
+st, r = req("POST", f"/api/conv/{pid}/press", {"tile": "weg", "values": {}})
+check("0.39.0: eine ausgegraute Kachel läuft nicht", st == 409 and "gibt es in dieser Sicht nicht" in r["error"], (st, r))
+st, r = pr("fest", ok=True, grant="conversation")
+check("0.39.0: zugestimmt „in diesem Gespräch“: läuft, Freigabe angelegt", st == 200 and CONSENT[-1] == "click"
+      and r["messages"][-1]["grant"]["new"] is True and len(DOOR) == calls + 1, (st, r))
+st, r = pr("fest")
+check("0.39.0: danach genügt ein Druck, vermerkt als Freigabe", st == 200 and CONSENT[-1] == "grant:conversation" and len(DOOR) == calls + 2, (st, r))
+st, r = pr("alle:remove_entry")
+check("0.39.0: ein löschender Knopf fragt und bietet höchstens das Gespräch an", st == 409 and r["confirm"]["destructive"]
+      and r["confirm"]["scopes"] == ["conversation"], (st, r))
+pr("alle:remove_entry", ok=True, grant="assistant")
+st, r = pr("alle:remove_entry")
+check("0.39.0: ... eine Freigabe darüber hinaus entsteht auch auf Verlangen nicht", st == 409 and "confirm" in r, (st, r))
+st, r = req("POST", f"/api/conv/{pid}/press", {"tile": "neu", "digest": tl["neu"]["digest"], "values": {"text": "x"}}, assertion=False)
+check("0.39.0: ohne Zusicherung kein Druck (401)", st == 401, (st, r))
+st, r = req("POST", f"/api/conv/{pid}/press", {"tile": "neu", "digest": tl["neu"]["digest"], "values": {"text": "x"}}, person="bert")
+check("0.39.0: das Gespräch einer anderen Person gibt es nicht (404)", st == 404, (st, r))
+st, r = req("POST", f"/api/conv/{pid}/send", {"text": "Hallo"})
+mm = MODEL[-1]["messages"]
+k = next(i for i, m in enumerate(mm) if m["role"] == "user")
+check("0.39.0: mit der nächsten Nachricht erfährt das Modell davon (D4): Vermerk, Aufruf, Ergebnis als „tool“",
+      "[Vermerk des Chats]" in mm[k]["content"] and mm[k + 1]["tool_calls"][0]["function"]["name"] == "list_projects"
+      and mm[k + 2]["role"] == "tool" and mm[k + 2]["tool_call_id"] == mm[k + 1]["tool_calls"][0]["id"] and mm[-1]["content"] == "Hallo", mm)
+check("0.39.0: das Modell bekommt keine eigenen Vermerke (by, press)", "press" not in json.dumps(mm) and '"by"' not in json.dumps(mm), None)
+check("0.39.0: die erste Nachricht gibt dem Gespräch seinen Titel", r["title"] == "Hallo", r["title"])
+with open(app.conv_path("id-anna", pid), encoding="utf-8") as f:
+    cdoc = json.load(f)
+check("0.39.0: ein Druck zählt nicht zur Pause nach sechs Schritten und nicht zu den Werkzeugen des Assistenten",
+      loop.model_turns_since_user([{"role": "user"}, {"role": "assistant", "by": "person"}, {"role": "assistant"}]) == 1
+      and app.tool_lines(cdoc, cdoc["messages"]) == [], app.tool_lines(cdoc, cdoc["messages"]))
+_many = [x for i in range(20) for x in ({"role": "assistant", "by": "person", "tool_calls": [{"id": f"p{i}", "function": {"name": "a", "arguments": "{}"}}]},
+                                       {"role": "tool", "by": "person", "tool_call_id": f"p{i}", "content": "R"})]
+check("0.39.0: von vielen Drücken gehen nur die letzten zwölf Ergebnisse voll ans Modell",
+      sum(m["content"] == "R" for m in loop.for_model(_many) if m["role"] == "tool") == 12, None)
+req("POST", f"/api/conv/{pid}/send", {"text": "Eintrag"})
+_, r = req("POST", f"/api/conv/{pid}/step", {})
+if r["state"] == "confirm" or r.get("confirm"):
+    st, r2 = pr("alle:list_projects")
+    check("0.39.0: solange die KI auf eine Zustimmung wartet, geht keine Kachel", st == 409 and "offenen Werkzeugaufruf" in r2["error"], (st, r2))
+else:                                   # die Freigabe von oben deckt auch den Aufruf der KI
+    check("0.39.0: die Freigabe aus dem Knopf gilt auch für die KI", CONSENT[-1] == "grant:conversation", (r.get("state"), CONSENT[-1]))
+req("POST", f"/api/conv/{pid}/send", {"text": "Alt"})
+_, r = req("POST", f"/api/conv/{pid}/step", {})
+st, r2 = pr("alle:list_projects")
+check("0.39.0: solange die KI auf eine Zustimmung wartet, geht keine Kachel", r["state"] == "confirm" and st == 409
+      and "offenen Werkzeugaufruf" in r2["error"], (r["state"], st, r2))
+st, r = req("POST", "/api/panel/check", {"view": "kp-i", "panel": app.CONFIGURED[0]["panel"]})
+check("0.39.0: der Editor bekommt die Werkzeuge mit Feldern und dieselben Gründe", st == 200 and r["errors"] == []
+      and [t["tool"] for t in r["tools"]][:2] == ["list_projects", "add_entry"] and len(r["tools"][1]["all_fields"]) == 2
+      and r["groups"][0]["tiles"][2]["kind"] == "off", (st, r))
+st, r = req("POST", "/api/panel/check", {"view": "kp-i", "panel": {"groups": [{"title": "", "tiles": []}]}})
+check("0.39.0: ... und die Sätze, wenn etwas nicht geht", st == 200 and r["errors"] and r["tools"] and r["groups"] == [], (st, r))
+app.CONFIGURED[0].pop("panel")
+EXTRA["remove"] = False
+check("0.39.0: Seite: das Formular des Assistenten verliert das Bedienfeld nicht; Ergebnisse nie als HTML",
+      "if (FPANEL) a.panel = FPANEL" in _pg and "innerHTML" not in _pg.split("function pressNode")[1].split("// ---- 0.39.0: der Editor")[0], None)
 srv.shutdown()
 fake.shutdown()
 shutil.rmtree(DATA, ignore_errors=True)

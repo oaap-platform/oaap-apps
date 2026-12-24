@@ -126,6 +126,8 @@ class _Stay(urllib.request.HTTPRedirectHandler):
 
 
 _OPENER = urllib.request.build_opener(_Stay)
+# Sagen, wer fragt: die Kennung „Python-urllib“ weist der Vorfilter mancher Anbieter ab (Groq: 403, 24.12.2026).
+_OPENER.addheaders = [("User-Agent", "oaap-ai-gateway")]
 MOVED = "die Bezugsquelle leitet um (HTTP {}); bitte ihre endgültige Adresse eintragen"
 
 

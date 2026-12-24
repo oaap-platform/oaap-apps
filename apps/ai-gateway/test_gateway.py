@@ -64,7 +64,8 @@ class FakeHandler(BaseHTTPRequestHandler):
 
     def do_GET(self):
         Fake.calls.append({"path": self.path, "body": None,
-                           "auth": self.headers.get("Authorization", "")})
+                           "auth": self.headers.get("Authorization", ""),
+                           "agent": self.headers.get("User-Agent", "")})
         if self.path != "/v1/models":
             self.send_response(404)
             self.send_header("Content-Length", "0")
@@ -82,7 +83,8 @@ class FakeHandler(BaseHTTPRequestHandler):
         length = int(self.headers.get("Content-Length") or 0)
         body = json.loads(self.rfile.read(length) or b"{}")
         Fake.calls.append({"path": self.path, "body": body,
-                           "auth": self.headers.get("Authorization", "")})
+                           "auth": self.headers.get("Authorization", ""),
+                           "agent": self.headers.get("User-Agent", "")})
         if Fake.delay:
             time.sleep(Fake.delay)
         if Fake.reject:
@@ -337,6 +339,8 @@ status, body, headers = call("/v1/chat/completions", "POST", key=key_fern,
                              body={"model": "nur-fern", "messages": []})
 check("die Quelle sieht ihre eigenen Zugangsdaten",
       Fake.calls[0]["auth"] == "Bearer " + GEHEIM, Fake.calls[0]["auth"])
+check("das Gateway sagt, wer fragt, nicht Python-urllib (Groq: 403)",
+      {c["agent"] for c in Fake.calls} == {"oaap-ai-gateway"}, [c["agent"] for c in Fake.calls])
 check("der Verbraucher sieht sie nicht", GEHEIM not in body.decode())
 check("und auch in keiner Kopfzeile", GEHEIM not in json.dumps(headers))
 

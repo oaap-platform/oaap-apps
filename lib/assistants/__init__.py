@@ -8,6 +8,7 @@ abgelehnt, statt still übergangen -- wer es schreibt, glaubt, es wirke.
 Nur Standardbibliothek; die Funktion ist rein, damit ein Chat sie beim
 Import einer Datei und beim Speichern gleich anwendet.
 """
+import json
 import re
 
 VERSION = 1
@@ -18,7 +19,7 @@ CONTEXT_KEY = re.compile(r"^[a-z][a-z0-9_]{0,31}$")
 # 0.6 (RFC-0101 D6): der Bereich der App Vorgänge, in den „Nicht zufrieden“ geht
 QUEUE = re.compile(r"^[a-z0-9][a-z0-9-]{0,39}$")
 FIELDS = {"id", "title", "greeting", "system", "model", "view", "gateway", "visibility",
-          "owner", "commands", "views", "support_queue", "from"}
+          "owner", "commands", "views", "support_queue", "from", "panel"}
 # 0.8 (RFC-0117 Stufe 2): `from` in einer Austauschdatei nennt die Vorlage, aus der die
 # Einrichtung den Assistenten machte -- recipe:<id>@<major>. Eine Auskunft für den Import,
 # kein Recht und kein Teil, nach dem sich der Assistent verhält.
@@ -32,6 +33,77 @@ RIGHTS = {"key", "api_key", "token", "secret", "roles", "role", "on_behalf_of", 
           "scopes", "scope", "grants", "password"}
 SCOPES = ("private", "context", "tenant")
 LIMITS = {"title": 80, "greeting": 500, "system": 8000, "owner": 64}
+# 0.12 (RFC-0160): das Bedienfeld neben dem Gespräch -- Kacheln, die ein Werkzeug der Sicht
+# ohne Modell aufrufen. Es gibt kein Recht: Die Sicht bleibt die Grenze, und was nicht liest,
+# braucht wie immer die Zustimmung der Person.
+PANEL_ICONS = ("folder", "document", "code", "calendar", "tool", "person", "people", "bulb", "chart",
+               "chat", "mail", "book", "star", "flag", "home", "briefcase", "cart", "shield", "globe",
+               "cloud", "gear", "rocket", "heart", "box", "play")
+PANEL_COLORS = ("blue", "green", "amber", "red", "purple", "pink", "teal", "slate")
+PANEL_GROUPS, PANEL_TILES, PANEL_LABEL, PANEL_SAY, PANEL_VALUES = 6, 24, 40, 200, 4000
+TILE_FIELDS = {"id", "tool", "label", "icon", "color", "fixed", "preset", "say"}
+TOOL = re.compile(r"^[A-Za-z0-9_.:-]{1,128}$")
+
+
+def _text(v, n):
+    return isinstance(v, str) and 0 < len(v.strip()) and len(v) <= n
+
+
+def check_tile(t, at):
+    if not isinstance(t, dict):
+        return [f"{at}: eine Kachel ist ein Objekt."]
+    errs = [f"{at}: unbekanntes Feld {f}." for f in sorted(set(t) - TILE_FIELDS)]
+    if not (isinstance(t.get("id"), str) and ID.match(t["id"])):
+        errs.append(f"{at}: id aus Kleinbuchstaben, Ziffern, Bindestrich, höchstens 48 Zeichen.")
+    if not (isinstance(t.get("tool"), str) and TOOL.match(t["tool"])):
+        errs.append(f"{at}: tool ist der Name eines Werkzeugs der Sicht.")
+    if not _text(t.get("label"), PANEL_LABEL):
+        errs.append(f"{at}: Beschriftung mit 1 bis {PANEL_LABEL} Zeichen.")
+    if "icon" in t and t["icon"] not in PANEL_ICONS:
+        errs.append(f"{at}: icon ist eines von " + ", ".join(PANEL_ICONS) + ".")
+    if "color" in t and t["color"] not in PANEL_COLORS:
+        errs.append(f"{at}: color ist eine von " + ", ".join(PANEL_COLORS) + ".")
+    if "say" in t and not _text(t["say"], PANEL_SAY):
+        errs.append(f"{at}: der Satz (say) hat 1 bis {PANEL_SAY} Zeichen.")
+    for k in ("fixed", "preset"):
+        if k in t and not (isinstance(t[k], dict) and all(isinstance(x, str) and x for x in t[k])
+                           and len(json.dumps(t[k], ensure_ascii=False)) <= PANEL_VALUES):
+            errs.append(f"{at}: {k} ist {{Feld: Wert}}, zusammen höchstens {PANEL_VALUES} Zeichen.")
+        elif k == "preset" and any(not isinstance(x, (str, int, float)) for x in (t.get(k) or {}).values()):
+            errs.append(f"{at}: preset kennt nur Text, Zahl und ja/nein.")
+    if isinstance(t.get("fixed"), dict) and isinstance(t.get("preset"), dict):
+        for f in sorted(set(t["fixed"]) & set(t["preset"])):
+            errs.append(f"{at}: {f} ist entweder fest oder vorbelegt, nicht beides.")
+    return errs
+
+
+def check_panel(p):
+    """Das Bedienfeld (RFC-0160 §2). Ob ein Werkzeug in der Sicht liegt, sagt erst der Chat."""
+    if not isinstance(p, dict) or set(p) - {"groups", "all_tools"}:
+        return ["panel: {groups: [{title, tiles}], all_tools: true oder false}."]
+    errs = []
+    if "all_tools" in p and not isinstance(p["all_tools"], bool):
+        errs.append("panel.all_tools: true oder false.")
+    groups = p.get("groups", [])
+    if not isinstance(groups, list) or len(groups) > PANEL_GROUPS:
+        return errs + [f"panel.groups: eine Liste mit höchstens {PANEL_GROUPS} Gruppen."]
+    n, seen = 0, set()
+    for i, g in enumerate(groups):
+        if not isinstance(g, dict) or set(g) - {"title", "tiles"} or not _text(g.get("title"), PANEL_LABEL) \
+                or not isinstance(g.get("tiles"), list):
+            errs.append(f"panel: Gruppe {i + 1} ist {{title, tiles}}, der Titel mit 1 bis {PANEL_LABEL} Zeichen.")
+            continue
+        for k, t in enumerate(g["tiles"]):
+            n += 1
+            errs += check_tile(t, f"panel: Kachel {k + 1} in „{g['title']}“")
+            tid = t.get("id") if isinstance(t, dict) else None
+            if isinstance(tid, str) and tid in seen:
+                errs.append(f"panel: die Kachel {tid} kommt zweimal vor.")
+            if isinstance(tid, str):
+                seen.add(tid)
+    if n > PANEL_TILES:
+        errs.append(f"panel: höchstens {PANEL_TILES} Kacheln, hier sind es {n}.")
+    return errs
 
 
 def check(a):
@@ -75,6 +147,10 @@ def check(a):
     if "support_queue" in a and not (isinstance(a["support_queue"], str) and QUEUE.match(a["support_queue"])):
         errs.append("support_queue: die Kennung eines Bereichs der App Vorgänge (z. B. sap-support), "
                     "Kleinbuchstaben, Ziffern, Bindestrich, höchstens 40 Zeichen.")
+    if "panel" in a:
+        errs += check_panel(a["panel"])
+        if "view" not in a:
+            errs.append("panel ohne view: Kacheln rufen die Werkzeuge einer Sicht.")
     v = a.get("visibility")
     if "visibility" in a:
         if not isinstance(v, dict) or v.get("scope") not in SCOPES:

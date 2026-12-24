@@ -194,7 +194,8 @@ def last_user_index(msgs):
 
 
 def model_turns_since_user(msgs):
-    return sum(1 for m in msgs[last_user_index(msgs) + 1:] if m.get("role") == "assistant")
+    return sum(1 for m in msgs[last_user_index(msgs) + 1:]
+               if m.get("role") == "assistant" and m.get("by") != "person")
 
 
 def pending_calls(msgs):
@@ -241,6 +242,11 @@ def result_text(msgs):
     return "Fehler: keine Antwort des Werkzeugs."
 
 
+PRESSED = ("[Vermerk des Chats] Die Person hat dieses Werkzeug selbst im Bedienfeld ausgelöst, "
+           "ohne dich. Rechne mit dem neuen Stand: ")
+PRESSES_FOR_MODEL = 12              # so viele Aufrufe der Person gehen mit vollem Ergebnis ans Modell
+
+
 def for_model(msgs):
     """Nur die Felder, die das Modell kennt -- eigene Vermerke bleiben in der Datei.
 
@@ -249,6 +255,10 @@ def for_model(msgs):
     out = []
     own = {c.get("id") for m in msgs if m.get("role") == "assistant"
            for c in m.get("tool_calls") or [] if c.get("by") == "chat"}
+    # 0.39.0 (RFC-0160 §5): was die Person selbst über das Bedienfeld auslöste, erfährt das
+    # Modell mit der nächsten Nachricht -- als Aufruf mit Ergebnis, eingeleitet vom Chat.
+    presses = [m.get("tool_call_id") for m in msgs if m.get("role") == "tool" and m.get("by") == "person"]
+    old = set(presses[:-PRESSES_FOR_MODEL])
     for m in msgs:
         role = m.get("role")
         if m.get("by") == "chat" or (role == "tool" and m.get("tool_call_id") in own):
@@ -256,6 +266,9 @@ def for_model(msgs):
         if role == "user":
             out.append({"role": "user", "content": m.get("content", "")})
         elif role == "assistant":
+            if m.get("by") == "person":
+                out.append({"role": "user", "content": PRESSED + ", ".join(
+                    c["function"]["name"] for c in m.get("tool_calls") or [])})
             x = {"role": "assistant", "content": m.get("content") or ""}
             if m.get("tool_calls"):
                 x["tool_calls"] = [{"id": c["id"], "type": "function",
@@ -268,7 +281,8 @@ def for_model(msgs):
             out.append(x)
         elif role == "tool":
             out.append({"role": "tool", "tool_call_id": m.get("tool_call_id"),
-                        "content": m.get("content", "")})
+                        "content": "(älteres Ergebnis, weggelassen)" if m.get("tool_call_id") in old
+                        else m.get("content", "")})
     return out
 
 

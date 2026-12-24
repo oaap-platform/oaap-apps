@@ -426,6 +426,50 @@ border-radius:.7rem;box-shadow:0 8px 24px rgba(0,0,0,.18);padding:.6rem .7rem;di
 #grantlist td.acts button{font-size:.78rem;padding:.15rem .5rem}
 #grantlist tr.paused td:not(.acts){opacity:.5}
 
+/* ---- 0.39.0 (RFC-0160): Bedienfeld neben dem Gespräch, am Telefon von unten */
+#panel{display:none}
+#pnbtn{font-size:.8rem;padding:.15rem .55rem}
+@media (min-width:801px){
+  #chatview.pn:not([hidden]){display:grid;grid-template-columns:minmax(0,1fr) 21rem;grid-template-rows:minmax(0,1fr) auto}
+  #chatview.pn>#log{grid-area:1/1} #chatview.pn>.composer{grid-area:2/1}
+  #chatview.pn>#panel{grid-area:1/2/3/3;border-left:1px solid var(--line)}
+}
+#chatview.pn>#panel{display:flex;flex-direction:column;min-height:0;background:var(--panel)}
+.pnh{display:flex;align-items:center;gap:.4rem;padding:.55rem .8rem;border-bottom:1px solid var(--line)}
+.pnh b{flex:1;overflow-wrap:anywhere}
+#pnbody{flex:1;min-height:0;overflow-y:auto;padding:.6rem .8rem 1rem}
+#pnbody h4{margin:.9rem 0 .4rem;font-size:.72rem;text-transform:uppercase;letter-spacing:.05em;color:var(--muted)}
+#pnbody h4:first-child{margin-top:0}
+.pntiles{display:grid;grid-template-columns:1fr 1fr;gap:.45rem}
+.pntile{display:flex;flex-direction:column;align-items:flex-start;gap:.3rem;text-align:left;padding:.55rem .6rem;min-height:3.9rem;
+border-left:4px solid var(--tc,var(--line));overflow-wrap:anywhere;font-size:.88rem;line-height:1.25}
+.pntile:hover:not(:disabled){background:var(--me)}
+.pntile .lpicon{width:1.25rem;height:1.25rem}
+.pntile small{color:var(--muted);font-size:.74rem}
+.pnform label{display:block;font-size:.85rem;margin:.7rem 0 .2rem}
+.pnform input,.pnform select,.pnform textarea{width:100%}
+.pnform .help{font-size:.78rem;color:var(--muted);margin:.15rem 0 0}
+.pnform .undo{color:var(--red);font-weight:600} .pnform .row{margin-top:.8rem}
+.pnform .fix{font-size:.88rem;margin:.3rem 0;overflow-wrap:anywhere}
+.press{align-self:flex-end}
+.press .say{display:block;margin-top:.35rem;border:0;background:none;padding:0;color:var(--accent);text-align:left;font-size:.85rem}
+.pressres{align-self:stretch;max-width:46rem;border:1px solid var(--line);border-radius:.6rem;background:var(--panel);padding:.6rem .8rem;font-size:.9rem}
+.pressres .scroll{overflow-x:auto}
+.pressres table{border-collapse:collapse;margin:.2rem 0 .4rem}
+.pressres th,.pressres td{text-align:left;padding:.25rem .6rem .25rem 0;border-bottom:1px solid var(--line);vertical-align:top}
+.pressres th{font-weight:600;color:var(--muted);font-size:.82rem}
+.pressres .txt{white-space:pre-wrap;overflow-wrap:anywhere;max-height:20rem;overflow-y:auto}
+.pressres details{font-size:.82rem;color:var(--muted);margin-top:.3rem} .pressres summary{cursor:pointer}
+.pressres pre{white-space:pre-wrap;overflow-wrap:anywhere;margin:.3rem 0 0}
+#pndlg{width:min(52rem,calc(100vw - 2rem))}
+#pndlg .pg{border:1px solid var(--line);border-radius:.5rem;padding:.6rem .8rem;margin:.7rem 0}
+#pndlg details{border-top:1px solid var(--line);padding:.4rem 0} #pndlg summary{cursor:pointer}
+#pndlg summary .st{color:var(--muted);font-size:.82rem;margin-left:.5rem} #pndlg summary .st.off{color:var(--err)}
+#pndlg .g2{display:grid;grid-template-columns:1fr 1fr;gap:0 .8rem}
+#pndlg .ff{display:grid;grid-template-columns:minmax(7rem,1fr) 9rem minmax(8rem,2fr);gap:.4rem;align-items:center;margin:.3rem 0;font-size:.88rem}
+#pndlg input[type=checkbox]{width:auto}
+#pndlg .row button{font-size:.82rem;padding:.25rem .6rem}
+
 /* ---- Dialoge */
 dialog{border:1px solid var(--line);border-radius:.7rem;background:var(--panel);color:var(--ink);width:min(40rem,calc(100vw - 2rem));max-height:90vh}
 dialog::backdrop{background:rgba(0,0,0,.35)}
@@ -456,6 +500,8 @@ dialog input,dialog textarea,dialog select{width:100%}
   body.side-on #scrim{display:block;position:fixed;inset:0;background:rgba(0,0,0,.35);z-index:25}
   #log{padding:.8rem .6rem}
   .crow .note{display:none}
+  #chatview.pn>#panel{position:fixed;inset:auto 0 0 0;max-height:75vh;max-height:75dvh;z-index:28;border-top:1px solid var(--line);
+    border-radius:.8rem .8rem 0 0;box-shadow:0 -8px 30px rgba(0,0,0,.25);padding-bottom:env(safe-area-inset-bottom)}
   /* 0.17.0: schmal nur suchen und ein Gespräch beginnen -- Pflege am großen Bildschirm */
   .edit{display:none!important}
 }
@@ -511,9 +557,15 @@ dialog input,dialog textarea,dialog select{width:100%}
       <form id="f" class="send"><textarea id="t" rows="1" placeholder="Nachricht … (/ für Befehle)" maxlength="4000" aria-label="Nachricht"></textarea>
         <button class="primary" id="go" aria-label="Senden" title="Senden"><svg viewBox="0 0 24 24" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M4 12l16-8-6 16-2.5-6.5z"/><path d="M11.5 13.5L20 4"/></svg></button></form>
       <div class="crow"><label for="pick">Assistent</label><select id="pick"></select>
+        <button type="button" id="pnbtn" hidden aria-controls="panel" aria-expanded="false">Bedienfeld</button>
         <span class="wschip" id="wschip" hidden></span>
         <label class="inl" id="wsprivl" hidden><input type="checkbox" id="wspriv"> ohne Protokoll</label>
         <span class="note">Jede Runde läuft als du. Was etwas ändert, läuft erst nach deiner Zustimmung &ndash; oder unter einer <a href="#" id="grantlink">Freigabe</a>.</span></div>
+    </div>
+    <div id="panel" role="region" aria-label="Bedienfeld">
+      <div class="pnh"><button type="button" class="hbtn" id="pnback" hidden>‹ Kacheln</button><b id="pntitle">Bedienfeld</b>
+        <button type="button" class="hbtn" id="pnclose" title="Bedienfeld ausblenden">Schließen</button></div>
+      <div id="pnbody"></div>
     </div>
   </section>
 
@@ -729,6 +781,18 @@ dialog input,dialog textarea,dialog select{width:100%}
   <label>Werkzeugaufrufe</label><div class="seg" data-k="calls">
     <button type="button" data-v="show">zeigen</button><button type="button" data-v="hide">ausblenden</button></div>
   <p class="muted" style="font-size:.8rem">Ausgeblendet bleiben Freigaben und Ansichten der Werkzeuge sichtbar &mdash; etwa für Aufzeichnungen und Schulungen.</p>
+</dialog>
+
+<!-- 0.39.0 (RFC-0160): das Bedienfeld eines Assistenten bearbeiten -->
+<dialog id="pndlg">
+  <div class="dhead"><b id="pndtitle">Bedienfeld</b><button type="button" class="hbtn" id="pndclose">Schließen</button></div>
+  <p class="muted" style="font-size:.85rem">Eine Kachel ruft ein Werkzeug der Sicht auf, ohne KI und mit den Rechten der Person, die drückt.
+  Sind alle Felder fest, ist sie ein Knopf, sonst ein Formular. Alle, die den Assistenten benutzen, können feste Werte lesen: keine Geheimnisse eintragen.</p>
+  <label><input type="checkbox" id="pndall"> Zusätzlich alle übrigen Werkzeuge der Sicht als Kacheln anbieten</label>
+  <div id="pndbody"></div>
+  <div class="row"><button type="button" id="pndgroup">+ Gruppe</button></div>
+  <p class="err" id="pnderr"></p>
+  <div class="row"><button type="button" class="primary" id="pndsave">Speichern</button></div>
 </dialog>
 
 <dialog id="dlg">
@@ -947,6 +1011,7 @@ const LSURE = {yellow: "Ich gebe in diesem Gespräch nichts Sensibles ein.",
 const convLight = () => C ? C.light : (DRAFT_LIGHT || (S && S.default_light) || "green");
 const lightOk = () => !LIGHT || !LIGHT.needs || LRANK[LIGHT.needs] <= LRANK[convLight()];
 async function loadLight(){
+  loadPanel();
   const a = current();
   LIGHT = null; renderLight();
   if (!a) return;
@@ -1769,6 +1834,9 @@ function msgNodes(m, i){
     if (m.command) d.appendChild(el("span", "cmd", "/" + m.command));
     d.appendChild(document.createTextNode(m.content));
     out.push(withCtx(d, (m.command ? "/" + m.command + " " : "") + m.content, null));
+  } else if (m.role === "assistant" && m.by === "person") {
+    out.push(pressNode(m));
+    return out;
   } else if (m.role === "assistant" && m.content) {
     const d = mdEl(m.content);
     out.push(withCtx(d, m.content, d.innerHTML));
@@ -1785,11 +1853,12 @@ function msgNodes(m, i){
   }
   for (const c of m.calls || []) out.push(el("div", "call", "Werkzeug " + c.name + " " + JSON.stringify(c.arguments || {})));
   if (m.role === "tool") {
+    if (m.by === "person") out.push(pressResult(m, i));
     const d = el("details", "result");
     d.appendChild(el("summary", "", "Ergebnis " + (m.name || "") + (m.grant && !m.grant.new ? " · unter einer Freigabe" :
                                                              m.confirmed === true ? " · von dir freigegeben" :
                                                              m.confirmed === false ? " · von dir abgelehnt" : "")));
-    d.appendChild(el("pre", "", m.content)); out.push(d);
+    d.appendChild(el("pre", "", m.content)); if (m.by !== "person") out.push(d);
     if (m.grant) {        // 0.30.0: die Freigabe sichtbar -- ein Klick widerruft sie
       const g = el("button", "grantmark", "🔓 " + (m.grant.new ? "Freigabe angelegt: " : "Freigabe: ") + (m.name || "") + " " + GRANTWORD[m.grant.scope] + " · widerrufen");
       g.type = "button"; g.title = "Diese Freigabe löschen; danach fragt der Chat wieder";
@@ -1805,6 +1874,7 @@ function msgNodes(m, i){
 
 function render(status){
   if (!S) return;
+  pnLock();
   const log = $("log");
   const a = current();
   if (VIEW === "chat") {
@@ -1843,6 +1913,8 @@ function render(status){
   for (const v of VIEWASK) if (v.conv === C.id) tail.appendChild(confirmCard(v.k, v.from, ok => {
     VIEWASK.splice(VIEWASK.indexOf(v), 1); v.done(ok); if (!busy) render();
   }));
+  if (PRESSASK && PRESSASK.conv === C.id && !busy) { const q = PRESSASK; tail.appendChild(confirmCard(q.k, "", (ok, grant) => {
+    PRESSASK = null; if (ok) pressTile(q.t, q.values, {ok: true, grant: grant || undefined}); else render(); }, q.t.label)); }
   if (C.saving && !busy && !status) tail.appendChild(savingCard(C.saving));
   if (PENDING) tail.appendChild(el("div", "msg user pending", PENDING));
   if (LIGHT && !lightOk() && !busy) tail.appendChild(lightWarn());
@@ -1855,10 +1927,10 @@ function render(status){
 // 0.33.0 (RFC-0154 §2, V27): die Bestätigungskarte. Der Satz ist der des Chats -- Titel und
 // Feldnamen vom Gateway, Werte aus den Argumenten (says); was das Modell sagt, steht darüber
 // in seiner Nachricht, nie hier (D3). Das JSON liegt zugeklappt unter „Details“.
-function confirmCard(k, from, onDecide){
+function confirmCard(k, from, onDecide, tile){
   const box = el("div", "confirm"), says = k.says || {}, chat = k.by === "chat";
   box.appendChild(el("div", "", chat ? "Der Chat möchte dieses Gespräch vollständig ablegen — als du:" :
-    (from ? "Die Ansicht " + from : "Der Assistent") + " möchte " + (says.source ? "in „" + says.source + "“ " : "") +
+    (tile ? "Deine Kachel „" + tile + "“ will " : (from ? "Die Ansicht " + from : "Der Assistent") + " möchte ") + (says.source ? "in „" + says.source + "“ " : "") +
     "etwas " + (k.effect === "execute" ? "ausführen" : "ändern") + ":"));
   if (!chat) {
     box.appendChild(el("div", "says", (says.title || k.name) + " — als du."));
@@ -2267,6 +2339,19 @@ $("q").addEventListener("input", renderSide);
 
 // ---- Eingabe: wächst mit dem Text, Enter sendet, Umschalt+Enter macht eine neue Zeile
 function grow(){ const t = $("t"); t.style.height = "auto"; t.style.height = Math.min(t.scrollHeight + 2, 192) + "px"; }
+// Legt das Gespräch an, wenn es noch keins gibt. null = da; sonst die Absage (schon gezeigt).
+async function ensureConv(){
+  if (C && C.id) return null;
+  setBusy(true, "Gespräch wird angelegt …");
+  const dl = convLight();
+  const r = await api("POST", "api/conv", {assistant: $("pick").value, light: dl,
+                                           workspace: DRAFT_WS || undefined,
+                                           private: DRAFT_WS && $("wspriv").checked || undefined,
+                                           sure: LRANK[dl] > LRANK[(S && S.default_light) || "green"] || undefined});
+  if (r.error) { PENDING = null; busy = false; $("go").disabled = false; $("t").disabled = false;
+    render(el("div", "err", r.error)); return r; }
+  C = r; loadCommands(); return null;
+}
 $("f").onsubmit = async ev => {
   ev.preventDefault();
   const text = $("t").value.trim(); if (!text || busy) return;
@@ -2275,19 +2360,10 @@ $("f").onsubmit = async ev => {
   if (!lightOk()) { render(); return; }
   $("t").value = ""; grow(); showCommands();
   PENDING = text;
-  if (!C || !C.id) {
-    setBusy(true, "Gespräch wird angelegt …");
-    const dl = convLight();
-    const r = await api("POST", "api/conv", {assistant: $("pick").value, light: dl,
-                                             workspace: DRAFT_WS || undefined,
-                                             private: DRAFT_WS && $("wspriv").checked || undefined,
-                                             sure: LRANK[dl] > LRANK[(S && S.default_light) || "green"] || undefined});
-    if (r.error) { PENDING = null; busy = false; $("go").disabled = false; $("t").disabled = false;
-      $("t").value = text; grow(); render(el("div", "err", r.error));
-      if (r.needs_light) { LRETRY = true; openLight(r.needs_light, r.needs_light, r.error); }  // der Arbeitsraum ist strenger
-      return; }
-    C = r; loadCommands();
-  }
+  const r = await ensureConv();
+  if (r) { $("t").value = text; grow();
+    if (r.needs_light) { LRETRY = true; openLight(r.needs_light, r.needs_light, r.error); }  // der Arbeitsraum ist strenger
+    return; }
   await drive("api/conv/" + C.id + "/send", {text}, "Das Modell denkt …");
 };
 $("t").addEventListener("keydown", ev => {
@@ -2300,6 +2376,256 @@ $("t").addEventListener("keydown", ev => {
   if (ev.key === "Enter" && !ev.shiftKey) { ev.preventDefault(); $("f").requestSubmit(); }
 });
 $("t").addEventListener("input", () => { SEL = 0; grow(); showCommands(); });
+
+// ---- 0.39.0 (RFC-0160): Kacheln und Formulare -- ein Werkzeug ohne KI, durch dieselbe Tür.
+// Der Server baut die Kacheln und die Argumente; hier gehen nur Werte offener Felder hin.
+let PN = {key: "", groups: [], error: "", open: null, vals: {}};
+let PRESSASK = null;                      // ein Knopf wartet auf die Karte
+let PNSHOW = load("chat.panel", true), PNSHEET = false;     // breit gemerkt; am Telefon erst auf Wunsch
+const pnHas = () => { const a = current(); return !!(a && a.panel); };
+const pnVisible = () => pnHas() && (narrow() ? PNSHEET : PNSHOW);
+function pnFrame(){
+  $("pnbtn").hidden = !pnHas(); $("pnbtn").setAttribute("aria-expanded", String(pnVisible()));
+  $("chatview").classList.toggle("pn", pnVisible());
+}
+function pnToggle(on){ if (narrow()) PNSHEET = on; else { PNSHOW = on; keep("chat.panel", on); } pnFrame(); if (on) renderPanel(); }
+$("pnbtn").onclick = () => pnToggle(!pnVisible());
+$("pnclose").onclick = () => pnToggle(false);
+$("pnback").onclick = () => { PN.open = null; renderPanel(); };
+addEventListener("resize", pnFrame);
+function pnLock(){
+  const off = busy || !!(C && C.confirm);
+  for (const b of $("pnbody").querySelectorAll("[data-run]")) b.disabled = off || b.dataset.off === "1";
+}
+async function loadPanel(fresh){
+  pnFrame();
+  const a = current();
+  if (!a || !a.panel) { PN = {key: "", groups: [], error: "", open: null, vals: {}}; return; }
+  const key = [a.id, a.rev, C && C.workspace ? C.id : "", convLight()].join("|");
+  if (key === PN.key && !fresh) return;
+  const keepOpen = fresh && PN.open ? {open: PN.open, vals: PN.vals} : {open: null, vals: {}};
+  PN = {key, groups: [], error: "", loading: true, ...keepOpen}; renderPanel();
+  const r = await api("GET", "api/panel?" + (C ? "conv=" + C.id : "assistant=" + encodeURIComponent(a.id) + "&light=" + convLight()));
+  if (PN.key !== key) return;
+  PN.loading = false; PN.groups = r.groups || []; PN.error = r.error || ""; renderPanel();
+}
+const pnFind = id => { for (const g of PN.groups) for (const t of g.tiles) if (t.id === id) return t; return null; };
+function renderPanel(say){
+  const box = $("pnbody"); box.textContent = "";
+  const t = PN.open ? pnFind(PN.open) : null;
+  $("pnback").hidden = !t; $("pntitle").textContent = t ? t.label : "Bedienfeld";
+  if (say) box.appendChild(el("p", "err", say));
+  if (t && t.kind === "form") { box.appendChild(pnForm(t)); pnLock(); return; }
+  if (PN.loading) box.appendChild(el("p", "muted", "Kacheln werden gelesen …"));
+  if (PN.error) box.appendChild(el("p", "err", PN.error));
+  if (!PN.loading && !PN.error && !PN.groups.length) box.appendChild(el("p", "muted", "Hier gibt es noch keine Kacheln."));
+  for (const g of PN.groups) {
+    box.appendChild(el("h4", "", g.title));
+    const grid = el("div", "pntiles");
+    for (const t of g.tiles) {
+      const b = el("button", "pntile"); b.type = "button"; b.dataset.run = "1"; b.dataset.off = t.kind === "off" ? "1" : "0";
+      if (t.color) b.style.setProperty("--tc", LPCOLOR[t.color]);
+      if (t.icon) b.appendChild(lpIcon(t.icon, t.color));
+      b.appendChild(el("span", "", t.label + (t.kind === "form" ? " …" : "")));
+      if (t.kind === "off") b.appendChild(el("small", "", t.why)); else b.title = t.title + (t.about ? " – " + t.about : "");
+      b.onclick = () => { if (t.kind === "form") { PN.open = t.id; PN.vals = {}; renderPanel(); const f = $("pnbody").querySelector("input,select,textarea"); if (f) f.focus(); }
+        else pressTile(t, {}, {}); };
+      grid.appendChild(b);
+    }
+    box.appendChild(grid);
+  }
+  pnLock();
+}
+// Ein Eingabefeld aus dem Schema; read() gibt den Wert oder "" (nicht angegeben)
+function pnInput(f, value){
+  let x; const set = value !== undefined && value !== null;
+  if (f.type === "choice" || f.type === "boolean") {
+    const opts = f.type === "boolean" ? [{value: true, label: "ja"}, {value: false, label: "nein"}] : f.options;
+    x = el("select");
+    const o0 = el("option", "", f.required ? "– bitte wählen –" : "– nicht angegeben –"); o0.value = ""; x.appendChild(o0);
+    opts.forEach((o, i) => { const e = el("option", "", o.label); e.value = String(i); if (set && o.value === value) e.selected = true; x.appendChild(e); });
+    x.read = () => x.value === "" ? "" : opts[+x.value].value;
+  } else if (f.type === "string") {
+    x = el(f.lines ? "textarea" : "input"); if (f.lines) x.rows = 4; else x.type = "text";
+    if (f.maxlen) x.maxLength = f.maxlen; if (set) x.value = value;
+    x.read = () => x.value;
+  } else {
+    x = el("input"); x.type = "number"; x.step = f.type === "integer" ? "1" : "any";
+    if (f.min !== undefined) x.min = f.min; if (f.max !== undefined) x.max = f.max; if (set) x.value = value;
+    x.read = () => x.value === "" ? "" : Number(x.value);
+  }
+  return x;
+}
+function pnForm(t){
+  const form = el("form", "pnform");
+  form.appendChild(el("p", "muted", (t.title !== t.label ? t.title + (t.source ? " in „" + t.source + "“" : "") + ". " : t.source ? "In „" + t.source + "“. " : "") + t.about));
+  for (const [k, v] of t.fixed) { const d = el("div", "fix"); d.append(el("span", "muted", k + " (fest): "), el("b", "", v)); form.appendChild(d); }
+  const ins = {};
+  t.fields.forEach((f, n) => {
+    const id = "pnf" + n, l = el("label", "", f.label + (f.required ? " *" : "")); l.htmlFor = id;
+    const x = pnInput(f, f.name in PN.vals ? PN.vals[f.name] : f.preset); x.id = id; x.required = f.required;
+    if (f.default !== undefined && "placeholder" in x) x.placeholder = "sonst: " + f.default;
+    x.addEventListener("input", () => { PN.vals[f.name] = x.read(); });
+    ins[f.name] = x; form.append(l, x);
+    if (f.help) { const h = el("p", "help", f.help); h.id = id + "h"; x.setAttribute("aria-describedby", h.id); form.appendChild(h); }
+  });
+  if (t.skipped.length) form.appendChild(el("p", "help", "Nur im Gespräch möglich: " + t.skipped.join(", ")));
+  if (t.effect !== "read") form.appendChild(el("p", t.destructive ? "undo" : "help",
+    t.destructive ? "Lässt sich nicht rückgängig machen." : "Das " + (t.effect === "execute" ? "führt etwas aus" : "ändert etwas") + " — als du."));
+  const row = el("div", "row"), go = el("button", "primary", "Ausführen"); go.dataset.run = "1"; row.appendChild(go); form.appendChild(row);
+  form.onsubmit = ev => { ev.preventDefault(); const v = {};
+    for (const k in ins) { const x = ins[k].read(); if (x !== "") v[k] = x; }
+    pressTile(t, v, {}); };
+  return form;
+}
+async function pressTile(t, values, extra){
+  if (busy) return;
+  const bad = await ensureConv();
+  if (bad) { if (narrow()) pnToggle(false); if (bad.needs_light) openLight(bad.needs_light, bad.needs_light, bad.error); return; }
+  const cid = C.id; setBusy(true, "„" + t.label + "“ läuft …");
+  const r = await api("POST", "api/conv/" + cid + "/press", Object.assign({tile: t.id, digest: t.digest, values}, extra));
+  busy = false; $("go").disabled = false; $("t").disabled = false;
+  if (r.confirm) PRESSASK = {conv: cid, t, values, k: r.confirm};
+  else if (r.errors || r.error) {
+    const say = r.errors ? r.errors.join(" ") : r.error;
+    render();
+    if (r.stale) await loadPanel(true);
+    renderPanel(say); if (!pnVisible()) toast(say); return;
+  } else { if (C && C.id === cid) C = r; PN.open = null; PN.vals = {}; renderPanel(); }
+  if (narrow()) pnToggle(false);
+  render(); if (!r.confirm) refreshState();
+}
+// Im Verlauf: was die Person drückte, das Ergebnis lesbar -- alles als Text, nie HTML
+function pressNode(m){
+  const p = m.press || {}, d = el("div", "msg user press");
+  d.appendChild(el("span", "cmd", "im Bedienfeld, ohne KI"));
+  d.appendChild(el("b", "", p.label || ""));
+  for (const [k, v] of p.fields || []) d.appendChild(el("div", "", k + ": " + v));
+  if (p.more) d.appendChild(el("div", "muted", "und " + p.more + " weitere"));
+  if (p.say) {
+    const b = el("button", "say", "Als Satz an die KI: „" + p.say + "“"); b.type = "button"; b.title = "In das Eingabefeld übernehmen; senden musst du selbst";
+    b.onclick = () => { if (busy) return; $("t").value = p.say; grow(); showCommands(); $("t").focus(); };
+    d.appendChild(b);
+  }
+  return d;
+}
+function pressResult(m, i){
+  const d = el("div", "pressres"), bad = String(m.content || "").startsWith("Fehler");
+  for (const b of m.shown || []) {
+    if (b.empty) { d.appendChild(el("div", "muted", "Keine Einträge.")); continue; }
+    const w = el("div", "scroll"), tb = el("table");
+    if (b.fields) {
+      for (const [k, v] of b.fields) { const tr = el("tr"); tr.append(el("th", "", k), el("td", "", v)); tb.appendChild(tr); }
+    } else {
+      if (b.title) d.appendChild(el("b", "", b.title));
+      const h = el("tr"); for (const c of b.cols) h.appendChild(el("th", "", c)); tb.appendChild(h);
+      for (const r of b.rows) { const tr = el("tr"); for (const v of r) tr.appendChild(el("td", "", v)); tb.appendChild(tr); }
+    }
+    w.appendChild(tb); d.appendChild(w);
+    if (b.more || b.more_cols) d.appendChild(el("div", "muted", "und " + [b.more ? b.more + " weitere Zeilen" : "", b.more_cols ? b.more_cols + " weitere Spalten" : ""].filter(Boolean).join(", ")));
+  }
+  if (!(m.shown || []).length) d.appendChild(el("div", "txt" + (bad ? " err" : ""), m.content));
+  const c = C && typeof i === "number" && ((C.messages[i - 1] || {}).calls || [])[0];
+  const x = el("details"); x.append(el("summary", "", "Details"), el("pre", "", (m.name || "") + " " + JSON.stringify(c ? c.arguments : {}, null, 2) + "\n\n" + m.content));
+  d.appendChild(x); return d;
+}
+
+// ---- 0.39.0: der Editor. Was aus einer Kachel wird, sagt der Server (api/panel/check).
+let ED = null, ED_T = 0;
+const ASSTFIELDS = ["id", "title", "greeting", "system", "model", "view", "gateway", "visibility", "commands", "views", "support_queue"];
+async function openPanelEditor(aid){
+  const a = await api("GET", "api/assistants/" + aid);
+  if (a.error) { toast(a.error); return; }
+  ED = {a, p: JSON.parse(JSON.stringify(a.panel || {groups: []})), tools: null, st: {}, open: new Set()};
+  ED.p.groups = ED.p.groups || [];
+  $("pndtitle").textContent = "Bedienfeld von „" + a.title + "“"; $("pndall").checked = !!ED.p.all_tools;
+  $("pnderr").textContent = "Werkzeuge werden gelesen …"; $("pndbody").textContent = "";
+  $("pndlg").showModal(); await edCheck(); edDraw();
+}
+async function edCheck(){
+  const me = ED, r = await api("POST", "api/panel/check", {panel: me.p, view: me.a.view, gateway: me.a.gateway || ""});
+  if (ED !== me) return;
+  if (r.tools) ED.tools = r.tools;
+  ED.st = {}; for (const g of r.groups || []) for (const t of g.tiles) ED.st[t.id] = t;
+  $("pnderr").textContent = r.error || (r.errors || []).join(" ");
+  for (const s of $("pndbody").querySelectorAll("[data-st]")) edState(s);
+}
+function edState(s){
+  const t = ED.st[s.dataset.st];
+  s.className = "st" + (t && t.kind === "off" ? " off" : "");
+  s.textContent = !t ? "" : t.kind === "off" ? t.why : t.kind === "button" ? "Knopf" + (t.effect === "read" ? "" : " · fragt vor dem Ausführen") : "Formular mit " + t.fields.length + (t.fields.length === 1 ? " Feld" : " Feldern");
+}
+function edChanged(){ clearTimeout(ED_T); ED_T = setTimeout(edCheck, 400); }
+function edSel(list, value, on){
+  const s = el("select"); for (const [v, w] of list) { const o = el("option", "", w); o.value = v; s.appendChild(o); }
+  if (value && !list.some(x => x[0] === value)) { const o = el("option", "", value + " (fehlt)"); o.value = value; s.appendChild(o); }
+  s.value = value || ""; s.onchange = () => { on(s.value); edChanged(); }; return s;
+}
+function edLab(box, text, x){ const w = el("div"), l = el("label", "", text); l.appendChild(x); w.appendChild(l); box.appendChild(w); return x; }
+function edMove(list, i, by){ const j = i + by; if (j < 0 || j >= list.length) return; [list[i], list[j]] = [list[j], list[i]]; edDraw(); edChanged(); }
+function edMoves(row, list, i, what){
+  for (const [w, by] of [["Nach oben", -1], ["Nach unten", 1]]) { const b = el("button", "", w); b.type = "button"; b.disabled = i + by < 0 || i + by >= list.length; b.onclick = () => edMove(list, i, by); row.appendChild(b); }
+  const d = el("button", "", what + " entfernen"); d.type = "button"; d.onclick = () => { list.splice(i, 1); edDraw(); edChanged(); }; row.appendChild(d);
+}
+function edDraw(){
+  const box = $("pndbody"); box.textContent = "";
+  ED.p.groups.forEach((g, gi) => {
+    const c = el("div", "pg"), ti = el("input"); ti.maxLength = 40; ti.value = g.title; ti.oninput = () => { g.title = ti.value; edChanged(); };
+    edLab(c, "Gruppe", ti);
+    g.tiles.forEach((t, k) => c.appendChild(edTile(g, t, k)));
+    const row = el("div", "row"), add = el("button", "", "+ Kachel"); add.type = "button"; add.disabled = !(ED.tools || []).length;
+    add.onclick = () => { const w = ED.tools[0], n = {id: "k" + Math.random().toString(36).slice(2, 10), tool: w.tool, label: (w.title || w.tool).slice(0, 40)};
+      g.tiles.push(n); ED.open.add(n.id); edDraw(); edChanged(); };
+    row.appendChild(add); edMoves(row, ED.p.groups, gi, "Gruppe"); c.appendChild(row); box.appendChild(c);
+  });
+  for (const s of box.querySelectorAll("[data-st]")) edState(s);
+}
+function edTile(g, t, k){
+  const d = el("details"), sum = el("summary"), name = el("b", "", t.label), st = el("span", "st"); st.dataset.st = t.id;
+  sum.append(name, st); d.appendChild(sum); d.open = ED.open.has(t.id);
+  d.ontoggle = () => { if (d.open) ED.open.add(t.id); else ED.open.delete(t.id); };
+  const g2 = el("div", "g2"); d.appendChild(g2);
+  const la = el("input"); la.maxLength = 40; la.value = t.label; la.oninput = () => { t.label = la.value; name.textContent = la.value; edChanged(); }; edLab(g2, "Beschriftung", la);
+  edLab(g2, "Werkzeug", edSel((ED.tools || []).map(x => [x.tool, x.title && x.title !== x.tool ? x.title + " (" + x.tool + ")" : x.tool]), t.tool,
+    v => { t.tool = v; delete t.fixed; delete t.preset; edDraw(); }));
+  const opt = (key, v) => { if (v) t[key] = v; else delete t[key]; };
+  edLab(g2, "Symbol", edSel([["", "ohne"]].concat(Object.keys(LPICON).map(x => [x, x])), t.icon, v => opt("icon", v)));
+  edLab(g2, "Farbe", edSel([["", "ohne"]].concat(Object.keys(LPCOLORWORD).map(x => [x, LPCOLORWORD[x]])), t.color, v => opt("color", v)));
+  const tool = (ED.tools || []).find(x => x.tool === t.tool), fields = tool ? tool.all_fields : [];
+  const sa = el("input"); sa.maxLength = 200; sa.value = t.say || ""; sa.placeholder = "z. B. Rüste unsere Maschine für Auftrag {auftrag}.";
+  sa.oninput = () => { opt("say", sa.value.trim() ? sa.value : ""); edChanged(); };
+  edLab(d, "Dieselbe Aktion als Satz (freiwillig)" + (fields.length ? "; setzt Werte ein: " + fields.map(f => "{" + f.name + "}").join(" ") : ""), sa);
+  const put = (mode, name, v) => { for (const m of ["fixed", "preset"]) if (t[m]) { delete t[m][name]; if (!Object.keys(t[m]).length) delete t[m]; }
+    if (mode && v !== "" && v !== undefined) (t[mode] = t[mode] || {})[name] = v; };
+  for (const f of fields) {
+    const row = el("div", "ff"), has = m => !!(t[m] && f.name in t[m]), mode0 = has("fixed") ? "fixed" : has("preset") ? "preset" : "";
+    const x = pnInput(Object.assign({}, f, {required: false}), mode0 ? t[mode0][f.name] : undefined);
+    const s = edSel([["", "fragen"], ["preset", "vorbelegen"], ["fixed", "fest"]], mode0, v => { x.disabled = !v; put(v, f.name, x.read()); });
+    x.disabled = !mode0; x.setAttribute("aria-label", "Wert für " + f.label); s.setAttribute("aria-label", "Umgang mit " + f.label);
+    x.addEventListener("input", () => { put(s.value, f.name, x.read()); edChanged(); });
+    row.append(el("span", "", f.label + (f.required ? " *" : "")), s, x); d.appendChild(row);
+  }
+  for (const n of tool ? tool.lists : []) {
+    const row = el("div", "ff"), x = el("input"), has = !!(t.fixed && n in t.fixed); x.value = has ? JSON.stringify(t.fixed[n]) : ""; x.placeholder = "JSON, z. B. [\"a\", \"b\"]";
+    x.setAttribute("aria-label", "Fester Wert für " + n);
+    x.oninput = () => { let v; try { v = x.value.trim() ? JSON.parse(x.value) : undefined; x.setCustomValidity(""); } catch (e) { x.setCustomValidity("Kein JSON"); } put("fixed", n, v); edChanged(); };
+    row.append(el("span", "", n), el("span", "muted", "Liste oder Objekt"), x); d.appendChild(row);
+  }
+  const row = el("div", "row"); edMoves(row, g.tiles, k, "Kachel"); d.appendChild(row);
+  return d;
+}
+$("pndall").onchange = () => { if ($("pndall").checked) ED.p.all_tools = true; else delete ED.p.all_tools; edChanged(); };
+$("pndgroup").onclick = () => { ED.p.groups.push({title: "Neue Gruppe", tiles: []}); edDraw(); edChanged(); };
+$("pndclose").onclick = () => $("pndlg").close();
+$("pndsave").onclick = async () => {
+  if ([...$("pndbody").querySelectorAll("input")].some(x => x.validationMessage === "Kein JSON")) { $("pnderr").textContent = "Ein fester Wert ist kein JSON."; return; }
+  const a = {owner: "-"}; for (const k of ASSTFIELDS) if (ED.a[k] !== undefined && ED.a[k] !== null && ED.a[k] !== "") a[k] = ED.a[k];
+  if (ED.p.groups.length || ED.p.all_tools) a.panel = ED.p;
+  const r = await api("POST", "api/assistants", a);
+  if (r.errors || r.error) { $("pnderr").textContent = r.errors ? r.errors.join(" ") : r.error; return; }
+  $("pndlg").close(); $("alisterr").textContent = "Bedienfeld von „" + ED.a.title + "“ gespeichert."; PN.key = "";
+  await refreshState(); renderAssistants(); loadPanel();
+};
 
 // ---- Einstellungen
 for (const seg of document.querySelectorAll("#setdlg .seg"))
@@ -2372,7 +2698,7 @@ async function loadViews(){
 F.elements.view.addEventListener("input", viewHint);
 F.elements.gateway.addEventListener("change", loadViews);
 function fill(a){
-  F.reset(); $("aerr").textContent = "";
+  F.reset(); $("aerr").textContent = ""; FPANEL = a && a.panel || null;
   F.elements.id.readOnly = !!a;
   $("dtitle").textContent = a ? "Assistent ändern" : "Neuer Assistent";
   loadModels(a ? a.model : "");
@@ -2384,6 +2710,7 @@ function fill(a){
   F.elements.commands.checked = !!a.commands;
   F.elements.views.checked = !!a.views;
 }
+let FPANEL = null;      // 0.39.0: das Formular pflegt das Bedienfeld nicht, darf es aber nicht verlieren
 let READY = {};
 async function loadReadiness(){
   try { const r = await api("GET", "api/readiness"); READY = r.assistants || {}; }
@@ -2420,6 +2747,7 @@ function asstCard(a){
     if (a.manage) {
       menu.push({sep: true});
       menu.push({label: "Ändern", show: () => !narrow(), run: async () => { fill(await api("GET", "api/assistants/" + a.id)); $("dlg").showModal(); }});
+      if (a.view && a.origin !== "config") menu.push({label: "Bedienfeld …", show: () => !narrow(), run: () => openPanelEditor(a.id)});
       if (a.origin === "gateway") {
         menu.push({label: "Auswertung", show: () => !narrow(), run: () => openEval(a)});
         // 0.9.0: deaktivieren heißt -- nicht mehr angeboten, die Revisionen bleiben.
@@ -2440,7 +2768,7 @@ function asstCard(a){
                      a.rev ? "Fassung " + a.rev : "", a.state === "inactive" ? "deaktiviert" : "",
                      a.tools_gone === "all" ? "Werkzeuge gibt es nicht mehr" :
                        a.tools_gone === "some" ? "ein Teil der Werkzeuge fehlt" : "",
-                     a.views ? "Ansichten" : "", a.commands ? "/Befehle" : ""])
+                     a.views ? "Ansichten" : "", a.commands ? "/Befehle" : "", a.panel ? "Bedienfeld" : ""])
       if (t) tags.appendChild(el("span", "badge", t));
     card.appendChild(tags);
     const g = (a.greeting || "").replace(/[*_`#>\[\]]/g, "");
@@ -2477,7 +2805,7 @@ F.onsubmit = async ev => {
              model: F.elements.model.value.trim(), visibility: v,
              owner: "-", commands: F.elements.commands.checked, views: F.elements.views.checked};
   // 0.18.0 (RFC-0116 D9): ohne Sicht spricht der Assistent ohne Werkzeuge
-  if (F.elements.view.value.trim()) a.view = F.elements.view.value.trim();
+  if (F.elements.view.value.trim()) { a.view = F.elements.view.value.trim(); if (FPANEL) a.panel = FPANEL; }
   else { a.commands = false; a.views = false; }
   if (F.elements.greeting.value.trim()) a.greeting = F.elements.greeting.value.trim();
   if (F.elements.gateway.value.trim()) a.gateway = F.elements.gateway.value.trim();
@@ -2593,6 +2921,7 @@ const LPICON = {
   rocket: '<path d="M14 4c3 0 6 3 6 6-2 4-6 7-9 8l-5-5c1-3 4-7 8-9z"/><circle cx="14.5" cy="9.5" r="1.5"/><path d="M6 13l-2 1 1 4 4 1 1-2M7 17l-3 3"/>',
   heart: '<path d="M12 20s-7-4.4-7-10a4 4 0 0 1 7-2.6A4 4 0 0 1 19 10c0 5.6-7 10-7 10z"/>',
   box: '<path d="M3 7l9-4 9 4v10l-9 4-9-4z"/><path d="M3 7l9 4 9-4M12 11v10"/>',
+  play: '<path d="M7 4.5l12 7.5-12 7.5z"/>',
 };
 const LPCOLOR = {blue: "#3b82f6", green: "#16a34a", amber: "#d97706", red: "#dc2626",
                  purple: "#9333ea", pink: "#db2777", teal: "#0d9488", slate: "#64748b"};

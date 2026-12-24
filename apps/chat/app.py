@@ -48,13 +48,14 @@ from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 import authz_client
 import kipunkte
 import loop
+import panel
 import qr
 import reader
 import store
 import workspace
 from sameorigin import OriginGuard
 
-VERSION = "0.38.0"
+VERSION = "0.39.0"
 PORT = int(os.environ.get("PORT", "8000"))
 DATA = os.environ.get("CHAT_DATA_DIR", "/data")
 CLIENT_KEY = (os.environ.get("OAAP_MCP_CLIENT_KEY") or "").strip()
@@ -183,10 +184,8 @@ def conv_path(person, cid):
 # 0.26.0: Launchpad -- jede Person ordnet ihre Assistenten und Arbeitsräume selbst (Symbol aus
 # einer festen Auswahl, Farbe aus einer festen Palette, Gruppe als freier Name). Liegt im Chat je
 # Person (people/<p>/launchpad.json; der Name passt nicht auf CONV, ist also kein Gespräch).
-LP_ICONS = ("folder", "document", "code", "calendar", "tool", "person", "people", "bulb", "chart",
-            "chat", "mail", "book", "star", "flag", "home", "briefcase", "cart", "shield", "globe",
-            "cloud", "gear", "rocket", "heart", "box")
-LP_COLORS = ("blue", "green", "amber", "red", "purple", "pink", "teal", "slate")
+LP_ICONS = store.assistants.PANEL_ICONS      # 0.39.0: dieselbe Auswahl wie im Bedienfeld (RFC-0160)
+LP_COLORS = store.assistants.PANEL_COLORS
 LP_KINDS = ("assistants", "workspaces")
 LP_MAX = 300                     # Einträge je Art
 LP_ID = re.compile(r"^[A-Za-z0-9][A-Za-z0-9._-]{0,63}$")
@@ -1369,6 +1368,7 @@ TOOLS_GONE_TEXT = ("Die Werkzeuge dieses Assistenten gibt es nicht mehr – die 
 def public(a, origin, who):
     manage = (origin == "chat" and store.can_manage(a, who)) or (origin == "gateway" and a.get("manage") is True)
     return dict({k: a.get(k) for k in PUBLIC + ("views",)}, origin=origin, manage=manage,
+                panel=bool(a.get("panel") and a.get("view")),      # 0.39.0 (RFC-0160)
                 rev=a.get("rev"), state=a.get("state") or "active")
 
 
@@ -1528,7 +1528,7 @@ def tool_lines(conv, msgs):
     effects = conv.get("effects") or {}
     out = []
     for m in msgs:
-        if m.get("role") != "tool":
+        if m.get("role") != "tool" or m.get("by") == "person":      # 0.39.0: nicht der Assistent
             continue
         content = str(m.get("content") or "")
         outcome = ("refused" if m.get("confirmed") is False else
@@ -1614,7 +1614,7 @@ def round_tools(conv, msgs):
     lines = tool_lines(conv, msgs)
     out, k = [], 0
     for m in msgs:
-        if m.get("role") != "tool":
+        if m.get("role") != "tool" or m.get("by") == "person":
             continue
         if k >= len(lines):
             break
@@ -1708,6 +1708,97 @@ def unhappy_case(conv, a, gw_name, body):
     return doc, None
 
 
+# ------------------------------------------------ 0.39.0: Kacheln und Formulare (RFC-0160)
+
+def panel_view(person, assertion, a, conv=None, light="", doc=None):
+    """{groups} -- oder {groups: [], error}. Verglichen mit den Werkzeugen, die das Gateway jetzt nennt."""
+    doc = a.get("panel") if doc is None else doc
+    if not doc or not a.get("view"):
+        return {"groups": []}
+    try:
+        tools = McpWay(person, assertion, a, conv_light(conv) if conv else light, ws_of(conv or {})).tools()
+    except Stop as exc:
+        return {"groups": [], "error": exc.text}
+    return {"groups": panel.view(doc, tools)}
+
+
+def press(person, assertion, a, conv, body):
+    """Ein Druck auf eine Kachel: (Status, Antwort). Kein Modellzug, kein Seiteneingang --
+    dieselbe Sicht, dieselbe Person, dieselbe Ampel, dieselbe Zustimmung.
+
+    Der Browser nennt die Kachel, die Werte der offenen Felder und die Prüfsumme dessen, was
+    er zeigte. Ein Formular ist selbst die Karte (D3); ein Knopf, der etwas ändert, bekommt
+    409 mit der Karte und läuft nach dem Klick oder unter einer Freigabe."""
+    if loop.pending_calls(conv["messages"]):
+        return 409, {"error": "Erst den offenen Werkzeugaufruf bestätigen oder ablehnen."}
+    way = McpWay(person, assertion, a, conv_light(conv), ws_of(conv))
+    tools = way.tools()
+    t, tool = panel.find(a.get("panel"), tools, str(body.get("tile") or ""))
+    if t is None:
+        return 409, {"error": "Diese Kachel gibt es nicht mehr.", "stale": True}
+    shown = panel.tile_of(t, tool)
+    if shown["kind"] == "off":
+        return 409, {"error": shown["why"], "stale": True}
+    if body.get("digest") != shown["digest"]:
+        return 409, {"error": "Das Bedienfeld oder das Werkzeug wurde inzwischen geändert. "
+                              "Schau noch einmal hin, bevor du es auslöst.", "stale": True}
+    args, errs = panel.arguments(t, shown, body.get("values"))
+    if errs:
+        return 400, {"errors": errs}
+    name, eff, destructive = t["tool"], shown["effect"], shown["destructive"]
+    desc = loop.tool_desc(tool)
+    consent, grant, made = False, None, None
+    if eff != "read" and shown["kind"] == "form":
+        consent = "form"
+    elif eff != "read":
+        grant = find_grant(person, conv, name, destructive)
+        if grant:
+            consent = "grant:" + grant["scope"]
+        elif body.get("ok") is True:
+            consent = "click"
+            if body.get("grant"):
+                made = add_grant(person, conv, name, str(body["grant"]), destructive, a.get("title") or "")
+        else:
+            return 409, {"confirm": {
+                "name": name, "effect": eff, "arguments": args, "destructive": destructive,
+                "says": loop.confirm_says(desc, args),
+                "scopes": ["conversation"] if destructive else
+                ["conversation", "assistant"] + (["workspace"] if ws_of(conv) else [])}}
+    cid = "p" + secrets.token_hex(4)          # neun Zeichen: manche Anbieter nehmen nur solche Kennungen
+    note = {}
+    try:
+        msgs = way.rpc("tools/call", {"name": name, "arguments": args}, consent)
+        result, raw = loop.result_text(msgs), loop.raw_result(msgs, loop.MAX_RAW_CALL)
+        blocks = panel.readable(raw)
+        if blocks:
+            note["shown"] = blocks
+        ui = loop.tool_ui(tool)
+        if a.get("views") and ui:
+            note.update(view=ui["resourceUri"], raw=loop.raw_result(msgs), arguments=args)
+    except Stop as exc:
+        # Der Aufruf ging hinaus: Er steht im Verlauf, auch wenn die Antwort ausblieb.
+        result = "Fehler: " + exc.text + ("" if eff == "read" else
+                                          " Ob die Aktion angekommen ist, ist offen -- bitte nachsehen.")
+    if eff != "read":
+        note["confirmed"] = True
+    g = grant or made
+    if g:
+        note["grant"] = {"id": g["id"], "scope": g["scope"], "new": bool(made)}
+    says = loop.confirm_says(desc, args)
+    conv["messages"] += [
+        {"role": "assistant", "by": "person", "content": "", "at": now(),
+         "press": {"label": shown["label"], "fields": says["fields"], "more": says["more"],
+                   "say": panel.sentence(t, tool, args)},
+         "tool_calls": [{"id": cid, "type": "function", "function": {
+             "name": name, "arguments": json.dumps(args, ensure_ascii=False)}}]},
+        dict({"role": "tool", "by": "person", "tool_call_id": cid, "name": name, "content": result,
+              "at": now()}, **note)]
+    if not conv.get("title"):
+        conv["title"], conv["title_from"] = shown["label"], "press"     # bis zur ersten Nachricht
+    save_conv(person, conv)
+    return 200, dict(view_of(conv), pressed=not result.startswith("Fehler"))
+
+
 def view_of(conv):
     """Was der Browser zeigt -- ohne eigene Vermerke, die er nicht braucht."""
     shown = []
@@ -1724,8 +1815,11 @@ def view_of(conv):
                            # das Ablegen trägt das ganze Gespräch -- gezeigt wird Ziel und Umfang
                            "arguments": workspace.confirm_view(c, "")[0] if c.get("by") == "chat"
                            else loop.call_args(c)[0]} for c in m["tool_calls"]]
-        if m.get("by") == "chat":
-            x["by"] = "chat"
+        if m.get("by") in ("chat", "person"):
+            x["by"] = m["by"]
+        for k in ("press", "shown"):          # 0.39.0: Druck auf eine Kachel, lesbares Ergebnis
+            if m.get(k):
+                x[k] = m[k]
         if m.get("pause"):
             x["pause"] = True
         if m.get("grant"):
@@ -1864,6 +1958,21 @@ class Handler(OriginGuard, BaseHTTPRequestHandler):
             gname = (parse_qs(urlparse(self.path).query).get("gateway") or [""])[0]
             gw, rows, all_, err = gateway_views(gname, self.headers.get(ASSERTION, "").strip())
             return self.json(200, {"gateway": gw, "views": rows, "all": all_, "error": err})
+        if path == "/api/panel":
+            # 0.39.0 (RFC-0160): die Kacheln des Assistenten, eines Gesprächs oder eines Entwurfs
+            q = url_qs(url_parse(self.path).query)
+            cid, conv = (q.get("conv") or [""])[0], None
+            if cid:
+                conv = load_conv(person, cid) if CONV.match(cid) else None
+                if conv is None:
+                    return self.json(404, {"error": "Kein solches Gespräch."})
+            a = self.assistant_for(conv or {"assistant": (q.get("assistant") or [""])[0]}, who)
+            if isinstance(a, str):
+                return self.json(403, {"error": a})
+            if not home.assertion:
+                return self.json(401, {"error": NO_ASSERTION})
+            return self.json(200, panel_view(person, home.assertion, a, conv,
+                                             (q.get("light") or [DEFAULT_LIGHT])[0]))
         if path == "/api/light":
             # 0.8.0 (RFC-0101 §2): Ampel des Gesprächs (oder die Vorgabe für einen Entwurf)
             # und wie grün der Assistent ist.
@@ -2171,6 +2280,26 @@ class Handler(OriginGuard, BaseHTTPRequestHandler):
                 hit[0]["paused"] = act == "pause"
             save_grants(person, grants)
             return self.json(200, {"ok": True})
+        if path == "/api/panel/check":
+            # 0.39.0 (RFC-0160 §2): der Editor fragt, was aus einem Bedienfeld würde -- dieselbe
+            # Regel wie beim Öffnen; dazu die Werkzeuge der Sicht mit ihren Feldern
+            doc = body.get("panel") if isinstance(body.get("panel"), dict) else {}
+            a = {"id": "chat-bedienfeld", "view": str(body.get("view") or ""), "gateway": str(body.get("gateway") or "")}
+            if not store.assistants.ID.match(a["view"]):
+                return self.json(400, {"error": "Dieser Assistent hat keine Sicht und darum keine Werkzeuge."})
+            if not assertion:
+                return self.json(401, {"error": NO_ASSERTION})
+            try:
+                tools = McpWay(person, assertion, a).tools()
+            except Stop as exc:
+                return self.json(200, {"tools": [], "error": exc.text})
+            errs = store.assistants.check_panel(doc)
+            return self.json(200, {
+                "tools": [dict(panel.tile_of({"id": "x", "tool": t["name"], "label": t["name"]}, t),
+                               all_fields=panel.split(t)[0], lists=panel.split(t)[1] + panel.split(t)[2])
+                          for t in tools if isinstance(t, dict) and isinstance(t.get("name"), str)
+                          and loop.visible_to_model(t)],
+                "errors": errs, "groups": [] if errs else panel.view(doc, tools)})
         if path == "/api/launchpad":
             # 0.26.0: einen Eintrag der eigenen Anordnung setzen (leer = herausnehmen)
             try:
@@ -2255,7 +2384,7 @@ class Handler(OriginGuard, BaseHTTPRequestHandler):
                 gw_name = ""
             doc, err = unhappy_case(conv, a, gw_name, body)
             return self.json(400, {"error": err}) if doc is None else self.json(200, {"case": doc})
-        m = re.match(r"^/api/conv/([a-z0-9]{12})/(send|step|delete|rename|light|rate|case|status|model)$", path)
+        m = re.match(r"^/api/conv/([a-z0-9]{12})/(send|step|press|delete|rename|light|rate|case|status|model)$", path)
         if not m:
             return self.send(404, "text/plain", "nicht hier")
         cid, action = m.groups()
@@ -2282,6 +2411,7 @@ class Handler(OriginGuard, BaseHTTPRequestHandler):
                 if not title:
                     return self.json(400, {"error": "Ein Titel hat 1 bis 80 Zeichen."})
                 conv["title"] = title
+                conv.pop("title_from", None)
                 save_conv(person, conv)
                 return self.json(200, view_of(conv))
             if action == "light":
@@ -2423,6 +2553,11 @@ class Handler(OriginGuard, BaseHTTPRequestHandler):
         a = self.assistant_for(conv, who)
         if isinstance(a, str):
             return self.json(403, {"error": a})
+        if action == "press":               # 0.39.0 (RFC-0160): ohne Modell, also auch ohne dessen Einrichtung
+            try:
+                return self.json(*press(person, assertion, a, conv, body))
+            except Stop as exc:
+                return self.json(exc.status if exc.status in (400, 401, 403) else 502, {"error": exc.text})
         if "CHAT_MODEL_EXTRA ist kein JSON-Objekt." in SETUP_ERRORS:
             return self.json(400, {"error": "CHAT_MODEL_EXTRA ist kein JSON-Objekt."})
         try:
@@ -2440,7 +2575,8 @@ class Handler(OriginGuard, BaseHTTPRequestHandler):
                                 conv["messages"], text)
                 else:
                     conv["messages"].append({"role": "user", "content": text, "at": now()})
-                conv.setdefault("title", text[:60])
+                if conv.pop("title_from", None) or not conv.get("title"):
+                    conv["title"] = text[:60]
                 save_conv(person, conv)
             decision = body.get("decision") if isinstance(body.get("decision"), dict) else None
             state = step(person, self.person_name(), assertion, a, conv, decision)

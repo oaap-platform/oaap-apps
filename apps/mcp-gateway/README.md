@@ -1,5 +1,9 @@
 # MCP-Gateway
 
+**0.59.0 (RFC-0160, CS 1313):** Ein Assistent kann ein Bedienfeld tragen (Feld `panel`, `oaap.ai.assistants` 0.12): Kacheln, die
+der Chat ab 0.39.0 zeigt. Es wird mit der Revision gespeichert und geprüft. Hat eine Person ein Formular ausgefüllt und
+abgeschickt, steht in der Messzeile „Person: Formular“. Zuerst dieses Gateway aktualisieren, dann den Chat.
+
 **0.58.3 (CS 1302):** Zeigt die Adresse eines Servers (beim Token-Tausch: der Token-Endpunkt) auf einen anderen
 Server, müssen die Zugangsdaten neu eingetragen oder entfernt werden; persönliche Zugänge (Verfahren U) fallen dabei
 nur mit „Zugangsdaten entfernen“ weg. Eine Adresse mit `..` passt nie zu einer Vorlage.
