@@ -254,6 +254,11 @@ def label_of(ctx, row):
     return r.get("title") or row["id"], r.get("description") or ""
 
 
+def PACKAGE_CONTENTS(sha):
+    """RFC-0161: was in einem Inhaltspaket liegt; app.py hängt den Leser der Ablage ein."""
+    return ()
+
+
 # ------------------------------------------------------------------- state ---
 def content_of(M, a):
     """Inhaltstyp (§15.8.2) -- abgeleitet, nicht gespeichert."""
@@ -261,6 +266,8 @@ def content_of(M, a):
         return "app"
     if a["type"] == "oaap-profile":
         return "template"
+    if a["type"] == "oaap-content":
+        return "content"
     if a["type"] == "entry":
         return "entry"
     for r in M.releases(a["id"]):
@@ -863,7 +870,7 @@ def render_detail(ctx, a, ents, msg="", ok=True, draft=None):
     if talks:
         said = talk_box(ctx, a, draft=draft, fresh=talk.seen(M, p, a))      # vor dem Kopf der Seite: dort steht dann, was noch neu ist
         actions.append(like_button(ctx, a, talk.votes(M, p, a)))
-    actions.append(share_box(ctx, canonical, "share_hint_entry" if is_entry else "share_hint"))
+    actions.append(share_box(ctx, canonical, "share_hint_entry" if is_entry or a["type"] == "oaap-content" else "share_hint"))
     ls_map = {r["id"]: r for r in M.landscapes()}
     cat_map = {r["id"]: r for r in M.categories()}
     chips = "".join(f'<a class=badge href="{base}/?{urlencode({"ls": x, "all": "1"})}">'
@@ -911,7 +918,8 @@ def render_detail(ctx, a, ents, msg="", ok=True, draft=None):
             for x in a["tags_list"]) + "</p>")
     overview = (f'<section id=overview class="card md"><h2>{ctx.t("description")}</h2>'
                 f'{render.to_html(t.get("description") or "", image_for=images_of(M, a, base + "/img/")) or "<p class=muted>" + ctx.t("no_description") + "</p>"}'
-                f'{links}{tags}</section>')
+                + (f'<p class=muted>{ctx.t("content_hint")}</p>' if a["type"] == "oaap-content" else "")
+                + f'{links}{tags}</section>')
     # Dateien zum Lesen (§17)
     order = {x["sha256"]: i for i, x in enumerate((entry_doc or {}).get("files", []))}
     released = sorted((M.release(a["id"], a["live"]) or {"files": []})["files"],
@@ -975,9 +983,13 @@ def render_detail(ctx, a, ents, msg="", ok=True, draft=None):
                           f'{esc(x["release"]["version"])} · {_date(x["release"]["created_at"])} · '
                           f'{f["size"] / 1024:.0f} KB<br><code>{esc(f["name"])}</code><br>'
                           f'<span class="muted small">SHA-256</span> <code>{f["sha256"]}</code>'))
-            if x["obtainable"] and a["type"] in ("oaap-profile", "file"):
+            if x["obtainable"] and a["type"] in ("oaap-profile", "oaap-content", "file"):
                 facts.append((ctx.t("dl_link"), f'<code>{esc(ctx.origin + "/d/" + f["sha256"]) if ch in access.free_channels(a) else esc(ctx.origin + dl + f["sha256"])}</code>'))
-    if not is_entry:
+            if a["type"] == "oaap-content":
+                rows = "<br>".join(f'{esc(c["title"])} {esc(c["version"])} <span class="muted">· <code>{esc(c["type"])}</code></span>'
+                                   for c in PACKAGE_CONTENTS(f["sha256"]))
+                facts.append((f"{ctx.t('contents')} {esc(ch)}", rows or "–"))
+    if not is_entry and a["type"] != "oaap-content":
         facts.append((ctx.t("share_link"), f"<code>{esc(canonical)}</code>"))
     tech = (f'<section id=tech class=card><h2>{ctx.t("tab_tech")}</h2><dl class=facts>'
             + "".join(f"<dt>{k}</dt><dd>{val}</dd>" for k, val in facts) + "</dl></section>")

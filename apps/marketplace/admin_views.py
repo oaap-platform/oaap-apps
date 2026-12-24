@@ -53,7 +53,7 @@ REQ_BADGE = {"open": "warn", "granted": "ok", "rejected": "err"}
 REV_STATES = (("escalated", "eskaliert"), ("open", "offen"), ("approved", "freigegeben"),
               ("rejected", "abgelehnt"), ("superseded", "überholt"))
 REV_BADGE = {"escalated": "err", "open": "warn", "approved": "ok", "rejected": "err", "pending": "warn"}
-TYPE_LABEL = {"oaap-app": "OAAP-App", "oaap-profile": "Aufbau-Vorlage", "file": "Datei", "entry": "Eintrag"}
+TYPE_LABEL = {"oaap-app": "OAAP-App", "oaap-profile": "Aufbau-Vorlage", "oaap-content": "Inhaltspaket", "file": "Datei", "entry": "Eintrag"}
 
 
 def _date(ts):

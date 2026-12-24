@@ -69,6 +69,7 @@ import authz_client
 import desk
 import einheiten
 import gates
+import inhalte
 import mcp_door
 # 0.26.0 (RFC-0152 Stufe 1): Prozesse als BPMN -- Leser und Gang durchs Modell
 import prozess
@@ -78,7 +79,7 @@ from store import (ACCEPT_DAYS, BUTTON_KINDS, DEFAULT_QUEUE, ENDED, KIND_LABEL, 
                    MARK_LABEL, NEXT, OPEN, QUEUE_ID, RETENTION_MONTHS, REVIEW_REASON, REVIEW_RESULT,
                    STATUS_LABEL, SUBSTATUS, TASKS_MAX, Refused, Store, canonical)
 
-VERSION = "0.44.0"
+VERSION = "0.45.0"
 APP_ID = "vorgaenge"
 PORT = 8000
 DATA_DIR = os.environ.get("VORGAENGE_DATA_DIR", "/data")
@@ -861,7 +862,7 @@ class Handler(anzeige.DisplayPages, tafel_web.BoardPages, BaseHTTPRequestHandler
             n = -1
         p = urlparse(self.path).path
         limit = (self.UPLOAD_LIMIT if p == "/prozesse" else anlagen.MAX_BYTES if FILE_POST.fullmatch(p)
-                 else self.BODY_LIMIT)
+                 else inhalte.MAX_BODY if p == inhalte.PATH else self.BODY_LIMIT)
         if n < 0 or n > limit:
             self.close_connection = True
             return False
@@ -873,6 +874,18 @@ class Handler(anzeige.DisplayPages, tafel_web.BoardPages, BaseHTTPRequestHandler
                                              keep_blank_values=True).items()}
 
     # --- Routen
+    def setup_door(self, method, query=None):
+        """0.45.0 (RFC-0161 Stufe 3): vor allem anderen -- hier zählt nur der Schlüssel, keine Person."""
+        if not inhalte.authorized(self.headers.get("Authorization")):
+            return self.json(403, {"v": 1, "error": "Die Einrichtungstür öffnet nur der Einrichtungsschlüssel dieser Instanz."})
+        door = inhalte.Inhalte(STORE, destination_url)
+        if method == "GET":
+            return self.json(*door.get({k: v[0] for k, v in (query or {}).items()}))
+        try:
+            return self.json(200, door.post(self.body(), inhalte.actor_of(self.headers.get("X-OAAP-Setup-Actor"))))
+        except inhalte.Malformed as e:
+            return self.json(400, {"v": 1, "error": str(e)})
+
     def do_HEAD(self):
         self.do_GET()
 
@@ -880,6 +893,8 @@ class Handler(anzeige.DisplayPages, tafel_web.BoardPages, BaseHTTPRequestHandler
         _REQ.who = _REQ.store = None
         u = urlparse(self.path)
         p = u.path
+        if p == inhalte.PATH:
+            return self.setup_door("GET", parse_qs(u.query))
         if self.is_display():
             # RFC-0159 §14.6: vor allem anderen, auch vor der Person -- ein Bildschirm ist keine
             return self.display_get(p, parse_qs(u.query))
@@ -949,6 +964,8 @@ class Handler(anzeige.DisplayPages, tafel_web.BoardPages, BaseHTTPRequestHandler
         p = urlparse(self.path).path
         if not self.read_body():
             return self.send(413, "")
+        if p == inhalte.PATH:
+            return self.setup_door("POST")
         if self.is_display():
             return self.display_post(p)
         if p == "/platform/feedback":

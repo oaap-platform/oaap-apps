@@ -34,6 +34,7 @@ from urllib.parse import parse_qs, quote, unquote, urlparse
 import access
 import admin_views
 import blobs
+import contentinfo
 import db
 import entries
 import entries_api
@@ -53,7 +54,7 @@ import talk
 import views
 import zipinfo
 
-VERSION = "0.11.3"
+VERSION = "0.12.0"
 PORT = 8000
 DATA_DIR = os.environ.get("MARKET_DATA_DIR", "/data")
 APP_NAME = "Marktplatz"          # RFC-0118 §3: derselbe Name wie im Manifest
@@ -73,8 +74,8 @@ except ValueError:
 RAW_BYTES = RAW_MB * 1024 * 1024
 CHANNELS = [c.strip() for c in (os.environ.get("MARKET_CHANNELS") or "stable,beta").split(",")
             if c.strip()]
-KNOWN_TYPES = {"oaap-app", "oaap-profile", "file"}
-TYPES = {t.strip() for t in (os.environ.get("MARKET_TYPES") or "oaap-app,oaap-profile,file").split(",")
+KNOWN_TYPES = {"oaap-app", "oaap-profile", "oaap-content", "file"}
+TYPES = {t.strip() for t in (os.environ.get("MARKET_TYPES") or "oaap-app,oaap-profile,oaap-content,file").split(",")
          if t.strip()} & KNOWN_TYPES
 EXTENSIONS = formats.extensions(os.environ.get("MARKET_FILE_EXTENSIONS"))
 
@@ -1145,6 +1146,16 @@ class Handler(BaseHTTPRequestHandler):
                     summary = desc[:300]
                     media = "application/json"
                     name = f"{aid}-{version}.json"
+                elif typ == "oaap-content":                 # RFC-0161 Stufe 3
+                    try:
+                        pack = contentinfo.read(up["path"])
+                    except contentinfo.ContentError as e:
+                        raise db.Refused(400, str(e))
+                    secretguard.scan_zip(up["path"])
+                    aid, version, title = pack["id"], pack["version"], pack["title"]
+                    summary, desc = pack["summary"][:300], pack["summary"]
+                    media = "application/zip"
+                    name = f"{aid}-{version}.zip"
                 else:
                     aid = (fields.get("asset") or "").strip()
                     version = (fields.get("version") or "").strip()
@@ -1931,6 +1942,7 @@ def make_server(data_dir=None, port=PORT):
     os.makedirs(d, exist_ok=True)
     M = db.Market(os.path.join(d, "market.db"), CHANNELS)
     B = blobs.BlobStore(os.path.join(d, "blobs"))
+    views.PACKAGE_CONTENTS = lambda sha: contentinfo.contents(B._path(sha))
     return ThreadingHTTPServer(("0.0.0.0", port), Handler)
 
 

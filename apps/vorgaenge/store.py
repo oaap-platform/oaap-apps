@@ -296,7 +296,8 @@ class Store:
         # OAAP_DESTINATION_<NAME>_URL); und wie ein Service gerufen wird (Tests ersetzen es)
         self.destination_url = lambda name: None
         self.service_call = _service_call
-        self.lock = threading.Lock()
+        # wiedereintretend: die Einrichtungstür (inhalte.py) prüft und veröffentlicht in EINER Sperre
+        self.lock = threading.RLock()
         self.db = sqlite3.connect(path, check_same_thread=False)
         self.db.row_factory = sqlite3.Row
         with self.lock, self.db:
@@ -1961,6 +1962,18 @@ class Store:
                              sha, _now(), actor, _clip(actor_name, 120)))
             self._plan_start(key, version, model, time.time())
         return {"key": key, "version": version, "name": model["name"], "same": False}
+
+    def withdraw_process(self, key, version):
+        """Die neueste Version zurückziehen (nur für die Einrichtungstür, die vorher prüft, dass kein
+        Vorgang sie benutzt); der geplante Start gilt wieder für die Version davor."""
+        with self.lock, self.db:
+            self.db.execute("DELETE FROM processes WHERE key=? AND version=?", (key, int(version)))
+            r = self.db.execute("SELECT version, model FROM processes WHERE key=? ORDER BY version DESC LIMIT 1",
+                                (key,)).fetchone()
+            if r:
+                self._plan_start(key, r["version"], json.loads(r["model"]), time.time())
+            else:
+                self.db.execute("DELETE FROM process_starts WHERE key=?", (key,))
 
     def processes(self):
         """Je Kennung die neueste Version, die Zahl der Versionen und der offenen Vorgänge."""

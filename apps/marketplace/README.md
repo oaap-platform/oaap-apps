@@ -88,7 +88,7 @@ folgt dem Feed (siehe `apps/package-catalog/README.md`).
 | `MARKET_MAX_FILE_MB` | `256` | größte Datei |
 | `MARKET_MAX_RAW_MB` | `20` | größte Textdatei, die `/raw/` an andere Web-Apps liefert (1 bis 32); darüber `413` |
 | `MARKET_CHANNELS` | `stable,beta` | Kanäle |
-| `MARKET_TYPES` | `oaap-app,oaap-profile,file` | eingeschaltete Typen |
+| `MARKET_TYPES` | `oaap-app,oaap-profile,oaap-content,file` | eingeschaltete Typen |
 | `MARKET_FILE_EXTENSIONS` | siehe Manifest | Endungen für `file` |
 | `MARKET_REVIEW` | `off` | `on` = vier Augen: ein Release zählt erst nach der Freigabe |
 | `MARKET_REVIEW_ESCALATE_HOURS` | `24` | danach gilt ein offener Fall als eskaliert |
@@ -216,6 +216,13 @@ Sicherheitshinweise, Bewertungen, Support, kaskadierende Marketplaces (Folge-RFC
 - Neuigkeiten sind eine Zahl an „Meine Ideen“, errechnet statt verschickt (`talk.news`): So entscheidet das Recht von jetzt, nicht das von damals.
 - Lesen über `/api/v1/assets/<id>/comments`; `marketplace_read` nennt die letzten zehn. Mails gibt es nicht (RFC-0158 D12).
 - Behoben: Bei Einträgen mit lesbaren Dateien fehlte die Meldung oben auf der Seite.
+
+## 0.12.0 (CS 1336, RFC-0161 Stufe 3)
+
+- **Inhaltspaket** (`type=oaap-content`): ein ZIP mit `oaap-content.json` und `content/*.json`, also Flows, Prozesse
+  und Vorlagen ohne eigene App. Kennung, Version und Texte kommen aus dem Paket (`contentinfo.py`), die Seite nennt
+  die Inhalte mit ihrer Art. Man lädt es herunter und im Portal unter *Einrichten → Eigene Inhalte* hoch.
+- Wer `MARKET_TYPES` selbst gesetzt hat, trägt `oaap-content` dort nach.
 
 ## 0.11.3 (CS 1334)
 

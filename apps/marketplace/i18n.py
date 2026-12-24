@@ -30,6 +30,12 @@ S = {
     "f_channel": ("Channel", "Kanal"),
     "c_app": ("OAAP app", "OAAP-App"),
     "c_template": ("Setup template", "Aufbau-Vorlage"),
+    "c_content": ("Content package", "Inhaltspaket"),
+    "contents": ("Contents", "Inhalte"),
+    "content_hint": ("To use it: download the package, then upload it in your tenant's portal under "
+                     "“Einrichten → Eigene Inhalte”. A preview shows what will be set up.",
+                     "So geht es: Paket herunterladen und im Portal des Mandanten unter "
+                     "„Einrichten → Eigene Inhalte“ hochladen. Eine Vorschau zeigt, was eingerichtet wird."),
     "c_pdf": ("PDF", "PDF"),
     "c_json": ("JSON", "JSON"),
     "c_image": ("Image", "Bild"),

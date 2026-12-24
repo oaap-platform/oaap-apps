@@ -9,6 +9,17 @@ Die Plattform ist dabei eine **Leitplanke**. Sie prüft Pflichtfelder und wer ei
 Schritt abschließen darf. Wo das Modell keine Regel hat, entscheidet die Leitung des
 Vorgangs und schreibt die Begründung dazu.
 
+## Prozesse aus einem Inhaltspaket
+
+Ein Prozess kann auch mit einer App oder einem **Inhaltspaket** kommen. Die Verwaltung des Mandanten
+richtet ihn im Portal unter **Einrichten** ein. Er steht danach hier wie ein hochgeladener Prozess.
+
+- Eine neue Fassung wird die nächste Version. Laufende Vorgänge bleiben auf ihrer.
+- Hat jemand von Hand eine neuere Version hochgeladen, hält die Einrichtung an und fragt.
+- Zurücknehmen geht, solange kein Vorgang die Version benutzt.
+
+Einen eigenen Prozess geben Sie unter **Einrichten → Eigene Inhalte → Als Vorlage speichern** weiter.
+
 ## Einen Vorgang mit Prozess anlegen
 
 Unter **Neuer Vorgang** oben einen Prozess wählen; eine Art („Fehler“, „Idee“ …) braucht

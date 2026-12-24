@@ -200,7 +200,7 @@ def main(argv=None):
     ap.add_argument("--key-file", help="Datei mit dem API-Schlüssel (sonst OAAP_KEY)")
     ap.add_argument("--channels", default="", help="Kanäle, z. B. beta oder beta,stable")
     ap.add_argument("--notes", default="", help="Release-Notizen")
-    ap.add_argument("--type", default="oaap-app", help="Asset-Typ (oaap-app | oaap-profile | file)")
+    ap.add_argument("--type", default="oaap-app", help="Asset-Typ (oaap-app | oaap-profile | oaap-content | file)")
     ap.add_argument("--asset", default="", help="für --type file: die Asset-Kennung")
     ap.add_argument("--version", default="", help="für --type file: die Version")
     a = ap.parse_args(argv)

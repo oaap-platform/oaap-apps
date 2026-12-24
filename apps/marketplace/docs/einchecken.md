@@ -20,8 +20,8 @@ python3 tools/publish.py --url https://markt.example --key-file ~/.oaap/ci.key \
 - Dieselbe Version mit denselben Bytes noch einmal: nichts Neues.
 - Dieselbe Version mit anderen Bytes: abgelehnt. Eine Version wird nie
   wiederverwendet, auch nach einem Rückruf nicht.
-- Kennung und Version einer OAAP-App oder Aufbau-Vorlage kommen aus dem Paket
-  selbst; bei einer Datei gibst du beides an.
+- Kennung und Version einer OAAP-App, einer Aufbau-Vorlage oder eines
+  Inhaltspakets (`--type oaap-content`) kommen aus dem Paket selbst; bei einer Datei gibst du beides an.
 
 ## Einen Ordner abgleichen
 

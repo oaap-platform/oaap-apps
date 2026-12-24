@@ -545,7 +545,7 @@ class Market:
                   (asset_id, typ, title, summary, description,
                    json.dumps({"mode": "anyone", "principals": []}), "[]",
                    time.time(), by, json.dumps(texts, ensure_ascii=False),
-                   json.dumps(["oaap"] if typ in ("oaap-app", "oaap-profile") else [])))])
+                   json.dumps(["oaap"] if typ in ("oaap-app", "oaap-profile", "oaap-content") else [])))])
         self.event("asset", asset_id, principal=by, detail=f"type {typ}")
         self._reindex(self.asset(asset_id))
 

@@ -21,8 +21,9 @@ WORKDIR /srv
 # 0.38.0: tafel.py und tafel_web.py (RFC-0159), dazu static/tafel.js und .css
 # 0.39.0: anzeige.py, dazu static/karte.js, anzeige.js und .css
 # 0.41.0: runde.py (die Teamrunde, RFC-0163)
+# 0.45.0: inhalte.py (die Einrichtungstür, RFC-0161 Stufe 3)
 # 0.28.0: einheiten.py (Rollen nach Einheit) und twin.py (Kopie aus raci)
-COPY app.py store.py authz_client.py mcp_door.py gates.py desk.py prozess.py einheiten.py twin.py tafel.py tafel_web.py runde.py anzeige.py anlagen.py /srv/
+COPY app.py store.py authz_client.py mcp_door.py gates.py desk.py prozess.py inhalte.py einheiten.py twin.py tafel.py tafel_web.py runde.py anzeige.py anlagen.py /srv/
 COPY appframe/ /srv/appframe/
 # 0.43.0: was eine Datei ist, entscheiden die Bytes (Kopie aus lib/filecheck)
 COPY filecheck/ /srv/filecheck/

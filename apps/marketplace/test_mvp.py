@@ -211,6 +211,39 @@ st, d, _ = multipart("/api/v1/releases", CI, {"type": "oaap-profile"}, "p.json",
 ok("N2 dieselben Bytes: 200, nichts Neues", st == 200 and d.get("created") is False, (st, d))
 
 SECRET_PW = "Sommer2026!geheim"
+
+
+def pack(files=None, head=None, **extra):
+    """Ein Inhaltspaket (RFC-0161 Stufe 3)."""
+    c = {"content": "oaap.content/1", "type": "case-process", "id": "angebot", "version": "1.0.0", "title": "Angebotsprozess", "body": "<x/>"}
+    h = {"package": "oaap.content-package/1", "id": "probe-paket", "version": "1.0.0", "title": "Probepaket", "summary": "Zwei Inhalte"}
+    members = {"oaap-content.json": json.dumps(dict(h, **(head or {}))), "content/01-angebot.json": json.dumps(c),
+               "content/02-flow.json": json.dumps(dict(c, type="unbekannte-art", id="flow", title="Ein <b>Flow</b>"))}
+    members.update(files or {})
+    buf = io.BytesIO()
+    with zipfile.ZipFile(buf, "w") as z:
+        for n, t in members.items():
+            if t is not None:
+                z.writestr(n, t)
+    return buf.getvalue()
+
+
+CT = {"type": "oaap-content", "channels": "stable"}
+st, d, _ = multipart("/api/v1/releases", CI, CT, "p.zip", pack())
+ok("Inhaltspaket: Kennung und Version aus dem Paket", st == 201 and d.get("asset") == "probe-paket" and d.get("version") == "1.0.0", (st, d))
+a = mk.M.asset("probe-paket")
+ok("… Typ, Landschaft oaap, Inhalte mit ihrer Art", a["type"] == "oaap-content" and a["landscapes_list"] == ["oaap"]
+   and [c["type"] for c in mk.views.PACKAGE_CONTENTS(d["sha256"])] == ["case-process", "unbekannte-art"])
+boese = json.dumps({"content": "oaap.content/1", "type": "x-y", "id": "a", "version": "1.0.0", "title": "a", "body": {"t": "KENNWORT"}})
+versteckt = boese.replace("KENNWORT", "".join("\\u%04x" % ord(c) for c in "oaapk_k7f3a91c_" + "a1B2c3D4" * 5))
+for name, files, head in (("fremde Datei", {"recipe.json": "{}"}, None), ("Pfad nach außen", {"../x.json": "{}"}, None),
+                          ("kein Kopf", {"oaap-content.json": None}, None), ("falsche Kennung", None, {"id": "A"}),
+                          ("kein Inhalt", {"content/01-angebot.json": None, "content/02-flow.json": None}, None),
+                          ("Inhalt ohne Art", {"content/03.json": "{}"}, None), ("doppelte Kennung", {"content/03.json": boese.replace('"a"', '"flow"', 1)}, None)):
+    st, d, _ = multipart("/api/v1/releases", CI, CT, "p.zip", pack(files, dict({"version": "1.0.1"}, **(head or {}))))
+    ok(f"KÖDER Inhaltspaket: {name}", st == 400 and d.get("error"), (st, d))
+st, d, _ = multipart("/api/v1/releases", CI, CT, "p.zip", pack({"content/03.json": versteckt}, {"version": "1.0.1"}))
+ok("KÖDER Schlüssel in \\u-Schreibweise: 422 ohne den Wert", st == 422 and "a1B2c3D4" not in json.dumps(d), (st, d))
 bad = profile("probe-pw", steps=[{"id": "x", "type": "app.config", "name": "a", "key": "DB_PASSWORD",
                                   "value": SECRET_PW}])
 st, d, _ = multipart("/api/v1/releases", CI, {"type": "oaap-profile"}, "p.json", bad)
