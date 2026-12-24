@@ -11,6 +11,7 @@ Sie steht im Magdeburger Wissenschaftshafen und wurde am 14. September 2023 erö
 |---|---|
 | Größe, Zweck, Geschichte | [Die Elbfabrik im Überblick](elbfabrik.md) |
 | Was im Technikum zu sehen ist | [Technikum und Demonstratoren](demonstratoren.md) |
+| Die Idee dahinter, mit Whitepaper und Vorträgen | [Datengetriebene Fertigung](datengetriebene-fertigung.md) |
 | Der Boden, der unsere Halle angeregt hat | [Der intelligente Fußboden](fussboden.md) |
 | Fabrik in 3D | [Elbedome und Digitale Elbfabrik](elbedome-und-vr.md) |
 | Das Institut dahinter | [Fraunhofer IFF](fraunhofer-iff.md) |

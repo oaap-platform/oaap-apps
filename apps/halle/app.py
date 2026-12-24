@@ -23,7 +23,7 @@ import werkzeuge
 from halle import Halle
 from raeume import HOECHSTENS, VORGABE, Raeume, einstellungen
 
-VERSION, NAME = "0.7.0", "Workshop-Halle"
+VERSION, NAME = "0.7.1", "Workshop-Halle"
 NUMMERN = range(1, 7)
 DATEN = os.environ.get("HALLE_DATEN", "/data")
 LEITUNG = {"admin", "tenant_admin", "keyuser"}

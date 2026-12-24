@@ -4,9 +4,12 @@
 
 Der Elbedome ist ein 360-Grad-Labor für Mixed Reality: 3D-Bilder werden auf Wände und Boden projiziert. Er misst 16 Meter im
 Durchmesser und 4 Meter in der Höhe. Unternehmen, Forschung und Kommunen können ihn für Anwendungen, Workshops und Veranstaltungen
-nutzen.
+nutzen. Weil alle im selben Raum stehen und dasselbe sehen, können sie direkt darüber sprechen, anders als mit einzelnen VR-Brillen.
 
-Quelle: [Elbedome auf der Website der Elbfabrik](https://www.elbfabrik-magdeburg.de/start/ueber-die-elbfabrik/elbedome/)
+In der Elbfabrik zeigt er die ganze Fertigungskette virtuell und in Echtzeit. So lassen sich Änderungen ausprobieren, ohne in die
+echte Produktion einzugreifen.
+
+Quelle: [Elbedome, Website der Elbfabrik](https://web.archive.org/web/20260513095527/https://www.elbfabrik-magdeburg.de/start/ueber-die-elbfabrik/elbedome/)
 
 ## Digitale Elbfabrik
 

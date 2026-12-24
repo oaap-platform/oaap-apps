@@ -3,7 +3,7 @@ oaap_manifest: "0.38"
 app:
   id: halle
   name: Workshop-Halle
-  version: 0.7.0
+  version: 0.7.1
   type: native
   class: frontend
   description: "Teams steuern eine simulierte Fabrikhalle, in mehreren Räumen zugleich, über den KI-Chat: LED-Boden, Maschinen, Aufträge und Sprechblasen als MCP-Werkzeuge. Die App ordnet Personen ihrem Team zu und reicht Befehle über MQTT an die Halle in Node-RED weiter; ob ein Befehl gilt, entscheidet nur die Halle."
@@ -65,6 +65,7 @@ docs:
       index.md: overview
       elbfabrik.md: overview
       demonstratoren.md: overview
+      datengetriebene-fertigung.md: concept
       fussboden.md: concept
       elbedome-und-vr.md: concept
       fraunhofer-iff.md: overview
