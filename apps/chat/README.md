@@ -615,6 +615,11 @@ Ansicht konnte sich selbst auf eine fremde Adresse setzen (in Chrome gemessen, `
 Adresse stehen da, „Öffnen“ geht nach 0,7 Sekunden, Esc und „Abbrechen“ heißen Nein. Adressen mit Namen oder
 Passwort vor dem `@` lehnt er ab. Vorher ging die Seite nach einem Klick in der Ansicht sofort auf.
 
+**0.43.0 (RFC-0102 Stufe 4, CS 1333):** „Nicht zufrieden“ zeigt die Anlagen der Frage, jede mit eigenem Haken, zunächst aus. Mit Haken
+nennt der Vorgang Name, Art, Größe und Prüfsumme; danach holt der Browser die Bytes hier ab und bringt sie mit dem Einmal-Schlüssel der App
+Vorgänge an `/platform/feedback/attachments/<schlüssel>`. Ohne Haken steht im Vorgang nur die Zahl. Nimmt die App Vorgänge noch keine Anlagen
+(vor 0.43.0), sagt der Dialog das. Was eine Datei ist, entscheidet jetzt `filecheck/` (Kopie aus `lib/`, dieselbe in Vorgänge).
+
 **0.42.0 (RFC-0102 Stufe 3, CS 1329):** Dokumente (Schalter `documents`): PDF, Text, Markdown, CSV, JSON. Der Browser liest die Datei,
 hochgeladen wird beim Senden nur ihr Text (`POST /api/conv/<id>/document`, UTF-8, höchstens 40.000 Zeichen je Nachricht). PDFs liest
 `static/doc/worker.js` in einem Arbeiter, dessen Antwort jede Verbindung verbietet. `documents.py` säubert, zählt und legt den Text neben

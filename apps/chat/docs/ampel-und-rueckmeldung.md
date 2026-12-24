@@ -40,6 +40,10 @@ den Support:
 2. Schreibe, **was Du erwartet hättest** (Pflicht).
 3. Kreuze an, welche Werkzeugergebnisse mitgehen sollen. Nicht angekreuzte
    bleiben bei Dir.
-4. Absenden. Die Nummer des Vorgangs bleibt an der Antwort stehen.
+4. Hast Du mit der Frage Bilder oder Dokumente geschickt, stehen sie darunter.
+   Kreuze an, was der Support sehen soll. Ohne Haken bleibt eine Anlage bei
+   Dir; im Vorgang steht dann nur, wie viele fehlen. Von einem Dokument geht
+   der Text mit, den der Chat gelesen hat.
+5. Absenden. Die Nummer des Vorgangs bleibt an der Antwort stehen.
 
 Die Knöpfe gibt es nur, wenn Dein Mandant die App Vorgänge hat.

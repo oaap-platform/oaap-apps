@@ -26,6 +26,10 @@ nicht“). Er legt den Vorgang in Ihrem Namen an und nennt die Nummer.
 
 - In der **Übersicht** unter *Von mir gemeldet* finden Sie Ihre Vorgänge.
 - Steht ein Vorgang auf **Rückfrage an dich**, antworten Sie im Reiter *Verlauf* mit einem
-  Kommentar. Dann geht er von selbst zurück „in Arbeit“.
+  Kommentar oder einer Anlage. Dann geht er von selbst zurück „in Arbeit“.
+- **Bild oder Dokument nachreichen:** im Reiter *Verlauf* auf **Anlage hinzufügen**. Es gehen
+  Bilder, PDF, Text, Markdown, CSV und JSON bis 10 MB. Word und Excel speichern Sie vorher als
+  PDF oder CSV. Bilder werden verkleinert, ihr Standort fällt weg. Eine Anlage lässt sich nicht
+  zurücknehmen; sie verschwindet mit der Löschfrist.
 - Ist er **beantwortet**, sagen Sie im *Überblick*, ob die Lösung passt. Ohne Rückmeldung
   schließt er sich nach einiger Zeit von selbst.

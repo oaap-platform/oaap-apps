@@ -23,7 +23,7 @@ Gut zu wissen:
 - **Was auf dem Bild zu sehen ist, geht mit.** Achte auf Gesichter,
   Kennzeichen und Bildschirme im Hintergrund. Die Ampel gilt wie für Text.
 - **Nur Du siehst Deine Bilder.** Löschst Du das Gespräch, sind sie weg. Meldest
-  Du mit „Nicht zufrieden“ einen Vorgang, geht nur der Name des Bildes mit.
+  Du mit „Nicht zufrieden“ einen Vorgang, gehen sie nur mit, wenn Du sie ankreuzt.
 - **Das Modell kann sich verlesen.** Vergleiche wichtige Nummern mit dem Bild.
 - **Ältere Bilder sieht das Modell nicht mehr.** Mit gehen die Bilder der
   letzten zwei Nachrichten, die welche haben. Für ein älteres füge es neu hinzu.
@@ -52,7 +52,8 @@ Gut zu wissen:
   Assistent Bilder an, schicke die Seite als Bild.
 - **Word und Excel** speicherst Du vorher als PDF oder CSV.
 - **Nur Du siehst Deine Dokumente.** Löschst Du das Gespräch, sind sie weg.
-  Meldest Du mit „Nicht zufrieden“ einen Vorgang, geht nur der Name mit.
+  Meldest Du mit „Nicht zufrieden“ einen Vorgang, geht ihr Text nur mit,
+  wenn Du sie ankreuzt.
 - **Ältere Dokumente liest das Modell nicht mehr.** Mit gehen die der letzten
   zwei Nachrichten, die welche haben. Für ein älteres: im Verlauf antippen und
   **Noch einmal mitschicken**.

@@ -22,7 +22,7 @@ Partner ein neuer Vorgang wird.
 4. **Freigeben und senden**.
 
 **Was nie mitgeht:** die meldende Person, Benutzerkennungen, Namen der Bearbeitenden und
-Kommentare, die Sie nicht gewählt haben. Namen im Text findet kein Filter – prüfen Sie
+Kommentare, die Sie nicht gewählt haben, und Anlagen. Namen im Text findet kein Filter – prüfen Sie
 Betreff und Text selbst.
 
 Danach steht der Vorgang auf *übergeben*. Antwortet der Partner, wird er *beantwortet*.

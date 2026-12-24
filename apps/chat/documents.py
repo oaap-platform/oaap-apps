@@ -12,6 +12,7 @@ import re
 
 import codes
 import images
+from filecheck import lines as clean
 
 MAX_CHARS = 40_000                  # D18: je Nachricht, alle Dokumente zusammen
 MAX_BYTES = 4 * MAX_CHARS           # so viel kann das in UTF-8 höchstens sein
@@ -30,12 +31,6 @@ def limit(context):
     """(Zeichen je Nachricht, Zeichen in einem Modellzug) für ein Modell mit so vielen Token Kontext."""
     room = int(context * CHARS_PER_TOKEN) if context else 2 * MAX_CHARS
     return min(MAX_CHARS, room), min(2 * MAX_CHARS, room)
-
-
-def clean(text):
-    """Wie bei Codes, aber Tabulatoren bleiben: Sie trennen Spalten."""
-    return "\t".join(codes.clean("|" + part + "|")[1:-1]
-                     for part in text.replace("\r\n", "\n").replace("\r", "\n").split("\t")).strip()
 
 
 def _path(person_dir, cid, hexa):

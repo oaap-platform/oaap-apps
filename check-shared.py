@@ -52,6 +52,9 @@ SHARED = {
     "sameorigin": ["ai-gateway", "bestand", "chat", "fleetview", "mcp-gateway", "mitarbeiterverwaltung",
                    "ollama-models", "partnerverwaltung", "projekt", "raci", "recherche",
                    "sortiment", "store-editor", "vpn-client", "webbau", "wegweiser"],
+    # RFC-0102: was eine Datei ist, entscheiden die Bytes -- im Chat und in den Vorgängen gleich,
+    # sonst kommt eine Anlage mit einer anderen Prüfsumme an.
+    "filecheck": ["chat", "vorgaenge"],
     # RFC-0118 P7: die MCP-Tür der Apps, die keine eigene haben.
     "mcpdoor": ["spezialisten", "studio", "wegweiser", "partnerverwaltung",
                 "mitarbeiterverwaltung", "projekt", "raci", "ai-gateway", "fleetview",

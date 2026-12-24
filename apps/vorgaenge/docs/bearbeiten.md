@@ -33,6 +33,10 @@ Im Reiter **Verlauf** stehen die öffentlichen Einträge, im Reiter **Intern** d
 Beim Kommentieren ist *intern* vorbelegt – entfernen Sie den Haken, wenn die meldende Person
 den Kommentar lesen soll.
 
+**Anlage hinzufügen** gibt es in beiden Reitern, *intern* ist auch hier vorbelegt. Dateien aus
+fremder Hand prüft kein Virenscanner: Öffnen Sie eine heruntergeladene PDF nur, wenn Sie sie
+erwarten.
+
 **Formatiert / Roh** schaltet um, ob Texte mit Markdown, Tabellen und Diagrammen oder als
 reiner Text erscheinen.
 

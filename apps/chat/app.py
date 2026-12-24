@@ -58,7 +58,7 @@ import store
 import workspace
 from sameorigin import OriginGuard
 
-VERSION = "0.42.0"
+VERSION = "0.43.0"
 PORT = int(os.environ.get("PORT", "8000"))
 DATA = os.environ.get("CHAT_DATA_DIR", "/data")
 CLIENT_KEY = (os.environ.get("OAAP_MCP_CLIENT_KEY") or "").strip()
@@ -1728,7 +1728,29 @@ def doc_pages(answer, msgs):
     return out[:20]
 
 
-def unhappy_prefill(conv, index):
+def round_files(conv, m, base):
+    """0.43.0 (RFC-0102 §7): die Anlagen, die die Person mit der Frage der Runde schickte. Von einem
+    Dokument gibt es hier nur den Text (D23), und so heißt es dann auch."""
+    out, seen = [], set()
+    for p in m.get("images") or []:
+        out.append({"id": p["id"], "name": p["name"], "type": p["type"], "kind": "image", "size": p["size"]})
+    for d in m.get("documents") or []:
+        text = documents.get(base, conv["id"], d["id"])
+        if text is None:
+            continue
+        cut = d["total"] > d["chars"]
+        note = " (" + ("Text" if d["type"] == "pdf" else "") + (", " if d["type"] == "pdf" and cut else "") \
+               + ("Auszug" if cut else "") + ")" if d["type"] == "pdf" or cut else ""
+        out.append({"id": d["id"], "name": d["name"][:180] + note, "type": FILE_TYPES[d["type"]], "kind": "document",
+                    "size": len(text.encode("utf-8"))})
+    return [f for f in out if not (f["id"] in seen or seen.add(f["id"]))]
+
+
+FILE_TYPES = {"text": "text/plain", "pdf": "text/plain", "markdown": "text/markdown", "csv": "text/csv",
+              "json": "application/json"}
+
+
+def unhappy_prefill(conv, index, base):
     """Was der Dialog vorbelegt: Frage, Antwort, Werkzeuge, Hilfeseiten, Umstände."""
     got = unhappy_round(conv, index)
     if got[0] is None:
@@ -1740,6 +1762,7 @@ def unhappy_prefill(conv, index):
     return {"index": i, "round": sum(1 for m in msgs[:i] if m.get("role") == "user"),
             "question": codes.said(msgs[u]) if msgs[u].get("role") == "user" else "",
             "answer": str(ans.get("content") or ""),
+            "files": round_files(conv, msgs[u], base),
             "tools": round_tools(conv, rnd), "doc_pages": doc_pages(ans.get("content"), rnd),
             "rev": ans.get("rev") or None, "model": ans.get("model") or "",
             "light": ans.get("light") or conv_light(conv),
@@ -1748,9 +1771,9 @@ def unhappy_prefill(conv, index):
             "call_ids_note": NO_CALL_IDS}, ""
 
 
-def unhappy_case(conv, a, gw_name, body):
+def unhappy_case(conv, a, gw_name, body, base):
     """(Dokument für POST /platform/feedback, None) -- oder (None, Satz)."""
-    pre, err = unhappy_prefill(conv, body.get("index"))
+    pre, err = unhappy_prefill(conv, body.get("index"), base)
     if pre is None:
         return None, err
     q = str(body.get("question") or "").strip()
@@ -1772,6 +1795,10 @@ def unhappy_case(conv, a, gw_name, body):
             x["arguments"] = t["arguments"]
             x["result"] = t["result"]
         tools.append(x)
+    # §7: ohne Haken geht keine Anlage mit; wie viele fehlen, steht im Vorgang, welche nicht
+    ticked = {str(x) for x in body["share_files"]} if isinstance(body.get("share_files"), list) else set()
+    files = [{"name": f["name"], "type": f["type"], "size": f["size"], "sha256": f["id"][7:]}
+             for f in pre["files"] if f["id"] in ticked]
     gap = body.get("doc_gap") is True
     fields = {"assistant": a["id"], "rev": pre["rev"], "model": pre["model"], "light": pre["light"],
               "view": a.get("view") or "", "gateway": gw_name, "scope": "answer",
@@ -1790,8 +1817,12 @@ def unhappy_case(conv, a, gw_name, body):
     title = f"Nicht zufrieden: {a.get('title') or a['id']} (Runde {pre['round']})"[:200]
     text = (f"Frage:\n{q or '(weggelassen)'}\n\nAntwort:\n{ans or '(weggelassen)'}\n\n"
             f"Erwartet:\n{exp}")
+    if pre["files"]:
+        text += f"\n\nAnlagen der Frage: {len(files)} mitgegeben, {len(pre['files']) - len(files)} zurückgehalten."
     doc = {"kind": "question", "subkind": "chat-answer", "title": title, "body": text,
            "object": {"kind": "conversation", "id": conv["id"]}, "fields": fields}
+    if files:
+        doc["attachments"] = files
     if a.get("support_queue"):
         doc["queue"] = a["support_queue"]
     return doc, None
@@ -2183,7 +2214,7 @@ class Handler(OriginGuard, BaseHTTPRequestHandler):
                 return self.json(200, view_of(conv))
             if m.group(2) == "/unhappy":
                 raw = (self.path.split("index=", 1)[1].split("&")[0] if "index=" in self.path else "")
-                pre, err = unhappy_prefill(conv, int(raw) if raw.isdigit() else None)
+                pre, err = unhappy_prefill(conv, int(raw) if raw.isdigit() else None, person_dir(person))
                 if pre is None:
                     return self.json(400, {"error": err})
                 a, _ = home.find(conv.get("assistant") or "", who)
@@ -2501,7 +2532,7 @@ class Handler(OriginGuard, BaseHTTPRequestHandler):
                 gw_name = gateway_for(a.get("gateway") or "")["name"]
             except Stop:
                 gw_name = ""
-            doc, err = unhappy_case(conv, a, gw_name, body)
+            doc, err = unhappy_case(conv, a, gw_name, body, person_dir(person))
             return self.json(400, {"error": err}) if doc is None else self.json(200, {"case": doc})
         m = re.match(r"^/api/conv/([a-z0-9]{12})/(send|step|press|delete|rename|light|rate|case|status|model)$", path)
         if not m:

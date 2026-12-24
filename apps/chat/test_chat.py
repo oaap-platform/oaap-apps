@@ -2234,6 +2234,24 @@ req("POST", f"/api/conv/{did}/send", {"text": "Beides", "images": [dict(_p, name
 _c = last_user()[-1]
 check("0.42.0: Bild und Dokument in einer Nachricht", isinstance(_c, list) and _c[1]["type"] == "image_url" and _c[0]["text"].startswith("Beides")
       and _c[0]["text"].index(documents.MARK) < _c[0]["text"].index(images.MARK), str(_c)[:300])
+# ------------------------------------------------ 0.43.0: Anlagen bei „Nicht zufrieden“ (RFC-0102 Stufe 4)
+st, _u = req("GET", f"/api/conv/{did}/unhappy")
+_f = {f["kind"]: f for f in _u.get("files", [])}
+check("0.43.0: der Dialog nennt die Anlagen der Frage mit Name, Art und Größe", st == 200 and set(_f) == {"image", "document"}
+      and _f["image"]["id"] == _p["id"] and _f["document"]["id"] == _d1["id"] and all(f["size"] > 0 for f in _f.values()), _u.get("files"))
+_b43 = {"index": _u["index"], "question": "Q", "answer": "A", "expected": "E"}
+st, r = req("POST", f"/api/conv/{did}/unhappy", _b43)
+check("0.43.0: KÖDER 4: ohne Haken keine Anlage, und nicht, welche fehlt", st == 200 and "attachments" not in r["case"]
+      and "0 mitgegeben, 2 zurückgehalten" in r["case"]["body"] and not any(f["id"][7:] in json.dumps(r) or f["name"] in json.dumps(r["case"]["fields"])
+                                                                          for f in _f.values()), r)
+st, r = req("POST", f"/api/conv/{did}/unhappy", dict(_b43, share_files=[_p["id"], "sha256:" + "0" * 64, {"x": 1}]))
+check("0.43.0: mit Haken genau diese eine, mit Prüfsumme; Unbekanntes zählt nicht", st == 200 and r["case"]["attachments"] == [
+      {"name": "B", "type": "image/png", "size": _f["image"]["size"], "sha256": _p["id"][7:]}]
+      and "1 mitgegeben, 1 zurückgehalten" in r["case"]["body"], r)
+st, r = req("GET", f"/api/conv/{did}/unhappy", person="bert")
+check("0.43.0: KÖDER 3: für Bert gibt es Annas Gespräch und seine Anlagen nicht", st == 404 and "files" not in r, (st, r))
+_rf = app.round_files({"id": did}, {"documents": [dict(_d1, name="angebot.pdf", type="pdf", chars=5, total=9)]}, app.person_dir("id-anna"))
+check("0.43.0: von einer PDF reist nur der Text, und so heißt sie dann", _rf[0]["name"] == "angebot.pdf (Text, Auszug)" and _rf[0]["type"] == "text/plain", _rf)
 SEES.pop("oaap_vision")
 _t = "Eintrag"
 _, c = req("POST", "/api/conv", {"assistant": "projekte"})

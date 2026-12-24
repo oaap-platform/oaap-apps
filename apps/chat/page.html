@@ -713,6 +713,7 @@ dialog input,dialog textarea,dialog select{width:100%}
   <label for="sadq">Frage</label><textarea id="sadq" rows="3" maxlength="4000"></textarea>
   <label for="sada">Antwort</label><textarea id="sada" rows="5" maxlength="4000"></textarea>
   <div id="sadtools"></div>
+  <div id="sadfiles"></div>
   <label for="sade">Was hättest du erwartet? (Pflicht)</label><textarea id="sade" rows="3" maxlength="1500"></textarea>
   <label class="inl"><input type="checkbox" id="sadgap"> In der Dokumentation fehlt etwas</label>
   <ul id="sadpages" hidden></ul>
@@ -1224,7 +1225,7 @@ $("reqsend").onclick = async () => {
   render(el("div", "muted", "Gesendet als Vorgang " + (d.number || "") + ". Die Antwort kommt über die App Vorgänge."));
 };
 async function loadFeedback(){
-  try { const r = await fetch("/platform/feedback/session", {credentials: "same-origin"}); FEEDBACK = r.ok; }
+  try { const r = await fetch("/platform/feedback/session", {credentials: "same-origin"}); FEEDBACK = r.ok; if (r.ok) CASEFILES = (await r.json()).attachments === true; }
   catch (e) { FEEDBACK = false; }
   if (FEEDBACK && C) { SHOWN = {id: null, n: 0}; render(); loadCaseStatus(); }
   if (FEEDBACK) { loadAllCases(); loadDesk(); }
@@ -1390,7 +1391,7 @@ $("deskallc").onchange = () => { DESKALL = $("deskallc").checked; DESKLIST = nul
 // (api/conv/…/unhappy), der Browser schickt ihn an /platform/feedback dieser Seite --
 // die Plattform bezeugt dich. Die Nummer bleibt in deinem Verlauf; ob der Vorgang beantwortet
 // ist, fragt die Seite als du bei den Vorgängen nach (D11).
-let SAD = null, CASESTAT = {}, CONVDOT = {};
+let SAD = null, CASEFILES = false, CASESTAT = {}, CONVDOT = {};
 // 0.14.0 (RFC-0103 D8): Farbe eines Vorgangs für die meldende Person; der dringendste gewinnt
 const DOTRANK = {red: 4, green: 3, yellow: 2, grey: 1};
 const DOTWORD = {red: "du bist dran", green: "beantwortet — passt die Lösung?", yellow: "offen", grey: "geschlossen"};
@@ -1582,6 +1583,7 @@ async function openSad(index){
     det.appendChild(el("pre", "", JSON.stringify(t.arguments || {}, null, 1) + "\n— Ergebnis —\n" + (t.result || "")));
     c.append(lab, det); tb.appendChild(c);
   }
+  sadFiles(r.files || []);
   const pg = $("sadpages"); pg.textContent = "";
   for (const x of r.doc_pages) { const li = el("li"), a = el("a", "", x.title); a.href = x.url; a.target = "_blank"; a.rel = "noopener"; li.appendChild(a); pg.appendChild(li); }
   pg.hidden = true;
@@ -1591,6 +1593,42 @@ async function openSad(index){
   $("saddlg").showModal();
 }
 $("sadclose").onclick = () => $("saddlg").close();
+// 0.43.0 (RFC-0102 Stufe 4): Anlagen der Frage, jede mit eigenem Haken, zunächst aus. Die Bytes holt
+// der Browser hier ab und gibt sie der App Vorgänge -- mit dem Schlüssel, den sie dafür nennt.
+const fileUrl = f => "api/conv/" + C.id + "/" + f.kind + "/" + String(f.id).slice(7);
+const fileSize = n => n >= 1e6 ? (n / 1e6).toLocaleString("de-DE", {maximumFractionDigits: 1}) + " MB" : Math.max(1, Math.round(n / 1000)) + " KB";
+function sadFiles(list){
+  const box = $("sadfiles"); box.textContent = "";
+  if (!list.length) return;
+  box.appendChild(el("label", "", "Anlagen dieser Runde, von dir hochgeladen"));
+  if (!CASEFILES) { box.appendChild(el("p", "muted", "Die App Vorgänge nimmt hier noch keine Anlagen an. Sie bleiben im Chat.")); return; }
+  for (const f of list) {
+    const c = el("div", "tcard"), lab = el("label"), cb = el("input"), see = el("button", "hbtn", "ansehen");
+    cb.type = "checkbox"; cb.dataset.id = f.id; see.type = "button";
+    lab.append(cb, f.name + " · " + fileSize(f.size) + " mitgeben");
+    const src = fileUrl(f);
+    see.onclick = async () => {
+      if (f.kind === "image") { $("picname").textContent = f.name; $("picbig").src = src; $("picbig").alt = f.name; $("picdlg").showModal(); return; }
+      try { const r = await fetch(src); if (!r.ok) throw 0; const pre = c.querySelector("pre") || c.appendChild(el("pre")); pre.textContent = await r.text(); }
+      catch (e) { toast("Dieses Dokument lässt sich gerade nicht laden."); }
+    };
+    c.append(lab, " ", see); box.appendChild(c);
+  }
+}
+async function sadCarry(files, tickets, srcs){
+  let lost = 0;
+  for (const f of files) {
+    const t = (tickets || []).find(x => x.sha256 === f.sha256);
+    try {
+      if (!t) throw 0;
+      const got = await fetch(srcs[f.sha256]); if (!got.ok) throw 0;
+      const r = await fetch("/platform/feedback/attachments/" + encodeURIComponent(t.token), {method: "POST",
+        headers: {"Content-Type": "application/octet-stream"}, body: await got.blob(), credentials: "same-origin"});
+      if (!r.ok) throw 0;
+    } catch (e) { lost++; }
+  }
+  return lost;
+}
 
 // ---- 0.12.0 (RFC-0097 Stufe 2, RFC-0101 Stufe 4): was hat eine neue Revision gebracht?
 async function openEval(a){
@@ -1641,7 +1679,9 @@ $("sadsend").onclick = async () => {
   if (!SAD || !C) return;
   const cid = C.id, index = SAD.index;
   const share = [...$("sadtools").querySelectorAll("input[type=checkbox]")].filter(x => x.checked).map(x => x.dataset.id);
-  const b = await api("POST", "api/conv/" + cid + "/unhappy", {index, question: $("sadq").value, answer: $("sada").value,
+  const share_files = [...$("sadfiles").querySelectorAll("input[type=checkbox]")].filter(x => x.checked).map(x => x.dataset.id);
+  const srcs = Object.fromEntries((SAD.files || []).map(f => [f.id.slice(7), fileUrl(f)]));
+  const b = await api("POST", "api/conv/" + cid + "/unhappy", {share_files, index, question: $("sadq").value, answer: $("sada").value,
     expected: $("sade").value, doc_gap: $("sadgap").checked, share_tools: share});
   if (b.error) { $("saderr").textContent = b.error; return; }
   let r;
@@ -1651,9 +1691,11 @@ $("sadsend").onclick = async () => {
   let d = {}; try { d = await r.json(); } catch (e) {}
   if (!r.ok) { $("saderr").textContent = d.error || ("Antwort " + r.status); return; }
   $("saddlg").close();
+  const sentFiles = b.case.attachments || [], lost = sentFiles.length ? await sadCarry(sentFiles, d.attachments, srcs) : 0;
   const v = await api("POST", "api/conv/" + cid + "/case", {index, number: d.number});
   if (!v.error && C && C.id === cid) { C = v; SHOWN = {id: null, n: 0}; }
-  render(el("div", "muted", "Gesendet als Vorgang " + (d.number || "") + ". Die Antwort kommt über die App Vorgänge."));
+  render(el("div", "muted", "Gesendet als Vorgang " + (d.number || "") + ". Die Antwort kommt über die App Vorgänge."
+    + (lost ? " " + lost + " von " + sentFiles.length + " Anlagen kamen nicht an. Du kannst sie dort am Vorgang hinzufügen." : "")));
 };
 
 // ---- Seitenleiste: einklappbar, Gespräche durchsuchbar und gruppiert
