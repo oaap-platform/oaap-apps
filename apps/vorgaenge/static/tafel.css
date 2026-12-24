@@ -1,0 +1,76 @@
+/* Tafeln (RFC-0159 §6). Farben nur über die Variablen der Plattform, hell und dunkel. */
+.oaap-app .oaap-main:has(#tafel){max-width:none}
+.t-kopf{display:flex;flex-wrap:wrap;align-items:center;gap:.5rem .8rem;margin-bottom:.9rem}
+.t-kopf h1{margin:0}
+.t-platz{flex:1}
+.t-kopf .t-ansicht{margin:0;display:flex;align-items:center;gap:.4rem}
+#t-lage{font-size:.85rem;padding:.2rem .7rem;border-radius:999px;border:1px solid var(--oaap-color-border);color:var(--oaap-color-text-muted)}
+#t-lage.live::before{content:"● ";color:var(--oaap-color-success)}
+#t-lage.alt{background:var(--oaap-badge-err-bg);color:var(--oaap-badge-err);border-color:var(--oaap-badge-err);font-size:1.05rem;font-weight:600}
+#tafel:fullscreen{background:var(--oaap-color-bg);padding:1rem;overflow:auto}
+
+.t-raster{display:grid;gap:.8rem;align-items:start}
+.t-raster.columns{grid-template-columns:repeat(5,minmax(13rem,1fr));overflow-x:auto;padding-bottom:.5rem}
+.t-raster.fields{grid-template-columns:repeat(2,minmax(0,1fr));align-items:stretch}
+.t-raster.fields .t-spalte[data-phase=suggestion]{grid-column:1/-1}
+.t-raster.fields .t-karten{display:grid;grid-template-columns:repeat(auto-fill,minmax(14rem,1fr));gap:.6rem;align-items:start}
+/* das klassische Bild läuft im Uhrzeigersinn: Plan, Do / Act, Check */
+.t-raster.fields .t-spalte[data-phase=act]{order:3} .t-raster.fields .t-spalte[data-phase=check]{order:4}
+.t-spalte{background:color-mix(in srgb,var(--oaap-color-accent-soft) 45%,var(--oaap-color-bg));border:1px solid var(--oaap-color-border);border-radius:10px;padding:.6rem;min-height:7rem}
+.t-spalte[data-phase=suggestion]{background:transparent;border-style:dashed}
+.t-spalte.ziel{outline:3px solid var(--oaap-color-primary);outline-offset:-3px}
+.t-spalte h2{margin:0 0 .6rem;font-size:1rem;display:flex;justify-content:space-between}
+.t-spalte h2 span{color:var(--oaap-color-text-muted);font-weight:400}
+.t-karten{display:flex;flex-direction:column;gap:.6rem}
+.t-leer{color:var(--oaap-color-text-muted);font-size:.85rem;margin:.2rem 0}
+
+.oaap-app button.t-karte.t-karte{display:block;width:100%;text-align:left;font:inherit;background:var(--oaap-color-surface);color:var(--oaap-color-text);
+  border:1px solid var(--oaap-color-border);border-left:5px solid var(--k,var(--oaap-color-border));border-radius:8px;padding:.6rem .7rem;
+  box-shadow:0 1px 2px rgb(0 0 0/.08);cursor:pointer;overflow-wrap:anywhere}
+.oaap-app button.t-karte.t-karte:hover{border-color:var(--oaap-color-primary);border-left-color:var(--k,var(--oaap-color-primary))}
+.oaap-app button.t-karte.t-karte:focus-visible{outline:3px solid var(--oaap-color-primary);outline-offset:1px}
+.oaap-app button.t-karte.t-karte[draggable=true]{cursor:grab}
+.oaap-app button.t-karte.t-karte.zieht{opacity:.45}
+.oaap-app button.t-karte.t-karte.fertig{opacity:.65}
+.oaap-app button.t-karte.t-karte.neu{animation:t-neu 4s ease-out}
+@keyframes t-neu{0%,40%{box-shadow:0 0 0 4px var(--oaap-color-primary)}100%{box-shadow:0 0 0 0 transparent}}
+@media (prefers-reduced-motion:reduce){.oaap-app button.t-karte.t-karte.neu{animation:none;outline:3px solid var(--oaap-color-primary)}}
+.oaap-app button.t-karte.t-karte b{display:block;line-height:1.3}
+.t-oben,.t-unten{display:flex;flex-wrap:wrap;gap:.3rem .5rem;font-size:.8rem;align-items:center}
+.t-oben{margin-bottom:.35rem} .t-unten{margin-top:.45rem;color:var(--oaap-color-text-muted)}
+.t-oben:empty,.t-unten:empty{display:none}
+.t-marke{padding:.05rem .5rem;border-radius:999px;font-weight:600;background:var(--oaap-badge-neutral-bg);color:var(--oaap-badge-neutral)}
+.t-warnt{font-weight:600;color:var(--oaap-color-danger)}
+.c-info{--k:var(--oaap-badge-info)} .c-ok{--k:var(--oaap-badge-ok)} .c-warn{--k:var(--oaap-badge-warn)}
+.c-err{--k:var(--oaap-badge-err)} .c-test{--k:var(--oaap-badge-test)} .c-neutral{--k:var(--oaap-badge-neutral)}
+.t-marke.c-info{background:var(--oaap-badge-info-bg);color:var(--k)} .t-marke.c-ok{background:var(--oaap-badge-ok-bg);color:var(--k)}
+.t-marke.c-warn{background:var(--oaap-badge-warn-bg);color:var(--k)} .t-marke.c-err{background:var(--oaap-badge-err-bg);color:var(--k)}
+.t-marke.c-test{background:var(--oaap-badge-test-bg);color:var(--k)}
+.oaap-app .compact button.t-karte.t-karte{padding:.35rem .55rem} .compact .t-karte b{font-size:.88rem} .compact .t-oben,.compact .t-unten{font-size:.72rem;margin-block:.15rem}
+.oaap-app .large button.t-karte.t-karte{padding:.9rem 1rem} .large .t-karte b{font-size:1.25rem} .large .t-oben,.large .t-unten{font-size:.95rem}
+
+.oaap-app dialog.t-dialog{width:min(40rem,calc(100vw - 2rem));max-height:calc(100dvh - 2rem);overflow:auto;border:1px solid var(--oaap-color-border);
+  border-radius:12px;background:var(--oaap-color-surface);color:var(--oaap-color-text);padding:1.2rem}
+.t-dialog::backdrop{background:rgb(0 0 0/.45)}
+.t-dialog h2{margin:0 0 .6rem}
+.t-dialog dl{display:grid;grid-template-columns:auto 1fr;gap:.2rem 1rem;margin:.6rem 0;font-size:.92rem}
+.t-dialog dt{color:var(--oaap-color-text-muted)} .t-dialog dd{margin:0}
+.t-dialog .t-text{white-space:pre-wrap;overflow-wrap:anywhere}
+.t-knoepfe{display:flex;flex-wrap:wrap;gap:.5rem;margin:.9rem 0 0}
+.t-knoepfe button{min-height:44px}
+.t-felder,.inline-felder{display:grid;grid-template-columns:repeat(auto-fit,minmax(11rem,1fr));gap:.2rem .8rem}
+.t-felder input,.t-felder select,.inline-felder input,.inline-felder select{width:100%}
+.t-einrichten{display:grid;grid-template-columns:minmax(0,1fr) minmax(16rem,22rem);gap:1.5rem;align-items:start}
+.t-einrichten aside{position:sticky;top:4rem}
+#t-vorschau{display:flex;flex-direction:column;gap:.6rem;background:var(--oaap-color-accent-soft);border-radius:10px;padding:.8rem}
+@media (max-width:800px){
+  .t-raster.columns,.t-raster.fields,.t-einrichten{grid-template-columns:minmax(0,1fr)}
+  .t-einrichten aside{position:static}
+  .t-raster.fields .t-spalte{order:0!important}
+}
+.oaap-app .t-dialog input,.oaap-app .t-dialog select,.oaap-app .t-dialog textarea,.oaap-app .t-einrichten input,.oaap-app .t-einrichten select{box-sizing:border-box;max-width:100%}
+.oaap-app .t-dialog .t-felder input,.oaap-app .t-dialog .t-felder select{width:100%}
+.t-dialog form{border-top:1px solid var(--oaap-color-border);margin-top:1rem;padding-top:.3rem}
+.t-dialog h2 + form{border:0;margin:0;padding:0}
+.t-dialog h2:not(:first-child){margin-top:1.2rem;border-top:1px solid var(--oaap-color-border);padding-top:.9rem}
+.t-dialog .t-knoepfe .oaap-btn{min-height:44px;display:inline-flex;align-items:center;box-sizing:border-box}

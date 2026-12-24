@@ -650,6 +650,17 @@ Die Frist ist je Instanz einstellbar, also je Mandant:
 `VORGAENGE_RETENTION_MONTHS`, ganze Monate ab 1, Vorgabe 12. Die App prüft
 beim Start und alle sechs Stunden.
 
+## Tafeln (RFC-0159 Stufe 1, 0.38.0)
+
+Eine Tafel (`tafel.py`, `tafel_web.py`, `static/tafel.js`) zeigt Vorgänge als Karten. Die Phase steht
+neben dem Status, eine Karte liegt auf höchstens einer Tafel, und die Tafel gibt kein Leserecht:
+Jede Karte geht durch dieselbe Prüfung wie der Vorgang.
+
+SQLite-Trigger schreiben jede Änderung an einer Karte in `board_log`, egal auf welchem Weg sie kommt.
+Ein Faden liest den Zähler alle 0,2 s und weckt die offenen Ströme (`/tafel/<id>/strom`, SSE). Der
+Strom trägt nur Nummern; den Inhalt holt der Browser über `/karten`, mit seinen eigenen Rechten.
+Höchstens 100 Ströme je Instanz und 10 je Person, danach 503 und Nachfrage alle 15 s.
+
 ## Ablage
 
 SQLite unter `/data/vorgaenge.db` (Q4). Einträge werden nur angehängt.
@@ -667,6 +678,7 @@ python3 apps/vorgaenge/test_close_review.py   # Schließen durch den Leiter, Pr�
 python3 apps/vorgaenge/test_desk.py      # Schreibtisch im Chat (RFC-0138)
 python3 apps/vorgaenge/test_prozess.py   # Prozesse im Vorgang (RFC-0152 Stufe 1)
 python3 apps/vorgaenge/test_stufe4.py    # parallele Wege, Fristen, Ansicht (RFC-0152 Stufe 4)
+python3 apps/vorgaenge/test_tafel.py     # Tafeln: Phase, Rechte, Echtzeit (RFC-0159 Stufe 1)
 python3 apps/vorgaenge/test_stufe5.py    # Kind-Vorgänge, Dienste, Starts (RFC-0152 Stufe 5)
 ```
 

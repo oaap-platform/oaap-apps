@@ -432,6 +432,9 @@ class Store:
             """)
 
         self._members_schema()
+        # 0.38.0 (RFC-0159 Stufe 1): Tafeln, Phase und Karte
+        import tafel
+        self.boards = tafel.Boards(self)
         # 0.26.0 (RFC-0152 Stufe 1): Prozesse als BPMN, je Kennung unveränderliche Versionen
         with self.lock, self.db:
             self.db.execute("CREATE TABLE IF NOT EXISTS processes (key TEXT NOT NULL, version INTEGER NOT NULL, "

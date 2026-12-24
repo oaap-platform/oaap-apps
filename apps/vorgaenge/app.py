@@ -70,11 +70,12 @@ import gates
 import mcp_door
 # 0.26.0 (RFC-0152 Stufe 1): Prozesse als BPMN -- Leser und Gang durchs Modell
 import prozess
+import tafel_web
 from store import (ACCEPT_DAYS, BUTTON_KINDS, DEFAULT_QUEUE, ENDED, KIND_LABEL, KINDS, MANUAL_EXCLUDED,
                    MARK_LABEL, NEXT, OPEN, QUEUE_ID, RETENTION_MONTHS, REVIEW_REASON, REVIEW_RESULT,
                    STATUS_LABEL, SUBSTATUS, TASKS_MAX, Refused, Store, canonical)
 
-VERSION = "0.37.2"
+VERSION = "0.38.0"
 APP_ID = "vorgaenge"
 PORT = 8000
 DATA_DIR = os.environ.get("VORGAENGE_DATA_DIR", "/data")
@@ -591,7 +592,7 @@ def rights_summary(who, store):
 
 
 TAB_KEYS = {"home": "/", "new": "/neu", "queues": "/bereiche", "processes": "/prozesse", "roles": "/rollen",
-            "partners": "/partner"}
+            "partners": "/partner", "boards": "/tafeln"}
 
 
 def page(title, body, tab="", *, h1=True, back="", tabs_html="", obj=None, obj_title=None):
@@ -599,6 +600,9 @@ def page(title, body, tab="", *, h1=True, back="", tabs_html="", obj=None, obj_t
     Fußzeile. Auf einer Vorgangsseite trägt die Leiste die Reiter des Vorgangs."""
     who = getattr(_REQ, "who", None)
     tabs = [("/", "Übersicht"), ("/neu", "Neuer Vorgang"), ("/bereiche", "Bereiche")]
+    st = getattr(_REQ, "store", None)
+    if who is not None and st is not None and (who.manager or tafel_web.visible_boards(who, st)):
+        tabs.append(("/tafeln", "Tafeln"))
     if who is not None and sees_processes(who, getattr(_REQ, "store", None)):
         tabs.append(("/prozesse", "Prozesse"))
         tabs.append(("/rollen", "Rollen"))
@@ -735,7 +739,7 @@ def case_table(rows, queues):
 
 # ------------------------------------------------------------------ HTTP
 
-class Handler(BaseHTTPRequestHandler):
+class Handler(tafel_web.BoardPages, BaseHTTPRequestHandler):
     server_version = f"vorgaenge/{VERSION}"
 
     # Ablage und Rechte haengen am Server, nicht am Modul: so laufen im Test
@@ -878,6 +882,8 @@ class Handler(BaseHTTPRequestHandler):
             return self.home(who, q)
         if p == "/neu":
             return self.new_form(who, q=q)
+        if p == "/tafeln" or p.startswith("/tafel/") or p in tafel_web.STATIC:
+            return self.board_get(who, p, q)
         if p == "/bereiche":
             return self.queues_page(who)
         if p == "/bereiche/freigabeschluessel":
@@ -938,6 +944,8 @@ class Handler(BaseHTTPRequestHandler):
             f = self.form()
             if p == "/neu":
                 return self.new_post(who, f)
+            if p == "/tafeln" or p.startswith("/tafel/"):
+                return self.board_post(who, p, f)
             if p == "/bereiche":
                 return self.queues_post(who, f)
             if p == "/bereiche/mitglied":
@@ -3068,6 +3076,11 @@ Betreff und Text.</p>
                     box.append(f"<div class='card c-int'><div class=muted>{when} · {who_} · Prozess: "
                                f"{esc(e['text'])}</div></div>")
                     continue
+            elif e["type"] in ("phase", "board", "card"):
+                # 0.38.0 (RFC-0159): was auf der Tafel geschah -- intern
+                text_ = f"<div class=body>{esc(e['text'])}</div>" if e["text"] else ""
+                box.append(f"<div class='card c-int'><div class=muted>{when} · {who_} · {tafel_web.entry_head(e)}</div>{text_}</div>")
+                continue
             elif e["type"] == "resubmit":
                 # 0.30.0 (§6.3): Wiedervorlage gesetzt, entfernt, fällig -- intern
                 head = {"set": f"Wiedervorlage am {esc(d.get('date', ''))}", "cleared": "Wiedervorlage entfernt",
@@ -3171,6 +3184,7 @@ Betreff und Text.</p>
                       f"<label>Begründung oder Antwort (bei Ablehnung Pflicht)</label>"
                       f"<textarea name=text maxlength=10000></textarea>"
                       f"<p><button>Ändern</button></p></form>")
+        forms += self.board_form(who, c, base)
         if who.may("move", c["queue"]):
             opts = "".join(f"<option value='{esc(q['id'])}'>{esc(q['title'])}</option>"
                            for q in queues if q["id"] != c["queue"])
@@ -3349,6 +3363,9 @@ Betreff und Text.</p>
             if not who.may("move", c["queue"]):
                 raise Refused("Verschieben darf nur, wer den Bereich bearbeitet.")
             self.store.move(c, who.id, who.name, f.get("queue", ""), f.get("text", ""))
+        elif action == "tafel":
+            # 0.38.0 (RFC-0159 §3): auf eine Tafel legen oder abnehmen
+            self.put_on_board(who, c, f)
         elif action == "accept":
             self.store.accept(c, who.id, who.name)
         elif action == "reopen":
@@ -3621,6 +3638,16 @@ MCP_RULES = mcp_door.Rules(
     can_do_step=can_do_step, can_lead=can_lead)
 
 
+# 0.38.0: die Seiten der Tafeln prüfen mit genau diesen Regeln
+tafel_web.R.__dict__.update(page=page, can_see=can_see, can_read_internal=can_read_internal, can_lead=can_lead,
+                            can_set_roles=can_set_roles, is_assignee=is_assignee, visible_entries=visible_entries)
+
+
+class Server(ThreadingHTTPServer):
+    daemon_threads = True
+    request_queue_size = 128      # RFC-0159 M6: nach einem Neustart kommen alle Tafeln zugleich (Vorgabe von Python: 5)
+
+
 def main():
     global STORE, AUTHZ, RETENTION
     os.makedirs(DATA_DIR, exist_ok=True)
@@ -3647,7 +3674,7 @@ def main():
         print("OAAP_AUTHZ_URL fehlt: nur die Admins sehen den Eingang, "
               "Bereiche lassen sich nicht vergeben.", flush=True)
     print(f"vorgaenge {VERSION} on :{PORT}", flush=True)
-    ThreadingHTTPServer(("", PORT), Handler).serve_forever()
+    Server(("", PORT), Handler).serve_forever()
 
 
 if __name__ == "__main__":
