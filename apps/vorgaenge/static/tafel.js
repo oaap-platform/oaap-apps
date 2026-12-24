@@ -79,7 +79,7 @@ function eingabe(name, label, typ, wert, wahl) {
 }
 function meldung(text) { const d = dialog("Nicht möglich"); d.append(el("p", text)); const z = el("div", null, "t-knoepfe"); z.append(knopf("Schließen", () => d.close(), "primary")); d.append(z); }
 // Was auf einem Bildschirm in der Halle zu lesen ist, sagt die Eingabe dazu
-const HALLE = "Steht auf dem Bildschirm in der Halle. Bitte keine Namen.";
+const HALLE = "Steht auf dem Bildschirm in der Halle, sobald jemand aus dem Bereich es gesichtet hat. Bitte keine Namen.";
 const hallentext = w => {
   const e = eingabe("public_text", "Text für den Bildschirm (optional)", "textarea", w.public_text);
   e.lastChild.maxLength = 500; e.append(el("p", HALLE, "muted")); return e;

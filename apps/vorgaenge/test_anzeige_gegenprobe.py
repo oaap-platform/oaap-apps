@@ -26,6 +26,7 @@ PROBEN = [
     ("Herkunft eines Vorschlags", "anzeige.py", "if not self.same_origin():", "if False:"),
     ("Strom ohne Nummern", "tafel_web.py", "if kurz and (nrs or nrs is None):", "if False:"),
     ("Zugewiesene sichten nicht", "tafel_web.py", 'seen=f.get("from"),\n                        screened=who.may("triage", c["queue"]))', 'seen=f.get("from"), screened=True)'),
+    ("Text einer Zugewiesenen nimmt die Sichtung", "tafel.py", "if not screens and new", "if False and new"),
     ("Kommentierende sichten nicht", "tafel_web.py", 'screened=who.may("triage", b["queue"]))', "screened=True)"),
     ("Freigabe gilt für den gelesenen Titel", "tafel_web.py", 'if f.get("title", "") != c["title"] or', "if"),
     ("anderer Bereich nimmt die Sichtung", "tafel.py", "UPDATE cases SET screened='' WHERE id=NEW.id;", "SELECT 1;"),

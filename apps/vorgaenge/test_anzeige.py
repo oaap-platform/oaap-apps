@@ -239,6 +239,17 @@ Z = S.boards.create(S.boards.get("team-a"), "suggestion", "Von der Zugewiesenen"
 S.set_role(S.get(Z), "assignee", "u-otto", "u-hanna", "Hanna")
 act("schieben", OTTO, number=Z, to="plan")
 ok("eine Zugewiesene ohne den Bereich verschiebt, sichtet aber nicht", S.get(Z)["phase"] == "plan" and "Von der Zugewiesenen" not in titles())
+act("freigeben", HANNA, number=Z, title="Von der Zugewiesenen", text="")
+act("karte", OTTO, number=Z, priority="high", due="2027-02-01")
+ok("Priorität und Termin ändert sie, die Karte bleibt stehen", "Von der Zugewiesenen" in titles())
+for feld, wert in (("title", "Neu von Otto"), ("public_text", "UNGESICHTET-text"), ("asset", "UNGESICHTET-objekt")):
+    act("karte", OTTO, number=Z, **{feld: wert})
+    ok(f"ändert sie {feld}, verschwindet die Karte bis zur Sichtung", not S.get(Z)["screened"] and "Neu von Otto" not in titles()
+       and "UNGESICHTET" not in json.dumps(sees()))
+    act("freigeben", HANNA, number=Z, title=S.get(Z)["title"], text=S.get(Z)["public_text"])
+ok("nach der Sichtung ist sie wieder da", "Neu von Otto" in titles())
+act("karte", HANNA, number=Z, title="Von der Zugewiesenen")
+ok("ändert es eine Zuständige, bleibt sie stehen", "Von der Zugewiesenen" in titles())
 S.move(S.get(Y), "u-admin", "Admin", "team-b")
 ok("in einen anderen Bereich gegeben: vom Bildschirm weg", "Wird verschoben" not in titles() and S.get(Y)["board"] == "team-a")
 C = S.create(kind="internal", title="Frau Meier war zu spät", body="", reporter="u-otto", reporter_name="O", queue="team-a", attested={})["number"]

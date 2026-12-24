@@ -185,10 +185,16 @@ class Api:
             doc = self.body()
             if "logo" in doc and doc["logo"]:
                 raise db.Refused(400, "Das Logo kommt über POST …/logo; hier geht nur \"\" zum Entfernen.")
+            had = en.logos(M, v["id"])
             applied = en.save_profile(M, v["id"], doc, p["user"], direct)
+            self.gc(had)
         elif rest[1:] == ["logo"] and method == "POST":
             sha, *_ = self.upload(images.MAX_IMAGE_BYTES, self.check_image)
-            applied = en.save_profile(M, v["id"], {"logo": sha}, p["user"], direct)
+            had = en.logos(M, v["id"])
+            try:
+                applied = en.save_profile(M, v["id"], {"logo": sha}, p["user"], direct)
+            finally:
+                self.gc({sha, *had})              # löscht nur, worauf nichts verweist: ein abgelehntes, ein ersetztes
         elif rest[1:] == ["logo"] and method == "GET":        # auch das wartende, für Pflege und Freigabe
             sha = en.profile(v)["logo"]
             return self.image(sha) if sha else self.missing()

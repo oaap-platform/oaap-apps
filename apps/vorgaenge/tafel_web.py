@@ -248,7 +248,7 @@ class BoardPages:
             boards.take_off(c, who.id, who.name)
         elif action == "karte":
             boards.set_card(c, b, {k: f[k] for k in ("title", "public_text", "priority", "category", "due", "asset") if k in f},
-                            who.id, who.name)
+                            who.id, who.name, screens=who.may("triage", c["queue"]))
             # dieselben Aktionen und Rechte wie auf der Seite des Vorgangs
             if "responsible" in f and f["responsible"] != c["responsible"]:
                 self.case_act(who, c, "rolle", {"role": "responsible", "uid": f["responsible"]})

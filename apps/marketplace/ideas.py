@@ -9,6 +9,7 @@ liegen, und die Seite sagt, welche und warum.
     POST dieselben                     speichern oder veröffentlichen (multipart)
     POST /my/ideas/<id>/<tat>          withdraw, delete, report; contact (state=ok|out)
 """
+import html
 import re
 import unicodedata
 from urllib.parse import quote, unquote
@@ -296,9 +297,19 @@ def _typed(M, f):
     return v, patch
 
 
-def _visibility(M, p, a, v, doc):
-    """Wer es sieht. „Nur diese“ schließt die Person selbst und die Ansprechpartner des Mandanten ein."""
-    cur = access.visibility_of(a)
+def _named(ctx, contacts):
+    """Ein bloßer Anzeigename ist niemand Bestimmtes: nachfragen, statt still jemanden zu nehmen."""
+    for x in contacts:
+        like = [] if x.get("user") or x.get("reach") else people.meant(ctx.M, x["name"])
+        if like:
+            raise db.Refused(400, html.unescape(ctx.t("id_c_which", n=x["name"], who=", ".join(like))))
+
+
+def _visibility(ctx, a, v, contacts):
+    """Wer es sehen soll, geprüft und noch nicht gesetzt. „Nur diese“ schließt die Person selbst und die
+    Ansprechpartner des Mandanten ein."""
+    M, p = ctx.M, ctx.p
+    cur = access.visibility_of(a or {"visibility": '{"mode": "signed-in"}'})
     if v["who"] == "anyone" and cur["mode"] != "anyone":
         raise db.Refused(403, "Ohne Anmeldung sichtbar macht nur der Betreiber eine Idee.")
     old = {x.get("name") for x in cur["principals"] if x.get("kind") == "user"}
@@ -308,10 +319,17 @@ def _visibility(M, p, a, v, doc):
     who = [] if v["who"] != "principals" else (
         [x for x in cur["principals"] if x.get("kind") == "group"]
         + [{"kind": "user", "name": u} for u in dict.fromkeys(
-            [p["user"], *v["people"], *(x["user"] for x in doc["contacts"] if x.get("user"))])])
+            [p["user"], *v["people"], *(x["user"] for x in contacts if x.get("user"))])])
     new = {"mode": v["who"], "principals": who}
-    if not entries.same(new, cur):
-        M.update_asset(a["id"], {"visibility": new}, p["user"])
+    if a and not access.is_admin(p):
+        # die Person selbst zählt nicht: Sie kennt ihre Idee
+        more = dict(new, principals=[x for x in who if x != {"kind": "user", "name": p["user"]}])
+        limit, st = access.limit_of(a), entries.status(M, a)
+        if limit and access.widens(more, limit):
+            raise db.Refused(403, html.unescape(ctx.t("id_who_limit")))
+        if people.mode(M) == "review" and (st["live"] or st["pending"]) and access.widens(more, cur):
+            raise db.Refused(403, html.unescape(ctx.t("id_who_review")))
+    return None if entries.same(new, cur) else new
 
 
 def _take(api, M, B, aid, user, up, check_file, gc):
@@ -352,7 +370,12 @@ def save(h, M, B, p, key, tools, limits):
             api.scan(dict(patch, labels={k: x for k, x in fields.items() if k.startswith("label_")}))
             if not v["title"] or not v["summary"]:
                 raise db.Refused(400, ctx.t("id_need"))
+            _named(ctx, patch["contacts"])
             with M.lock:
+                a = a and _mine(M, p, key)            # in der Sperre: Der Betreiber kann gerade etwas festlegen
+                if key != "new" and not a:
+                    return h.not_found()
+                vis = _visibility(ctx, a, v, patch["contacts"])
                 if a:
                     a = entries.save(M, a["id"], patch, p["user"], int(v["rev"]) if v["rev"].isdigit() else -1)
                 else:
@@ -363,7 +386,8 @@ def save(h, M, B, p, key, tools, limits):
                         n += 1
                         aid = f"{base}-{n}"
                     a = entries.create(M, aid, vid, patch, p["user"])
-            _visibility(M, p, a, v, a["draft_doc"])
+                if vis:
+                    M.update_asset(a["id"], {"visibility": vis}, p["user"])
         except db.Refused as e:
             # nichts oder nur ein Teil ist gespeichert: das Getippte bleibt stehen
             again = " " + ctx.t("id_again") if any(u["filename"] for u in files.get("files") or []) else ""

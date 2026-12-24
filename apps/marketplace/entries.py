@@ -158,6 +158,12 @@ def profile(v):
                 **v["pending_map"])
 
 
+def logos(M, vid):
+    """Die Logos eines Urhebers, das geltende und das wartende: Danach räumt auf, wer sie ersetzt."""
+    v = vendor(M, vid) or {}
+    return {x for x in (v.get("logo"), (v.get("pending_map") or {}).get("logo")) if x}
+
+
 def save_profile(M, vid, patch, by, direct):
     """Profil ändern. direct=False: wartet auf den Betreiber. -> True, wenn es schon gilt."""
     v = vendor(M, vid)

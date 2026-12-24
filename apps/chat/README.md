@@ -622,6 +622,9 @@ Knopf zeigt erst die Karte. Der Browser schickt nur Werte offener Felder und die
 etwas geändert, läuft nichts (`panel.py`, `press()` in `app.py`). Das Modell erfährt vom Druck mit der nächsten Nachricht.
 Braucht das MCP-Gateway ab 0.59.0.
 
+**0.39.1 (CS 1322):** Ein Formular zeigt feste Werte ungekürzt. Es ist selbst die Zustimmung; bisher endete ein Wert nach
+80 Zeichen, gesendet wurde er ganz.
+
 **0.38.0:** Ruft eine Ansicht selbst ein Werkzeug, darf dessen Antwort bis 1,1 MB groß sein, damit ein Bild hineinpasst.
 Sie geht nur an die Ansicht, nicht ans Modell und nicht in den Verlauf. Dort gilt weiter die Grenze von 60 KB.
 

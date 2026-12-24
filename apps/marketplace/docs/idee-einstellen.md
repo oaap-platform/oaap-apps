@@ -25,11 +25,18 @@ selbst und genannte Ansprechpartner aus Ihrem Haus gehören immer dazu. In der
 Liste steht, wer den Marktplatz schon einmal geöffnet hat. Der Betreiber sieht
 alles.
 
+Hat der Betreiber festgelegt, wer die Idee sieht, können Sie den Kreis verkleinern,
+aber nicht vergrößern. Gibt er jede Fassung frei, gilt das auch für Eingereichtes
+und Freigegebenes: Für mehr Personen ziehen Sie die Idee zurück, ändern sie und
+reichen sie neu ein.
+
 ## Ansprechpartner und Verweise
 
 - **Ansprechpartner** beantworten Fragen. Wen Sie aus den Vorschlägen wählen, der
   sieht das unter **Meine Ideen**, mit einer Zahl oben auf der Seite, und kann
   sich austragen. Eine E-Mail bekommt die Person nicht.
+- Wählen Sie den Eintrag mit dem Anmeldenamen in Klammern. Einen Anzeigenamen sucht
+  sich jeder selbst aus; steht nur er da, fragt der Marktplatz nach.
 - Bei **anderen Personen** geben Sie an, wie man sie erreicht, und bestätigen,
   dass sie einverstanden sind.
 - **Verweise** nennen Partner, Produkte oder Kunden, um die es geht. Sie besagen

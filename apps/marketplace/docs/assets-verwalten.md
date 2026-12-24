@@ -31,7 +31,8 @@ Die Verwaltung erreichst du im Katalog oben über **Verwaltung**. Ihre Reiter:
 ## Sichtbarkeit und freie Kanäle
 
 - **alle (öffentlich)** – auch ohne Anmeldung sichtbar.
-- **Angemeldete** – nur nach der Anmeldung sichtbar.
+- **Angemeldete** – nur nach der Anmeldung sichtbar. Bei Ideen von Personen gilt:
+  Was Sie hier umstellen, kann der Autor danach enger fassen, aber nicht weiter.
 - **nur Berechtigte** – nur für Personen mit Berechtigung.
 
 Ein **freier Kanal** lädt jeder, der das Asset sieht. Ohne freien Kanal

@@ -12,6 +12,7 @@ Auf dem Telefon kommt es nach einem Tipp darauf von unten.
 
 - Eine Kachel mit „…“ öffnet ein **Formular**. Felder mit * brauchst Du,
   die anderen darfst Du leer lassen. **Ausführen** startet das Werkzeug.
+  Was mit **(fest)** dasteht, hat der Assistent vorgegeben. Es geht genau so mit.
 - Eine Kachel ohne „…“ ist ein **Knopf**. Liest das Werkzeug nur, läuft es
   sofort. Ändert es etwas, siehst Du erst, was genau geschieht, und
   bestätigst mit **Ausführen**. Willst Du nicht jedes Mal gefragt werden,

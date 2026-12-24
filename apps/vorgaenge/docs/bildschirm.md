@@ -55,6 +55,8 @@ Zeit und der Bildschirm, kein Name.
 - Das Formular leert sich nach einer Minute ohne Eingabe.
 
 Geht ein Vorgang in einen anderen Bereich, verschwindet er vom Bildschirm, bis ihn dort jemand wieder freigibt.
+Dasselbe geschieht, wenn eine zugewiesene Person, die nicht zum Bereich gehört, Titel, Text für den Bildschirm oder
+Objekt ändert.
 
 ## Wenn etwas nicht stimmt
 

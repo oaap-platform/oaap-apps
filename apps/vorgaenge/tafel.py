@@ -306,16 +306,19 @@ class Boards:
         with self.s.lock, self.s.db:
             self._status(c, "closed", actor, actor_name)
 
-    def set_card(self, c, board, changes, actor, actor_name):
-        """Titel, Text für den Bildschirm, Priorität, Kategorie, Termin, Objekt. Nur was sich ändert, steht im Verlauf."""
+    def set_card(self, c, board, changes, actor, actor_name, *, screens):
+        """Titel, Text für den Bildschirm, Priorität, Kategorie, Termin, Objekt. Nur was sich ändert, steht im Verlauf.
+        `screens`: Diese Person darf für den Bildschirm freigeben. Schreibt jemand anderes freien Text, ist die
+        Karte nicht mehr gesichtet: Gelesen hat ein Zuständiger den alten."""
         if c["status"] in S.ENDED:
             raise S.Refused("Diese Karte ist fertig.")
         new = check_card(changes, board)
         new = {k: v for k, v in new.items() if v != c.get(k)}
         if not new:
             return
+        unread = ", screened=''" if not screens and new.keys() & {"title", "public_text", "asset"} else ""
         with self.s.lock, self.s.db:
-            self.s.db.execute(f"UPDATE cases SET {', '.join(k + '=?' for k in new)} WHERE id=?", (*new.values(), c["id"]))
+            self.s.db.execute(f"UPDATE cases SET {', '.join(k + '=?' for k in new)}{unread} WHERE id=?", (*new.values(), c["id"]))
             self.s._entry(c["id"], actor, actor_name, "card", "",
                           {"changes": {k: [c.get(k), v] for k, v in new.items()}}, internal=True)
 
@@ -327,7 +330,7 @@ class Boards:
                              queue=board["queue"], attested=attested)
         c = self.s.get(made["number"])
         self.put(c, board, phase, reporter, reporter_name, screened=screened)
-        self.set_card(self.s.get(made["number"]), board, new, reporter, reporter_name)
+        self.set_card(self.s.get(made["number"]), board, new, reporter, reporter_name, screens=screened)
         return made["number"]
 
     def suggest(self, board, key, place, title, text, category=""):

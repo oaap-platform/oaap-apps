@@ -19,6 +19,8 @@ import threading
 import time
 from contextlib import closing
 
+import access
+
 VERSION_SPLIT = re.compile(r"^(\d+)\.(\d+)\.(\d+)(?:[-+](.*))?$")
 ID_RE = re.compile(r"^[a-z0-9][a-z0-9-]{1,38}[a-z0-9]$")
 VERSION_RE = re.compile(r"^\d+\.\d+\.\d+([-+][0-9A-Za-z.-]+)?$")
@@ -609,7 +611,9 @@ class Market:
         self.event("yank", asset_id, version, principal=by, detail=reason)
         return True
 
-    def update_asset(self, asset_id, fields, by):
+    def update_asset(self, asset_id, fields, by, operator=False):
+        """operator: Eine Sichtbarkeit in `fields` ist zugleich die Grenze, über die der Autor nicht hinauskommt
+        (access.limit_of). Sonst bleibt eine gesetzte Grenze stehen."""
         allowed = {"visibility", "free_channels", "tags", "categories", "landscapes", "links",
                    "license", "publisher", "texts", "featured"}
         fields = dict(fields)
@@ -643,7 +647,9 @@ class Market:
                 prs = [{"kind": x.get("kind"), "name": str(x.get("name") or "")}
                        for x in v.get("principals") or []
                        if isinstance(x, dict) and x.get("kind") in ("user", "group") and x.get("name")]
-                v = json.dumps({"mode": v["mode"], "principals": prs})
+                v = {"mode": v["mode"], "principals": prs}
+                limit = dict(v) if operator else access.limit_of(self.asset(asset_id) or {})
+                v = json.dumps(dict(v, limit=limit) if limit else v)
             elif k == "free_channels":
                 if not isinstance(v, list):
                     raise Refused(400, "free_channels ist eine Liste von Kanälen.")

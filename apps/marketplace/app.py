@@ -53,7 +53,7 @@ import talk
 import views
 import zipinfo
 
-VERSION = "0.11.1"
+VERSION = "0.11.2"
 PORT = 8000
 DATA_DIR = os.environ.get("MARKET_DATA_DIR", "/data")
 APP_NAME = "Marktplatz"          # RFC-0118 §3: derselbe Name wie im Manifest
@@ -1390,7 +1390,9 @@ class Handler(BaseHTTPRequestHandler):
             entries.remove_member(M, vid, form.get("name"), p["user"])
             msg = "Entfernt."
         elif act == "profile":
+            had = entries.logos(M, vid)
             entries.decide_profile(M, vid, form.get("do") == "accept", p["user"])
+            self.entries_api().gc(had)
             msg = "Übernommen." if form.get("do") == "accept" else "Verworfen."
         elif act == "remove":
             entries.delete_vendor(M, vid, p["user"])
@@ -1448,8 +1450,11 @@ class Handler(BaseHTTPRequestHandler):
             msg, back = "Abgelehnt.", "/admin/requests"
         elif path == "/admin/asset":
             free = [c.strip() for c in form.get("free", "").split(",") if c.strip()]
-            M.update_asset(form.get("asset", ""), {"visibility": {"mode": form.get("mode", "anyone")},
-                                                   "free_channels": free}, p["user"])
+            aid, mode, patch = form.get("asset", ""), form.get("mode", "anyone"), {"free_channels": free}
+            # Unverändert heißt unverändert: Sonst verlöre „nur diese Personen“ beim Setzen der Kanäle seine Personen.
+            if mode != access.visibility_of(M.asset(aid) or {})["mode"]:
+                patch["visibility"] = {"mode": mode}
+            M.update_asset(aid, patch, p["user"], operator=True)
             msg, back = "Gesetzt.", f"/admin/assets/{quote(form.get('asset', ''))}?tab=zugang"
         elif path == "/admin/facets-showroom":
             n = M.showroom_facets(p["user"])

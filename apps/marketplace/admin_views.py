@@ -131,6 +131,13 @@ def _findings(bad):
     return ('<ul class="mk-find">' + "".join(f"<li>{esc(x)}</li>" for x in bad) + "</ul>") if bad else af.badge("keine", "ok")
 
 
+def _seen_by(a):
+    """Für wen eine Freigabe gilt -- bei „nur diese“ mit Namen."""
+    v = access.visibility_of(a)
+    who = ", ".join(str(x.get("name")) for x in v["principals"])
+    return esc(dict(MODES)[v["mode"]] + (f": {who}" if v["mode"] == "principals" and who else ""))
+
+
 def waiting_card(ctx, back, vendor=None):
     """Einträge, die auf den Betreiber warten: lesen, ankreuzen, zusammen freigeben (§17, D18).
     Angekreuzt ist, woran die Qualitätsprüfung nichts gefunden hat."""
@@ -145,14 +152,14 @@ def waiting_card(ctx, back, vendor=None):
                     f'aria-label="{esc(_title(ctx, a))} auswählen"></td>'
                     f'<td><a href="/admin/assets/{quote(a["id"])}?tab=wartet">{esc(_title(ctx, a))}</a></td>'
                     f'<td>{esc(r["version"])}{"" if a["live"] else " " + af.badge("neu", "info")}</td>'
-                    f'<td>{esc(entries.vendor_name(M, a["vendor"], "de"))}</td><td>{_date(r["created_at"])}</td>'
+                    f'<td>{esc(entries.vendor_name(M, a["vendor"], "de"))}</td><td>{_seen_by(a)}</td><td>{_date(r["created_at"])}</td>'
                     f'<td>{_findings(bad)}</td></tr>')
     if not rows:
         return ""
     return af.card(f"Wartet auf Ihre Freigabe ({len(rows)})", (
         '<form method="post" action="/admin/approve">'
         f'<input type="hidden" name="back" value="{esc(back)}">'
-        + _plain_table(("", "Eintrag", "Version", "Urheber", "Seit", "Befunde der Qualitätsprüfung"), rows, "")
+        + _plain_table(("", "Eintrag", "Version", "Urheber", "Sichtbar für", "Seit", "Befunde der Qualitätsprüfung"), rows, "")
         + '<p><button class="primary">Ausgewählte freigeben und veröffentlichen</button></p></form>'
         '<p class="oaap-muted">Zum Lesen oder Ablehnen den Eintrag öffnen. Soll ein Urheber künftig selbst '
         'veröffentlichen, setzen Sie es unter <a href="/admin/vendors">Urheber</a> → Rechte.</p>'))

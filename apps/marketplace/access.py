@@ -63,6 +63,24 @@ def visibility_of(asset):
                                           if isinstance(x, dict)]}
 
 
+def limit_of(asset):
+    """Was der Betreiber zuletzt festgelegt hat: weiter darf der Autor nicht öffnen. None = nichts festgelegt."""
+    try:
+        v = json.loads(asset.get("visibility") or "{}").get("limit")
+    except (ValueError, AttributeError):
+        v = None
+    return visibility_of({"visibility": json.dumps(v)}) if isinstance(v, dict) else None
+
+
+def widens(new, old):
+    """Sieht nach `new` jemand das Asset, der es nach `old` nicht sah?"""
+    rank = {"principals": 0, "signed-in": 1, "anyone": 2}
+    if new["mode"] != "principals" or old["mode"] != "principals":
+        return rank[new["mode"]] > rank[old["mode"]]
+    had = {(x.get("kind"), x.get("name")) for x in old["principals"]}
+    return any((x.get("kind"), x.get("name")) not in had for x in new["principals"])
+
+
 def free_channels(asset):
     try:
         return set(json.loads(asset.get("free_channels") or "[]"))

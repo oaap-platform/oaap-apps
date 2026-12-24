@@ -88,6 +88,16 @@ def _digest(doc):
     return hashlib.sha256(json.dumps(doc, ensure_ascii=False, sort_keys=True).encode()).hexdigest()[:24]
 
 
+def _whole(v, words):
+    """Ein fester Wert, ungekürzt: Das Formular ist selbst die Zustimmung, also muss alles dastehen, was
+    hinausgeht. Zeilen bleiben; Steuer- und Richtungszeichen werden sichtbar (Zeichennummer)."""
+    short = loop._value(v, words)
+    text = v if isinstance(v, str) else json.dumps(v, ensure_ascii=False)
+    if short == text or (words and short == words.get(str(v))) or v is None or isinstance(v, bool):
+        return short
+    return loop._HIDDEN.sub(lambda m: m[0] if m[0] in "\n\t" else "".join(f"\\u{ord(c):04x}" for c in m[0]), text)
+
+
 def tile_of(t, tool):
     """Eine Kachel für die Seite. `kind`: button | form | off (dann sagt `why`, warum)."""
     out = {"id": t["id"], "tool": t["tool"], "label": loop._plain(t["label"], 80),
@@ -120,7 +130,7 @@ def tile_of(t, tool):
                about=loop._plain(tool.get("description") or "", 400), effect=loop.effect_of(tool),
                destructive=(tool.get("annotations") or {}).get("destructiveHint") is True,
                fields=open_, skipped=[name(k) for k in skipped if k not in fixed],
-               fixed=[[name(k), loop._value(v, desc["words"].get(k))] for k, v in fixed.items()],
+               fixed=[[name(k), _whole(v, desc["words"].get(k))] for k, v in fixed.items()],
                say=bool(t.get("say")))
     # Was die Person sah, ist, was läuft (§4): Der Druck schickt diese Prüfsumme zurück.
     out["digest"] = _digest([out, fixed, t.get("say") or ""])

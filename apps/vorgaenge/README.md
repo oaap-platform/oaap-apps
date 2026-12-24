@@ -677,7 +677,8 @@ in `tafel_web.py` nehmen dieselben Regeln wie die Seite (`board_doc`, `card_to_c
 `OAAP_IDENTITY_HEADERS`, erreicht er gar nichts.
 
 - Was hinausgeht, steht in `display_card()`. Ein neues Feld am Vorgang kommt nur auf den Bildschirm, wenn es dort steht.
-- `screened` (gesichtet): Ohne das Merkmal zählt der Bildschirm eine Karte nur.
+- `screened` (gesichtet): Ohne das Merkmal zählt der Bildschirm eine Karte nur. Es fällt weg, wenn jemand ohne den Bereich Titel, Text für
+  den Bildschirm oder Objekt ändert (0.40.2).
 - Ein Vorschlag ohne Namen hat als Melder `board:<Tafel>`. Höchstens 10 je Bildschirm und Stunde, 30 ungesichtete je Tafel.
 - Dieselbe Adresse zeigt einer angemeldeten Person die Vorschau.
 - Die Seite fragt alle 20 s `/auth/terminal/state`. Bei 401 leert sie sich und öffnet `/auth/terminal` (0.39.1).

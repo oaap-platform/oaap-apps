@@ -161,6 +161,16 @@ S = {
                     "marketplace yet. The operator sees everything.",
                     "Bei „Nur diese Personen“: Sie, die Angekreuzten und Ansprechpartner aus dieser Liste. Wer fehlt, hat den Marktplatz noch nie "
                     "geöffnet. Der Betreiber sieht alles."),
+    "id_who_limit": ("The operator has limited who may see this idea. Only the operator can let more people see it.",
+                     "Der Betreiber hat begrenzt, wer diese Idee sieht. Mehr Personen kann nur er zulassen."),
+    "id_who_review": ("The operator approved this idea for the people who see it now. For more people, withdraw it first, then change "
+                      "and submit it again.",
+                      "Freigegeben oder eingereicht ist diese Idee für die Personen, die jetzt eingestellt sind. Für mehr Personen bitte erst "
+                      "zurückziehen, dann ändern und neu einreichen."),
+    "id_c_which": ("“{n}” is a display name, and everybody chooses their own. Do you mean {who}? Then please choose exactly this entry "
+                   "from the suggestions. If it is somebody else, say how to reach them.",
+                   "„{n}“ ist ein Anzeigename, und den wählt jeder selbst. Meinen Sie {who}? Dann bitte genau diesen Eintrag aus den "
+                   "Vorschlägen nehmen. Ist es jemand anderes, bitte angeben, wie man die Person erreicht."),
     "id_nobody": ("Nobody else has been here yet.", "Außer Ihnen war noch niemand hier."),
     "id_desc_hint": ("As long as you like; Markdown works.", "So lang Sie mögen; Markdown geht."),
     "id_contacts_hint": ("Whoever can answer questions. People from the suggestions see it under “My ideas” and can remove themselves. "

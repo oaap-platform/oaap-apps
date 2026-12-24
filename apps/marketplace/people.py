@@ -147,15 +147,20 @@ def clean_references(v):
 
 
 def match(M, text):
-    """Was jemand ins Namensfeld schreibt -> Anmeldename, wenn es eindeutig eine bekannte Person ist."""
+    """Was jemand ins Namensfeld schreibt -> Anmeldename, wenn einer darin steht („Name (anmeldename)“ oder
+    der Anmeldename allein). Ein Anzeigename genügt nicht: Den wählt jeder selbst, und ein Ansprechpartner
+    darf bei „Nur diese Personen“ mitlesen."""
     text, known = " ".join((text or "").split()), names(M)
     m = re.search(r"\(([^()]+)\)$", text)
     if m and m.group(1) in known:
         return m.group(1)
-    if text in known:
-        return text
-    hit = [u for u, n in known.items() if n.casefold() == text.casefold()]
-    return hit[0] if len(hit) == 1 else None
+    return text if text in known else None
+
+
+def meant(M, text):
+    """Wer unter diesem Anzeigenamen bekannt ist, zum Nachfragen: [„Name (anmeldename)“]."""
+    text = " ".join((text or "").split()).casefold()
+    return [label(u, n) for u, n in names(M).items() if text and n.casefold() == text]
 
 
 def label(user, name):

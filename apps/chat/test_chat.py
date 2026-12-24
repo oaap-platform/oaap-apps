@@ -1690,6 +1690,11 @@ check("0.39.0: ein nötiges Feld, das eine Liste ist: aus, mit Grund -- fest ges
       panel.tile_of({"id": "n", "tool": "n", "label": "N"}, _n)["kind"] == "off"
       and "Nur im Gespräch" in panel.tile_of({"id": "n", "tool": "n", "label": "N"}, _n)["why"]
       and panel.tile_of({"id": "n", "tool": "n", "label": "N", "fixed": {"liste": [1]}}, _n)["kind"] == "button", None)
+_l = {"type": "object", "properties": {"an": {"type": "array"}, "text": {"type": "string"}, "gruss": {"type": "string"}}}
+_an, _tx = [f"team{i}@example.org" for i in range(9)], "Zeile eins\n" + "x" * 300 + " Ende\u202e"
+_lang = panel.tile_of({"id": "l", "tool": "l", "label": "L", "fixed": {"an": _an, "text": _tx}}, {"name": "l", "inputSchema": _l})
+check("0.39.1: das Formular ist die Zustimmung: feste Werte stehen ganz da, Verstecktes wird sichtbar",
+      _lang["kind"] == "form" and _lang["fixed"] == [["an", json.dumps(_an)], ["text", _tx.replace("\u202e", "\\u202e")]], _lang["fixed"])
 check("0.39.0: Werkzeug fehlt oder unbekanntes festes Feld: aus, mit Grund",
       "gibt es in dieser Sicht nicht" in panel.tile_of(_k, None)["why"]
       and "kein Feld nix" in panel.tile_of(dict(_k, fixed={"nix": 1}), _T)["why"], None)

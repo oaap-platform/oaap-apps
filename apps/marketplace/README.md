@@ -217,6 +217,15 @@ Sicherheitshinweise, Bewertungen, Support, kaskadierende Marketplaces (Folge-RFC
 - Lesen über `/api/v1/assets/<id>/comments`; `marketplace_read` nennt die letzten zehn. Mails gibt es nicht (RFC-0158 D12).
 - Behoben: Bei Einträgen mit lesbaren Dateien fehlte die Meldung oben auf der Seite.
 
+## 0.11.2 (CS 1322, neunte Suchrunde)
+
+- **Grenze des Betreibers:** Setzt er die Sichtbarkeit, steht sie als `limit` neben ihr (`access.limit_of`). Der Autor geht enger, nie weiter.
+  Mit Freigabe je Fassung öffnet er eine wartende oder geltende Idee nicht weiter: erst zurückziehen, dann neu einreichen. Was der
+  Betreiber vor 0.11.2 begrenzt hat, trägt noch keine Grenze.
+- **Ansprechpartner:** Ein Anzeigename allein trifft niemanden mehr, denn den wählt jeder selbst. Es zählt der Anmeldename.
+- **Logos:** Ein abgelehntes liegt nicht mehr auf der Platte, ein ersetztes wird gelöscht.
+- Kanäle setzen lässt „nur Berechtigte“ in Ruhe; vorher gingen dabei die Personen verloren.
+
 ## Tests
 
 ```sh

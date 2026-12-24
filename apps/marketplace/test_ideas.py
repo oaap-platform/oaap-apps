@@ -7,12 +7,14 @@ import json
 import os
 import re
 import sqlite3
+import struct
 import sys
 import tempfile
 import threading
 import urllib.error
 import urllib.parse
 import urllib.request
+import zlib
 
 HERE = os.path.dirname(os.path.abspath(__file__))
 sys.path.insert(0, HERE)
@@ -235,6 +237,69 @@ ok("aus: nicht einstellen, nicht veröffentlichen", idea(ANNA)[0] == 403 and get
    and call("POST", f"/api/v1/entries/{aid}/publish", ANNA, {})[0] == 403)
 ok("aus: Eigenes lesen und zurückziehen geht", get("/my/ideas", ANNA)[0] == 200 and form(f"/my/ideas/{priv}/withdraw", ANNA)[0] == 303
    and not mk.M.asset(priv)["live"])
+
+print("\n=== 0.11.2: Namen, Grenzen, Ablage (CS 1322) ===")
+form("/admin/settings", people_add="on", rows="new")
+MAL, DANA = person("mallory", "Dana Weber"), person("dana", "Dana Weber")
+get("/my/", MAL)
+c, body, _l = idea(ANNA, title="Heikel", who="principals", c_name_0="Dana Weber", c_role_0="Leitung")
+ok("ein bloßer Anzeigename trifft niemanden: Nachfrage mit Anmeldename, Getipptes bleibt", c == 400 and "Meinen Sie Dana Weber (mallory)?" in body
+   and 'value="Heikel"' in body and not any(x["id"].endswith("-heikel") for x in mk.M.assets()), body[:300])
+c, _b, loc = idea(ANNA, title="Heikel", who="principals", agreed="1", c_name_0="Dana Weber", c_reach_0="dana@example.org")
+hot = loc.split("/assets/")[-1].split("?")[0]
+ok("mit Weg angegeben: genannt, aber die Namensvetterin liest nicht mit", c == 303 and get(f"/my/assets/{hot}", MAL)[0] == 404)
+get("/my/", DANA)
+ok("aus den Vorschlägen gewählt: genau diese Person", idea(ANNA, hot, rev=rev(hot), title="Heikel", who="principals", c_name_0="Dana Weber (dana)")[0] == 303
+   and [get(f"/my/assets/{hot}", w)[0] for w in (DANA, MAL)] == [200, 404])
+
+form(f"/my/ideas/{hot}/contact", DANA, state="ok")
+mk.M.update_asset(hot, {"visibility": {"mode": "principals", "principals": [{"kind": "user", "name": "ben"}]}}, "joerg", operator=True)
+r0 = rev(hot)
+ok("der Betreiber hat begrenzt: der Autor öffnet nicht weiter, auch nicht mit einem Entwurf", all(idea(
+    ANNA, hot, rev=rev(hot), do="save", **x)[0] == 403 for x in ({"who": "signed-in"}, {"who": "principals", "people": ["ben", "carla"]},
+    {"who": "principals", "people": ["ben"], "c_name_0": "carla"})) and rev(hot) == r0 and get(f"/my/assets/{hot}", CARLA)[0] == 404)
+ok("enger geht, und danach zurück bis zur Grenze", idea(ANNA, hot, rev=rev(hot), who="principals")[0] == 303 and get(f"/my/assets/{hot}", BEN)[0] == 404
+   and idea(ANNA, hot, rev=rev(hot), who="principals", people=["ben"])[0] == 303 and get(f"/my/assets/{hot}", BEN)[0] == 200
+   and idea(ANNA, hot, rev=rev(hot), who="signed-in")[0] == 403)
+form("/admin/asset", asset=hot, mode="principals", free="stable,beta")
+ok("nur die Kanäle gesetzt: „nur diese“ behält seine Personen", get(f"/my/assets/{hot}", BEN)[0] == 200)
+form("/admin/asset", asset=hot, mode="signed-in", free="stable")
+ok("der Betreiber hebt die Grenze", get(f"/my/assets/{hot}", CARLA)[0] == 200 and idea(ANNA, hot, rev=rev(hot), who="signed-in")[0] == 303)
+form("/admin/settings", people_add="review", rows="new")
+idea(BEN, title="Eng", who="principals", people=["anna"])
+eng = next(x["id"] for x in mk.M.assets() if x["id"].endswith("-eng"))
+ok("wer freigibt, liest für wen", "nur Berechtigte: ben, anna" in get("/admin/", ADMIN)[1] + get("/admin/vendors/" + people.own(mk.M, "ben")["id"], ADMIN)[1])
+ok("eingereicht: nicht weiter öffnen", idea(BEN, eng, rev=rev(eng), title="Eng", who="signed-in")[0] == 403)
+form("/admin/review", id=next(r["id"] for r in mk.M.waiting() if r["asset"] == eng), verdict="approve")
+ok("freigegeben: nicht weiter öffnen", idea(BEN, eng, rev=rev(eng), do="save", title="Eng", who="signed-in")[0] == 403
+   and get(f"/my/assets/{eng}", CARLA)[0] == 404 and get(f"/my/assets/{eng}", ANNA)[0] == 200)
+form(f"/my/ideas/{eng}/withdraw", BEN)
+c, _b, loc = idea(BEN, eng, rev=rev(eng), title="Eng", who="signed-in")
+ok("zurückgezogen, geändert, neu eingereicht: wartet wieder", c == 303 and not mk.M.asset(eng)["live"] and any(
+    r["asset"] == eng for r in mk.M.waiting()) and get(f"/my/assets/{eng}", CARLA)[0] == 404, loc)
+
+PNG = lambda i: (b"\x89PNG\r\n\x1a\n" + b"".join(struct.pack(">I", len(d)) + t + d + struct.pack(">I", zlib.crc32(t + d)) for t, d in (   # noqa: E731
+    (b"IHDR", struct.pack(">IIBBBBB", 1, 1, 8, 2, 0, 0, 0)), (b"IDAT", zlib.compress(bytes([0, i, i, i]))), (b"IEND", b""))))
+
+
+def logo(who, vid, i):
+    data = b'--g1\r\nContent-Disposition: form-data; name="file"; filename="l.png"\r\n\r\n' + PNG(i) + b"\r\n--g1--\r\n"
+    return call("POST", f"/api/v1/vendors/{vid}/logo", who, data, "multipart/form-data; boundary=g1")[0]
+
+
+def stored():
+    return {f for _d, _s, fs in os.walk(os.path.join(DATA, "blobs")) for f in fs}
+
+
+had = stored()
+ok("eine Person hat kein Logo, und das abgelehnte bleibt nicht liegen", logo(ANNA, people.own(mk.M, "anna")["id"], 1) == 409 and stored() == had)
+form("/admin/vendors", id="acme", title_de="ACME")
+form("/admin/vendors/acme/member", name="acme-ki")
+AC = person("acme-ki")
+ok("ersetzte Logos eines Urhebers räumt der Marktplatz weg", [logo(AC, "acme", i) for i in (2, 3, 4)] == [200] * 3 and len(stored() - had) == 1)
+form("/admin/vendors/acme/profile", do="accept")
+one = entries.logos(mk.M, "acme")
+ok("nach der Freigabe liegt genau das geltende da", len(one) == 1 and stored() - had == one, (one, stored() - had))
 
 print("\n=== Neben den Urhebern ===")
 form("/admin/settings", people_add="on", rows="new")
