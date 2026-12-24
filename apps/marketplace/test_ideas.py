@@ -272,5 +272,17 @@ db.SCHEMA_7, db.SCHEMA_8 = keep
 M2 = db.Market(old)
 ok("wird ergänzt, vorhandene Urheber sind keine Personen", entries.vendor(M2, "alt")["person"] == "" and people.mode(M2) == "off")
 
+def sprache(path):
+    c, b, h = call("GET", path, dict(ANNA, **{"Accept-Language": "en"}))
+    return c, "<html lang=de>" in b, "market_lang=de" in (h.get("Set-Cookie") or "")
+
+
+mk.M.set_setting("people_add", "on", "test")
+_c, liste, _h = call("GET", "/my/ideas", ANNA)
+eigene = re.search(r'href="(/my/ideas/(?!new)[^"?/]+)"', liste)
+ok("Sprache: ?lang=de gilt in Formular, Liste und eigener Idee und wird gemerkt",
+   bool(eigene) and [sprache(x + "?lang=de") for x in ("/my/ideas/new", "/my/ideas", eigene.group(1))] == [(200, True, True)] * 3,
+   eigene and eigene.group(1))
+
 print("\nALLE PRUEFUNGEN BESTANDEN" if not fails else f"\n{fails} FEHLER")
 sys.exit(bool(fails))

@@ -53,7 +53,7 @@ import talk
 import views
 import zipinfo
 
-VERSION = "0.11.0"
+VERSION = "0.11.1"
 PORT = 8000
 DATA_DIR = os.environ.get("MARKET_DATA_DIR", "/data")
 APP_NAME = "Marktplatz"          # RFC-0118 §3: derselbe Name wie im Manifest
@@ -559,7 +559,7 @@ class Handler(BaseHTTPRequestHandler):
             if path == "/my" or path.startswith(("/my/", "/admin")):
                 people.remember(M, p)
             if path == "/my/ideas" or path.startswith("/my/ideas/"):
-                return ideas.get(self, M, p, path, one, self.idea_limits())
+                return ideas.get(self, M, p, path, u.query, one, self.idea_limits())
             if (path == "/" or path.startswith("/assets/")) and not public_pages():
                 # Die Seiten gibt es dann nur angemeldet; Lese-API, Bilder und Dateien bleiben.
                 return self.send(303, "", extra={"Location": "/my" + path + (f"?{u.query}" if u.query else "")})

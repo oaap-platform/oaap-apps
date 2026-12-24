@@ -245,9 +245,9 @@ def _slug(title):
     return re.sub(r"[^a-z0-9]+", "-", t).strip("-")[:40].strip("-") or "idee"
 
 
-def get(h, M, p, path, one, limits):
-    """h = der Handler. -> beantwortet"""
-    ctx = h.ctx(p, "/my", path, "")
+def get(h, M, p, path, query, one, limits):
+    """h = der Handler, query für den Umschalter der Sprache. -> beantwortet"""
+    ctx = h.ctx(p, "/my", path, query)
     if p["anon"]:
         return h.not_found()
     add, mine, _n = people.visible(M, p)
