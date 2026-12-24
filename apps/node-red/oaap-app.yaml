@@ -1,9 +1,9 @@
-oaap_manifest: "0.31"
+oaap_manifest: "0.37"
 
 app:
   id: node-red
   name: Node-RED (Flows)
-  version: 0.5.0
+  version: 0.6.0
   type: wrapped
   description: "Flows für den Mandanten (Node-RED 5.0.10, RFC-0146 Stufen 2-4): verbinden, umrechnen, Dashboards in Echtzeit; Knoten für Vorgänge, Zwilling, Ereignisse, KI und MCP. Menschen melden sich über den Anmeldedienst des Mandanten an, eine Realm-Gruppe je Instanz bearbeitet, alle anderen lesen oder sehen nur das Dashboard. Exec ist entfernt, der Palette-Manager aus. Flows einer Testinstanz liegen als Projekt in einem Forgejo-Repository des Mandanten; eine Promotion bringt genau den deployten Commit nach Produktion, wo niemand bearbeitet. Das Dashboard einer Instanz lässt sich ohne Anmeldung öffnen (Hallenanzeige); die Instanzseite nennt die Ziele, mit denen die Flows nach außen sprechen. Flows unter /dienst rufen andere Apps des Mandanten ohne Person über eine Destination app:<instanz> (Service-Aufgaben der Vorgänge)."
 
@@ -74,6 +74,9 @@ cases:
 instance_rights:
   twin: true
   events: true
+  # RFC-0162 (Manifest 0.37, Plattform 0.1.555): den MQTT-Bereich einer
+  # anderen App lesen oder schreiben, z. B. den der Workshop-Halle.
+  mqtt: true
 
 # D10: MCP und KI über die Plattform nur als die Person, die den Flow über
 # HTTP-in anstößt -- die Schlüssel öffnen ohne ihre Zusicherung nichts.

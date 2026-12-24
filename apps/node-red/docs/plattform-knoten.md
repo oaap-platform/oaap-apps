@@ -32,6 +32,27 @@ Eigene Ereignistypen einer Instanz beginnen mit
 `app.nodered.inv1flows.alarm.raised.v1`. Wie die Verwaltung sie vergibt:
 [Einrichten](einrichten.md#rechte-je-instanz).
 
+## MQTT mit anderen Apps (ab 0.6.0)
+
+Manche Apps haben einen eigenen MQTT-Bereich, zum Beispiel die Workshop-Halle.
+Gibt die Verwaltung ihn frei ([Einrichten](einrichten.md#rechte-je-instanz)),
+erreichst Du ihn mit den MQTT-Knoten von Node-RED. Lege dazu **einen**
+MQTT-Broker an und trage die Werte genau so ein, Node-RED setzt sie selbst ein:
+
+| Feld | Wert |
+|---|---|
+| Server | `${OAAP_MQTT_HOST}` |
+| Port | `${OAAP_MQTT_PORT}` |
+| TLS | aus |
+| Client-ID | leer lassen |
+| Benutzername | `${OAAP_MQTT_USER}` |
+| Passwort | `${OAAP_MQTT_PASSWORD}` |
+
+Welche Themen freigegeben sind, steht in der Variablen `OAAP_MQTT_GRANTS`.
+Benutze feste Themen: Eine Nummer gehört in die Nachricht, nicht ins Thema.
+Eine Nachricht darf höchstens 256 KB groß sein, sonst trennt der Broker die
+Verbindung.
+
 ## KI und MCP: im Auftrag einer Person
 
 Ein Sprachmodell oder ein MCP-Werkzeug ruft der Knoten **mit den Rechten der

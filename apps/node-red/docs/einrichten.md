@@ -173,6 +173,7 @@ oaap app rights <instanz> grant read StockArticle
 oaap app rights <instanz> grant write StockArticle --group sortiment.article
 oaap app rights <instanz> grant publish app.nodered.<instanz>.alarm.raised.v1 --title "Alarm ausgelöst"
 oaap app rights <instanz> grant subscribe app.vorgaenge.case.statuschanged.v1 --why "Status der eigenen Vorgänge"
+oaap app rights <instanz> grant mqtt-read halle/+/zustand
 oaap app rights <instanz> revoke read StockArticle
 ```
 
@@ -187,6 +188,10 @@ oaap app rights <instanz> revoke read StockArticle
   `app.nodered.<instanz ohne Bindestriche>.`.
 - **subscribe**: ein Typ, den die Instanz empfängt. Typen anderer Apps
   brauchen zusätzlich deren Freigabe (`oaap events grant`).
+- **mqtt-read / mqtt-write** (ab 0.6.0, Plattform 0.1.555): der MQTT-Bereich
+  einer anderen App desselben Mandanten, ganz oder ein Teil davon, immer samt
+  allem darunter. `+` steht für eine beliebige Ebene. Bei jeder Änderung
+  startet die Instanz einmal neu.
 
 Die erste Vergabe startet die Instanz einmal neu, damit sie ihren Schlüssel
 bekommt. Jede Vergabe und jeder Entzug steht im Audit-Log des Mandanten.
