@@ -412,6 +412,21 @@ st, doc = call("POST", body={"v": 1, "items": BACK})
 ok("… und wieder zurückholen (Rückgängig und Lauf beliebig oft)",
    results(doc) == ["made", "made"], doc)
 
+print("--- 0.64.0 RFC-0164: ein Assistent, der einen Ort verlangt")
+ORT = dict(ITEMS[4], id="am-ort", context={"required": True, "kinds": ["platz"], "bind": {"help_search": {"q": "platz"}}})
+st, doc = call("POST", body={"v": 1, "items": [ORT]})
+ok("context kommt durch die Einrichtung an, wie gewünscht", results(doc) == ["made"]
+   and books.assistant_row(app.DB, "am-ort")["doc"]["context"] == ORT["context"], doc)
+ok("noch einmal: present", results(call("POST", body={"v": 1, "items": [ORT]})[1]) == ["present"])
+st, doc = call("POST", body={"v": 1, "items": [dict(ORT, context={"required": False, "kinds": ["platz"]})]})
+ok("KÖDER: ohne Pflicht zum Scan ist es ein anderer Assistent (conflict nennt context)",
+   results(doc) == ["conflict"] and "context" in doc["results"][0]["note"], doc)
+st, doc = call("POST", body={"v": 1, "items": [dict(ORT, id="am-ort2", context={"kinds": ["platz"], "bind": {"help_search": {}}})]})
+ok("KÖDER: falsche Form wird abgelehnt", results(doc) == ["refused"]
+   and not books.assistant_row(app.DB, "am-ort2"), doc)
+st, doc = call("POST", body={"v": 1, "remove": [{"kind": "assistant", "id": "am-ort"}]})
+ok("Rückgängig nimmt ihn zurück", results(doc) == ["removed"], doc)
+
 print("--- KÖDER: was ein Mensch widerrufen oder gelöscht hat, kommt nicht zurück")
 books.revoke(app.DB, "ws-chat", "anna")
 books.assistant_set_state(app.DB, "hilfe", "deleted", "anna")

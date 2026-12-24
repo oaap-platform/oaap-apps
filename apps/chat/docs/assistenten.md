@@ -66,6 +66,7 @@ benutzen, das Symbol neben der Eingabezeile. Ohne Haken fehlt es. Mehr unter
 
 Ein Assistent kann erst nach einem Scan sprechen, etwa an einem Arbeitsplatz oder einer Maschine. Trage im Formular die Kennung der Kartenart ein
 und setze den Haken „Ohne Scan beginnt kein Gespräch“. Kartenarten, Karten und Etiketten pflegst du unter „Assistenten“, ⋯, „Kontextkarten“.
+Gibt eine App eine Datei mit Karten mit, liest **Datei einlesen …** Kartenart und Karten in einem Zug ein.
 
 Unter „Werte des Ortes in Werkzeugen“ legst du fest, welches Feld der Chat selbst ausfüllt, je Zeile eines:
 

@@ -307,6 +307,9 @@ r = req("POST", "/api/panel/check", {"view": "kp-i", "context": FEST["context"],
 check("… und sagt, wenn eine Kachel dagegen spricht", "kommt schon vom Ort" in str(r["errors"]) and r["groups"] == [], r)
 page = open(os.path.join(HERE, "page.html"), encoding="utf-8").read()
 check("der Bedienfeld-Editor speichert Eingaben und Ort mit", '"inputs", "context"]' in page.split("const ASSTFIELDS")[1][:300])
+teil = page.split("async function printLabels")[0].split("function cardFile")[1]
+check("0.47.0: Kartendatei einlesen fragt vorher und nennt, was ersetzt wird", 'id="kcimp"' in page and 'id="kcjson"' in page
+      and teil.index("confirm(") < teil.index('kcPost("import"') and "ersetzt" in teil)
 
 srv.shutdown()                                                                     # noqa: F821
 fake.shutdown()                                                                    # noqa: F821

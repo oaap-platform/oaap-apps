@@ -13,6 +13,11 @@ Die App bringt alles mit, was sie braucht. Einmal je Mandant:
 Fehlen Node-RED, MCP-Gateway oder Chat, installiert das Rezept sie. Ein Modell muss der Mandant selbst haben. Soll der
 Bildschirm ohne Anmeldung laufen, öffnet jemand danach das Dashboard der Node-RED-Instanz auf deren Seite im Portal.
 
+## Codes an den Maschinen
+
+Ein zweites Rezept legt den Assistenten **An der Maschine** an, der erst nach einem Scan spricht. Die Schritte stehen unter
+[Der Code an der Maschine](maschinenkarten.md).
+
 ## Die Hilfe für den Assistenten
 
 Diese Seiten erscheinen von selbst in der App **Hilfe** des Mandanten. Soll auch der Assistent **Halle** daraus antworten, gibt die

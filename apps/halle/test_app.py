@@ -52,8 +52,10 @@ def form(pfad, wer, rollen="user", kopf=None, **w):
     return ruf("POST", pfad, urlencode({"raum": "elbfabrik", **w}), wer, rollen, **{"Content-Type": "application/x-www-form-urlencoded", **(kopf or {})})
 
 
-def kette(person, team, auftrag):
-    """So, wie es eine KI tun soll: nur mit dem, was die Werkzeuge sagen."""
+def kette(person, team, auftrag, ort=False):
+    """So, wie es eine KI tun soll: nur mit dem, was die Werkzeuge sagen. Mit `ort` über die Werkzeuge an der Maschine."""
+    M = {"maschine": team}
+    ruesten, warten, starten = [("an_maschine_ruesten", M), ("an_maschine_ansehen", {**M, "sekunden": 20}), ("an_maschine_starten", M)] if ort else [("maschine_ruesten", {}), ("auf_maschine_warten", {}), ("maschine_starten", {})]
     a = tu(person, "auftrag_lesen", auftrag=auftrag)[1]
     schritte = 1
     def muss(w, **k):
@@ -62,15 +64,15 @@ def kette(person, team, auftrag):
         g, x = tu(person, w, **k)
         assert g, (time.strftime('%H:%M:%S'), person, w, x)
         return x
-    muss("maschine_ruesten", auftrag=auftrag)
+    muss(ruesten[0], auftrag=auftrag, **ruesten[1])
     while a["rest"]:
-        while muss("auf_maschine_warten")["noch_beschaeftigt"]:
+        while muss(warten[0], **warten[1])["noch_beschaeftigt"]:
             pass
-        n = muss("maschine_starten")["menge"]
-        while (m := muss("auf_maschine_warten"))["noch_beschaeftigt"]:
+        n = muss(starten[0], **starten[1])["menge"]
+        while (m := muss(warten[0], **warten[1]))["noch_beschaeftigt"]:
             pass
         assert m["maschine"] == team and m["gefertigt_noch_nicht_gemeldet"] == n
-        a = muss("menge_melden", auftrag=auftrag, menge=n)
+        a = muss("an_maschine_melden", **M) and muss("auftrag_lesen", auftrag=auftrag) if ort else muss("menge_melden", auftrag=auftrag, menge=n)
     return schritte
 
 
@@ -148,16 +150,42 @@ def pruefe(modus):
     ok("Codes raten endet nach zehn Versuchen, auch mit dem richtigen", "Zu viele" in a[10] and "Zu viele" not in a[9] and not tu("eve", "team_beitreten", code=codes["3"])[0])
     # ---- MCP
     w = mcp(None, "tools/list")["result"]["tools"]
-    ok("Werkzeuge ohne Team-Parameter, Leitung fehlt", len(w) == 20 and not any({"team", "raum"} & set(t["inputSchema"]["properties"]) or "zurueck" in t["name"] for t in w), [t["name"] for t in w])
-    ok("nur Lesendes nennt sich lesend", {t["name"] for t in w if t["annotations"]["readOnlyHint"]} == {"maschinen_status", "auftraege_lesen", "auftrag_lesen", "auf_maschine_warten", "boden_lesen", "gewicht_suchen", "rangliste_lesen", "logbuch_lesen", "lager_lesen", "fahrzeuge_status"})
+    ok("Werkzeuge ohne Team-Parameter, Leitung fehlt", len(w) == 27 and not any({"team", "raum"} & set(t["inputSchema"]["properties"]) or "zurueck" in t["name"] for t in w), [t["name"] for t in w])
+    ok("nur Lesendes nennt sich lesend", {t["name"] for t in w if t["annotations"]["readOnlyHint"]} == {"maschinen_status", "auftraege_lesen", "auftrag_lesen", "auf_maschine_warten", "boden_lesen", "gewicht_suchen", "rangliste_lesen", "logbuch_lesen", "lager_lesen", "fahrzeuge_status", "an_maschine_ansehen"})
+    # ---- an der Maschine (RFC-0164): die Nummer kommt vom Ort und gibt kein Recht
+    am = [t for t in w if t["name"].startswith("an_maschine_")]
+    ok("genau die Werkzeuge am Ort verlangen eine Maschine", len(am) == 7 and all("maschine" in t["inputSchema"]["required"] for t in am) and not any("maschine" in t["inputSchema"]["properties"] for t in w if t not in am))
+    g, x = tu("anna", "an_maschine_ansehen", maschine=1)
+    ok("eigene Maschine: ansehen und bedienen", g and x["maschine"] == 1 and x["eigene"] and x["bedienen"] and x["eigene_maschine"] == 1, x)
+    g, x = tu("anna", "an_maschine_ansehen", maschine=2)
+    ok("fremde Maschine: nur ansehen", g and x["maschine"] == 2 and not x["eigene"] and not x["bedienen"], x)
+    ok("ohne Team: ansehen ja, bedienen nein, mit Hinweis", tu("carl", "an_maschine_ansehen", maschine=3)[1]["eigenes_team"] is None and "team_beitreten" in tu("carl", "an_maschine_starten", maschine=3)[1])
+    vor = len(tu("anna", "logbuch_lesen", anzahl=50)[1])
+    f = [tu("anna", "an_maschine_" + k, maschine=2, **m) for k, m in (("ruesten", {"auftrag": 1006}), ("starten", {}), ("melden", {}), ("melden", {"menge": 5}), ("beheben", {}), ("bringen", {}), ("abholen", {}))]
+    ok("am falschen Platz wird nichts bedient, mit Weg zur eigenen Maschine", not any(g for g, _ in f) and all("Sie stehen an Maschine 2, Ihr Team 1 bedient Maschine 1" in x for _, x in f), f)
+    ok("und es erreicht die Halle nicht", len(tu("anna", "logbuch_lesen", anzahl=50)[1]) == vor)
+    f = [tu("anna", "an_maschine_starten", **m) for m in ({}, {"maschine": 0}, {"maschine": 7}, {"maschine": "1"}, {"maschine": True}, {"maschine": -1})]
+    f += [tu("anna", "an_maschine_ansehen", maschine=n) for n in (0, 7, "1", None)]
+    ok("unbrauchbare Maschine abgelehnt, auch beim Ansehen", not any(g for g, _ in f) and all("gibt es in diesem Raum nicht" in x for _, x in f), f)
+    ok("nichts zu melden", "kein Auftrag" in tu("anna", "an_maschine_melden", maschine=1)[1])
+    K = ruf("GET", "/maschinenkarten.json", person="lea", rollen="keyuser")
+    k = json.loads(K[1])
+    ok("Kartendatei nur für die Leitung", K[0] == 200 and ruf("GET", "/maschinenkarten.json", person="anna")[0] == 403 and "maschinenkarten.json" in ruf("GET", "/leitung", person="lea", rollen="keyuser")[1])
+    ok("sechs Karten mit ihrer Nummer", [(c["title"], c["values"]) for c in k["cards"]] == [(f"Maschine {n}", {"maschine": str(n)}) for n in range(1, 7)])
+    ein = json.load(open(os.path.join(H, "setup", "halle-maschinenkarten.json"), encoding="utf-8"))
+    ein = {i["kind"]: i for i in ein["steps"][0]["items"]}
+    a = ein["assistant"]
+    ok("Assistent, Karten und Werkzeuge passen zusammen", a["context"]["required"] is True and a["context"]["kinds"] == [k["kinds"][0]["id"]] and k["kinds"][0]["assistants"] == [a["id"]]
+       and a["context"]["bind"] == {t["name"]: {"maschine": "maschine"} for t in am} and set(ein["view"]["writes"]) == {t["name"] for t in am if not t["annotations"]["readOnlyHint"]}
+       and {x["tool"] for g in a["panel"]["groups"] for x in g["tiles"]} <= {t["name"] for t in w} and not any("maschine" in {**x.get("fixed", {}), **x.get("preset", {})} for g in a["panel"]["groups"] for x in g["tiles"]))
     ok("untergeschobenes Team wirkt nicht", tu("anna", "sprechblase_zeigen", text="Hallo 👋", team=2, maschine=2)[1]["ergebnis"].startswith("Maschine 1 sagt"))
     # ---- zwei Teams gleichzeitig, dazwischen der Rest
     with cf.ThreadPoolExecutor(2) as pool:
         t0 = time.monotonic()
-        k = [pool.submit(kette, "anna", 1, 1006), pool.submit(kette, "ben", 2, 1005)]
+        k = [pool.submit(kette, "anna", 1, 1006), pool.submit(kette, "ben", 2, 1005, True)]
         rest(modus, codes)
         n = [f.result() for f in k]
-    ok(f"zwei Teams bringen je einen Auftrag zu Ende ({n[0]} und {n[1]} Aufrufe, {time.monotonic() - t0:.0f} s)", all(tu("anna", "auftrag_lesen", auftrag=x)[1]["status"] == "erledigt" for x in (1005, 1006)))
+    ok(f"zwei Teams bringen je einen Auftrag zu Ende, das zweite an der Maschine ({n[0]} und {n[1]} Aufrufe, {time.monotonic() - t0:.0f} s)", all(tu("anna", "auftrag_lesen", auftrag=x)[1]["status"] == "erledigt" for x in (1005, 1006)))
     runde()
     modus("stumm")
     g, x = tu("anna", "boden_faerben", bereich="A1", farbe="rot")

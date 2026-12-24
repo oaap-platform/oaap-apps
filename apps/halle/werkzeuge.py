@@ -1,4 +1,6 @@
 """Die MCP-Werkzeuge der Teams. Raum und Team sind nie Parameter: sie kommen aus der angemeldeten Person.
+Die Werkzeuge an_maschine_* nennen die Maschine, vor der jemand steht. Sie wählt nichts aus und gibt kein Recht: Sie muss
+die eigene sein, sonst lehnt die App ab. Für Assistenten, denen eine Kontextkarte sagt, wo die Person ist (RFC-0164).
 
 Beschreibungen sind fest (eine Änderung sperrt das Werkzeug im MCP-Gateway bis zur neuen Freigabe).
 Der Text von Sprechblasen geht nie an die KI: sonst könnte ein Team der KI eines anderen etwas unterschieben.
@@ -288,4 +290,64 @@ def bauen(version, halle, raeume, logbuch):
         (rid, t), n = platz(who), a.get("anzahl")
         z = [x for x in logbuch(rid) if not a.get("nur_eigenes_team") or (t and x.get("team") == t)]
         return [logsicht(x) for x in z[:min(max(n, 1), 50) if isinstance(n, int) else 10]]
+
+    # ---- an der Maschine: Sie steht im Aufruf, meist vom gescannten Ort gesetzt
+    HIER = {"maschine": {**ZAHL, "title": "Maschine", "minimum": 1, "maximum": 6, "description": "Nummer der Maschine, vor der die Person steht"}}
+
+    def an(a, who):
+        """→ (Raum, Team oder 0, Maschine), wenn es die Maschine in diesem Raum gibt."""
+        (rid, t), n = platz(who), a.get("maschine")
+        if isinstance(n, bool) or not isinstance(n, int) or not 1 <= n <= raeume.raum(rid)["teams"]:
+            raise Refused(f"Maschine {str(n)[:12]} gibt es in diesem Raum nicht. Es gibt die Maschinen 1 bis {raeume.raum(rid)['teams']}.")
+        return rid, t, n
+
+    def hier(a, who, aktion, werte=None):
+        rid, t, n = an(a, who)
+        if not t:
+            _kein_team()
+        if n != t:
+            raise Refused(f"Sie stehen an Maschine {n}, Ihr Team {t} bedient Maschine {t}. Hier dürfen Sie nur ansehen. Zum Bedienen an Maschine {t} gehen und deren Code scannen.")
+        return tu(who, "maschine/{t}", aktion, werte or {})
+
+    @liest("an_maschine_ansehen", "Diese Maschine ansehen", "Zeigt die Maschine, vor der die Person steht: Status, Auftrag, gemeldete und noch nicht gemeldete Menge, Lager, und ob das eigene Team sie bedient. Mit sekunden wartet es vorher, bis sie fertig gerüstet oder gefertigt hat. Ändert nichts.",
+           {**HIER, "sekunden": {**ZAHL, "title": "Höchstens warten (Sekunden)", "minimum": 0, "maximum": 20, "description": "höchstens so lange warten, sonst gar nicht"}}, ["maschine"])
+    def _(a, who):
+        rid, t, n = an(a, who)
+        s = a.get("sekunden")
+        h = halle(rid)
+        m = h.warte(n, min(s, 20), ("ruesten", "produktion")) if isinstance(s, int) and s > 0 else h.maschine(n)
+        aus = {"eigenes_team": t or None, "eigene_maschine": t or None, "bedienen": n == t, "noch_beschaeftigt": m["status"] in ("ruesten", "produktion"), **maschinensicht(m, t)}
+        if m.get("lager"):
+            aus["lieferung_offen"] = [ART[x] for x in m["bestellt"]] or "nichts, alles Bestellte ist erledigt"
+        return aus
+
+    @aendert("an_maschine_ruesten", "Diese Maschine rüsten", "Bereitet die Maschine, vor der die Person steht, auf einen Auftrag vor. Nur, wenn das eigene Team sie bedient. Das dauert einige Sekunden.",
+             {**HIER, "auftrag": {**ZAHL, "title": "Auftrag", "description": "Auftragsnummer"}}, ["maschine", "auftrag"])
+    def _(a, who):
+        return hier(a, who, "ruesten", {"auftrag": a.get("auftrag")})
+
+    @aendert("an_maschine_starten", "Hier die Fertigung starten", "Startet einen Vorgang auf der gerüsteten Maschine, vor der die Person steht. Nur, wenn das eigene Team sie bedient. Die Antwort nennt Menge und Dauer.", HIER, ["maschine"])
+    def _(a, who):
+        return hier(a, who, "starten")
+
+    @aendert("an_maschine_melden", "Hier die Menge melden", "Meldet gefertigte Stück der Maschine, vor der die Person steht, zu dem Auftrag, der darauf liegt. Ohne Menge alles, was fertig und noch nicht gemeldet ist.",
+             {**HIER, "menge": {**ZAHL, "title": "Menge", "minimum": 1, "description": "Stück, sonst alles Fertige"}}, ["maschine"])
+    def _(a, who):
+        rid, t, n = an(a, who)
+        m = halle(rid).maschine(n) if n == t else {}
+        if n == t and (not m["auftrag"] or ("menge" not in a and not m["ungemeldet"])):
+            raise Refused("An dieser Maschine ist nichts zu melden." if m["auftrag"] else "Auf dieser Maschine liegt kein Auftrag.")
+        return hier(a, who, "melden", {"auftrag": m.get("auftrag"), "menge": a.get("menge", m.get("ungemeldet"))})
+
+    @aendert("an_maschine_beheben", "Hier die Störung beheben", "Behebt die Störung an der Maschine, vor der die Person steht. Nur, wenn das eigene Team sie bedient.", HIER, ["maschine"])
+    def _(a, who):
+        return hier(a, who, "beheben")
+
+    @aendert("an_maschine_bringen", "Teile hierher bringen", "Bestellt ein Fahrzeug, das Material zu der Maschine bringt, vor der die Person steht. Nur, wenn das eigene Team sie bedient.", HIER, ["maschine"])
+    def _(a, who):
+        return hier(a, who, "bringen")
+
+    @aendert("an_maschine_abholen", "Teile hier abholen", "Bestellt ein Fahrzeug, das Fertigteile von der Maschine abholt, vor der die Person steht. Nur, wenn das eigene Team sie bedient.", HIER, ["maschine"])
+    def _(a, who):
+        return hier(a, who, "abholen")
     return tuer

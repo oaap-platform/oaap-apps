@@ -879,10 +879,12 @@ dialog input,dialog textarea,dialog select{width:100%}
   <div class="dhead"><b>Kontextkarten</b><button id="kcclose" type="button" class="hbtn">Schließen</button></div>
   <p class="muted">Ein Etikett mit QR-Code sagt dem Assistenten, um welchen Ort es geht. Das Etikett trägt nur einen Code; die Werte stehen hier.
   Eine Karte gibt keine Rechte, und ein abfotografiertes Etikett sieht aus wie das echte.</p>
-  <div class="row"><button type="button" class="primary" id="kcnew">+ Neue Kartenart</button></div>
+  <div class="row"><button type="button" class="primary" id="kcnew">+ Neue Kartenart</button> <button type="button" class="hbtn" id="kcimp">Datei einlesen …</button></div>
+  <p class="muted oaap-minor">Eine Datei mit Kartenart und Karten geben manche Apps mit, etwa die Workshop-Halle.</p>
   <p id="kcsay" class="muted" role="status"></p>
   <div id="kcbody"></div>
   <input type="file" id="kccsv" accept=".csv,text/csv" hidden>
+  <input type="file" id="kcjson" accept=".json,application/json" hidden>
 </dialog>
 <div id="labels" aria-hidden="true"></div>
 
@@ -3036,7 +3038,7 @@ async function openCards(){ $("cardsdlg").showModal(); kcSay("Karten werden gele
 async function loadCards(say){
   KC = await api("GET", "api/cards"); KC.kinds = KC.kinds || [];
   kcSay(KC.error || (!KC.known ? "Das MCP-Gateway kennt noch keine Kontextkarten (ab 0.62.0)." : say || ""), !!KC.error);
-  $("kcnew").disabled = !KC.known; kcList();
+  $("kcnew").disabled = $("kcimp").disabled = !KC.known; kcList();
 }
 async function kcPost(verb, body, say){
   const r = await api("POST", "api/cards/" + verb, body);
@@ -3160,6 +3162,22 @@ async function readCsv(k, f){
   if (confirm(cards.length + (cards.length === 1 ? " Karte" : " Karten") + " einlesen? Karten mit gleicher Kennung werden geändert, ihre Etiketten gelten weiter."))
     kcPost("import", {v: 1, cards}, cards.length + (cards.length === 1 ? " Karte" : " Karten") + " eingelesen.");
 }
+// 0.47.0: Kartenart und Karten in einer Datei, wie sie eine App mitgibt. Prüfen tut das Gateway, alles oder nichts.
+function cardFile(text){
+  let d = null; try { d = JSON.parse(text.replace(/^\uFEFF/, "")); } catch (e) { /* unten */ }
+  const list = x => x === undefined || (Array.isArray(x) && x.every(y => y && typeof y === "object" && !Array.isArray(y)));
+  if (!d || d.v !== 1 || !list(d.kinds) || !list(d.cards) || !((d.kinds || []).length + (d.cards || []).length)) return null;
+  return {v: 1, kinds: d.kinds || [], cards: d.cards || []};
+}
+async function readCards(f){
+  if (!f) return;
+  const d = f.size > 2e6 ? null : cardFile(await f.text());
+  if (!d) { kcSay("Das ist keine Datei mit Kontextkarten.", true); return; }
+  const n = d.kinds.length + (d.kinds.length === 1 ? " Kartenart" : " Kartenarten") + " und " + d.cards.length + (d.cards.length === 1 ? " Karte" : " Karten");
+  const same = d.kinds.filter(k => KC.kinds.some(x => x.id === k.id)).map(k => "„" + k.title + "“");
+  if (confirm(n + " einlesen?" + (same.length ? " Die Kartenart " + same.join(", ") + " gibt es schon, sie wird durch die Fassung der Datei ersetzt." : "") + " Karten mit gleicher Kennung werden geändert, ihre Etiketten gelten weiter."))
+    kcPost("import", d, n + " eingelesen.");
+}
 async function printLabels(k, cards){
   const box = $("labels"); box.textContent = ""; const wait = [];
   for (const c of cards) {
@@ -3176,6 +3194,8 @@ async function printLabels(k, cards){
 }
 $("kcclose").onclick = () => $("cardsdlg").close();
 $("kcnew").onclick = () => { kcSay(""); kindForm(null); };
+$("kcimp").onclick = () => { $("kcjson").value = ""; $("kcjson").click(); };
+$("kcjson").onchange = ev => readCards(ev.target.files[0]);
 
 // ---- 0.39.0 (RFC-0160): Kacheln und Formulare -- ein Werkzeug ohne KI, durch dieselbe Tür.
 // Der Server baut die Kacheln und die Argumente; hier gehen nur Werte offener Felder hin.

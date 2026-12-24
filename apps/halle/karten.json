@@ -1,0 +1,71 @@
+{
+ "v": 1,
+ "kinds": [
+  {
+   "id": "maschine",
+   "title": "Maschine der Workshop-Halle",
+   "assistants": [
+    "halle-maschine"
+   ],
+   "rescan_hours": 8,
+   "keys": {
+    "maschine": {
+     "title": "Maschine",
+     "show": true,
+     "required": true
+    }
+   },
+   "greeting": "Ich sehe, an welcher Maschine du stehst. Frag nach ihrem Stand, oder nimm eine Kachel."
+  }
+ ],
+ "cards": [
+  {
+   "id": "halle-maschine-1",
+   "kind": "maschine",
+   "title": "Maschine 1",
+   "values": {
+    "maschine": "1"
+   }
+  },
+  {
+   "id": "halle-maschine-2",
+   "kind": "maschine",
+   "title": "Maschine 2",
+   "values": {
+    "maschine": "2"
+   }
+  },
+  {
+   "id": "halle-maschine-3",
+   "kind": "maschine",
+   "title": "Maschine 3",
+   "values": {
+    "maschine": "3"
+   }
+  },
+  {
+   "id": "halle-maschine-4",
+   "kind": "maschine",
+   "title": "Maschine 4",
+   "values": {
+    "maschine": "4"
+   }
+  },
+  {
+   "id": "halle-maschine-5",
+   "kind": "maschine",
+   "title": "Maschine 5",
+   "values": {
+    "maschine": "5"
+   }
+  },
+  {
+   "id": "halle-maschine-6",
+   "kind": "maschine",
+   "title": "Maschine 6",
+   "values": {
+    "maschine": "6"
+   }
+  }
+ ]
+}

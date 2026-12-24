@@ -1,0 +1,250 @@
+{
+ "recipe": "oaap.tenant-recipe/1",
+ "id": "halle-maschinenkarten",
+ "version": "1.0.0",
+ "title": "Workshop-Halle: Assistent an der Maschine",
+ "description": "Legt zu einer eingerichteten Workshop-Halle den Assistenten „An der Maschine“ an (RFC-0164). Er spricht erst, wenn jemand den Code an einer Maschine gescannt hat, und bedient nur diese Maschine. Die sechs Häkchen erlauben ihm je ein Werkzeug; ohne sie kann er nur zusehen. Danach fehlen noch die Karten: Datei auf der Seite Räume der Workshop-Halle herunterladen, im MCP-Gateway unter Kontextkarten einspielen, Etiketten drucken.",
+ "needs": {
+  "source": {
+   "app": "halle",
+   "label": "Workshop-Halle"
+  },
+  "tools": {
+   "app": "mcp-gateway",
+   "label": "Werkzeuge (MCP-Gateway)",
+   "min_version": "0.64.0"
+  },
+  "chat": {
+   "app": "chat",
+   "label": "Chat",
+   "min_version": "0.46.0"
+  }
+ },
+ "params": {
+  "quelle_ampel": {
+   "kind": "light",
+   "label": "Ampel der Hallen-App im MCP-Gateway (grün passt: es sind nur Spieldaten)"
+  },
+  "darf_ruesten": {
+   "kind": "bool",
+   "label": "An der gescannten Maschine: Rüsten (an_maschine_ruesten)"
+  },
+  "darf_starten": {
+   "kind": "bool",
+   "label": "An der gescannten Maschine: Starten (an_maschine_starten)"
+  },
+  "darf_melden": {
+   "kind": "bool",
+   "label": "An der gescannten Maschine: Menge melden (an_maschine_melden)"
+  },
+  "darf_beheben": {
+   "kind": "bool",
+   "label": "An der gescannten Maschine: Störung beheben (an_maschine_beheben)"
+  },
+  "darf_bringen": {
+   "kind": "bool",
+   "label": "An der gescannten Maschine: Material bringen lassen (an_maschine_bringen)"
+  },
+  "darf_abholen": {
+   "kind": "bool",
+   "label": "An der gescannten Maschine: Fertigteile abholen lassen (an_maschine_abholen)"
+  },
+  "model": {
+   "kind": "text",
+   "max": 60,
+   "default": "standard",
+   "label": "Modellname für den Assistenten, wie er im KI-Gateway oder hinter der Destination ki heißt"
+  },
+  "ceiling": {
+   "kind": "light",
+   "label": "Höchste Ampel des Modells, die der Assistent benutzen darf (rot: Modell außerhalb der EU oder ohne Vertrag)"
+  }
+ },
+ "steps": [
+  {
+   "id": "assistent",
+   "type": "app.setup",
+   "name": "{tools}",
+   "items": [
+    {
+     "kind": "refresh",
+     "id": "{source_key}"
+    },
+    {
+     "kind": "server_light",
+     "id": "{source_key}",
+     "light": "{quelle_ampel}"
+    },
+    {
+     "kind": "view",
+     "id": "halle-maschine",
+     "accesses": [
+      "platform"
+     ],
+     "tools": {
+      "server": "{source_key}",
+      "effect": "read"
+     },
+     "writes": {
+      "an_maschine_ruesten": "{darf_ruesten}",
+      "an_maschine_starten": "{darf_starten}",
+      "an_maschine_melden": "{darf_melden}",
+      "an_maschine_beheben": "{darf_beheben}",
+      "an_maschine_bringen": "{darf_bringen}",
+      "an_maschine_abholen": "{darf_abholen}"
+     }
+    },
+    {
+     "kind": "profile",
+     "id": "{chat_key}-halle-maschine",
+     "group": "@{chat_key}",
+     "views": [
+      "halle-maschine"
+     ],
+     "ceiling": "{ceiling}",
+     "max_effect": "write"
+    },
+    {
+     "kind": "assistant",
+     "id": "halle-maschine",
+     "title": "An der Maschine",
+     "view": "halle-maschine",
+     "gateway": "{tools_key}",
+     "model": "{model}",
+     "greeting": "Scanne den Code an der Maschine, vor der du stehst.",
+     "system": "Die Person steht an einer Maschine einer simulierten Fabrikhalle und hat deren Code gescannt. Welche Maschine das ist, steht fest. Antworte kurz und auf Deutsch.\n- Für diese Maschine nimmst du nur die Werkzeuge, deren Name mit an_maschine_ beginnt. Aufträge, Fahrzeuge, Rangliste und Logbuch darfst du mit den anderen lesen.\n- Bedient das Team der Person diese Maschine nicht, darf sie hier nur ansehen. Sag das und nenne die Maschine, die ihr gehört. Sagt sie, sie sei inzwischen woanders, bitte sie, dort den Code zu scannen.\n- Ein Auftrag läuft so: rüsten, warten, starten, warten, Menge melden, und das wiederholen, bis die Sollmenge erreicht ist. Zum Warten an_maschine_ansehen mit sekunden 20.\n- Lehnt ein Werkzeug ab, nenne den Grund. Beginne nie von dir aus einen Auftrag.\n- Ist noch kein Team da, schick die Person zum Assistenten Halle oder auf die Seite der Workshop-Halle; dort gilt der Team-Code.\n- Erfinde nichts. Sag am Ende, was du getan hast.",
+     "visibility": "tenant",
+     "context": {
+      "required": true,
+      "kinds": [
+       "maschine"
+      ],
+      "bind": {
+       "an_maschine_ansehen": {
+        "maschine": "maschine"
+       },
+       "an_maschine_ruesten": {
+        "maschine": "maschine"
+       },
+       "an_maschine_starten": {
+        "maschine": "maschine"
+       },
+       "an_maschine_melden": {
+        "maschine": "maschine"
+       },
+       "an_maschine_beheben": {
+        "maschine": "maschine"
+       },
+       "an_maschine_bringen": {
+        "maschine": "maschine"
+       },
+       "an_maschine_abholen": {
+        "maschine": "maschine"
+       }
+      }
+     },
+     "panel": {
+      "groups": [
+       {
+        "title": "Diese Maschine",
+        "tiles": [
+         {
+          "id": "status",
+          "tool": "an_maschine_ansehen",
+          "label": "Ansehen",
+          "icon": "chart",
+          "color": "slate",
+          "fixed": {
+           "sekunden": 0
+          },
+          "say": "Wie steht es um diese Maschine?"
+         },
+         {
+          "id": "ruesten",
+          "tool": "an_maschine_ruesten",
+          "label": "Rüsten",
+          "icon": "tool",
+          "color": "amber",
+          "say": "Rüste diese Maschine für Auftrag {auftrag}."
+         },
+         {
+          "id": "starten",
+          "tool": "an_maschine_starten",
+          "label": "Starten",
+          "icon": "play",
+          "color": "green",
+          "say": "Starte diese Maschine."
+         },
+         {
+          "id": "warten",
+          "tool": "an_maschine_ansehen",
+          "label": "Warten, bis sie fertig ist",
+          "icon": "calendar",
+          "color": "slate",
+          "fixed": {
+           "sekunden": 20
+          },
+          "say": "Warte, bis diese Maschine fertig ist."
+         },
+         {
+          "id": "melden",
+          "tool": "an_maschine_melden",
+          "label": "Menge melden",
+          "icon": "flag",
+          "color": "blue",
+          "say": "Melde, was hier fertig ist."
+         },
+         {
+          "id": "beheben",
+          "tool": "an_maschine_beheben",
+          "label": "Störung beheben",
+          "icon": "gear",
+          "color": "red",
+          "say": "Behebe die Störung an dieser Maschine."
+         }
+        ]
+       },
+       {
+        "title": "Fahrzeuge",
+        "tiles": [
+         {
+          "id": "bringen",
+          "tool": "an_maschine_bringen",
+          "label": "Teile bringen",
+          "icon": "play",
+          "color": "amber",
+          "say": "Lass Material zu dieser Maschine bringen."
+         },
+         {
+          "id": "abholen",
+          "tool": "an_maschine_abholen",
+          "label": "Teile abholen",
+          "icon": "home",
+          "color": "blue",
+          "say": "Lass die Fertigteile hier abholen."
+         }
+        ]
+       },
+       {
+        "title": "Aufträge",
+        "tiles": [
+         {
+          "id": "offen",
+          "tool": "auftraege_lesen",
+          "label": "Offene Aufträge",
+          "icon": "document",
+          "color": "blue",
+          "fixed": {
+           "status": "offen"
+          },
+          "say": "Welche Aufträge sind offen?"
+         }
+        ]
+       }
+      ]
+     }
+    }
+   ]
+  }
+ ]
+}

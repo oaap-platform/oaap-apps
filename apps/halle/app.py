@@ -23,7 +23,7 @@ import werkzeuge
 from halle import Halle
 from raeume import HOECHSTENS, VORGABE, Raeume, einstellungen
 
-VERSION, NAME = "0.7.1", "Workshop-Halle"
+VERSION, NAME = "0.8.0", "Workshop-Halle"
 NUMMERN = range(1, 7)
 DATEN = os.environ.get("HALLE_DATEN", "/data")
 LEITUNG = {"admin", "tenant_admin", "keyuser"}
@@ -187,6 +187,10 @@ def raumfelder(r):
             f'<p><label>Letzter Tag <input name="bis" type="date" value="{esc(r["bis"])}"></label> Danach kann man nur noch ansehen. Leer: ohne Ende.</p>')
 
 
+with open(os.path.join(os.path.dirname(os.path.abspath(__file__)), "karten.json"), encoding="utf-8") as _f:
+    KARTEN = _f.read()          # Kontextkarten der Maschinen (RFC-0164), zum Einlesen im Chat
+
+
 def raumliste(who):
     alle, je = RAEUME.alle(), collections.Counter(v["raum"] for v in RAEUME.personen().values())
     def zeile(k, r):
@@ -197,6 +201,10 @@ def raumliste(who):
                 + "<p>Jeder Raum ist eine eigene Halle mit eigenen Aufträgen, Punkten und Zugängen. Ein Raum trennt Spiele, keine Kunden.</p>")
     b += af.card("Neuen Raum öffnen", knopf("raum_oeffnen", "Raum öffnen", raumfelder({"titel": "Elbfabrik " + str(len(alle) + 1), "teams": 6, "start": 8, "bis": ""}))
                  if len(alle) < HOECHSTENS else f"<p>Es gibt schon {HOECHSTENS} Räume. Zuerst einen löschen.</p>")
+    b += af.card("Codes an den Maschinen", "<p>Mit einem Etikett an jeder Maschine weiß der Assistent <b>An der Maschine</b>, wovor jemand steht. Er bedient nur diese Maschine "
+                 "und nur, wenn sie dem eigenen Team gehört. Die Karten gelten in jedem Raum.</p>"
+                 '<p><a href="maschinenkarten.json" download="maschinenkarten.json">Kartendatei herunterladen</a>, dann im Chat unter „Assistenten“, ⋯, „Kontextkarten“ mit „Datei einlesen …“ einspielen '
+                 "und die Etiketten drucken. Vorher richtet die Verwaltung den Assistenten ein.</p>")
     return zeige(who, "Räume", b, True, "leitung")
 
 
@@ -334,7 +342,7 @@ class Handler(OriginGuard, BodyGuard, BaseHTTPRequestHandler):
             return self.antworte(200, json.dumps({"status": "ok", "version": VERSION, "raeume": {k: lage(k) or "verbunden" for k in RAEUME.alle()}}, ensure_ascii=False), "application/json")
         if p == "/mcp":
             return TUER.serve(self)
-        if p not in ("/", "/leitung", "/leitung/stand", "/zugaenge"):
+        if p not in ("/", "/leitung", "/leitung/stand", "/zugaenge", "/maschinenkarten.json"):
             return self.antworte(404, "Nicht gefunden.", "text/plain")
         who = mcpdoor.identity(self.headers)
         leitung = bool(LEITUNG & set(who["roles"]))
@@ -342,6 +350,8 @@ class Handler(OriginGuard, BodyGuard, BaseHTTPRequestHandler):
             return self.antworte(200, seite(who, leitung, q.get("code", "")[:12]))
         if not leitung:
             return self.antworte(403, "Das darf nur die Leitung.", "text/plain")
+        if p == "/maschinenkarten.json":
+            return self.antworte(200, KARTEN, "application/json")
         rid = q.get("raum", "")
         if rid not in RAEUME.alle():
             return self.antworte(200, raumliste(who)) if p == "/leitung" else self.antworte(404, "Diesen Raum gibt es nicht.", "text/plain")

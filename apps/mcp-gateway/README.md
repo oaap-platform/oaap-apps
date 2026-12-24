@@ -1,5 +1,8 @@
 # MCP-Gateway
 
+**0.64.0 (RFC-0164, erster Fall, CS 1343):** Die Einrichtungstür nimmt am Assistenten das Feld `context` an. So kann eine App einen Assistenten
+mitbringen, der erst nach einem Scan spricht. Kartenarten und Karten legt weiter ein Mensch an.
+
 **0.63.0 (RFC-0164 Stufe 2, CS 1341):** Ein Assistent darf im Feld `context` mit `bind` sagen, welches Feld eines Werkzeugs vom Ort kommt. Das
 Gateway prüft nur die Form; einsetzen tut es der Chat ab 0.46.0.
 
