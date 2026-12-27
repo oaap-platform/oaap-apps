@@ -24,6 +24,7 @@ WORDS = {"image/png": "Bild", "image/jpeg": "Bild", "image/webp": "Bild", "appli
 MAX_BYTES = 10_000_000              # D2: je Datei
 MAX_TEXT = 2_000_000                # ein Text wird Zeichen für Zeichen gesäubert
 CASE_BYTES = 50_000_000             # je Vorgang
+FLAT = 20                           # so viele Ebenen zeigt die Seite eingerückt
 MAX_COUNT = 40                      # je Vorgang
 ANNOUNCE = 10                       # je Meldung aus einer App
 TICKET_SECONDS = 900
@@ -73,6 +74,20 @@ def check(data, name):
     return text.encode("utf-8"), kind
 
 
+def readable(v):
+    """Daten zum Lesen: eingerückt, solange sie flach sind. Jede Ebene rückt jede Zeile darunter weiter ein:
+    194 KB in 900 Ebenen wurden so eine Seite von 88 MB (CS 1350). Tieferes steht darum in einer Zeile."""
+    level = [v]
+    for _ in range(FLAT):
+        level = [x for y in level if isinstance(y, (dict, list)) for x in (y.values() if isinstance(y, dict) else y)]
+        if not level:
+            break
+    try:
+        return json.dumps(v, ensure_ascii=False, indent=None if level else 1)
+    except RecursionError:
+        return "Zu tief verschachtelt, um es hier zu zeigen."
+
+
 def view_of(data):
     """Die Daten einer Ansicht oder None, wenn das keine sind."""
     try:
@@ -102,7 +117,10 @@ def view_table(result):
     if not head or len(head) > VIEW_COLUMNS:
         return None
     cell = lambda v: "" if v is None else v if isinstance(v, str) else json.dumps(v, ensure_ascii=False)  # noqa: E731
-    return head, [[cell(r.get(k)) for k in head] for r in got[:VIEW_ROWS]], len(got)
+    try:
+        return head, [[cell(r.get(k)) for k in head] for r in got[:VIEW_ROWS]], len(got)
+    except RecursionError:
+        return None
 
 
 def download_name(name, kind):

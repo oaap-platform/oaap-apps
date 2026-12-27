@@ -79,7 +79,7 @@ from store import (ACCEPT_DAYS, BUTTON_KINDS, DEFAULT_QUEUE, ENDED, KIND_LABEL, 
                    MARK_LABEL, NEXT, OPEN, QUEUE_ID, RETENTION_MONTHS, REVIEW_REASON, REVIEW_RESULT,
                    STATUS_LABEL, SUBSTATUS, TASKS_MAX, Refused, Store, canonical)
 
-VERSION = "0.45.0"
+VERSION = "0.45.1"
 APP_ID = "vorgaenge"
 PORT = 8000
 DATA_DIR = os.environ.get("VORGAENGE_DATA_DIR", "/data")
@@ -1410,7 +1410,7 @@ class Handler(anzeige.DisplayPages, tafel_web.BoardPages, BaseHTTPRequestHandler
         if d is None:
             return ""
         pre = lambda v: ("<pre style='max-height:24rem;overflow:auto;white-space:pre-wrap'>"  # noqa: E731
-                         f"{esc(json.dumps(v, ensure_ascii=False, indent=1))}</pre>")
+                         f"{esc(anlagen.readable(v))}</pre>")
         t = anlagen.view_table(d["result"])
         if t:
             head, rows, n = t
@@ -1446,7 +1446,7 @@ class Handler(anzeige.DisplayPages, tafel_web.BoardPages, BaseHTTPRequestHandler
             text = (self.store.files.bytes_of(row) or b"").decode("utf-8", "replace")
             if row["type"] == "application/json":
                 try:
-                    text = json.dumps(json.loads(text), ensure_ascii=False, indent=1)
+                    text = anlagen.readable(json.loads(text))
                 except (ValueError, RecursionError):
                     pass
             body = (f"<div class=body data-md>{esc(text)}</div>" if row["type"] == "text/markdown"
@@ -3110,7 +3110,7 @@ Betreff und Text.</p>
             rows = "".join(
                 f"<tr><th style='text-align:left;vertical-align:top;padding-right:.8rem'>{esc(k)}</th>"
                 f"<td><pre style='margin:0;white-space:pre-wrap'>"
-                f"{esc(v if isinstance(v, str) else json.dumps(v, ensure_ascii=False, indent=1))}</pre></td></tr>"
+                f"{esc(v if isinstance(v, str) else anlagen.readable(v))}</pre></td></tr>"
                 for k, v in (tech.get("fields") or {}).items())
             techbox += (f"<details open><summary class=muted>Angaben der App "
                         f"(Unterart <code>{esc(tech['subkind'])}</code>, von der Seite mitgegeben, "
@@ -3164,7 +3164,7 @@ Betreff und Text.</p>
                 body = (f"<details><summary class=muted>Aufruf und Ergebnis</summary><pre>{esc(e['text'])}</pre></details>"
                         if k == "tool" else f"<div class=body data-md>{esc(e['text'])}</div>")
                 if k == "plan":
-                    body += (f"<pre>{esc(d.get('tool') or '')} {esc(json.dumps(d.get('arguments') or {}, ensure_ascii=False, indent=1))}</pre>"
+                    body += (f"<pre>{esc(d.get('tool') or '')} {esc(anlagen.readable(d.get('arguments') or {}))}</pre>"
                              f"<div class=muted>SHA-256 {esc((d.get('sha256') or '')[:16])}…</div>")
                 if k in ("plan", "draft"):
                     dec = decided.get(e["seq"])

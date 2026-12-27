@@ -242,6 +242,26 @@ ok("die Seite zeigt sie als entfernt", "mit der Löschfrist entfernt" in page(CH
 js = open(os.path.join(HERE, "static", "anlage.js"), encoding="utf-8").read()
 ok("das Skript der Seite setzt nichts als HTML ein", "innerHTML" not in js and "/static/anlage.js" in page(CHEF)
    and call("GET", "/static/anlage.js", ANNA)[0] == 200)
+
+# --- 0.45.1 (CS 1350): tief verschachtelte Daten blähen die Seite nicht auf
+def nested(depth, n):
+    return ("[" * depth + ",".join(["1"] * n) + "]" * depth).encode()
+
+
+st, r = report()
+deep = r["number"]
+for depth in (900, 19000):
+    ok(f"JSON mit {depth} Ebenen kommt als Anlage an", add(deep, f"tief{depth}.json", nested(depth, 30000))[0] == 201)
+st, html, _ = call("GET", "/v/" + deep, ANNA)
+ok("die Seite bleibt klein", st == 200 and len(html) < 1_000_000, (st, len(html)))
+view = lambda inner: b'{"tool": "t", "view": "ui://x/y", "result": {"a": ' + inner + b'}, "arguments": {"b": ' + inner + b'}}'
+for depth in (900, 5000):
+    page_ = app.Handler.view_card(view(nested(depth, 9000)))
+    ok(f"eine Ansicht mit {depth} Ebenen ebenso", len(page_) < 200_000, len(page_))
+tab = b'{"tool": "t", "view": "ui://x/y", "result": {"structuredContent": [{"a": ' + nested(5000, 9) + b'}]}}'
+ok("und in einer Tabelle", len(app.Handler.view_card(tab)) < 200_000)
+ok("flache Daten stehen weiter eingerückt da", anlagen.readable({"a": [1, {"b": 2}]}) == json.dumps({"a": [1, {"b": 2}]}, indent=1)
+   and "\n" in anlagen.readable(json.loads(nested(19, 2))) and "\n" not in anlagen.readable(json.loads(nested(40, 2))))
 srv.shutdown()
 print("\nALLE PASS" if not fails else f"\n{fails} FAIL")
 sys.exit(1 if fails else 0)

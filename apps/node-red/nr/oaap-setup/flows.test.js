@@ -280,3 +280,10 @@ test("own content without the grant stops in the preview already", async () => {
   assert.equal(r.result, "refused");
   assert.match(r.note, /Zuerst freigeben .*mqtt-read halle, mqtt-write halle/);
 });
+
+test("the description names the code of dashboard templates (CS 1350)", () => {
+  const say = (...types) => flows.describe({ label: "x", nodes: types.map((type, i) => ({ id: "n" + i, type })), configs: [] });
+  assert.match(say("ui-template"), /1 eigene Vorlage im Dashboard, deren Programmcode/);
+  assert.match(say("ui-template", "ui-template", "function"), /1 Knoten mit eigenem Programmcode; 2 eigene Vorlagen im Dashboard/);
+  assert.doesNotMatch(say("ui-page", "template"), /Programmcode/);
+});

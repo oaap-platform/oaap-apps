@@ -182,6 +182,8 @@ function describe(body) {
   const out = [`ein Reiter „${body.label}“ mit ${body.nodes.length} Knoten`];
   const fn = n((x) => x.type === "function");
   if (fn) out.push(fn === 1 ? "1 Knoten mit eigenem Programmcode" : `${fn} Knoten mit eigenem Programmcode`);
+  const ui = n((x) => x.type === "ui-template");
+  if (ui) out.push(`${ui === 1 ? "1 eigene Vorlage" : ui + " eigene Vorlagen"} im Dashboard, deren Programmcode beim Betrachten im Browser läuft`);
   if (n((x) => x.type === "file" || x.type === "file in")) out.push("liest oder schreibt Dateien im Speicher der Instanz");
   if (n((x) => x.type === "http in")) out.push("nimmt Aufrufe von außen an");
   if (n((x) => x.type === "ui-page" || x.type === "ui-template")) out.push("zeigt eine Seite im Dashboard");
