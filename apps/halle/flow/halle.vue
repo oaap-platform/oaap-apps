@@ -22,14 +22,15 @@
           <rect x=".08" y=".16" width=".84" height=".68" rx=".16" class="wagen"/><rect v-if="f.ladung" x=".2" y=".26" width=".6" height=".48" rx=".06" :class="f.ladung"/><text x=".5" y=".66">{{ f.nr }}</text></g></svg>
       <transition name="blase"><div v-if="d.pause" class="pause">Pause</div></transition>
       <div class="tafel legende"><h2 class="raum">{{ d.titel }}</h2><template v-if="!grad"><h2>Karte lesen</h2><p v-for="k in arten" :key="k.art" :class="k.zaehlt ? 'a-' + k.art : 'a-grau'"><i class="feld"></i>{{ k.name }}<span v-if="!k.zaehlt"> zählt noch nicht</span></p><p class="klein">Großes Feld, viele Sterne: viel davon. Nicht: besser.</p></template>
-        <h2>Rahmen</h2><p><i class="punkt gruen"></i>läuft <i class="punkt gelb"></i>rüstet <i class="punkt rot"></i>Störung</p><p class="klein">Blau: fertig, bitte melden. Gestrichelt: unterbrochen, die gemeldete Menge bleibt.</p>
+        <h2>Rahmen</h2><p><i class="punkt gruen"></i>läuft <i class="punkt gelb"></i>rüstet <i class="punkt rot"></i>Störung</p><p v-if="!grad || !d.angebote.length" class="klein">Blau: fertig, bitte melden. Gestrichelt: unterbrochen, die gemeldete Menge bleibt.</p>
+        <template v-if="d.angebote.length"><h2>Tauschangebote</h2><p v-for="o in d.angebote.slice(0, 3)" :key="'o' + o.nr" class="angebot">{{ o.auftrag }} → Team {{ o.an }}{{ o.gegen ? ' gegen ' + o.gegen : '' }}</p><p v-if="d.angebote.length > 3" class="klein">und {{ d.angebote.length - 3 }} weitere</p></template>
         <template v-if="grad"><h2>Fahrzeuge{{ grad === 1 ? ' fahren von selbst' : ' auf Bestellung' }}</h2><p><i class="kiste material"></i>Material <i class="kiste fertigteile"></i>Fertigteile</p><p v-if="zonen.length" class="warn">Rot gefüllt: Gefahrenzone</p>
           <p v-for="f in fahrzeuge.filter(f => ['defekt', 'kein Weg'].includes(f.status))" :key="'d' + f.nr" class="warn">Fahrzeug {{ f.nr }}: {{ f.status === 'defekt' ? 'außer Betrieb' : 'kein freier Weg' }}</p>
-          <template v-if="grad > 1"><h2>Bestellungen</h2><p v-if="!fz.bestellungen.length">keine offen</p><p v-for="b in fz.bestellungen.slice(0, 5)" :key="b.maschine + b.art">Maschine {{ b.maschine }}: {{ b.art }}{{ b.fahrzeug ? ' (F' + b.fahrzeug + ')' : '' }}</p><p v-if="fz.bestellungen.length > 5">und {{ fz.bestellungen.length - 5 }} weitere</p></template></template></div>
+          <template v-if="grad > 1"><h2>Bestellungen</h2><p v-if="!fz.bestellungen.length">keine offen</p><p v-for="b in fz.bestellungen.slice(0, bmax)" :key="b.maschine + b.art">Maschine {{ b.maschine }}: {{ b.art }}{{ b.fahrzeug ? ' (F' + b.fahrzeug + ')' : '' }}</p><p v-if="fz.bestellungen.length > bmax">und {{ fz.bestellungen.length - bmax }} weitere</p></template></template></div>
     </section>
     <aside class="tafel logbuch"><h2>Logbuch</h2><div class="liste"><div v-for="l in d.log" :key="l.zeit + l.kommando" :class="['zeile', { nein: !l.ok }]">
         <div class="klein">{{ uhr(l.zeit) }} · {{ l.team ? 'Team ' + l.team : 'Leitung' }}{{ l.ok ? '' : ' · abgelehnt' }}</div><div>{{ l.kommando }}</div></div></div>
-      <h2>Rangliste</h2><div class="rang"><div v-for="r in rang" :key="r.team"><span>{{ r.platz }}. Team {{ r.team }}</span><span><b>{{ r.punkte }}</b> Stück · {{ r.fertig }} fertig</span></div></div></aside>
+      <h2>Rangliste{{ geld ? ' nach Gewinn' : '' }}</h2><p v-if="geld" class="klein">Umsatz fertiger Aufträge minus Kosten</p><div class="rang"><div v-for="r in rang" :key="r.team"><span>{{ r.platz }}. Team {{ r.team }}</span><span v-if="geld"><b :class="{ minus: r.gewinn < 0 }">{{ euro(r.gewinn) }}</b> · {{ r.fertig }} fertig</span><span v-else><b>{{ r.punkte }}</b> Stück · {{ r.fertig }} fertig</span></div></div></aside>
   </div>
 </template>
 <script>
@@ -45,14 +46,16 @@ export default {
   computed: {
     d () { return (this.msg && this.msg.payload && (this.msg.payload.maschinen || this.msg.payload.unbekannt)) ? { ...this.leer(), ...this.msg.payload } : this.leer() },
     masch () { return this.d.maschinen },
+    geld () { return this.d.spiel === 'gewinn' },
+    bmax () { return this.d.angebote.length ? 2 : 5 },   // Angebote und Bestellungen teilen sich die Legende
     teams () { return this.d.teams || 6 },
     offene () { return this.d.auftraege.filter(a => a.status === 'offen') },
     arten () { return (this.d.auftraege[0] || { karte: [] }).karte },
     gewichte () { return Object.entries(this.d.kg).map(([n, kg]) => ({ n, kg, x: n.charCodeAt(0) - 65, y: Number(n.slice(1)) - 1 })) },
     fz () { return this.d.fahrzeuge || { grad: 0, tempo: 2, zonen: [], fahrzeuge: [], bestellungen: [] } }, grad () { return this.fz.grad },
     fahrzeuge () { return this.fz.fahrzeuge.map(f => ({ ...f, ...(f.feld ? this.ort(f.feld) : { x: 20, y: this.ort(f.tor).y }) })) }, zonen () { return this.fz.zonen.map(n => ({ n, ...this.ort(n) })) },
-    rang () { return this.d.punkte.map((punkte, i) => ({ team: i + 1, punkte, fertig: this.d.fertig[i] })).slice(0, this.teams).sort((a, b) => b.punkte - a.punkte || b.fertig - a.fertig || a.team - b.team)
-      .map((r, i, l) => { const v = l[i - 1]; r.platz = v && v.punkte === r.punkte && v.fertig === r.fertig ? v.platz : i + 1; return r }) }
+    rang () { return this.d.punkte.map((punkte, i) => ({ team: i + 1, punkte, fertig: this.d.fertig[i], gewinn: (this.d.gewinn || [])[i] || 0 })).slice(0, this.teams).map(r => ({ ...r, wert: this.geld ? r.gewinn : r.punkte })).sort((a, b) => b.wert - a.wert || b.fertig - a.fertig || a.team - b.team)
+      .map((r, i, l) => { const v = l[i - 1]; r.platz = v && v.wert === r.wert && v.fertig === r.fertig ? v.platz : i + 1; return r }) }
   },
   mounted () {
     const g = this.$refs.kanten; this.linien = []; this.alt = { f: '', m: '' }
@@ -72,11 +75,12 @@ export default {
     minis (m) { // zuerst der Auftrag auf der Maschine, dann die unterbrochenen
       const z = m.wartet ? ['gelb', 'wartet'] : { ruesten: ['gelb', '⚙ rüstet'], bereit: ['gelb', 'gerüstet'], produktion: ['gruen', '▶ läuft'], fertig: ['blau', '✔ melden'], stoerung: ['rot', '⚠ Störung'] }[m.status] || ['pause', '']
       return this.d.auftraege.filter(a => a.maschine === m.nr).sort((a, b) => (b.nummer === m.auftrag) - (a.nummer === m.auftrag) || a.nummer - b.nummer)
-        .map(a => a.nummer === m.auftrag ? { ...a, z: z[0], wort: z[1] } : { ...a, z: 'pause', wort: 'Pause' }) },
+        .map(a => a.nummer === m.auftrag ? { ...a, z: z[0], wort: z[1] } : { ...a, z: 'pause', wort: (o => o ? '⇄ T' + o.an : 'Pause')(this.d.angebote.find(o => o.auftrag === a.nummer)) }) },
     ort (n) { return { x: n.charCodeAt(0) - 65, y: Number(n.slice(1)) - 1 } },
     melde () { if (this.code) this.send({ anzeige: this.code }) },
-    leer () { return { maschinen: [], auftraege: [], log: [], kg: {}, punkte: [], fertig: [] } },
+    leer () { return { maschinen: [], auftraege: [], angebote: [], log: [], kg: {}, punkte: [], fertig: [] } },
     anteil (a, b) { return (b ? Math.min(100, 100 * a / b) : 0) + '%' },
+    euro (n) { return n.toLocaleString('de-DE').replace('-', '−') + ' €' },
     uhr (t) { return new Date(t).toLocaleTimeString('de-DE') },
     male () { // immer das ganze Bild, gezeichnet wird nur der Unterschied
       const { f, m } = this.d; if (!f || !this.linien) return
@@ -122,7 +126,7 @@ html { overflow: hidden !important } .halle svg text { letter-spacing: 0 }
 .halle .km { flex: 1; min-height: 0; display: flex; gap: .8vh } .halle .kl { flex: 0 0 8vh; display: flex; flex-direction: column; align-items: center; justify-content: center; font-size: 1.4vh; line-height: 1.25; white-space: nowrap } .halle .kl .polar { width: 7.6vh; height: 7.6vh } .halle .kl .klein { font-size: 1.2vh }
 .halle .kr { flex: 1; min-width: 0; display: flex; flex-direction: column; justify-content: space-evenly } .halle .kz { display: grid; grid-template-columns: 8vh 6.6vh minmax(0, 1fr); font-size: 1.4vh; line-height: 1.25; align-items: center } .halle .st { font-size: 1.35vh; color: #3a4853 } .halle .st b { font-weight: 400; color: var(--f) } .halle .wert { text-align: right; white-space: nowrap }
 .halle .a-umsatz { --f: #5ee0b0 } .halle .a-ruesten { --f: #b39ddb } .halle .a-komplex { --f: #4fc3f7 } .halle .a-dauer { --f: #f48fb1 } .halle .a-energie { --f: #ffb74d } .halle .a-grau { --f: #5a6a76; color: #90a4ae } .halle .polar path { fill: var(--f); stroke: #0f151b; stroke-width: 2 } .halle .polar .rund { fill: #0f151b; stroke: #37474f }
-.halle .feld { display: inline-block; width: 1.4vh; height: 1.4vh; border-radius: .3vh; margin-right: .7vh; vertical-align: -.2vh; background: var(--f) } .halle .legende .punkt:not(:first-child) { margin-left: .4vh } .halle .legende .punkt { margin-right: .4vh }
+.halle .feld { display: inline-block; width: 1.4vh; height: 1.4vh; border-radius: .3vh; margin-right: .7vh; vertical-align: -.2vh; background: var(--f) } .halle .legende .punkt:not(:first-child) { margin-left: .4vh } .halle .angebot { color: #ffe082 } .halle .minus { color: #ff9e99 } .halle .legende .punkt { margin-right: .4vh }
 .halle .achse { fill: #90a4ae; font-size: .5px; text-anchor: middle } .halle .kg { fill: #102027; font-size: .4px; font-weight: 700; text-anchor: middle }
 .halle .tafel { background: #182028; border-radius: 1vh; padding: 1.2vh; min-height: 0; overflow: hidden } .halle .zeile { padding: .55vh 0; border-bottom: 1px solid #2b3640 }
 .halle .logbuch { grid-column: 2; grid-row: 1 / 4; display: flex; flex-direction: column } .halle .liste { flex: 1; min-height: 0; overflow: hidden; margin-bottom: 1.2vh } .halle .nein { color: #ff9e99 }

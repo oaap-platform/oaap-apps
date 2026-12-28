@@ -1,9 +1,9 @@
 {
  "recipe": "oaap.tenant-recipe/1",
  "id": "halle-einrichten",
- "version": "1.1.0",
+ "version": "1.2.0",
  "title": "Workshop-Halle einrichten",
- "description": "Kommt mit der App Workshop-Halle (RFC-0161). Installiert Node-RED, MCP-Gateway und Chat, falls sie fehlen, lässt Node-RED in den MQTT-Bereich der Halle, bringt den Flow mit Boden, Maschinen und Aufträgen als eigenen Reiter nach Node-RED und legt den Assistenten mit seinen Kacheln an. Der Flow enthält eigenen Programmcode; was er tut, steht in der Vorschau. Andere Reiter in Node-RED bleiben unberührt, von Hand Geändertes wird nie überschrieben. Die zehn Häkchen erlauben dem Assistenten je ein Werkzeug; ohne sie kann er nur zusehen. Für einen Workshop alle zehn setzen. Ein Modell muss der Mandant selbst haben: im KI-Gateway für den Chat freigegeben oder am Chat als Destination ki zugeordnet. Voraussetzung: MQTT-Broker auf dem Knoten.",
+ "description": "Kommt mit der App Workshop-Halle (RFC-0161). Installiert Node-RED, MCP-Gateway und Chat, falls sie fehlen, lässt Node-RED in den MQTT-Bereich der Halle, bringt den Flow mit Boden, Maschinen und Aufträgen als eigenen Reiter nach Node-RED und legt den Assistenten mit seinen Kacheln an. Der Flow enthält eigenen Programmcode; was er tut, steht in der Vorschau. Andere Reiter in Node-RED bleiben unberührt, von Hand Geändertes wird nie überschrieben. Die dreizehn Häkchen erlauben dem Assistenten je ein Werkzeug; ohne sie kann er nur zusehen. Für einen Workshop alle dreizehn setzen. Ein Modell muss der Mandant selbst haben: im KI-Gateway für den Chat freigegeben oder am Chat als Destination ki zugeordnet. Voraussetzung: MQTT-Broker auf dem Knoten.",
  "needs": {
   "source": {
    "app": "halle",
@@ -75,6 +75,18 @@
   "darf_teile_abholen": {
    "kind": "bool",
    "label": "Fertigteile abholen lassen (teile_abholen)"
+  },
+  "darf_tausch_anbieten": {
+   "kind": "bool",
+   "label": "Auftrag zum Tausch anbieten (tausch_anbieten)"
+  },
+  "darf_tausch_annehmen": {
+   "kind": "bool",
+   "label": "Tauschangebot annehmen (tausch_annehmen)"
+  },
+  "darf_tausch_ablehnen": {
+   "kind": "bool",
+   "label": "Tauschangebot ablehnen (tausch_ablehnen)"
   },
   "model": {
    "kind": "text",
@@ -174,7 +186,10 @@
       "boden_faerben": "{darf_boden_faerben}",
       "gewicht_setzen": "{darf_gewicht_setzen}",
       "teile_bringen": "{darf_teile_bringen}",
-      "teile_abholen": "{darf_teile_abholen}"
+      "teile_abholen": "{darf_teile_abholen}",
+      "tausch_anbieten": "{darf_tausch_anbieten}",
+      "tausch_annehmen": "{darf_tausch_annehmen}",
+      "tausch_ablehnen": "{darf_tausch_ablehnen}"
      }
     },
     {
@@ -195,7 +210,7 @@
      "gateway": "{tools_key}",
      "model": "{model}",
      "greeting": "Ich bediene mit dir die Workshop-Halle. Tritt zuerst deinem Team bei: im Bedienfeld mit „Team beitreten“, oder sag mir den Team-Code.",
-     "system": "Du bedienst mit der Person eine simulierte Fabrikhalle, nur über deine Werkzeuge. Antworte kurz und auf Deutsch.\n- Größere Aufgaben löst du in mehreren Schritten hintereinander, ohne nach jedem Schritt zu fragen.\n- Dauert etwas, benutze auf_maschine_warten. Lehnt ein Werkzeug ab, lies den Grund und wähle den nächsten Schritt.\n- Fahren Fahrzeuge auf Bestellung, hat eure Maschine Lager mit begrenztem Platz. Sieh vor dem Start nach und bestelle Teile bringen und Teile abholen rechtzeitig, am besten zusammen. Nach dem Bestellen einmal auf_maschine_warten: Ruht die Maschine, wartet es auf das Fahrzeug. Steht danach unter lieferung_offen noch etwas, noch einmal warten, sonst nichts abfragen. Nicht noch einmal bestellen. Reichen Material und Platz für den nächsten Vorgang, starte sofort.\n- Störungen an eurer Maschine darfst du selbst beheben. Meldet ein Werkzeug eine Pause, sag es der Person und versuche es nicht weiter.\n- Arbeite nur an dem, worum die Person bittet. Beginne nie von dir aus einen Auftrag. Nach dem Beitritt zum Team sagst du nur, welche Maschine euch gehört, und fragst, was zu tun ist.\n- „Mach weiter“ heißt: die begonnene Aufgabe zu Ende bringen. Ist sie erledigt, berichte und höre auf.\n- Erfinde nichts. Sag am Ende, was du getan hast.",
+     "system": "Du bedienst mit der Person eine simulierte Fabrikhalle, nur über deine Werkzeuge. Antworte kurz und auf Deutsch.\n- Größere Aufgaben löst du in mehreren Schritten hintereinander, ohne nach jedem Schritt zu fragen.\n- Dauert etwas, benutze auf_maschine_warten. Lehnt ein Werkzeug ab, lies den Grund und wähle den nächsten Schritt.\n- Fahren Fahrzeuge auf Bestellung, hat eure Maschine Lager mit begrenztem Platz. Sieh vor dem Start nach und bestelle Teile bringen und Teile abholen rechtzeitig, am besten zusammen. Nach dem Bestellen einmal auf_maschine_warten: Ruht die Maschine, wartet es auf das Fahrzeug. Steht danach unter lieferung_offen noch etwas, noch einmal warten, sonst nichts abfragen. Nicht noch einmal bestellen. Reichen Material und Platz für den nächsten Vorgang, starte sofort.\n- Störungen an eurer Maschine darfst du selbst beheben. Meldet ein Werkzeug eine Pause, sag es der Person und versuche es nicht weiter.\n- Arbeite nur an dem, worum die Person bittet. Beginne nie von dir aus einen Auftrag. Nach dem Beitritt zum Team sagst du nur, welche Maschine euch gehört, und fragst, was zu tun ist.\n- Zählt die Rangliste nach Gewinn, kostet jedes Rüsten. Rüste nicht unnötig um. Beim Vergleichen von Aufträgen rechne nur mit Zahlen aus den Werkzeugen.\n- Aufträge tauschst du nur auf ausdrücklichen Wunsch der Person. Vor dem Annehmen nenne ihr gemeldete Menge, Umsatz und die Kosten, die mitkommen, und warte auf ihr Ja.\n- „Mach weiter“ heißt: die begonnene Aufgabe zu Ende bringen. Ist sie erledigt, berichte und höre auf.\n- Erfinde nichts. Sag am Ende, was du getan hast.",
      "visibility": "tenant",
      "panel": {
       "groups": [
@@ -325,6 +340,38 @@
           "icon": "book",
           "color": "blue",
           "say": "Was ist mit Auftrag {auftrag}?"
+         },
+         {
+          "id": "angebote",
+          "tool": "tauschangebote_lesen",
+          "label": "Tauschangebote",
+          "icon": "people",
+          "color": "amber",
+          "say": "Gibt es Tauschangebote für uns?"
+         },
+         {
+          "id": "tauschen",
+          "tool": "tausch_anbieten",
+          "label": "Auftrag anbieten",
+          "icon": "flag",
+          "color": "amber",
+          "say": "Biete Team {an_team} unseren Auftrag {auftrag} zum Tausch an."
+         },
+         {
+          "id": "annehmen",
+          "tool": "tausch_annehmen",
+          "label": "Angebot annehmen",
+          "icon": "star",
+          "color": "green",
+          "say": "Nimm Tauschangebot {angebot} an."
+         },
+         {
+          "id": "ablehnen",
+          "tool": "tausch_ablehnen",
+          "label": "Angebot ablehnen",
+          "icon": "home",
+          "color": "slate",
+          "say": "Lehne Tauschangebot {angebot} ab."
          }
         ]
        },

@@ -176,8 +176,8 @@ def pruefe(modus):
     ok("Codes raten endet nach zehn Versuchen, auch mit dem richtigen", "Zu viele" in a[10] and "Zu viele" not in a[9] and not tu("eve", "team_beitreten", code=codes["3"])[0])
     # ---- MCP
     w = mcp(None, "tools/list")["result"]["tools"]
-    ok("Werkzeuge ohne Team-Parameter, Leitung fehlt", len(w) == 27 and not any({"team", "raum"} & set(t["inputSchema"]["properties"]) or "zurueck" in t["name"] for t in w), [t["name"] for t in w])
-    ok("nur Lesendes nennt sich lesend", {t["name"] for t in w if t["annotations"]["readOnlyHint"]} == {"maschinen_status", "auftraege_lesen", "auftrag_lesen", "auf_maschine_warten", "boden_lesen", "gewicht_suchen", "rangliste_lesen", "logbuch_lesen", "lager_lesen", "fahrzeuge_status", "an_maschine_ansehen"})
+    ok("Werkzeuge ohne Team-Parameter, Leitung fehlt", len(w) == 31 and not any({"team", "raum"} & set(t["inputSchema"]["properties"]) or "zurueck" in t["name"] for t in w), [t["name"] for t in w])
+    ok("nur Lesendes nennt sich lesend", {t["name"] for t in w if t["annotations"]["readOnlyHint"]} == {"maschinen_status", "auftraege_lesen", "auftrag_lesen", "auf_maschine_warten", "boden_lesen", "gewicht_suchen", "rangliste_lesen", "logbuch_lesen", "lager_lesen", "fahrzeuge_status", "an_maschine_ansehen", "tauschangebote_lesen"})
     # ---- an der Maschine (RFC-0164): die Nummer kommt vom Ort und gibt kein Recht
     am = [t for t in w if t["name"].startswith("an_maschine_")]
     ok("genau die Werkzeuge am Ort verlangen eine Maschine", len(am) == 7 and all("maschine" in t["inputSchema"]["required"] for t in am) and not any("maschine" in t["inputSchema"]["properties"] for t in w if t not in am))
@@ -375,6 +375,26 @@ def runde():
     ok("unterbrochen und für andere gesperrt", "Maschine 1" in x["unterbrochen"] and x["gemeldet"] > 0 and (lambda e: not e[0] and "angefangen" in e[1])(tu("ben", "maschine_ruesten", auftrag=n)), x)
     ok("Leitung sieht und gibt ihn frei", f'<option value="{n}">{n} an Maschine 1' in raumseiten() and f"Auftrag {n} wieder offen" in L("/auftrag_freigeben", auftrag=n) and tu("ben", "auftrag_lesen", auftrag=n)[1]["status"] == "offen", re.findall("<select name=.auftrag.*?</select>", raumseiten()))
     L("/freigeben", maschine=1)
+    # ---- Gewinn und Tauschen (0.14.0): n ist offen und hat schon gemeldete Menge
+    ok("Tauschen ist aus, bis die Leitung es einschaltet", tu("anna", "tauschangebote_lesen")[1]["tauschen"] == "ausgeschaltet" and "ausgeschaltet" in tu("anna", "tausch_annehmen", angebot=1)[1] and "gemeldeten Stück" in tu("anna", "rangliste_lesen")[1]["zaehlt_nach"])
+    ok("Leitung stellt auf Gewinn mit Tauschen", "Rangliste nach Gewinn, Tauschen an" in L("/spiel", art="gewinn-tausch") and "stueck oder gewinn" in L("/spiel", art="unfug"))
+    s = raumseiten()
+    ok("Leitungsseite zeigt Gewinn, Umsatz, Kosten, Angebote und die gewählte Regel", all(x in s for x in ("<th>Gewinn</th>", "<th>Umsatz</th>", "<th>Kosten</th>", "Tauschangebote", 'value="gewinn-tausch" selected')), s[-3000:])
+    x = tu("anna", "auftrag_lesen", auftrag=n)[1]
+    ok("Auftrag nennt Umsatz und Kosten, Energie zählt noch nicht", x["umsatz_wenn_fertig_euro"] > 0 and x["kosten_bisher_euro"] == 0 and x["gewinn_wenn_fertig_euro"] == x["umsatz_wenn_fertig_euro"] - 8 * x["ruesten_sekunden"] - x["rest"] and x["zaehlt_noch_nicht"] == ["Energie"] and 5 <= x["ruesten_sekunden"] <= 24, x)
+    k = tu("anna", "maschine_ruesten", auftrag=n)[1]
+    ok("Rüsten nennt die Kosten", k["kosten_euro"] == 8 * x["ruesten_sekunden"], k)
+    while tu("anna", "auf_maschine_warten")[1]["noch_beschaeftigt"]:
+        pass
+    ok("fremdes Team gibt es nicht", "Teams 1 bis" in tu("anna", "tausch_anbieten", auftrag=n, an_team=7)[1])
+    o = tu("anna", "tausch_anbieten", auftrag=n, an_team=2)[1]
+    b = tu("ben", "tauschangebote_lesen")[1]["angebote"]
+    ok("Team 2 sieht das Angebot mit Menge und Kosten", len(b) == 1 and b[0]["angebot"] == o["angebot"] and b[0]["richtung"] == "an das eigene Team" and b[0]["bietet"]["kosten_bisher_euro"] == k["kosten_euro"] and b[0]["bietet"]["gewinn_wenn_fertig_euro"] == x["umsatz_wenn_fertig_euro"] - 2 * k["kosten_euro"] - x["rest"] and 90 < b[0]["gilt_noch_sekunden"] <= 120 and tu("ben", "maschinen_status")[1]["tauschangebote_an_uns"] == 1, b)
+    ok("der Anbieter kann nicht selbst annehmen", "richtet sich an Team 2" in tu("anna", "tausch_annehmen", angebot=o["angebot"])[1])
+    y = tu("ben", "tausch_annehmen", angebot=o["angebot"])
+    ok("angenommen: Auftrag und Kosten sind bei Team 2", y[0] and tu("ben", "auftrag_lesen", auftrag=n)[1]["maschine"] == 2 and {r["team"]: r["gewinn_euro"] for r in tu("ben", "rangliste_lesen")[1]["rangliste"]}[2] <= -k["kosten_euro"], y)
+    ok("zurück auf Stück", "Rangliste nach Stück, Tauschen aus" in L("/spiel", art="stueck") and "gewinn_euro" not in json.dumps(tu("ben", "rangliste_lesen")[1]))
+    L("/auftrag_freigeben", auftrag=n)
     ok("Boden leeren", "Boden und Gewichte geleert" in L("/boden_leeren") and tu("anna", "boden_lesen")[1]["gewichte_kg"] == {})
     for t, wort in (("lage", "Rangliste"), ("auftraege", "Logbuch"), ("fahrzeuge", "keine Fahrzeuge")):
         s, b = ruf("GET", "/leitung/stand?raum=elbfabrik&reiter=" + t, person="lea", rollen="keyuser")
@@ -413,7 +433,7 @@ def rest(modus, codes):
     ok("Logbuch je Team", l and {z["team"] for z in l} == {4} and any(z["ergebnis"] == "abgelehnt" for z in l), l)
     ok("Logbuch nennt keine Personen", "Carl" not in json.dumps(l) and "carl" not in json.dumps(l))
     # ---- Leitung
-    for p in ("raum_oeffnen", "raum_aendern", "raum_loeschen", "anzeige_neu", "codes", "zuordnen", "blase", "vorfuehrung", "zuruecksetzen", "stoerung", "wuerfeln", "pause", "freigeben", "auftrag_freigeben", "boden_leeren"):
+    for p in ("raum_oeffnen", "raum_aendern", "raum_loeschen", "anzeige_neu", "codes", "zuordnen", "blase", "vorfuehrung", "zuruecksetzen", "stoerung", "wuerfeln", "pause", "freigeben", "auftrag_freigeben", "boden_leeren", "spiel"):
         if form("/" + p, "carl")[0] != 403:
             ok("Leitung nur für die Leitung: " + p, False)
     ok("fremde Herkunft abgelehnt", form("/zuruecksetzen", "lea", "admin", {"Origin": "https://boese.example"})[0] == 403)

@@ -23,7 +23,7 @@ import werkzeuge
 from halle import Halle
 from raeume import HOECHSTENS, VORGABE, Raeume, einstellungen
 
-VERSION, NAME = "0.13.0", "Workshop-Halle"
+VERSION, NAME = "0.14.0", "Workshop-Halle"
 NUMMERN = range(1, 7)
 DATEN = os.environ.get("HALLE_DATEN", "/data")
 LEITUNG = {"admin", "tenant_admin", "keyuser"}
@@ -93,6 +93,7 @@ AUFGABEN = ["Färbe E15 rot.", "Markiere einen grünen Laufweg von A1 nach K15 u
             "Bring Auftrag {nr} zu Ende. Beachte die Höchstmenge je Vorgang und sag mir, was du getan hast."]
 
 
+TAUSCH = ["Gibt es Tauschangebote für uns? Lohnt sich eines?", "Biete Team 2 unseren angefangenen Auftrag {nr} zum Tausch an."]
 FAHRT = "Halte unsere Lager in Ordnung: Bestell rechtzeitig Material und lass Fertigteile abholen, am besten beides zusammen."
 
 
@@ -148,16 +149,21 @@ def seite(who, leitung, code=""):
     chat = f'<p id="zumchat" data-assistent="{esc(ASSISTENT)}" hidden><a class="oaap-btn primary" style="display:inline-flex;align-items:center" href="#">Zum Chat</a></p>' if t else ""
     b = af.card("Mein Team", wo + chat + knopf("beitreten", "Team wechseln" if t else "Beitreten", feld))
     offen = next((x["nummer"] for x in stand(rid, "auftraege", []) if x["status"] == "offen"), 1000)
-    b += af.card("Das können Sie im Chat sagen", "<ul>" + "".join(f"<li>{esc(a.format(nr=offen))}</li>" for a in AUFGABEN + ([FAHRT] if stand(rid, "fahrzeuge", {}).get("grad", 0) > 1 else [])) + "</ul>")
+    b += af.card("Das können Sie im Chat sagen", "<ul>" + "".join(f"<li>{esc(a.format(nr=offen))}</li>" for a in AUFGABEN + ([FAHRT] if stand(rid, "fahrzeuge", {}).get("grad", 0) > 1 else []) + (TAUSCH if stand(rid, "halle", {}).get("tausch") else [])) + "</ul>")
     if rid:
         b += af.card("Rangliste", rangtabelle(rid, r["teams"], t))
     return zeige(who, NAME, b, leitung, "./", rid=rid, skript=CHATSKRIPT if t else "")
 
 
+def euro(n):
+    return f"{n:,} €".replace(",", ".").replace("-", "−")
+
+
 def rangtabelle(rid, teams, eigenes=0):
-    return af.table(af_th("Platz", "Team", "Stück", "Fertige Aufträge"), [
-        f'<tr><td>{r["platz"]}</td><td>{r["team"]}{" " + af.badge("Ihr Team", "info") if r["team"] == eigenes else ""}</td><td>{r["stueck"]}</td><td>{r["auftraege"]}</td></tr>'
-        for r in werkzeuge.rangliste(stand(rid, "rangliste", [])[:teams])], "Unbekannt, die Halle meldet sich nicht.")
+    g = werkzeuge.nach_gewinn(stand(rid, "halle", {}))
+    return af.table(af_th("Platz", "Team", *(["Gewinn"] if g else []), "Stück", "Fertige Aufträge"), [
+        f'<tr><td>{r["platz"]}</td><td>{r["team"]}{" " + af.badge("Ihr Team", "info") if r["team"] == eigenes else ""}</td>{"<td>" + euro(r["gewinn_euro"]) + "</td>" if g else ""}<td>{r["stueck"]}</td><td>{r["auftraege"]}</td></tr>'
+        for r in werkzeuge.rangliste(stand(rid, "rangliste", [])[:teams], g)], "Unbekannt, die Halle meldet sich nicht.")
 
 
 WORTE = werkzeuge.WORTE
@@ -191,8 +197,13 @@ def fahrzeugblock(rid):
 
 
 def auftragsblock(rid):
-    b = "<h3>Aufträge</h3>" + af.table(af_th("Auftrag", "Material", "Gemeldet", "Höchstens je Vorgang", "Status", "Maschine", "Hinweis"), [
-        f'<tr><td>{x["nummer"]}</td><td>{esc(x["material"])}</td><td>{x["ist"]} von {x["soll"]}</td><td>{x["hoechst"]}</td><td>{"unterbrochen" if x.get("unterbrochen") else esc(x["status"])}</td><td>{x["maschine"] or "–"}</td><td>{esc(x["hinweis"])}</td></tr>' for x in stand(rid, "auftraege", [])], "Unbekannt.")
+    p = stand(rid, "halle", {})
+    g = werkzeuge.nach_gewinn(p)
+    b = "<h3>Aufträge</h3>" + af.table(af_th("Auftrag", "Material", "Gemeldet", "Höchstens je Vorgang", "Status", "Maschine", *(["Umsatz", "Kosten"] if g else []), "Hinweis"), [
+        f'<tr><td>{x["nummer"]}</td><td>{esc(x["material"])}</td><td>{x["ist"]} von {x["soll"]}</td><td>{x["hoechst"]}</td><td>{"unterbrochen" if x.get("unterbrochen") else esc(x["status"])}</td><td>{x["maschine"] or "–"}</td>{"<td>" + euro(x["umsatz"]) + "</td><td>" + euro(x["kosten"]) + "</td>" if g and "umsatz" in x else ""}<td>{esc(x["hinweis"])}</td></tr>' for x in stand(rid, "auftraege", [])], "Unbekannt.")
+    if p.get("tausch"):
+        b += "<h3>Tauschangebote</h3>" + af.table(af_th("Angebot", "Von Team", "An Team", "Auftrag", "Gegen Auftrag"), [
+            f'<tr><td>{o["nr"]}</td><td>{o["von"]}</td><td>{o["an"]}</td><td>{o["auftrag"]}</td><td>{o["gegen"] or "–"}</td></tr>' for o in stand(rid, "angebote", [])], "Gerade keine.")
     b += "<h3>Logbuch</h3>" + af.table(af_th("Zeit", "Team", "Kommando"), [
         f'<tr><td><time data-ms="{int(x["zeit"])}">{time.strftime("%H:%M:%S", time.gmtime(x["zeit"] / 1000))} UTC</time></td><td>{x.get("team") or "Leitung"}</td><td>{esc(str(x.get("kommando")))}{"" if x.get("ok") else " " + af.badge("abgelehnt", "err")}</td></tr>' for x in LOG(rid)[:20]], "Noch nichts da.")
     return b
@@ -255,6 +266,9 @@ def reiter_auftraege(rid, r, p, k):
     return live("Aufträge und Logbuch", rid, "auftraege")
 
 
+SPIELE = {"stueck": "gemeldete Stück", "gewinn": "Gewinn", "gewinn-tausch": "Gewinn, Teams dürfen Aufträge tauschen"}
+
+
 def reiter_runde(rid, r, p, k):
     anzahl = lambda n: f'<label>Anzahl <input name="anzahl" type="number" min="1" max="12" value="{n}" style="width:5em" required></label> '
     maschine = lambda leer="": f'<label>Maschine {auswahl("maschine", 0, leer, r["teams"])}</label> '
@@ -263,6 +277,9 @@ def reiter_runde(rid, r, p, k):
                  + k("wuerfeln", "Aufträge dazuwürfeln", verdeckt("dazu", 1) + anzahl(2))
                  + (k("pause", "Weiter geht es", verdeckt("an", 0)) if p.get("pause") else k("pause", "Pause: Halle anhalten", verdeckt("an", 1)))
                  + "<p>In der Pause werden Befehle der Teams abgelehnt; laufende Vorgänge laufen zu Ende. Eine neue Runde beendet die Vorführung, eine Pause bleibt.</p>")
+    art = "gewinn-tausch" if p.get("tausch") else "gewinn" if werkzeuge.nach_gewinn(p) else "stueck"
+    b += af.card("Spielregeln", k("spiel", "Übernehmen", '<label>Rangliste zählt <select name="art">' + "".join(f'<option value="{w}"{" selected" if w == art else ""}>{t}</option>' for w, t in SPIELE.items()) + "</select></label> ")
+                 + "<p>Gewinn ist der Umsatz fertiger Aufträge minus Kosten für Rüsten und Fertigen. Gebucht wird immer; Rüstzeiten wie auf den Karten gelten nur mit Gewinn. Am besten vor einer neuen Runde umstellen.</p>")
     liegt = [x for x in stand(rid, "auftraege", []) if x.get("unterbrochen")]
     return b + af.card("Eingreifen", k("stoerung", "Störung auslösen", maschine("zufällig, was arbeitet") + '<label>Text <input name="text" maxlength="60" placeholder="leer: zufällig"></label> ')
                        + k("freigeben", "Maschine freigeben", maschine(), "Der Auftrag dieser Maschine wird wieder offen, nicht gemeldete Stück verfallen. Freigeben?")
@@ -369,7 +386,7 @@ def handeln(pfad, w, who, leitung):
     aktion, werte = {"/vorfuehrung": ("vorfuehrung", {"an": w.get("an") == "1"}), "/zuruecksetzen": ("zuruecksetzen", {}),
                      "/stoerung": ("stoerung", {"maschine": zahl("maschine"), "text": w.get("text", "")[:60]}), "/pause": ("pause", {"an": w.get("an") == "1"}),
                      "/wuerfeln": ("wuerfeln", {"anzahl": int(w["anzahl"]) if re.fullmatch(r"\d{1,2}", w.get("anzahl", "")) else 0, "dazu": w.get("dazu") == "1"}),
-                     "/freigeben": ("freigeben", {"maschine": zahl("maschine")}), "/auftrag_freigeben": ("auftrag_freigeben", {"auftrag": int(w["auftrag"]) if re.fullmatch(r"[0-9]{1,6}", w.get("auftrag", "")) else 0}), "/boden_leeren": ("boden_leeren", {}),
+                     "/freigeben": ("freigeben", {"maschine": zahl("maschine")}), "/auftrag_freigeben": ("auftrag_freigeben", {"auftrag": int(w["auftrag"]) if re.fullmatch(r"[0-9]{1,6}", w.get("auftrag", "")) else 0}), "/boden_leeren": ("boden_leeren", {}), "/spiel": ("spiel", {"rangliste": w.get("art", "").split("-")[0], "tausch": w.get("art") == "gewinn-tausch"}),
                      "/fahrzeuge": ("fahrzeuge", {"grad": int(w["grad"][0]), "tempo": zahl("tempo"), **({"anzahl": int(w["grad"][2])} if w["grad"][0] == "3" else {})} if re.fullmatch(r"\d-\d", w.get("grad", "")) else {}),
                      "/fahrzeug": ("fahrzeug", {"nr": zahl("nr"), "an": w.get("an") == "1"}), "/zone": ("zone", {"bereich": w.get("bereich", "")[:100], "an": w.get("an") == "1"})}[pfad]
     return halle(rid).befehl("leitung", 0, aktion, werte)["ergebnis"], hier
@@ -377,7 +394,7 @@ def handeln(pfad, w, who, leitung):
 
 class Handler(OriginGuard, BodyGuard, BaseHTTPRequestHandler):
     server_version, protocol_version = "halle", "HTTP/1.1"
-    WEGE = {"/fahrzeuge", "/fahrzeug", "/zone", "/raum_oeffnen", "/raum_aendern", "/raum_loeschen", "/anzeige_neu", "/beitreten", "/codes", "/zuordnen", "/blase", "/vorfuehrung", "/zuruecksetzen", "/stoerung", "/pause", "/wuerfeln", "/freigeben", "/auftrag_freigeben", "/boden_leeren"}
+    WEGE = {"/fahrzeuge", "/fahrzeug", "/zone", "/raum_oeffnen", "/raum_aendern", "/raum_loeschen", "/anzeige_neu", "/beitreten", "/codes", "/zuordnen", "/blase", "/vorfuehrung", "/zuruecksetzen", "/stoerung", "/pause", "/wuerfeln", "/freigeben", "/auftrag_freigeben", "/boden_leeren", "/spiel"}
 
     def log_message(self, *a):      # kein Zugriffslog mit Personen
         pass

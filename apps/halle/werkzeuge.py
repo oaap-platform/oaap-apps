@@ -102,6 +102,14 @@ def lagersicht(m):
     return {"lager": {"material": l["material"], "fertigteile": l["fertigteile"], "platz_je_lager": l["platz"]}}
 
 
+def aussicht(x):
+    """Was ein Auftrag noch bringt, wenn man ihn neu rüstet und fertigstellt. Die Halle rechnet; sonst vergisst die KI gern die Restkosten (gemessen).
+    Liegt er gerade gerüstet auf der Maschine, passt die Rechnung nicht, dann fehlt sie."""
+    if "kosten_noch" not in x or x["status"] == "erledigt" or (x["status"] == "in Arbeit" and not x.get("unterbrochen")):
+        return {}
+    return {"kosten_noch_euro": x["kosten_noch"], "gewinn_wenn_fertig_euro": x["umsatz"] - x["kosten"] - x["kosten_noch"]}
+
+
 def kartensicht(x):
     """0.12.0: die Auftragskarte in Worten. Was in dieser Stufe nicht zählt, bekommt die KI nicht als Wert, sonst plant sie danach."""
     if not (k := x.get("karte")):
@@ -109,6 +117,8 @@ def kartensicht(x):
     aus = {"sterne": {z["name"]: z["sterne"] for z in k if z["zaehlt"]}}
     if fehlt := [z["name"] for z in k if not z["zaehlt"]]:
         aus["zaehlt_noch_nicht"] = fehlt
+    if "umsatz" in x:       # 0.14.0, nur wenn die Rangliste nach Gewinn zählt
+        aus |= {**aussicht(x), "umsatz_wenn_fertig_euro": x["umsatz"], "kosten_bisher_euro": x["kosten"], "ruesten_sekunden": next((int(z["wert"].split()[0]) for z in k if z["art"] == "ruesten" and z["wert"]), None)}
     if x.get("unterbrochen"):
         aus["unterbrochen"] = f'Liegt angefangen an Maschine {x["maschine"]}. Nur dieses Team kann ihn dort durch neues Rüsten fortsetzen.'
     return aus
@@ -120,16 +130,30 @@ def logsicht(z):
             "ergebnis": "ausgeführt" if z.get("ok") else "abgelehnt", "kommando": text}
 
 
-def rangliste(punkte):
-    """Nach Stück, dann nach fertigen Aufträgen; bei Gleichstand derselbe Platz."""
-    aus = []
-    for i, x in enumerate(sorted(punkte, key=lambda x: (-x["punkte"], -x.get("auftraege", 0), x["team"]))):
+def rangliste(punkte, gewinn=False):
+    """Nach Stück oder Gewinn, dann nach fertigen Aufträgen; bei Gleichstand derselbe Platz."""
+    aus, nach = [], "gewinn_euro" if gewinn else "stueck"
+    for i, x in enumerate(sorted(punkte, key=lambda x: (-x["gewinn" if gewinn else "punkte"], -x.get("auftraege", 0), x["team"]))):
         v = aus[-1] if aus else None
-        z = {"platz": i + 1, "team": x["team"], "stueck": x["punkte"], "auftraege": x.get("auftraege", 0)}
-        if v and (v["stueck"], v["auftraege"]) == (z["stueck"], z["auftraege"]):
+        z = {"platz": i + 1, "team": x["team"], **({"gewinn_euro": x["gewinn"]} if gewinn else {}), "stueck": x["punkte"], "auftraege": x.get("auftraege", 0)}
+        if v and (v[nach], v["auftraege"]) == (z[nach], z["auftraege"]):
             z["platz"] = v["platz"]
         aus.append(z)
     return aus
+
+
+def nach_gewinn(halle_):
+    """halle_: der Stand zustand/halle; ältere Flows kennen das Feld nicht."""
+    return halle_.get("spiel") == "gewinn"
+
+
+def angebotssicht(o, auftraege, t):
+    je = {x["nummer"]: x for x in auftraege}
+    def kurz(n):
+        x = je.get(n) or {}
+        return {**aussicht({**x, "status": "", "kosten_noch": x.get("kosten_noch", 0)} if "umsatz" in x else {}), "auftrag": n, "material": x.get("material"), "gemeldet": x.get("ist"), "soll": x.get("soll"), "umsatz_wenn_fertig_euro": x.get("umsatz"), "kosten_bisher_euro": x.get("kosten")}
+    return {"angebot": o["nr"], "von_team": o["von"], "an_team": o["an"], "richtung": "an das eigene Team" if o["an"] == t else "vom eigenen Team" if o["von"] == t else "zwischen anderen Teams",
+            "gilt_noch_sekunden": max(0, int(o["bis"] / 1000 - time.time())), "bietet": kurz(o["auftrag"]), "will_dafuer": kurz(o["gegen"]) if o["gegen"] else "nichts"}
 
 
 def bauen(version, halle, raeume, logbuch):
@@ -194,7 +218,12 @@ def bauen(version, halle, raeume, logbuch):
             aus["achtung"] = "Pause: Die Leitung hat die Halle angehalten. Befehle werden bis dahin abgelehnt."
         if h.lies("halle").get("vorfuehrung"):
             aus["achtung"] = "Die Vorführung läuft: Künstliche Befehle bedienen alle Maschinen. Die Leitung beendet sie vor der Runde."
+        if n := len([o for o in angebote(h) if o["an"] == t]):
+            aus["tauschangebote_an_uns"] = n
         return aus
+
+    def angebote(h):
+        return h.lies("angebote") if h.lies("halle").get("tausch") else []
 
     @liest("auftraege_lesen", "Aufträge ansehen", "Liste der Fertigungsaufträge mit Material, Sollmenge, gemeldeter Menge, Höchstmenge je Vorgang, Status und Hinweis.",
            {"status": {**TEXT, "title": "Status", "enum": ["offen", "in Arbeit", "erledigt"], "description": "nur Aufträge mit diesem Status"}})
@@ -300,10 +329,44 @@ def bauen(version, halle, raeume, logbuch):
         ab = a.get("ab_kg") if isinstance(a.get("ab_kg"), (int, float)) else 0
         return [{"feld": k, "kg": v} for k, v in sorted(halle(rid).lies("boden")["kg"].items(), key=lambda x: -x[1]) if v >= ab]
 
+    # ---- Tauschen (0.14.0). Ein Angebot trägt nur Nummern: So kann kein Team der KI eines anderen Text unterschieben.
+    def tausch(who, aktion, werte):
+        if not halle(mein_team(who)[0]).lies("halle").get("tausch"):
+            raise Refused("Tauschen ist in diesem Raum ausgeschaltet. Die Leitung schaltet es ein.")
+        return tu(who, "tausch", aktion, werte)
+
+    ANGEBOT = {"angebot": {**ZAHL, "title": "Angebot", "description": "Nummer des Angebots"}}
+
+    @liest("tauschangebote_lesen", "Tauschangebote ansehen", "Offene Angebote, Aufträge zu tauschen, mit gemeldeter Menge, Umsatz und den Kosten, die mitgehen. Ändert nichts.")
+    def _(a, who):
+        rid, t = platz(who)
+        h = halle(rid)
+        if not h.lies("halle").get("tausch"):
+            return {"tauschen": "ausgeschaltet", "angebote": []}
+        return {"tauschen": "erlaubt", "angebote": [angebotssicht(o, h.lies("auftraege"), t) for o in angebote(h)]}
+
+    @aendert("tausch_anbieten", "Auftrag zum Tausch anbieten", "Bietet einem anderen Team einen angefangenen Auftrag des eigenen Teams an, wahlweise gegen einen angefangenen von diesem Team. Erst wenn es annimmt, wechselt der Auftrag. Nur auf ausdrücklichen Wunsch der Person.",
+             {"auftrag": {**ZAHL, "title": "Auftrag", "description": "eigener angefangener Auftrag"}, "an_team": {**ZAHL, "title": "An Team", "minimum": 1, "maximum": 6, "description": "Nummer des anderen Teams"},
+              "gegen_auftrag": {**ZAHL, "title": "Gegen Auftrag", "description": "angefangener Auftrag des anderen Teams, sonst ohne Gegenleistung"}}, ["auftrag", "an_team"])
+    def _(a, who):
+        rid, n = mein_team(who)[0], a.get("an_team")
+        if isinstance(n, bool) or not isinstance(n, int) or not 1 <= n <= raeume.raum(rid)["teams"]:
+            raise Refused(f"Dieses Team gibt es in diesem Raum nicht. Es gibt die Teams 1 bis {raeume.raum(rid)['teams']}.")
+        return tausch(who, "anbieten", {"auftrag": a.get("auftrag"), "an": n, **({"gegen": a["gegen_auftrag"]} if a.get("gegen_auftrag") else {})})
+
+    @aendert("tausch_annehmen", "Tauschangebot annehmen", "Nimmt ein Angebot an das eigene Team an. Gemeldete Menge und bisherige Kosten gehen mit dem Auftrag über, den Umsatz bekommt, wer ihn fertigstellt. Nur auf ausdrücklichen Wunsch der Person.", ANGEBOT, ["angebot"])
+    def _(a, who):
+        return tausch(who, "annehmen", {"angebot": a.get("angebot")})
+
+    @aendert("tausch_ablehnen", "Tauschangebot ablehnen", "Lehnt ein Angebot an das eigene Team ab oder zieht ein eigenes zurück.", ANGEBOT, ["angebot"])
+    def _(a, who):
+        return tausch(who, "ablehnen", {"angebot": a.get("angebot")})
+
     @liest("rangliste_lesen", "Rangliste ansehen", "Platz, gemeldete Stück und fertige Aufträge aller sechs Teams in dieser Runde.")
     def _(a, who):
         rid, t = platz(who)
-        return {"eigenes_team": t or None, "rangliste": rangliste(halle(rid).lies("rangliste")[:raeume.raum(rid)["teams"]])}
+        g = nach_gewinn(halle(rid).lies("halle"))
+        return {"eigenes_team": t or None, "zaehlt_nach": "Gewinn: Umsatz fertiger Aufträge minus Kosten" if g else "gemeldeten Stück", "rangliste": rangliste(halle(rid).lies("rangliste")[:raeume.raum(rid)["teams"]], g)}
 
     @liest("logbuch_lesen", "Logbuch lesen", "Die letzten Kommandos aller Teams, neueste zuerst.",
            {"anzahl": {**ZAHL, "title": "Anzahl", "minimum": 1, "maximum": 50, "description": "sonst 10"}, "nur_eigenes_team": {"title": "Nur eigenes Team", "type": "boolean"}})

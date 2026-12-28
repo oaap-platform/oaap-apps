@@ -6,7 +6,7 @@ Für die Rollen `keyuser` und `admin`. Die App zeigt dann oben **Räume**. In ei
 |---|---|
 | **Lage** | Maschinen und Rangliste, erneuert sich von selbst |
 | **Aufträge** | Aufträge und Logbuch, erneuert sich von selbst |
-| **Runde** | würfeln, Pause, Störung auslösen, Maschine oder Auftrag freigeben, Boden leeren |
+| **Runde** | würfeln, Pause, Spielregeln, Störung auslösen, Maschine oder Auftrag freigeben, Boden leeren |
 | **Teams** | Zugänge mit QR-Codes, Team-Codes, wer in welchem Team ist |
 | **Fahrzeuge** | Schwierigkeit, Tempo, Gefahrenzonen, Lager und Fahrzeuge |
 | **Einstellungen** | Name, Zahl der Teams, letzter Tag, Vorführung, Raum löschen |
@@ -26,6 +26,9 @@ Für die Rollen `keyuser` und `admin`. Die App zeigt dann oben **Räume**. In ei
 - **Auftrag freigeben**, wenn ein Team einen angefangenen Auftrag liegen lässt. Danach kann jedes Team ihn weiterführen, die gemeldete
   Menge bleibt. Den Knopf gibt es nur, solange ein Auftrag unterbrochen ist.
 - **Aufträge dazuwürfeln**, wenn ein Team schneller ist als die anderen.
+- **Spielregeln:** Unter **Rangliste zählt** wählst Du „gemeldete Stück“, „Gewinn“ oder „Gewinn, Teams dürfen Aufträge tauschen“ und klickst
+  **Übernehmen**. Am besten vor einer neuen Runde: Gebucht wird immer, aber die Rüstzeiten der Karten gelten nur mit Gewinn. Die Wahl bleibt
+  über neue Runden. Offene Tauschangebote stehen im Reiter **Aufträge**.
 - **Fahrzeuge:** Schwierigkeit und Tempo ändern. Lager und Bestellungen beginnen dann von vorn, Punkte bleiben.
 - **Zone sperren**, zum Beispiel `H8:K12`. Fahrzeuge fahren außen herum.
 

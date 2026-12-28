@@ -3,7 +3,7 @@
 Voraussetzung: Du bist Deinem Team beigetreten. Jeder Schritt geht mit einer Kachel im Bedienfeld oder mit einem Satz.
 
 1. **Auftrag ansehen.** „Was ist mit Auftrag 1000?“ Merk Dir die verlangte Menge und die Höchstmenge je Vorgang.
-2. **Rüsten.** „Rüste unsere Maschine für Auftrag 1000.“ Das dauert acht Sekunden.
+2. **Rüsten.** „Rüste unsere Maschine für Auftrag 1000.“ Das dauert acht Sekunden, im Spiel mit Gewinn so lange wie auf der Karte.
 3. **Starten.** „Starte unsere Maschine.“ Sie fertigt höchstens die Höchstmenge und braucht eine halbe Sekunde je Stück.
 4. **Menge melden.** „Melde 40 Stück zu Auftrag 1000.“ Erst jetzt zählen die Stücke.
 5. **Wiederholen** ab Schritt 3, bis die verlangte Menge erreicht ist. Gerüstet bleibt die Maschine dabei.

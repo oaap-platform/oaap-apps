@@ -10,6 +10,7 @@ Chat sagen, was geschehen soll. Es ist ein Spiel: Dahinter steht keine echte Anl
 | einen Auftrag zu Ende bringen | [Schritt für Schritt: der erste Auftrag](erster-auftrag.md) |
 | gute Sätze für den Chat finden | [Tipps für den Chat](tipps.md) |
 | Fahrzeuge und Lager verstehen | [Fahrzeuge und Lager](fahrzeuge.md) |
+| Gewinn machen und Aufträge tauschen | [Gewinn und Tauschen](gewinn-und-tauschen.md) |
 | an der Maschine einen Code scannen | [Der Code an der Maschine](maschinenkarten.md) |
 | eine kurze Antwort | [Häufige Fragen](faq.md) |
 | eine Runde leiten | [Eine Runde leiten](leiten.md) |

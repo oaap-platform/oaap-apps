@@ -7,7 +7,7 @@ Die App bringt alles mit, was sie braucht. Einmal je Mandant:
 1. Der Betreiber installiert die App. Der Knoten braucht einen MQTT-Broker (Profil `broker`).
 2. Der Betreiber gibt unter **Aufbau**, Abschnitt **Rezepte**, „Workshop-Halle einrichten“ für den Mandanten frei. Dort
    steht auch, dass ein Flow mit eigenem Programmcode mitkommt.
-3. Die Verwaltung des Mandanten öffnet **Einrichten**, wählt das Rezept, setzt Modell, Ampeln und die zehn Häkchen
+3. Die Verwaltung des Mandanten öffnet **Einrichten**, wählt das Rezept, setzt Modell, Ampeln und die dreizehn Häkchen
    für die Werkzeuge, klickt **Was fehlt noch?** und danach **Einrichten**.
 
 Fehlen Node-RED, MCP-Gateway oder Chat, installiert das Rezept sie. Ein Modell muss der Mandant selbst haben. Soll der
@@ -29,6 +29,10 @@ Verwaltung im MCP-Gateway der Sicht `halle` die lesenden Werkzeuge der Hilfe fre
 Nichts ändert sich von selbst. Unter **Einrichten** steht beim Lauf „neuer Stand vorhanden“; **Was fehlt noch?** zeigt, was
 neu ist. Hat jemand den Flow in Node-RED von Hand geändert, bleibt er unberührt. Im Feld „Wenn jemand den Flow von Hand
 geändert hat“ wählst Du dann: `stop` hält an, `keep` lässt ihn so, `beside` legt die neue Fassung ausgeschaltet daneben.
+
+Die Kacheln und Rechte zum Tauschen kamen mit 0.14.0. Ein Assistent, der schon da ist, bekommt sie nicht von selbst: Entweder den alten Lauf
+**Rückgängig** machen und neu einrichten, oder im MCP-Gateway der Sicht `halle` die Werkzeuge `tauschangebote_lesen`, `tausch_anbieten`,
+`tausch_annehmen` und `tausch_ablehnen` freigeben. Beim zweiten Weg fehlen nur die Kacheln, Sätze im Chat gehen.
 
 ## Rückgängig
 

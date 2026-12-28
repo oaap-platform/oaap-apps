@@ -22,7 +22,11 @@ Jede Karte beschreibt den Auftrag in fünf Kategorien, mit ein bis fünf Sternen
 |---|---|
 | **Komplexität** | so oft muss mindestens gefertigt und gemeldet werden; 150 Stück bei höchstens 50 sind `3 ×` |
 | **Dauer** | einmal rüsten und alle Stück fertigen, in Sekunden, ohne Pausen dazwischen |
-| **Umsatz**, **Rüsten**, **Energie** | zählen noch nicht und stehen darum grau und ohne Zahl |
+| **Umsatz** | Euro, wenn der Auftrag fertig ist; zählt nur, wenn die Rangliste nach Gewinn geht |
+| **Rüsten** | so lange dauert das Rüsten; zählt nur mit Gewinn, sonst dauert es immer 8 Sekunden |
+| **Energie** | zählt noch nicht |
+
+Was gerade nicht zählt, steht grau und ohne Zahl.
 
 Viele Sterne und ein großes Feld im Bild heißen „viel davon“, nicht „besser“. Ein gelbes Schild wie **eilt** ist der Hinweis des Auftrags.
 
@@ -38,7 +42,8 @@ Viele Sterne und ein großes Feld im Bild heißen „viel davon“, nicht „bes
 | Rot | Störung |
 | Gestrichelt | unterbrochen; Balken und Zahl zeigen, was schon gemeldet ist |
 
-Ein Auftrag mit gemeldeter Menge bleibt an seiner Maschine, auch wenn das Team für einen anderen rüstet. Fünf Karten haben Platz.
+Ein Auftrag mit gemeldeter Menge bleibt an seiner Maschine, auch wenn das Team für einen anderen rüstet. Fünf Karten haben Platz. Steht dort
+`⇄ T5` statt „Pause“, ist er Team 5 zum Tausch angeboten.
 
 ## Eine Maschine lesen
 
@@ -68,7 +73,8 @@ Die Farbe steht nie allein, der Status ist immer auch als Wort zu lesen.
 ## Logbuch und Rangliste
 
 Das Logbuch zeigt die letzten Befehle mit Uhrzeit und Team. „abgelehnt“ ist kein Fehler der Technik: Eine Regel der Halle hat
-den Befehl verhindert. Die Rangliste zählt gemeldete Stück und fertige Aufträge.
+den Befehl verhindert. Die Rangliste zählt gemeldete Stück und fertige Aufträge oder, wenn
+die Leitung das gewählt hat, den Gewinn. Mehr dazu unter [Gewinn und Tauschen](gewinn-und-tauschen.md).
 
 ## Wenn die Anzeige leer bleibt
 
