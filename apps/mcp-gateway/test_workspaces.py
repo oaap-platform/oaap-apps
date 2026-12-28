@@ -7,6 +7,7 @@ Run: python3 apps/mcp-gateway/test_workspaces.py
 import os
 import sys
 import tempfile
+import time
 
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 import books  # noqa: E402
@@ -274,6 +275,12 @@ check("section_delete", W.edit(t, "section_delete", "A > X") == "# A\n# B\n## X\
 check("Überschrift im Codeblock zählt nicht", [x[1] for x in W.outline("```\n# nein\n```\n# ja")] == ["ja"])
 rp = W.read_part("\n".join(str(i) for i in range(1000)), from_line=1)
 check("höchstens 400 Zeilen, mit Fortsetzung", rp["to_line"] == 400 and rp["continue_at"] == 401)
+
+H3 = "# " + " " * 20000 + "x" + " " * 20000 + "y"
+T0 = time.monotonic()
+check("Überschrift mit vielen Leerzeichen hält nichts an (CS 1360)", len(W.outline(H3)) == 1 and time.monotonic() - T0 < 2)
+check("Überschriften wie bisher", W.outline("# a\n## b ##\n###   c # d #  \n#x\n# \n####### z")
+      == [(1, "a", 1), (2, "b", 2), (3, "c # d", 3), (1, "", 5)], W.outline("# a\n## b ##\n###   c # d #  \n#x\n# \n####### z"))
 
 print(f"\n{PASSED[0]} passed, {len(FAILED)} failed")
 sys.exit(1 if FAILED else 0)

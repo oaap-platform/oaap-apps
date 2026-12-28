@@ -1473,6 +1473,12 @@ status, body, _ = call("/schluessel?etikett=liste-01", admin=True)
 seite = body.decode("utf-8")
 check("Objektseite: zurück, Kontext, Widerrufen", status == 200 and "Zurück zu den Schlüsseln" in seite
       and 'action="context"' in seite and 'action="revoke"' in seite)
+store.issue(app.DB, "x');alert(1);//", "anna")          # der Name gehört nie ins Skript (CS 1360)
+status, body, _ = call("/schluessel?etikett=" + urllib.parse.quote("x');alert(1);//"), admin=True)
+seite = body.decode("utf-8")
+check("Rückfrage trägt den Namen als Angabe, nicht im Skript", status == 200 and 'action="revoke"' in seite
+      and 'data-ask="x&#x27;);alert(1);// wirklich widerrufen?"' in seite and "confirm('" not in seite, status)
+store.revoke(app.DB, "x');alert(1);//", "anna")
 status, body, _ = call("/schluessel?etikett=gibtsnicht", admin=True)
 check("unbekannter Schlüssel: Hinweis", status == 200 and "gibt es nicht" in body.decode("utf-8"))
 status, body, _ = call("/context", "POST", admin=True, form="label=liste-01&project=Neu")

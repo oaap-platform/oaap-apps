@@ -18,10 +18,20 @@ INLINE_CODE = re.compile(r"`([^`]+)`")
 BOLD = re.compile(r"\*\*(.+?)\*\*")
 ITALIC = re.compile(r"(?<![\w*])\*(?!\s)(.+?)(?<!\s)\*(?![\w*])")
 LINK = re.compile(r"\[([^\]]+)\]\(([^)\s]+)\)")
-HEADING = re.compile(r"^(#{1,6})\s+(.+?)\s*#*\s*$")
+HEADING = re.compile(r"^(#{1,6})\s+(\S.*)$")
+
+
+def heading(line):
+    """(Ebene, Text) einer Überschrift, sonst None. Die Rauten am Ende nimmt Python weg, nicht
+    das Muster: „\\s+(.+?)\\s*#*\\s*$“ rechnet bei n Leerzeichen n³ Schritte und hält dabei
+    den ganzen Prozess an (CS 1360)."""
+    m = HEADING.match(line)
+    return (len(m.group(1)), m.group(2).rstrip().rstrip("#").rstrip() or "#") if m else None
+
+
 ULIST = re.compile(r"^(\s*)[-*+]\s+(.*)$")
 OLIST = re.compile(r"^(\s*)\d+[.)]\s+(.*)$")
-TABLE_SEP = re.compile(r"^\s*\|?\s*:?-{3,}:?\s*(\|\s*:?-{3,}:?\s*)*\|?\s*$")
+TABLE_SEP = re.compile(r"^\s*+\|?\s*+:?-{3,}+:?\s*+(?:\|\s*+:?-{3,}+:?\s*+)*+\|?\s*+$")
 
 
 def _link(label, target, doc_path, link_for):
@@ -124,10 +134,10 @@ def to_html(md, doc_path=None, link_for=lambda p: "#", image_for=None):
             out.append(f"<pre><code{cls}>" + html.escape("\n".join(buf), quote=False) + "</code></pre>")
             i += 1
             continue
-        m = HEADING.match(line)
+        m = heading(line)
         if m:
             flush()
-            n, text = len(m.group(1)), m.group(2)
+            n, text = m
             out.append(f'<h{n} id="{html.escape(slug(text), quote=True)}">{il(text)}</h{n}>')
             i += 1
             continue

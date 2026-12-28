@@ -5,6 +5,7 @@ Run: python3 apps/mcp-gateway/test_argcheck.py
 """
 import os
 import sys
+import time
 
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 
@@ -103,6 +104,21 @@ check("remote $ref gefunden",
       argcheck.remote_refs({"properties": {"a": {"$ref": "https://evil.example/s.json"}}})
       == ["https://evil.example/s.json"])
 check("lokales $ref ist keins", argcheck.remote_refs(S) == [])
+
+print("\n-- Die Prüfung selbst hat eine Grenze (CS 1360)")
+D = {f"d{i}": {"allOf": [{"$ref": f"#/$defs/d{i + 1}"}] * 3} for i in range(14)}
+D["d14"] = {}
+for word in ("allOf", "anyOf", "not"):
+    if word == "not":            # „zu viel“ darf nicht als „passt nicht“ zählen
+        a = {"not": {"allOf": [{"$ref": "#/$defs/d0"}, False]}}
+    else:
+        a = {word: [{"$ref": "#/$defs/d0"}]}
+    t0 = time.monotonic()
+    said = refused({"type": "object", "$defs": D, "properties": {"a": a}}, {"a": 1})
+    check(f"{word}: Verweise, die sich verdreifachen, werden abgewiesen", "zu groß" in str(said), said)
+    check(f"{word}: und zwar bald", time.monotonic() - t0 < 5, time.monotonic() - t0)
+BIG = {"type": "object", "properties": {"a": {"type": "array", "items": {"type": "integer"}}}}
+check("eine lange Liste geht weiter durch", refused(BIG, {"a": list(range(100_000))}) is None)
 
 print(f"\n{ok} passed, {fail} failed")
 sys.exit(1 if fail else 0)

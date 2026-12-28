@@ -46,7 +46,7 @@ from sameorigin import OriginGuard
 import mcpdoor
 import ollama
 
-VERSION = "0.2.2"
+VERSION = "0.2.3"
 PORT = 8000
 
 OLLAMA_URL = os.environ.get("OLLAMA_URL", "http://oaap-app-ollama:11434").rstrip("/")
@@ -357,7 +357,7 @@ def model_page(name, may_change):
         body += af.card("Löschen", f"""
   <p class="hint">Gibt den Platz auf dem Knoten frei. Ein gelöschtes Modell lässt sich
     jederzeit wieder holen; im KI-Gateway antwortet es bis dahin nicht.</p>
-  <form method="post" action="delete" onsubmit="return confirm('{esc(name)} wirklich löschen?')">
+  <form method="post" action="delete" data-ask="{esc(name)} wirklich löschen?" onsubmit="return confirm(this.dataset.ask)">
     <input type="hidden" name="model" value="{esc(name)}">
     <button class="danger" type="submit">Modell löschen</button></form>""", "oaap-danger")
     return page(name, body, active="./", obj=f"Modell:{name}")

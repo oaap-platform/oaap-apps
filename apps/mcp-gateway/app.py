@@ -70,7 +70,7 @@ from gwcore import report as greport
 from gwcore.vault import Vault, VaultError
 from authz_client import Authz
 
-VERSION = "0.65.0"
+VERSION = "0.65.1"
 PORT = 8000
 
 DATA_DIR = os.environ.get("MCPGW_DATA_DIR", "/data")
@@ -1075,7 +1075,10 @@ def housekeeping():
     next_sources = time.monotonic()
     while True:
         if SOURCES_URL and time.monotonic() >= next_sources:
-            ok, text = sync_sources()
+            try:
+                ok, text = sync_sources()
+            except Exception as exc:        # noqa: BLE001 -- eine Quelle hält die Hintergrundarbeit nicht an
+                ok, text = False, f"nicht abgeglichen: {type(exc).__name__}"
             # Gemessen auf oaap-test (07.11.): beim ersten Start antwortet die
             # eigene Seite noch 404, weil die Plattform sie erst nach dem Start
             # des Containers neu schreibt. Ein Fehlschlag fragt bald wieder.
@@ -1087,7 +1090,10 @@ def housekeeping():
         with _SESS_LOCK:
             old = [s for s in SESSIONS.values() if now - s.last > SESSION_IDLE]
         for sess in old:
-            end_session(sess)
+            try:
+                end_session(sess)
+            except Exception as exc:        # noqa: BLE001 -- ebenso
+                sys.stdout.write(f"Sitzung nicht sauber beendet: {type(exc).__name__}\n")
         if CATALOG_MINUTES and now >= next_read:
             next_read = now + CATALOG_MINUTES * 60
             for srow in books.servers(DB):
