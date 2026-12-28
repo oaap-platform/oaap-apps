@@ -130,6 +130,7 @@ A = paper("A4H", SAME + [tool("changed", "Text der Referenz."),
 B = paper("ABAP2025", SAME + [tool("changed", "Ein ANDERER Text auf dem zweiten System.")])
 
 import app  # noqa: E402
+import shown_text  # noqa: E402
 import books  # noqa: E402
 import landscape  # noqa: E402
 
@@ -139,6 +140,7 @@ GW = f"http://127.0.0.1:{gw.server_address[1]}"
 
 
 def admin(path, **form):
+    form = shown_text.add(app.books, app.DB, path, form)
     data = urlencode([(k, x) for k, v in form.items()
                       for x in (v if isinstance(v, list) else [v])]).encode()
     req = urllib.request.Request(GW + path, data=data, method="POST",

@@ -433,6 +433,7 @@ class Tee(io.TextIOBase):
 
 sys.stdout = Tee(sys.__stdout__, LOG)
 import app  # noqa: E402
+import shown_text  # noqa: E402
 import books  # noqa: E402
 
 gw = ThreadingHTTPServer(("127.0.0.1", 0), app.Handler)
@@ -441,6 +442,7 @@ GW = f"http://127.0.0.1:{gw.server_address[1]}"
 
 
 def admin(path, _headers=None, **form):
+    form = shown_text.add(app.books, app.DB, path, form)
     req = urllib.request.Request(GW + path, data=urlencode(form).encode(), method="POST",
                                  headers=dict({"X-OAAP-User": "betreiber", "X-OAAP-Roles": "admin",
                                                "Host": "gw.example"}, **(_headers or {})))
@@ -1147,12 +1149,12 @@ print("\n-- Gesperrter Eintrag im Bündel, feste Argumente beim Bestätigen")
 Z["tools"][1] = tool("lookup", "Sucht ein Objekt. Neu.", {"name": {"type": "string"}}, ["name"])
 admin("/server-read", name="zwei")
 check("geänderter Text: lookup gesperrt", "lookup" not in listed("buendel", BUENDEL, b_sid))
-page = admin("/item-confirm", view="buendel", kind="tool", name="lookup")
+page = admin("/item-confirm", view="buendel", kind="tool", name="lookup", effect="read")
 check("bestätigen scheitert: das feste Argument gibt es nicht mehr", "verträgt sich nicht" in page
       and books.item_state(app.DB, books.item_row(app.DB, "buendel", "tool", "lookup")) == "suspended",
       page[-300:])
 admin("/item-tailor", view="buendel", kind="tool", name="lookup", fixed="{}", bounds="{}")
-admin("/item-confirm", view="buendel", kind="tool", name="lookup")
+admin("/item-confirm", view="buendel", kind="tool", name="lookup", effect="read")
 check("nach dem Anpassen bestätigt und wieder gelistet", "lookup" in listed("buendel", BUENDEL, b_sid))
 
 print("\n-- Abbruch im Bündel geht an den Server, der den Aufruf ausführt")
@@ -2757,6 +2759,7 @@ print("\n-- 0.13.0: Sicht kopieren, umbenennen, Zuordnung als Baum")
 
 
 def admin_pairs(path, pairs):
+    pairs = shown_text.pairs(app.books, app.DB, pairs)
     req = urllib.request.Request(GW + path, data=urlencode(pairs).encode(), method="POST",
                                  headers={"X-OAAP-User": "betreiber", "X-OAAP-Roles": "admin",
                                           "Host": "gw.example"})

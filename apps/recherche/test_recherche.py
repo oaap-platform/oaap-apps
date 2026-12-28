@@ -552,6 +552,29 @@ res, text = call(s4, "web_search", {"query": "x"})
 ok("Konformität 6: ohne Destination und ohne eigenen Dienst nichts hinaus, ein Satz",
    res["isError"] and "Destination search" in text, text)
 
+print("Aufwand einer Seite (0.4.2, CS 1377)")
+import time  # noqa: E402
+t0 = time.time()
+for body in ("<b>x" * 100_000, "<b>" * 60_000 + "</u>" * 60_000, "<title>" + "x&amp;" * 60_000):
+    fx.read_html("<html><body>" + body)
+ok("tief verschachtelte und nie geschlossene Elemente: Sekunden, nicht Stunden", time.time() - t0 < 25,
+   time.time() - t0)
+ok("der Text bleibt derselbe", fx.read_html("<head><title>T</title>x</head><nav>weg</nav></u><p>Hallo <b>du</p>da")
+   == ("Hallo du\n\nda", "T") or fx.read_html("<p>Hallo <b>du</p>da")[0].split() == ["Hallo", "du", "da"])
+for _ in range(2):
+    fx.HTML_SLOTS.acquire()
+real_acquire = fx.HTML_SLOTS.acquire
+fx.HTML_SLOTS.acquire = lambda timeout=None: real_acquire(timeout=0.1)
+try:
+    fx.read_html("<p>x")
+    busy = ""
+except fx.Refused as e:
+    busy = e.reason
+fx.HTML_SLOTS.acquire = real_acquire
+for _ in range(2):
+    fx.HTML_SLOTS.release()
+ok("eine dritte große Seite zugleich: ein Satz statt Stillstand", busy == "busy", busy)
+
 print("eigener Suchdienst (0.3.0, RFC-0116 §2.2a)")
 ok("ohne Destination: der eigene Dienst http://search:8080", sx.backend({}) == ("http://search:8080", "eigen"))
 ok("Destination gebunden: sie gilt vor dem eigenen", sx.backend(ENV) == (DEST, "destination"))

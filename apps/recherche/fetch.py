@@ -149,11 +149,16 @@ class Text(html.parser.HTMLParser):
         self.SKIP = self.SKIP - self.LOOSE if loose else self.SKIP
         self.skip = 0
         self.stack = []
+        self.open = {}          # wie oft jedes Element gerade offen ist: nie im Stapel suchen
         self.parts = []
         self.main = []          # Teile innerhalb von main/article
         self.in_main = 0
-        self.title = ""
+        self.titles = []
         self._in_title = False
+
+    @property
+    def title(self):
+        return "".join(self.titles)
 
     def handle_starttag(self, tag, attrs):
         if tag == "title":
@@ -163,6 +168,7 @@ class Text(html.parser.HTMLParser):
                 self._add("\n")
             return
         self.stack.append(tag)
+        self.open[tag] = self.open.get(tag, 0) + 1
         if tag in self.SKIP and tag != "head":
             self.skip += 1
         if tag in ("main", "article"):
@@ -177,10 +183,11 @@ class Text(html.parser.HTMLParser):
     def handle_endtag(self, tag):
         if tag == "title":
             self._in_title = False
-        if tag not in self.stack:
+        if not self.open.get(tag):
             return
         while self.stack:
             t = self.stack.pop()
+            self.open[t] -= 1
             if t in self.SKIP and t != "head":
                 self.skip = max(0, self.skip - 1)
             if t in ("main", "article"):
@@ -192,9 +199,9 @@ class Text(html.parser.HTMLParser):
 
     def handle_data(self, data):
         if self._in_title:
-            self.title += data
+            self.titles.append(data)
             return
-        if self.skip or "head" in self.stack:
+        if self.skip or self.open.get("head"):
             return
         self._add(data)
 
@@ -239,8 +246,23 @@ def charset_of(ctype, head):
         return "utf-8"
 
 
+HTML_SLOTS = threading.BoundedSemaphore(2)
+
+
 def read_html(raw):
-    """(Text, Titel). Bleibt fast nichts übrig, wird die Seite großzügiger noch einmal gelesen."""
+    """(Text, Titel). Eine Seite an der Größengrenze rechnet Sekunden: höchstens zwei zugleich,
+    damit fremde Seiten die Instanz nicht für alle anhalten (0.4.2)."""
+    if not HTML_SLOTS.acquire(timeout=20):
+        raise Refused("Gerade werden schon andere große Seiten gelesen; bitte gleich noch einmal.",
+                      "busy")
+    try:
+        return _read_html(raw)
+    finally:
+        HTML_SLOTS.release()
+
+
+def _read_html(raw):
+    """Bleibt fast nichts übrig, wird die Seite großzügiger noch einmal gelesen."""
     text = title = ""
     for loose in (False, True):
         p = Text(loose)

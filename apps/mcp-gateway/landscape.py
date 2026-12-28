@@ -314,9 +314,11 @@ def cut_misfit(item, doc):
     return ""
 
 
-def approve_for_system(db, actor, view, sid, kind, name):
+def approve_for_system(db, actor, view, sid, kind, name, seen=None):
     """Gibt einen abweichenden Eintrag für dieses System frei, mit dem Text, den
-    sein Server JETZT meldet (festgehalten wie jede Freigabe)."""
+    sein Server JETZT meldet (festgehalten wie jede Freigabe) -- nur, wenn es der
+    gezeigte ist (`seen`). Die Klasse steht am Eintrag: meldet das Werkzeug hier mehr
+    Wirkung als an der Referenz, gälte die mildere Klasse, also nicht (0.65.2)."""
     item = books.item_row(db, view, kind, name)
     if not item:
         raise ValueError(f"Die Sicht hat keinen Eintrag „{name}“.")
@@ -327,7 +329,15 @@ def approve_for_system(db, actor, view, sid, kind, name):
         raise ValueError(f"„{name}“ ist für „{sid}“ {STATE_WORDS.get(state, state)}"
                          + (f" ({note})" if note else "") + " -- nichts freizugeben.")
     cat = books.catalog_row(db, server, kind, item["source"])
+    books.seen_same(cat, seen, name)
     misfit = cut_misfit(item, json.loads(cat["doc"]))
+    if kind == "tool" and not misfit:
+        hint = books.effect_hint(json.loads(cat["doc"]))
+        known = max(item["effect"], books.effect_hint(json.loads(item["approved_doc"] or "{}")),
+                    key=lambda e: books.EFFECT_RANK[e])
+        if books.EFFECT_RANK[hint] > books.EFFECT_RANK[known]:
+            misfit = (f"es meldet sich hier als „{books.EFFECT_WORDS[hint]}“, die Sicht führt es als "
+                      f"„{books.EFFECT_WORDS[item['effect']]}“. Erst die Klasse des Eintrags anheben.")
     if misfit:
         raise ValueError(f"„{name}“ lässt sich für „{sid}“ nicht freigeben -- {misfit}")
     db.execute("INSERT OR REPLACE INTO system_items (view,system,kind,name,server,approved_fp,"

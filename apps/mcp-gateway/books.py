@@ -1345,13 +1345,14 @@ def copy_view(db, actor, src, new, move_readers=False):
     return moved
 
 
-def set_view_items(db, actor, view, wanted, seen, effects=None):
+def set_view_items(db, actor, view, wanted, seen, effects=None, texts=None):
     """Zuordnung als Baum (0.13.0): `wanted` = angekreuzte (server, kind, source),
     `seen` = alle, die das Formular zeigte. Was gezeigt und nicht angekreuzt
     war, geht heraus; was angekreuzt und noch nicht drin ist, wird freigegeben
     (dieselbe Prüfung wie „In Sicht legen“, Name vorgeschlagen). `effects`
     setzt die Wirkungsklasse von Tools. Was das Formular nicht zeigte (etwa ein
-    Eintrag, den der Server nicht mehr anbietet), bleibt, wie es ist.
+    Eintrag, den der Server nicht mehr anbietet), bleibt, wie es ist. `texts`: die
+    Fingerabdrücke der gezeigten Texte (0.65.2); None = ohne Seite.
     Gibt (hinzu, heraus, geändert, fehler) zurück -- Fehler je Eintrag, der Rest gilt."""
     effects = effects or {}
     if not view_row(db, view):
@@ -1377,7 +1378,8 @@ def set_view_items(db, actor, view, wanted, seen, effects=None):
                         errors.append(f"{i['name']}: {exc}")
             continue
         try:
-            added.append(approve(db, actor, view, kind, server, source, None, eff, read_confirmed=bool(eff)))
+            added.append(approve(db, actor, view, kind, server, source, None, eff, read_confirmed=bool(eff),
+                                 seen=None if texts is None else texts.get(key, "")))
         except ValueError as exc:
             errors.append(f"{server}:{source}: {exc}")
     return added, removed, changed, errors
@@ -1544,7 +1546,24 @@ READ_UNCONFIRMED = ("„{tool}“ meldet sich nicht als lesend (kein readOnlyHin
                     "ausdrücklich (Seite: Klasse wählen; Kommandozeile: --lesend-bestaetigt ja).")
 
 
-def approve(db, actor, view, kind, server, source, name=None, effect=None, read_confirmed=False):
+SEEN_OTHER = ("Der Server meldet für „{name}“ inzwischen einen anderen Text als den, der auf der Seite "
+              "stand. Nichts übernommen -- bitte neu laden und den jetzigen Text ansehen.")
+
+
+def seen_same(cat, seen, name):
+    """0.65.2: Freigegeben wird der Text, den die Person sah (`seen`, sein Fingerabdruck), nie der,
+    den der Server zwischen Anzeige und Klick nachgereicht hat. None = ohne Seite (Kommandozeile)."""
+    if seen is not None and seen != cat["fingerprint"]:
+        raise ValueError(SEEN_OTHER.format(name=name))
+
+
+def stricter_effect(effect, doc):
+    """Die strengere aus der Klasse des Eintrags und der, die das Werkzeug jetzt selbst meldet."""
+    return max(effect, effect_hint(doc), key=lambda e: EFFECT_RANK[e])
+
+
+def approve(db, actor, view, kind, server, source, name=None, effect=None, read_confirmed=False,
+            seen=None):
     """Legt einen Eintrag in eine Sicht. Hält den Text fest. Ein belegter Name wird abgewiesen.
 
     0.53.0: ohne `effect` gilt für ein Tool die Klasse, die es selbst meldet (`effect_hint`), nicht mehr
@@ -1580,6 +1599,7 @@ def approve(db, actor, view, kind, server, source, name=None, effect=None, read_
     if not cat or not cat["present"]:
         raise ValueError(f"Der Server „{server}“ bietet {compose.KIND_WORDS[kind]} „{source}“ "
                          "nicht an (Katalog neu lesen?).")
+    seen_same(cat, seen, source)
     doc = json.loads(cat["doc"])
     if kind == "tool":
         hint = effect_hint(doc)
@@ -1637,8 +1657,10 @@ def approve(db, actor, view, kind, server, source, name=None, effect=None, read_
     return name
 
 
-def confirm(db, actor, view, kind, name, effect=None):
-    """Übernimmt den Text, den der Server jetzt meldet. Feste Argumente und Grenzen müssen weiter passen."""
+def confirm(db, actor, view, kind, name, effect=None, seen=None, read_confirmed=False):
+    """Übernimmt den Text, den der Server jetzt meldet -- nur, wenn es der gezeigte ist (`seen`). Feste
+    Argumente und Grenzen müssen weiter passen. Meldet sich ein Tool nicht mehr als lesend, bleibt es
+    nur ausdrücklich „lesen“ (0.65.2): sonst liefe ein schreibendes ohne Freigabe und Bestätigung."""
     import compose
     item = item_row(db, view, kind, name)
     if not item:
@@ -1647,9 +1669,19 @@ def confirm(db, actor, view, kind, name, effect=None):
     if not cat or not cat["present"]:
         raise ValueError("Der Server bietet den Eintrag nicht mehr an; bestätigen lässt sich nur "
                          "ein Text, den es gibt.")
+    seen_same(cat, seen, name)
     effect = (effect or item["effect"]) if kind == "tool" else "read"
     if effect not in EFFECT_RANK:
         raise ValueError("Wirkungsklasse ist read, write oder execute.")
+    if kind == "tool" and effect == "read" and not read_confirmed:
+        hint = effect_hint(json.loads(cat["doc"]))
+        if hint != "read":
+            raise ValueError(READ_UNCONFIRMED.format(tool=item["source"], hint=hint))
+    ui = (json.loads(cat["doc"]).get("_meta") or {}).get("ui") or {} if kind == "tool" else {}
+    uri = ui.get("resourceUri")
+    ui_cat = catalog_row(db, item["server"], "resource", uri) if uri else None
+    if uri and (not ui_cat or not ui_cat["present"]):
+        raise ValueError(f"Die Ansicht {uri} ließ sich nicht lesen; ohne sie keine Bestätigung.")
     if effect != item["effect"]:
         _refuse_writing_with_untrusted(db, view, effect)
     if kind == "tool":
@@ -1664,11 +1696,6 @@ def confirm(db, actor, view, kind, name, effect=None):
                (effect, cat["fingerprint"], cat["doc"], actor, now(), view, kind, name))
     if kind == "tool":
         # RFC-0075: wer das Tool bestätigt, bestätigt seine Ansicht mit (die neue, falls geändert).
-        ui = (json.loads(cat["doc"]).get("_meta") or {}).get("ui") or {}
-        uri = ui.get("resourceUri")
-        ui_cat = catalog_row(db, item["server"], "resource", uri) if uri else None
-        if uri and (not ui_cat or not ui_cat["present"]):
-            raise ValueError(f"Die Ansicht {uri} ließ sich nicht lesen; ohne sie keine Bestätigung.")
         if ui_cat:
             if item_row(db, view, "resource", uri):
                 db.execute("UPDATE items SET approved_fp=?,approved_doc=?,approved_by=?,approved_at=? "

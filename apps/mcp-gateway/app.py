@@ -70,7 +70,7 @@ from gwcore import report as greport
 from gwcore.vault import Vault, VaultError
 from authz_client import Authz
 
-VERSION = "0.65.1"
+VERSION = "0.65.2"
 PORT = 8000
 
 DATA_DIR = os.environ.get("MCPGW_DATA_DIR", "/data")
@@ -2562,8 +2562,7 @@ def server_page(user, roles, host, name, notice=""):
             if c["present"] and vnames and not blocked:
                 extra = ""
                 if kind == "tool":
-                    hint = ("read" if ann.get("readOnlyHint") else
-                            "execute" if ann.get("destructiveHint") else "write")
+                    hint = books.effect_hint(doc)
                     extra = f'<select name="effect">{options(books.EFFECTS, hint, books.EFFECT_WORDS)}</select> '
                 if kind in ("tool", "prompt"):
                     extra = (f'<input type="text" name="as" placeholder="Name in der Sicht (leer = '
@@ -2571,6 +2570,7 @@ def server_page(user, roles, host, name, notice=""):
                 add = (f'<form method="post" action="item-add"><input type="hidden" name="server" '
                        f'value="{esc(name)}"><input type="hidden" name="kind" value="{kind}">'
                        f'<input type="hidden" name="source" value="{esc(c["name"])}">'
+                       f'<input type="hidden" name="text" value="{esc(c["fingerprint"])}">'
                        f'<select name="view">{options(vnames, vnames[0])}</select> {extra}'
                        f'<button class="quiet">In Sicht legen</button></form>')
             hints = ", ".join(f"{k}={v}" for k, v in ann.items() if k.endswith("Hint"))
@@ -2676,9 +2676,10 @@ def tree_key(server, kind, source):
     return SEP.join((server, kind, source))
 
 
-def tree_leaf(key, checked, label, extra="", disabled_why=""):
+def tree_leaf(key, checked, label, extra="", disabled_why="", text=""):
     dis = " disabled" if disabled_why else ""
-    return (f'<li><input type="hidden" name="seen" value="{esc(key)}">'
+    shown = f'<input type="hidden" name="txt{SEP}{esc(key)}" value="{esc(text)}">' if text else ""
+    return (f'<li><input type="hidden" name="seen" value="{esc(key)}">{shown}'
             f'<label><input type="checkbox" class="leaf" name="pick" value="{esc(key)}"'
             f'{" checked" if checked else ""}{dis}>{label}</label>{extra}'
             + (f'<span class="d err">{esc(disabled_why)}</span>' if disabled_why else "") + '</li>')
@@ -2726,16 +2727,14 @@ def assign_tree(name):
                         label += " " + badge(*STATE_WORDS[state])
                 extra = ""
                 if kind == "tool" and not why:
-                    ann = doc.get("annotations") or {}
-                    cur = inside[0]["effect"] if inside else (
-                        "read" if ann.get("readOnlyHint") else
-                        "execute" if ann.get("destructiveHint") else "write")
+                    cur = inside[0]["effect"] if inside else books.effect_hint(doc)
                     extra = (f'<select name="eff{SEP}{esc(tree_key(*key))}" aria-label="Wirkungsklasse">'
                              f'{options(books.EFFECTS, cur, books.EFFECT_WORDS)}</select>')
                 desc = (doc.get("description") or doc.get("title") or "")[:160]
                 if desc:
                     extra += f'<span class="d muted">{esc(desc)}</span>'
-                leaves.append(tree_leaf(tree_key(*key), bool(inside), label, extra, why))
+                leaves.append(tree_leaf(tree_key(*key), bool(inside), label, extra, why,
+                                        text="" if inside or why else c["fingerprint"]))
                 n_all += 1
                 n_in += bool(inside)
             if leaves:
@@ -3019,11 +3018,15 @@ müssen auf Servern dieses Systems liegen. Weitere Systeme bekommen dieselbe Aus
                    "gesperrt": "red"}.get(state, "red")
             act = ""
             if state == "abweichend":
-                act = (f'<form class="inline" method="post" action="view-system-approve">'
+                cat = books.catalog_row(DB, server, item["kind"], item["source"])
+                text = json.dumps(json.loads(cat["doc"]), indent=2, ensure_ascii=False)
+                act = (f'<details><summary>Text ansehen</summary><pre>{esc(text)}</pre></details>'
+                       f'<form class="inline" method="post" action="view-system-approve">'
                        f'<input type="hidden" name="view" value="{esc(name)}">'
                        f'<input type="hidden" name="system" value="{esc(sid)}">'
                        f'<input type="hidden" name="kind" value="{esc(item["kind"])}">'
                        f'<input type="hidden" name="name" value="{esc(item["name"])}">'
+                       f'<input type="hidden" name="text" value="{esc(cat["fingerprint"])}">'
                        f'<button class="quiet">Für {esc(sid)} freigeben</button></form>')
             cells.append(f'<td>{badge(cls, landscape.STATE_WORDS[state])}'
                          + (f'<br><span class="muted">{esc(note)}</span>' if note and state != "freigegeben" else "")
@@ -3121,14 +3124,19 @@ def view_page(user, roles, host, name, notice="", convert=""):
             cat = books.catalog_row(DB, item["server"], item["kind"], item["source"])
             old = json.dumps(json.loads(item["approved_doc"]), indent=2, ensure_ascii=False)
             new = json.dumps(json.loads(cat["doc"]), indent=2, ensure_ascii=False)
-            effect = (f'<label>Wirkungsklasse</label><select name="effect" style="max-width:14rem">'
-                      f'{options(books.EFFECTS, item["effect"], books.EFFECT_WORDS)}</select>'
+            strict = books.stricter_effect(item["effect"], json.loads(cat["doc"]))
+            warn = ("" if strict == item["effect"] or item["kind"] != "tool" else
+                    f'<p class="err">Das Werkzeug meldet sich jetzt als „{esc(books.EFFECT_WORDS[strict])}“, '
+                    f'freigegeben war „{esc(books.EFFECT_WORDS[item["effect"]])}“. Vorgewählt ist die '
+                    'strengere Klasse.</p>')
+            effect = (f'{warn}<label>Wirkungsklasse</label><select name="effect" style="max-width:14rem">'
+                      f'{options(books.EFFECTS, strict, books.EFFECT_WORDS)}</select>'
                       if item["kind"] == "tool" else "")
             compare.append(f'''<div class="card attention"><h2>„{esc(item["name"])}“: der Server meldet einen anderen Text</h2>
 <p class="hint">Bis zur Bestätigung ist der Eintrag weder sichtbar noch aufrufbar. Ein Text, der in das Modell
 geht, kann Anweisungen enthalten — darum wird er nicht still übernommen.</p>
 <div class="side"><div><b>Freigegeben</b><pre>{esc(old)}</pre></div><div><b>Jetzt beim Server</b><pre>{esc(new)}</pre></div></div>
-<form method="post" action="item-confirm">{item_hidden(item)}{effect}
+<form method="post" action="item-confirm">{item_hidden(item)}<input type="hidden" name="text" value="{esc(cat["fingerprint"])}">{effect}
 <button>Neuen Text bestätigen</button></form></div>''')
     users = [k["label"] for k in books.keys(DB, include_revoked=False) if name in books.key_views(k)]
     reqs = books.view_requests(v)
@@ -5201,7 +5209,7 @@ class Handler(OriginGuard, BodyGuard, BaseHTTPRequestHandler):
                 name = books.approve(DB, user, form.get("view", ""), form.get("kind", "tool"),
                                      form.get("server", ""), form.get("source", ""),
                                      form.get("as", "").strip() or None, form.get("effect") or None,
-                                     read_confirmed=bool(form.get("effect")))
+                                     read_confirmed=bool(form.get("effect")), seen=form.get("text", ""))
                 notice = (f"„{name}“ freigegeben in Sicht „{form.get('view', '')}“; "
                           "der Text ist festgehalten.")
                 drop = light_drop_note(form.get("view", ""), before)
@@ -5222,8 +5230,10 @@ class Handler(OriginGuard, BodyGuard, BaseHTTPRequestHandler):
                 seen = [split(v) for v in multi.get("seen", []) if v.count(SEP) == 2]
                 effects = {split(k[4:]): val for k, val in form.items()
                            if k.startswith("eff" + SEP) and k[4:].count(SEP) == 2}
+                texts = {split(k[4:]): val for k, val in form.items()
+                         if k.startswith("txt" + SEP) and k[4:].count(SEP) == 2}
                 added, removed, changed, errors = books.set_view_items(
-                    DB, user, form.get("view", ""), wanted, seen, effects)
+                    DB, user, form.get("view", ""), wanted, seen, effects, texts)
                 bits = ([f"freigegeben: {', '.join(added)}"] if added else []) + \
                        ([f"herausgenommen: {', '.join(removed)}"] if removed else []) + \
                        ([f"Klasse geändert: {', '.join(changed)}"] if changed else []) + \
@@ -5232,7 +5242,8 @@ class Handler(OriginGuard, BodyGuard, BaseHTTPRequestHandler):
                 back = ("view", form.get("view", "")) if form.get("back") != "sichten" else None
             elif path == "/item-confirm":
                 books.confirm(DB, user, form.get("view", ""), form.get("kind", "tool"),
-                              form.get("name", ""), form.get("effect") or None)
+                              form.get("name", ""), form.get("effect") or None,
+                              seen=form.get("text", ""), read_confirmed=bool(form.get("effect")))
                 notice = f"Neuer Text von „{form.get('name', '')}“ bestätigt."
                 back = ("view", form.get("view", ""))
             elif path == "/item-tailor":
@@ -5288,7 +5299,7 @@ class Handler(OriginGuard, BodyGuard, BaseHTTPRequestHandler):
                 if kind not in landscape.KIND_LABELS:
                     raise ValueError("Unbekannte Art.")
                 landscape.approve_for_system(DB, user, form.get("view", ""), form.get("system", ""),
-                                             kind, form.get("name", ""))
+                                             kind, form.get("name", ""), seen=form.get("text", ""))
                 notice = (f"„{form.get('name', '')}“ für „{form.get('system', '')}“ freigegeben; "
                           "der Text ist festgehalten.")
                 back = ("view", form.get("view", ""))
@@ -6471,7 +6482,7 @@ def cli(argv):
              "        app.py view set <name> [--max-effect read|write|execute] "
              "[--elicitation pass|refuse] [--roots pass|refuse] [--sampling pass|refuse] [--ways key,signin,platform] [--approval required|signed|none] [--boards count|person] [--approval-key-stdin ja] | view list\n"
              "        app.py view add <sicht> <server> <name> [--kind tool|resource|template|prompt] "
-             "[--as NAME] [--effect read|write|execute] [--lesend-bestaetigt ja] | view confirm <sicht> <name> [--kind K] [--effect E]\n"
+             "[--as NAME] [--effect read|write|execute] [--lesend-bestaetigt ja] | view confirm <sicht> <name> [--kind K] [--effect E] [--lesend-bestaetigt ja]\n"
              "        app.py view tailor <sicht> <name> [--kind K] [--rename N] [--description T] "
              "[--fixed JSON] [--bounds JSON] [--effect E] | view remove <sicht> <name> [--kind K]\n"
              "        app.py key set <etikett> [--views a,b] [--max-effect E] [--ceiling L] (auch Zugangsprofile)\n"
@@ -6725,7 +6736,8 @@ def cli(argv):
                 print(note, file=sys.stderr)
             return 0
         if area == "view" and action == "confirm" and len(pos) >= 2:
-            books.confirm(DB, "cli", pos[0], opts.get("kind", "tool"), pos[1], opts.get("effect"))
+            books.confirm(DB, "cli", pos[0], opts.get("kind", "tool"), pos[1], opts.get("effect"),
+                          read_confirmed=opts.get("lesend-bestaetigt") == "ja")
             print("bestätigt, neuer Text festgehalten")
             return 0
         if area == "view" and action == "tailor" and len(pos) >= 2:

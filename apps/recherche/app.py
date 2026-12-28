@@ -25,7 +25,7 @@ import mcp_door
 from sameorigin import OriginGuard
 import search as sx
 
-VERSION = "0.4.1"
+VERSION = "0.4.2"
 APP_NAME = "Recherche"
 PORT = int(os.environ.get("PORT", "8000"))
 BODY_LIMIT = 256 * 1024

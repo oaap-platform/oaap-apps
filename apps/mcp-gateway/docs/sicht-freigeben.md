@@ -42,7 +42,9 @@ Schreibende Werkzeuge lehnt das Gateway für eine Tafel ab.
 Meldet ein Server für ein freigegebenes Werkzeug einen anderen Text, ist es
 in jeder Sicht gesperrt. Die Seite der Sicht zeigt alten und neuen Text
 nebeneinander. Lies den neuen Text – er geht unmittelbar ins Modell – und
-bestätige ihn erst dann.
+bestätige ihn erst dann. Übernommen wird genau der Text, den du gesehen hast:
+Hat der Server ihn inzwischen wieder geändert, lade die Seite neu. Meldet sich
+das Werkzeug jetzt als schreibend, ist die strengere Klasse vorgewählt.
 
 ## Kopieren, umbenennen, Multi-System
 

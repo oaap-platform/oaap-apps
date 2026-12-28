@@ -102,6 +102,7 @@ paper = ThreadingHTTPServer(("0.0.0.0", 0), Paper)
 threading.Thread(target=paper.serve_forever, daemon=True).start()
 
 import app  # noqa: E402
+import shown_text  # noqa: E402
 import books  # noqa: E402
 import signed_approval as sa  # noqa: E402
 
@@ -123,6 +124,7 @@ def lan_ip():
 
 
 def admin(path, **form):
+    form = shown_text.add(app.books, app.DB, path, form)
     data = urlencode(form).encode()
     rq = urllib.request.Request(GW + path, data=data, method="POST",
                                 headers={"X-OAAP-User": "betreiber", "X-OAAP-Roles": "admin",
