@@ -9,6 +9,7 @@ import re
 import sys
 import tempfile
 import threading
+import time
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from urllib.parse import parse_qs, urlparse
 
@@ -162,6 +163,13 @@ def test_text():
            and r["question"] == e["question"], r)
     ok("alle Einträge zurück", len(back) == len(items))
     ok("eigene Seite erkannt", wt.is_ours(md, B) and not wt.is_ours(md, "https://anders.test") and not wt.is_ours("Text", B))
+    t0 = time.monotonic()
+    for long in ("# " + " " * 20000 + "x" + " " * 20000 + "y", "-" * 20000 + "x", "[a](" + " " * 20000 + "x"):
+        wt.plain(long)
+        wt.passages(long)
+    ok("lange Zeilen halten nichts an (CS 1360)", time.monotonic() - t0 < 5, time.monotonic() - t0)
+    ok("Rauten am Ende fallen weg wie bisher", [wt.heading(x) for x in ("## b ##", "# c # d #  ", "#x", "# ")]
+       == [(2, "b"), (1, "c # d"), None, (1, "")])
     ok("Auszeichnung weg, Adresse bleibt", wt.plain("**fett** und *schräg*, q_tag, 5 * 3 [Plan](https://x.de/a)")
        == "fett und schräg, q_tag, 5 * 3 Plan (https://x.de/a)")
     got = wt.passages("Vorn\n# A\ntext\nweiter\n## B\n| x | y |\n|---|---|\n| 1 | 2 |\n```\n# kein Kopf\n```\n# C\n" + "Ein Satz. " * 500)

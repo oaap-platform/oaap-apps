@@ -12,10 +12,18 @@ from urllib.parse import quote, unquote
 OPEN = "_Offen._"
 OPEN_WORDS = {"", "Offen.", "Übersprungen."}      # so steht eine Frage ohne Antwort da (Format von BDT)
 PASSAGE = 1500
-HEAD = re.compile(r"^ {0,3}(#{1,6})\s+(.*?)\s*#*\s*$")
+HEAD = re.compile(r"^ {0,3}(#{1,6})\s++(.*)$")
 FENCE = re.compile(r"^\s*(```+|~~~+)")
-LINK = re.compile(r"(!?)\[((?:\\.|[^\[\]\\])*)\]\(\s*(<[^<>]*>|(?:[^()\s]|\([^()\s]*\))*)(?:\s+\"[^\"]*\")?\s*\)")
+LINK = re.compile(r"(!?)\[((?:\\.|[^\[\]\\])*)\]\(\s*+(<[^<>]*>|(?:[^()\s]|\([^()\s]*\))*+)(?:\s++\"[^\"]*\")?\s*+\)")
 ENTRY = re.compile(r"/p/([^/?#\s]+)/e/([^/?#\s)>]+)")
+
+
+def heading(line):
+    """(Ebene, Text) einer Überschrift, sonst None. Die Rauten am Ende nimmt Python weg, nicht
+    das Muster: „\\s+(.*?)\\s*#*\\s*$“ rechnet bei n Leerzeichen n³ Schritte und hält dabei
+    den ganzen Prozess an (CS 1360)."""
+    m = HEAD.match(line)
+    return (len(m.group(1)), m.group(2).rstrip().rstrip("#").rstrip()) if m else None
 
 
 def flat(text):
@@ -83,12 +91,14 @@ def plain(md, own=""):
                 out.append("")
             join = False
             continue
-        if re.fullmatch(r"\|?[\s:|-]*-[\s:|-]*\|[\s:|-]*|(?:-{3,}|\*{3,}|_{3,})", line):
+        if (re.fullmatch(r"[\s:|-]+", line) and "-" in line and "|" in line[line.index("-"):]
+                or re.fullmatch(r"-{3,}|\*{3,}|_{3,}", line)):
             join = False
             continue
-        own_line = HEAD.match(line) or re.match(r"[-*+]\s+|\d{1,9}[.)]\s+|\|", line)
-        if HEAD.match(line):
-            line = HEAD.match(line)[2]
+        h = heading(line)
+        own_line = h or re.match(r"[-*+]\s+|\d{1,9}[.)]\s+|\|", line)
+        if h:
+            line = h[1]
         elif line.startswith("|"):
             line = " | ".join(c.strip() for c in line.strip("|").split("|"))
         else:
@@ -161,11 +171,11 @@ def passages(md):
         buf.clear()
     for line in (md or "").replace("\r\n", "\n").split("\n"):
         fence ^= bool(FENCE.match(line))
-        h = None if fence else HEAD.match(line)
+        h = None if fence else heading(line)
         if h:
             close()
-            level = len(h[1])
-            head = [x for x in head if x[0] < level] + [(level, flat(inline(h[2])))]
+            level = h[0]
+            head = [x for x in head if x[0] < level] + [(level, flat(inline(h[1])))]
         else:
             buf.append(line)
     close()
@@ -247,13 +257,13 @@ def read_page(md, base, pid):
     out, cur, fence, seen = [], None, False, set()
     for line in (md or "").replace("\r\n", "\n").split("\n"):
         fence ^= bool(FENCE.match(line))
-        h = None if fence else HEAD.match(line)
-        if h and len(h[1]) <= 3:
+        h = None if fence else heading(line)
+        if h and h[0] <= 3:
             cur = None
-            if len(h[1]) > 1:
-                eid = next((unquote(m[2]) for m in ENTRY.finditer(h[2]) if unquote(m[1]) == pid), "")
-                cur = {"id": "" if eid in seen else eid, "question": flat(inline(h[2], base + "/p/")), "lines": [],
-                       "level": len(h[1])}
+            if h[0] > 1:
+                eid = next((unquote(m[2]) for m in ENTRY.finditer(h[1]) if unquote(m[1]) == pid), "")
+                cur = {"id": "" if eid in seen else eid, "question": flat(inline(h[1], base + "/p/")), "lines": [],
+                       "level": h[0]}
                 seen.add(eid)
                 if cur["question"]:
                     out.append(cur)

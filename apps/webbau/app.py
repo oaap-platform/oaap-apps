@@ -49,7 +49,7 @@ from webbau import feeds, forms, helpdoc, indexnow, model, office, outlet, rende
 
 APP_NAME = "Webbaukasten"
 APP_ID = "webbau"
-VERSION = "0.13.3"
+VERSION = "0.13.4"
 PORT = int(os.environ.get("PORT", "8000"))
 DATA = os.environ.get("WEBBAU_DATA_DIR", "/data")
 HERE = os.path.dirname(os.path.abspath(__file__))

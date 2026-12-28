@@ -70,7 +70,7 @@ import ollamaprobe
 import parallel
 import points
 
-VERSION = "0.20.9"
+VERSION = "0.20.10"
 PORT = 8000
 
 DATA_DIR = os.environ.get("AIGW_DATA_DIR", "/data")
@@ -804,7 +804,7 @@ def alias_page(user, roles, name, notice="", tests=None):
     <div><button type="submit">Speichern</button></div></form></div>
 <div class="card danger"><h2>Löschen</h2>
   <p class="hint">Schlüssel, die auf diesen Namen beschränkt sind, erreichen ihn danach nicht mehr.</p>
-  <form method="post" action="alias-delete" onsubmit="return confirm('{esc(name)} wirklich löschen?')">
+  <form method="post" action="alias-delete" data-ask="{esc(name)} wirklich löschen?" onsubmit="return confirm(this.dataset.ask)">
     <input type="hidden" name="name" value="{esc(name)}">
     <button class="danger" type="submit">Modellname löschen</button></form></div>""")
     return page(name, "".join(parts), user, roles, tab="modelle", obj=f"Modellname:{name}")
@@ -1030,7 +1030,7 @@ def supplier_page(user, roles, name, notice="", tests=None):
       nicht weitergeben{" (Anthropic: immer)" if forced else ""}</label></fieldset></div>
     <div><button type="submit">Speichern</button></div></form></div>
 <div class="card danger"><h2>Löschen</h2>
-  <form method="post" action="supplier-delete" onsubmit="return confirm('{esc(name)} wirklich löschen?')">
+  <form method="post" action="supplier-delete" data-ask="{esc(name)} wirklich löschen?" onsubmit="return confirm(this.dataset.ask)">
     <input type="hidden" name="name" value="{esc(name)}">
     <button class="danger" type="submit">Bezugsquelle löschen</button></form></div>""")
     return page(name, "".join(parts), user, roles, tab="quellen", obj=f"Bezugsquelle:{name}")
@@ -1581,7 +1581,7 @@ def key_page(user, roles, label, notice="", error=False):
             parts.append(origins_form(row))
         parts.append(f"""<div class="card danger"><h2>Widerrufen</h2>
   <p class="hint">Ab sofort abgelehnt. Gezählte Anfragen bleiben in der Auswertung.</p>
-  <form method="post" action="revoke" onsubmit="return confirm('{esc(row["label"])} wirklich widerrufen?')">
+  <form method="post" action="revoke" data-ask="{esc(row["label"])} wirklich widerrufen?" onsubmit="return confirm(this.dataset.ask)">
     <input type="hidden" name="label" value="{esc(row["label"])}">
     {'<input type="hidden" name="back" value="kohorten">' if row["cohort"] else ""}
     <button class="danger" type="submit">Widerrufen</button></form></div>""")

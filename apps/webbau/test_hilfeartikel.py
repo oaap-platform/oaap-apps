@@ -463,5 +463,11 @@ with open(os.path.join(HERE, "oaap-app.yaml"), encoding="utf-8") as fh:
     man = fh.read()
 check("Manifest: calls und Version", "calls: /_seite/v1" in man and f"version: {app.VERSION}" in man)
 
+t0 = time.monotonic()
+markdown.Writer().blocks("# " + " " * 20000 + "x" + " " * 20000 + "y")
+check("Überschrift mit vielen Leerzeichen hält nichts an (CS 1360)", time.monotonic() - t0 < 5, time.monotonic() - t0)
+check("Rauten am Ende fallen weg wie bisher", [markdown.heading(x) for x in ("## b ##", "# c # d #  ", "#x")]
+      == [(2, "b"), (1, "c # d"), None])
+
 print(f"\n{COUNT[0] - len(FAILS)}/{COUNT[0]} PASS")
 sys.exit(1 if FAILS else 0)

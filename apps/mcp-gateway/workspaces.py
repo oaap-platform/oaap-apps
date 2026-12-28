@@ -349,7 +349,15 @@ def ws_light(db, ws):
 
 
 # --------------------------------------------------------------- Bearbeitungsschicht
-HEAD_RE = re.compile(r"^(#{1,6})\s+(.*?)\s*#*\s*$")
+HEAD_RE = re.compile(r"^(#{1,6})\s++(.*)$")
+
+
+def heading(line):
+    """(Ebene, Text) einer Überschrift, sonst None. Die Rauten am Ende nimmt Python weg, nicht
+    das Muster: „\\s+(.*?)\\s*#*\\s*$“ rechnet bei n Leerzeichen n³ Schritte und hält dabei
+    den ganzen Prozess an (CS 1360)."""
+    m = HEAD_RE.match(line)
+    return (len(m.group(1)), m.group(2).rstrip().rstrip("#").rstrip()) if m else None
 
 
 def outline(text):
@@ -361,9 +369,9 @@ def outline(text):
             continue
         if fence:
             continue
-        h = HEAD_RE.match(line)
+        h = heading(line)
         if h:
-            out.append((len(h.group(1)), h.group(2), i))
+            out.append((h[0], h[1], i))
     return out
 
 
@@ -438,7 +446,7 @@ def edit(text, op, section=None, old=None, new=None, body=None):
     add = (body or "").rstrip("\n").split("\n") if body else []
     if op == "section_replace":
         head = lines[s]
-        if add and HEAD_RE.match(add[0]):
+        if add and heading(add[0]):
             new_lines = add
         else:
             new_lines = [head] + add

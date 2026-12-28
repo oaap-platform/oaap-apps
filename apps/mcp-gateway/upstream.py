@@ -25,6 +25,7 @@ import json
 import os
 import re
 import socket
+import threading
 import time
 from urllib.parse import urlsplit
 
@@ -33,6 +34,8 @@ NEWEST = TESTED[-1]
 CLIENT_INFO = {"name": "oaap-mcp-gateway", "version": "0.2"}
 ACCEPT = "application/json, text/event-stream"
 CONNECT_TIMEOUT = 10
+CATALOG_SECONDS = 180               # ein ganzer Katalog, alle Listen und Ansichten zusammen
+MAX_PAGES = 200                     # Seiten je Liste
 MAX_TOOLS = 1000                    # je Art: Tools, Resources, Vorlagen, Prompts
 
 
@@ -201,6 +204,41 @@ def auth_headers(server):
     return {}
 
 
+class _Cutoff:
+    """Trennt eine Verbindung nach `seconds`, was immer der Server gerade tut (CS 1360).
+
+    Die Zeitgrenze eines Sockets gilt je Lesevorgang: Wer alle paar Sekunden
+    ein Byte schickt oder endlos „100 Continue“ sagt, hielte den Faden sonst
+    beliebig lange fest."""
+
+    def __init__(self, conn, seconds):
+        self.conn, self.sock, self.done = conn, None, False
+        self.timer = threading.Timer(max(0.1, seconds), self.cut)
+        self.timer.daemon = True
+
+    def __enter__(self):
+        self.timer.start()
+        return self
+
+    def connected(self):
+        """Nach dem Verbinden: http.client gibt den Socket sonst mit der Antwort aus der Hand."""
+        self.sock = self.conn.sock
+        if self.done and self.sock:
+            self.cut()
+
+    def cut(self):
+        self.done = True
+        sock = self.sock or self.conn.sock
+        if sock:
+            try:
+                sock.shutdown(socket.SHUT_RDWR)
+            except OSError:
+                pass
+
+    def __exit__(self, *exc):
+        self.timer.cancel()
+
+
 # ------------------------------------------------------------------ Austausch
 
 class Exchange:
@@ -229,6 +267,17 @@ def post(server, url, message, session_id=None, version=None, timeout=60,
     """
     deadline = time.monotonic() + timeout
     conn, path = _connection(url)
+    with _Cutoff(conn, timeout + 1) as cutoff:
+        try:
+            return _post(server, conn, path, message, session_id, version, deadline, max_bytes,
+                         on_message, cutoff)
+        except UpstreamError as exc:
+            if cutoff.done and exc.kind in ("connect", "protocol"):
+                raise UpstreamError("timeout", "Der Server hat nicht rechtzeitig geantwortet.") from None
+            raise
+
+
+def _post(server, conn, path, message, session_id, version, deadline, max_bytes, on_message, cutoff):
     body = json.dumps(message, ensure_ascii=False).encode("utf-8")
     headers = {"Content-Type": "application/json", "Accept": ACCEPT,
                "Content-Length": str(len(body))}
@@ -242,6 +291,7 @@ def post(server, url, message, session_id=None, version=None, timeout=60,
     try:
         try:
             conn.request("POST", path, body=body, headers=headers)
+            cutoff.connected()
             conn.sock.settimeout(max(0.1, deadline - time.monotonic()))
             resp = conn.getresponse()
         except socket.timeout:
@@ -374,8 +424,19 @@ def _read_stream(resp, conn, ex, want, deadline, max_bytes, on_message):
 def _json(raw):
     try:
         return json.loads(raw)
-    except ValueError:
+    except (ValueError, RecursionError):
         return None
+
+
+def _said(answer):
+    """Der Satz aus der Fehlerantwort eines Servers; `error` kann auch ein Text sein."""
+    error = answer["error"]
+    return str(error.get("message", "") if isinstance(error, dict) else error or "")[:200]
+
+
+def _result(answer):
+    result = answer.get("result")
+    return result if isinstance(result, dict) else {}
 
 
 def plain(method, url, body=None, headers=None, timeout=15, max_bytes=256 * 1024):
@@ -389,9 +450,15 @@ def plain(method, url, body=None, headers=None, timeout=15, max_bytes=256 * 1024
     """
     deadline = time.monotonic() + timeout
     conn, path = _connection(url)
+    with _Cutoff(conn, timeout + 1) as cutoff:
+        return _plain(conn, method, path, body, headers, deadline, max_bytes, cutoff)
+
+
+def _plain(conn, method, path, body, headers, deadline, max_bytes, cutoff):
     try:
         try:
             conn.request(method, path, body=body, headers=dict(headers or {}))
+            cutoff.connected()
             conn.sock.settimeout(max(0.1, deadline - time.monotonic()))
             resp = conn.getresponse()
         except socket.timeout:
@@ -408,16 +475,23 @@ def plain(method, url, body=None, headers=None, timeout=15, max_bytes=256 * 1024
 
 
 def delete(server, url, session_id):
-    """Sitzung beenden. Fehler sind hier egal: Der Server räumt sonst selbst auf."""
+    """Sitzung beenden. Fehler sind hier egal: Der Server räumt sonst selbst auf.
+
+    Die Antwort interessiert nicht und wird nicht gelesen: Ein Server könnte
+    sie endlos schicken (CS 1360)."""
     if not session_id:
         return
     try:
         conn, path = _connection(url)
         headers = {"Mcp-Session-Id": session_id}
         headers.update(auth_headers(server))
-        conn.request("DELETE", path, headers=headers)
-        conn.getresponse().read()
-        conn.close()
+        with _Cutoff(conn, CONNECT_TIMEOUT) as cutoff:
+            try:
+                conn.request("DELETE", path, headers=headers)
+                cutoff.connected()
+                conn.getresponse()
+            finally:
+                conn.close()
     except Exception:
         pass
 
@@ -448,8 +522,8 @@ def open_session(server, url, timeout=30, max_bytes=1 << 20, capabilities=None):
     answer = ex.messages[-1]
     if "error" in answer:
         raise UpstreamError("protocol", "Der Server lehnt die Anmeldung ab: "
-                            + str((answer["error"] or {}).get("message", ""))[:200])
-    result = answer.get("result") or {}
+                            + _said(answer))
+    result = _result(answer)
     version = result.get("protocolVersion")
     if version not in TESTED:
         raise UpstreamError("version", f"Der Server spricht die Protokollversion {version!r}; "
@@ -471,19 +545,39 @@ LISTS = {"tool": ("tools/list", "tools", "tools"),
          "prompt": ("prompts/list", "prompts", "prompts")}
 
 
-def _list_all(server, url, session, method, field, timeout, max_bytes, start_id):
+class _Budget:
+    """Zeit und Menge für EINEN ganzen Katalog: Die Grenzen je Anfrage halten einen
+    Server nicht auf, der auf jede Seite noch eine folgen lässt (CS 1360)."""
+
+    def __init__(self, timeout, max_bytes):
+        self.end = time.monotonic() + CATALOG_SECONDS
+        self.timeout, self.max_bytes, self.left = timeout, max_bytes, 4 * max_bytes
+
+    def post(self, server, url, message, session):
+        rest = self.end - time.monotonic()
+        if rest <= 0:
+            raise UpstreamError("timeout", f"Der Katalog war nach {CATALOG_SECONDS} Sekunden nicht "
+                                           "zu Ende.")
+        if self.left <= 0:
+            raise TooLarge(4 * self.max_bytes)
+        ex = post(server, url, message, session_id=session.id, version=session.version,
+                  timeout=min(self.timeout, rest), max_bytes=min(self.max_bytes, self.left))
+        self.left -= ex.bytes_in
+        return ex
+
+
+def _list_all(server, url, session, method, field, budget, start_id):
     found, cursor, n = [], None, start_id
     while True:
         params = {"cursor": cursor} if cursor else {}
-        ex = post(server, url, {"jsonrpc": "2.0", "id": n, "method": method, "params": params},
-                  session_id=session.id, version=session.version, timeout=timeout,
-                  max_bytes=max_bytes)
+        ex = budget.post(server, url, {"jsonrpc": "2.0", "id": n, "method": method, "params": params},
+                         session)
         answer = ex.messages[-1]
         if "error" in answer:
             raise UpstreamError("protocol", f"{method} abgelehnt: "
-                                + str((answer["error"] or {}).get("message", ""))[:200])
-        result = answer.get("result") or {}
-        for entry in result.get(field) or ():
+                                + _said(answer))
+        result = _result(answer)
+        for entry in result.get(field) if isinstance(result.get(field), list) else ():
             if isinstance(entry, dict):
                 found.append(entry)
         if len(found) > MAX_TOOLS:
@@ -493,9 +587,11 @@ def _list_all(server, url, session, method, field, timeout, max_bytes, start_id)
         n += 1
         if not cursor:
             return found, n
+        if n - start_id >= MAX_PAGES:
+            raise UpstreamError("protocol", f"Der Server liefert mehr als {MAX_PAGES} Seiten ({method}).")
 
 
-def _read_ui_views(server, url, session, offers, timeout, max_bytes, n):
+def _read_ui_views(server, url, session, offers, budget, n):
     """Die Ansichten, die Tools nennen (MCP Apps, RFC-0075): lesen und mit Inhalt festhalten.
 
     Ein Server darf eine Ansicht in resources/list weglassen; das Gateway liest
@@ -510,10 +606,8 @@ def _read_ui_views(server, url, session, offers, timeout, max_bytes, n):
         return errors
     listed = {r.get("uri"): r for r in offers.get("resource") or [] if isinstance(r, dict)}
     for uri in uris:
-        ex = post(server, url, {"jsonrpc": "2.0", "id": n, "method": "resources/read",
-                                "params": {"uri": uri}},
-                  session_id=session.id, version=session.version, timeout=timeout,
-                  max_bytes=max_bytes)
+        ex = budget.post(server, url, {"jsonrpc": "2.0", "id": n, "method": "resources/read",
+                                       "params": {"uri": uri}}, session)
         n += 1
         answer = ex.messages[-1] if ex.messages else {}
         if "error" in answer or not isinstance(answer.get("result"), dict):
@@ -545,14 +639,14 @@ def list_catalog(server, url, timeout=30, max_bytes=8 << 20):
     # auch nichts gefragt; bei Aufrufen gilt weiter, was Sicht und Client
     # erlauben (Spec §4.1).
     session = open_session(server, url, timeout=timeout, capabilities=CATALOG_CAPS)
-    offers, n = {}, 1
+    offers, n, budget = {}, 1, _Budget(timeout, max_bytes)
     try:
         for kind, (method, field, cap) in LISTS.items():
             if cap not in session.capabilities:
                 offers[kind] = []
                 continue
-            offers[kind], n = _list_all(server, url, session, method, field, timeout, max_bytes, n)
-        offers["ui_errors"] = _read_ui_views(server, url, session, offers, timeout, max_bytes, n)
+            offers[kind], n = _list_all(server, url, session, method, field, budget, n)
+        offers["ui_errors"] = _read_ui_views(server, url, session, offers, budget, n)
         return offers, session
     finally:
         delete(server, url, session.id)

@@ -1,5 +1,10 @@
 # MCP-Gateway
 
+**0.65.1 (CS 1360):** Ein Server, der nicht aufhört, hält das Gateway nicht mehr fest: Ein ganzer Katalog hat höchstens
+180 Sekunden, 200 Seiten je Liste und das Vierfache der Menge einer Antwort; jede Verbindung wird nach ihrer Frist getrennt,
+auch bei tröpfelnden Kopfzeilen; die Antwort auf das Abmelden wird nicht gelesen. Die Prüfung der Argumente endet nach
+200.000 Schritten mit einer Ablehnung.
+
 **0.65.0 (RFC-0165 Stufe 1, CS 1359):** Ein Assistent darf eine Tafel tragen (`board`): ein lesendes Werkzeug, dessen Pflichtangaben alle von der
 Karte kommen. Abfragen einer Tafel (`X-OAAP-Board: yes`, nur aus einem Chat der Plattform) zählt das Gateway je Tag, Zugang, Sicht und Werkzeug, ohne
 Person; Fehler behalten eine Zeile je Minute. Je Sicht umstellbar („Abfragen einer Tafel“, `view set --boards count|person`). Karten dürfen Symbol

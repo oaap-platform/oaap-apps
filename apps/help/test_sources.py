@@ -462,5 +462,16 @@ finally:
     web.shutdown()
     git.shutdown()
 
+import time  # noqa: E402
+t0 = time.monotonic()
+long = "# " + " " * 20000 + "x" + " " * 20000 + "y"
+render.to_html(long)
+ix.sections(long)
+ix.title_of({}, long, "a.md")
+render.to_html("a | b\n" + " " * 20000 + "x")
+ok("Überschrift mit vielen Leerzeichen hält nichts an (CS 1360)", time.monotonic() - t0 < 5, time.monotonic() - t0)
+ok("Rauten am Ende fallen weg wie bisher", [render.heading(x) for x in ("## b ##", "# c # d #  ", "#x", "# #", "# ")]
+   == [(2, "b"), (1, "c # d"), None, (1, "#"), None])
+
 print("\n" + ("ALLE PRUEFUNGEN BESTANDEN" if not fails else f"{fails} FEHLGESCHLAGEN"))
 sys.exit(1 if fails else 0)

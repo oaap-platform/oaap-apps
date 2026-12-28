@@ -36,7 +36,17 @@ KINDS = tuple(KIND_WORDS)
 READERS = ("end-user", "power-user", "admin", "developer", "consultant", "operator")
 # Documentation of a TEST instance (RFC-0094 D4): a preview for these roles only.
 PREVIEW_ROLES = {"admin", "keyuser", "tenant_admin", "server_admin"}
-HEADING = re.compile(r"^(#{1,3})\s+(.+?)\s*#*\s*$")
+HEADING = re.compile(r"^(#{1,3})\s+(\S.*)$")
+
+
+def heading(line):
+    """(Ebene, Text) einer Überschrift, sonst None. Die Rauten am Ende nimmt Python weg, nicht
+    das Muster: „\\s+(.+?)\\s*#*\\s*$“ rechnet bei n Leerzeichen n³ Schritte und hält dabei
+    den ganzen Prozess an (CS 1360)."""
+    m = HEADING.match(line)
+    return (len(m.group(1)), m.group(2).rstrip().rstrip("#").rstrip() or "#") if m else None
+
+
 FENCE = re.compile(r"^\s*(```|~~~)")
 WORD = re.compile(r"\w+", re.UNICODE)
 MAX_LIMIT = 20
@@ -92,14 +102,14 @@ def sections(body):
     for line in body.split("\n"):
         if FENCE.match(line):
             fence = not fence
-        m = None if fence else HEADING.match(line)
-        if m and len(m.group(1)) == 1 and not out and not buf:
-            head = m.group(2)
+        m = None if fence else heading(line)
+        if m and m[0] == 1 and not out and not buf:
+            head = m[1]
             continue
-        if m and len(m.group(1)) >= 2:
+        if m and m[0] >= 2:
             if buf or out or head:
                 out.append((anchor, head, "\n".join(buf).strip()))
-            head, anchor, buf = m.group(2), slug(m.group(2)), []
+            head, anchor, buf = m[1], slug(m[1]), []
             continue
         buf.append(line)
     out.append((anchor, head, "\n".join(buf).strip()))
@@ -110,9 +120,9 @@ def title_of(fm, body, path):
     if fm.get("title"):
         return fm["title"]
     for line in body.split("\n"):
-        m = HEADING.match(line)
-        if m and len(m.group(1)) == 1:
-            return m.group(2)
+        m = heading(line)
+        if m and m[0] == 1:
+            return m[1]
     return os.path.basename(path)[:-3]
 
 

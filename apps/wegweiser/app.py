@@ -46,7 +46,7 @@ import qr
 import store
 import ui
 
-VERSION = "0.10.4"
+VERSION = "0.10.5"
 PORT = 8000
 
 DATA_DIR = os.environ.get("WEGWEISER_DATA_DIR", "/data")
@@ -2099,7 +2099,7 @@ class Handler(OriginGuard, BodyGuard, BaseHTTPRequestHandler):
                 + "</div>")
         body += ui.af.card("Eigenschaften", f"""<form class="ww-grid" method="post">{self.area_form(area, creating=False)}<div><button type="submit" class="primary">Speichern</button></div></form>""")
         body += ui.af.card("Löschen", f"""<p class="oaap-muted">Nimmt alle Links, Dateien und Zugriffszeilen dieser Area mit. Das ist endgültig.</p>
-  <form method="post" onsubmit="return confirm('Area {esc(area["slug"])} mit allen Links löschen?')"><input type="hidden" name="_action" value="delete"><button type="submit" class="danger">Area löschen</button></form>""", "oaap-danger")
+  <form method="post" data-ask="Area {esc(area["slug"])} mit allen Links löschen?" onsubmit="return confirm(this.dataset.ask)"><input type="hidden" name="_action" value="delete"><button type="submit" class="danger">Area löschen</button></form>""", "oaap-danger")
         body += self.stats_cards(store.stats(DB, area=area["slug"]), f"/api/v1/areas/{area['slug']}/accesses?format=csv&limit=5000",
                                  store.accesses(DB, area=area["slug"], limit=30), area)
         return ui.page(f"Area {area['slug']}", body, who, VERSION, self.nav(who, "admin"),

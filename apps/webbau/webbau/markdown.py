@@ -16,11 +16,21 @@ IMAGE = re.compile(r"!\[([^\]]*)\]\(\s*<?([^)\s>]+)>?(?:\s+(?:\"[^\"]*\"|'[^']*'
 LINK = re.compile(r"\[([^\]]+)\]\(\s*<?([^)\s>]+)>?(?:\s+(?:\"[^\"]*\"|'[^']*'))?\s*\)")
 BOLD = re.compile(r"\*\*(.+?)\*\*")
 ITALIC = re.compile(r"(?<![\w*])\*(?!\s)(.+?)(?<!\s)\*(?![\w*])")
-HEADING = re.compile(r"^(#{1,6})\s+(.+?)\s*#*\s*$")
+HEADING = re.compile(r"^(#{1,6})\s+(\S.*)$")
+
+
+def heading(line):
+    """(Ebene, Text) einer Überschrift, sonst None. Die Rauten am Ende nimmt Python weg, nicht
+    das Muster: „\\s+(.+?)\\s*#*\\s*$“ rechnet bei n Leerzeichen n³ Schritte und hält dabei
+    den ganzen Prozess an (CS 1360)."""
+    m = HEADING.match(line)
+    return (len(m.group(1)), m.group(2).rstrip().rstrip("#").rstrip() or "#") if m else None
+
+
 FENCE = re.compile(r"^\s*(```+|~~~+)")
 LIST = re.compile(r"^(\s*)([-*+]|\d+[.)])\s+(.*)$")
 RULE = re.compile(r"^\s*(-{3,}|\*{3,}|_{3,})\s*$")
-TABLE_SEP = re.compile(r"^\s*\|?\s*:?-{3,}:?\s*(\|\s*:?-{3,}:?\s*)*\|?\s*$")
+TABLE_SEP = re.compile(r"^\s*+\|?\s*+:?-{3,}+:?\s*+(?:\|\s*+:?-{3,}+:?\s*+)*+\|?\s*+$")
 DEPTH = 6
 
 
@@ -35,7 +45,7 @@ def strip_title(md):
     i = 0
     while i < len(lines) and not lines[i].strip():
         i += 1
-    return "\n".join(lines[i + 1:] if i < len(lines) and HEADING.match(lines[i]) else lines).strip("\n")
+    return "\n".join(lines[i + 1:] if i < len(lines) and heading(lines[i]) else lines).strip("\n")
 
 
 class Writer:
@@ -156,11 +166,11 @@ class Writer:
                 out.append("<pre><code>" + esc("\n".join(buf), quote=False) + "</code></pre>")
                 i += 1
                 continue
-            m = HEADING.match(line)
+            m = heading(line)
             if m:
                 flush()
-                n = min(6, len(m.group(1)) + self.shift)
-                out.append(f'<h{n} id="{esc(self.prefix + slug(m.group(2)))}">{self.inline(m.group(2))}</h{n}>')
+                n = min(6, m[0] + self.shift)
+                out.append(f'<h{n} id="{esc(self.prefix + slug(m[1]))}">{self.inline(m[1])}</h{n}>')
             elif not line.strip():
                 flush()
             elif RULE.match(line):

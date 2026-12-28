@@ -40,6 +40,7 @@ DESCRIPTIVE = {
     "examples", "$comment", "deprecated", "readOnly", "writeOnly",
 }
 MAX_DEPTH = 32
+MAX_STEPS = 200_000             # Prüfschritte je Aufruf; Verweise auf Verweise wachsen sonst ohne Ende (CS 1360)
 
 
 class Refused(ValueError):
@@ -48,6 +49,18 @@ class Refused(ValueError):
     def __init__(self, path, reason):
         super().__init__(f"Argument {path}: {reason}")
         self.path = path
+
+
+class TooMuch(Refused):
+    """Die Prüfung selbst wurde zu groß: nie als „passt nicht“ einer Teilform zählen."""
+
+
+class _Root(dict):
+    """Das Schema eines Aufrufs und wie viele Prüfschritte ihm noch bleiben."""
+
+    def __init__(self, schema):
+        super().__init__(schema if isinstance(schema, dict) else {})
+        self.left = MAX_STEPS
 
 
 def remote_refs(schema):
@@ -134,6 +147,9 @@ def _child(path, key):
 
 
 def _check(schema, value, path, root, depth, top):
+    root.left -= 1
+    if root.left < 0:
+        raise TooMuch(path or "(Argumente)", "Schema oder Wert zu groß für die Prüfung")
     if depth > MAX_DEPTH:
         raise Refused(path or "(Argumente)", "Schema zu tief verschachtelt")
     if schema is True or schema == {} or schema is None:
@@ -230,13 +246,15 @@ def _passes(schema, value, path, root, depth, top):
     try:
         _check(schema, value, path, root, depth + 1, top)
         return True
+    except TooMuch:
+        raise
     except Refused:
         return False
 
 
 def check_property(schema, name, value):
     """Prüft einen Wert gegen eine Eigenschaft der obersten Ebene — für feste Werte und Grenzen einer Sicht."""
-    root = schema if isinstance(schema, dict) else {}
+    root = _Root(schema)
     props = root.get("properties") if isinstance(root.get("properties"), dict) else {}
     _check(props.get(name, True), value, name, root, 0, False)
 
@@ -247,5 +265,5 @@ def check(schema, arguments):
         arguments = {}
     if not isinstance(arguments, dict):
         raise Refused("(Argumente)", "müssen ein Objekt sein")
-    root = schema if isinstance(schema, dict) else {}
+    root = _Root(schema)
     _check(root or {"type": "object"}, arguments, "", root, 0, True)
