@@ -1648,6 +1648,12 @@ check("0.20.0: kein Rahmen-Skript, keine Rollen in der Leiste",
       'src="/platform/app.js"' not in _pg and "roles" not in _me and 'S.user || "") + " · Chat' not in _pg, None)
 check("0.48.0: ?assistent= wählt nur vor, aus der Adresse genommen, Unbekanntes sagt es", 'q.get("assistent")' in _pg and 'q.delete("assistent")' in _pg
       and "WANT && assistant(WANT)) startDraft(WANT)" in _pg and "ist hier nicht freigegeben" in _pg, None)
+check("0.49.0: die eigene Schnittstelle nur über net(), das keiner Umleitung folgt",
+      'fetch("api/' not in _pg and 'fetch(path, Object.assign({redirect: "manual"}, o))' in _pg and 'r.type !== "opaqueredirect"' in _pg, None)
+check("0.49.0: das Fenster nennt den Grund, gesperrt meldet per POST ab",
+      '<dialog id="gonedlg"' in _pg and all('"' + w + '"' in _pg for w in ("Konto gesperrt", "Nicht mehr angemeldet", "Keine Verbindung"))
+      and 'f.method = "post"; f.action = "/auth/logout"' in _pg, None)
+check("0.49.0: ungesendeter Text nur für dieselbe Person zurück", "d.user === S.user ? d : null" in _pg, None)
 check("0.20.0: der Sprung aus „Fragen“ (?frage=) bleibt", "const ASK = (() =>" in _pg and 'q.get("frage")' in _pg, None)
 _pg = open(os.path.join(os.path.dirname(os.path.abspath(__file__)), "page.html"), encoding="utf-8").read()
 check("0.33.0 (RFC-0154 D1): kein Popup für Ansichten mehr, dieselbe Karte",

@@ -518,6 +518,16 @@ der Assistenten liegen im Menü „⋯“.
 **0.27.1:** Der Sendeknopf trägt die Farbe der Ampel (grün, gelb, rot), sobald sie für das
 Gespräch feststeht – im laufenden Gespräch immer, im Entwurf erst nach deiner Wahl; vorher wie bisher.
 
+## Nicht mehr angemeldet, gesperrt, offline (0.49.0)
+
+Fehlt die Anmeldung, antwortet die Plattform mit einer Umleitung zur Anmeldung. Ein `fetch` darf ihr
+nicht folgen (andere Adresse, CORS), und bis 0.48.0 wartete die Seite dann endlos. `net()` ruft die
+eigene Schnittstelle mit `redirect: "manual"` auf; trifft es eine Umleitung, fragt es `/auth/whoami` nach
+dem Grund (`locked` oder `signed-out`, ab Plattform 0.1.573; davor ein Satz für beides) und zeigt ein
+Fenster. Beim Zurückkehren zum Chat wird einmal nachgefragt, höchstens alle 30 Sekunden. Nicht gesendeter
+Text übersteht die neue Anmeldung in `sessionStorage`, nur in diesem Tab und nur für dieselbe Person;
+Bilder und Dokumente nicht.
+
 ## Auf dem Handy (0.28.0)
 
 Das Profilmenü (unten in der Leiste) zeigt am großen Bildschirm **„Auf dem Handy öffnen …“**: ein

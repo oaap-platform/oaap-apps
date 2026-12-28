@@ -716,6 +716,11 @@ dialog input,dialog textarea,dialog select{width:100%}
 <div id="toast" role="status" aria-live="polite" hidden></div>
 <div id="instbar" role="region" aria-label="Chat auf den Startbildschirm" hidden></div>
 <dialog id="sdlg"><div id="sbox"></div></dialog>
+<dialog id="gonedlg" aria-labelledby="gonehead" aria-describedby="gonesay">
+  <div class="dhead"><b id="gonehead"></b><button type="button" class="hbtn" id="goneclose">Schließen</button></div>
+  <p id="gonesay"></p>
+  <div class="row"><button class="primary" type="button" id="goneact" autofocus></button></div>
+</dialog>
 <dialog id="lightdlg">
   <div class="dhead"><b>Ampel dieses Gesprächs</b><button type="button" class="hbtn" id="lightclose">Schließen</button></div>
   <p class="muted" style="font-size:.88rem">Sag, was du eingeben wirst. Der Chat nimmt dann nur Modelle und Werkzeuge,
@@ -1122,9 +1127,72 @@ function withCtx(d, text, html){
   return d;
 }
 function mdEl(text){ const d = el("div", "msg assistant md"); d.innerHTML = window.ChatMarkdown.render(text); return d; }
+// 0.49.0 (CS 1358): Wer nicht mehr angemeldet ist, den schickt die Plattform zur Anmeldung um. Im Hintergrund
+// darf der Browser dem nicht folgen, und der Chat wartete endlos. net() folgt keiner Umleitung und sagt es.
+let GONE = "", LASTASK = Date.now();
+const GONESAY = {
+  locked: ["Konto gesperrt", "Dein Konto ist gesperrt. Bitte wende dich an die Leitung oder die Verwaltung.", "Abmelden"],
+  "signed-out": ["Nicht mehr angemeldet", "Deine Anmeldung ist abgelaufen. Melde dich neu an, dein Text bleibt erhalten.", "Neu anmelden"],
+  unknown: ["Nicht mehr angemeldet", "Du bist nicht mehr angemeldet, oder dein Konto ist gesperrt. Melde dich neu an, dein Text bleibt erhalten.", "Neu anmelden"],
+  offline: ["Keine Verbindung", "Der Server ist gerade nicht erreichbar. Ob der letzte Schritt noch ankam, ist unklar. Sieh nach dem Neuladen im Gespräch nach, bevor du ihn wiederholst.", "Neu laden"]};
+// Warum niemand angemeldet ist: "" = doch angemeldet, null = keine Auskunft
+async function whyGone(){
+  LASTASK = Date.now();
+  try {
+    const r = await fetch("/auth/whoami", {headers: {"Accept": "application/json"}, credentials: "same-origin", cache: "no-store"});
+    if (r.status !== 401) return r.ok ? "" : null;
+    let d = {}; try { d = await r.json(); } catch (e) {}
+    return d.reason === "locked" || d.reason === "signed-out" ? d.reason : "unknown";   // Plattform vor 0.1.573: ohne Grund
+  } catch (e) { return null; }
+}
+function showGone(kind){
+  if (GONE === kind || (GONE && kind === "offline")) return;   // die Anmeldung geht vor
+  GONE = kind; const [head, say, act] = GONESAY[kind];
+  $("gonehead").textContent = head; $("gonesay").textContent = say; $("goneact").textContent = act;
+  if (!$("gonedlg").open) $("gonedlg").showModal();
+}
+class Gone extends Error {}
+async function net(path, o){
+  const r = await fetch(path, Object.assign({redirect: "manual"}, o));
+  if (r.type !== "opaqueredirect") return r;
+  const why = await whyGone();
+  if (why) showGone(why);
+  throw new Gone(why ? GONESAY[why][1] : "Der Server hat die Anfrage umgeleitet. Lade die Seite neu und versuche es noch einmal.");
+}
+// Was nicht gesendet ist, übersteht die neue Anmeldung: nur in diesem Tab und nur für dieselbe Person.
+const UNSENT = "chat.unsent";
+function keepUnsent(){
+  try { sessionStorage.setItem(UNSENT, JSON.stringify({user: (S && S.user) || "", conv: C && C.id || "", assistant: $("pick").value, text: $("t").value})); } catch (e) {}
+}
+function takeUnsent(){
+  let d = null;
+  try { d = JSON.parse(sessionStorage.getItem(UNSENT)); sessionStorage.removeItem(UNSENT); } catch (e) {}
+  return d && d.user && S && d.user === S.user ? d : null;
+}
+async function backToUnsent(d){
+  if (d.conv) await openConv(d.conv);
+  if (!d.conv || !C || C.error) startDraft(d.assistant);
+  const last = ((C && C.messages) || []).filter(m => m.role === "user").pop();
+  if (d.text && !(last && last.content === d.text)) { $("t").value = d.text; grow(); }   // kam er doch an, steht er im Verlauf
+}
+$("gonedlg").addEventListener("close", () => { GONE = ""; });
+$("goneclose").onclick = () => $("gonedlg").close();
+$("goneact").onclick = () => {
+  if (GONE === "locked") {
+    const f = el("form"); f.method = "post"; f.action = "/auth/logout"; document.body.appendChild(f); f.submit(); return;
+  }
+  keepUnsent(); location.reload();
+};
+// Zurück zum Chat (Handy entsperrt, Tab gewechselt): einmal nachfragen, höchstens alle 30 Sekunden
+document.addEventListener("visibilitychange", async () => {
+  if (document.hidden || GONE || Date.now() - LASTASK < 30000) return;
+  const why = await whyGone(); if (why) showGone(why);
+});
 async function api(method, path, body){
-  const r = await fetch(path, {method, headers: {"Content-Type": "application/json"},
-                               body: body === undefined ? undefined : JSON.stringify(body)});
+  let r;
+  try { r = await net(path, {method, headers: {"Content-Type": "application/json"},
+                             body: body === undefined ? undefined : JSON.stringify(body)}); }
+  catch (e) { return e instanceof Gone ? {error: e.message, gone: true} : {error: "Keine Verbindung zum Server.", offline: true}; }
   let doc = {};
   try { doc = await r.json(); } catch (e) { doc = {error: "Antwort " + r.status + " ohne JSON."}; }
   if (!r.ok && !doc.error && !doc.errors) doc.error = "Antwort " + r.status;
@@ -2333,6 +2401,7 @@ async function drive(path, body, text){
   }
   if (doc.messages) C = doc;
   busy = false; $("go").disabled = false; $("t").disabled = false;
+  if (doc.offline) showGone("offline");
   let status = null;
   if (doc.state === "error" || doc.error) {
     status = el("div", "err", doc.said || doc.error);
@@ -2449,11 +2518,13 @@ function showCommands(){
   if (m.own.length) { box.appendChild(el("div", "grp", "Chat")); m.own.forEach(item); }
 }
 
-async function refreshState(){ S = await api("GET", "api/state"); if (S.error) return; renderSide(); if (VIEW === "asst") renderAssistants();
+async function refreshState(){ const s = await api("GET", "api/state"); if (s.error && S) return; S = s; if (S.error) return; renderSide(); if (VIEW === "asst") renderAssistants();
   else if (VIEW === "start") renderStart(); else if (VIEW === "kan") renderKanban(); else if (VIEW === "cal") renderCalendar(); }
 async function openConv(id){
   showView("chat");
-  C = await api("GET", "api/conv/" + id); SHOWN = {id: null, n: 0}; render(); renderSide(); loadCommands(); loadLight(); loadCaseStatus();
+  const c = await api("GET", "api/conv/" + id);
+  if (c.gone || c.offline) { if (c.offline) showGone("offline"); return; }   // das offene Gespräch bleibt stehen
+  C = c; SHOWN = {id: null, n: 0}; render(); renderSide(); loadCommands(); loadLight(); loadCaseStatus();
 }
 function startDraft(aid, wsid, card){
   showView("chat");
@@ -2547,6 +2618,7 @@ async function ensureConv(){
                                            workspace: DRAFT_WS || undefined, card: DRAFT_CARD ? DRAFT_CARD.code : undefined,
                                            private: DRAFT_WS && $("wspriv").checked || undefined,
                                            sure: LRANK[dl] > LRANK[(S && S.default_light) || "green"] || undefined});
+  if (r.offline) showGone("offline");
   if (r.error) { PENDING = null; busy = false; $("go").disabled = false; $("t").disabled = false;
     render(el("div", "err", r.error)); return r; }
   C = r; loadCommands(); return null;
@@ -2586,7 +2658,7 @@ $("f").onsubmit = async ev => {
   }
   const n = C.messages.length;
   await drive("api/conv/" + C.id + "/send", body, "Das Modell denkt …");
-  if ((pics.length || docs.length) && C && C.messages.length === n) back();          // abgelehnt: nichts verlieren
+  if (C && C.messages.length === n) back();          // abgelehnt oder nicht angekommen: nichts verlieren
   else pics.forEach(p => URL.revokeObjectURL(p.url));
 };
 $("t").addEventListener("keydown", ev => {
@@ -2696,7 +2768,7 @@ async function uploadPics(pics, cid){
   for (const p of pics) {
     let doc = {};
     try {
-      const r = await fetch("api/conv/" + cid + "/image?kind=" + p.kind, {method: "POST", headers: {"Content-Type": p.blob.type}, body: p.blob});
+      const r = await net("api/conv/" + cid + "/image?kind=" + p.kind, {method: "POST", headers: {"Content-Type": p.blob.type}, body: p.blob});
       try { doc = await r.json(); } catch (e) { doc = {error: "Das Bild kam nicht an (Antwort " + r.status + ")."}; }
     } catch (e) { doc = {error: "Das Bild kam nicht an. Prüfe die Verbindung und sende noch einmal."}; }
     if (!doc.id) return {error: doc.error || "Das Bild kam nicht an."};
@@ -2803,7 +2875,7 @@ async function uploadDocs(docs, parts, cid){
     const d = docs[i]; if (!parts[i]) continue;
     let doc = {};
     try {
-      const r = await fetch("api/conv/" + cid + "/document", {method: "POST", headers: {"Content-Type": "text/plain; charset=utf-8"}, body: parts[i]});
+      const r = await net("api/conv/" + cid + "/document", {method: "POST", headers: {"Content-Type": "text/plain; charset=utf-8"}, body: parts[i]});
       try { doc = await r.json(); } catch (e) { doc = {error: "Das Dokument kam nicht an (Antwort " + r.status + ")."}; }
     } catch (e) { doc = {error: "Das Dokument kam nicht an. Prüfe die Verbindung und sende noch einmal."}; }
     if (!doc.id) return {error: doc.error || "Das Dokument kam nicht an."};
@@ -2837,7 +2909,7 @@ function keptNode(m, i){
     const cid = C.id, one = el("span", "keptone"), see = el("button"), load = el("button", "", "Herunterladen"), no = el("button", "", "✕");
     see.type = load.type = no.type = "button"; see.title = k.name + " ansehen"; no.title = "Diese Datei entfernen"; no.setAttribute("aria-label", k.name + " entfernen");
     see.append(DOCSVG(), el("b", "", k.name), el("span", "muted", "aus dieser Antwort"));
-    const text = async () => { const r = await fetch("api/conv/" + cid + "/document/" + String(k.id).slice(7)); if (!r.ok) throw 0; return r.text(); };
+    const text = async () => { const r = await net("api/conv/" + cid + "/document/" + String(k.id).slice(7)); if (!r.ok) throw 0; return r.text(); };
     see.onclick = async () => { try { const t = await text(); $("docname").textContent = k.name; $("docsay").textContent = "Von dir aus dieser Antwort gespeichert (" + num(t.length) + " Zeichen).";
       $("doctext").textContent = t; $("docagain").hidden = true; $("docdlg").showModal(); $("doctext").scrollTop = 0; } catch (e) { toast("Diese Datei lässt sich gerade nicht laden."); } };
     load.onclick = async () => { try {
@@ -2855,7 +2927,7 @@ function docsNode(list, cid){
     const b = el("button"); b.type = "button"; b.title = d.name + " ansehen";
     b.append(DOCSVG(), el("b", "", d.name), el("span", "muted", d.total > d.chars ? "Auszug" : DOCWORD[d.type] || ""));
     b.onclick = async () => {
-      let text; try { const r = await fetch("api/conv/" + cid + "/document/" + String(d.id).slice(7)); if (!r.ok) throw 0; text = await r.text(); }
+      let text; try { const r = await net("api/conv/" + cid + "/document/" + String(d.id).slice(7)); if (!r.ok) throw 0; text = await r.text(); }
       catch (e) { toast("Dieses Dokument lässt sich gerade nicht laden."); return; }
       docShow(d, text, kindOn("documents") && !busy ? () => { $("docdlg").close();
         if (DOCS.length >= MAXDOCS) { toast("Eine Nachricht trägt höchstens " + MAXDOCS + " Dokumente."); return; }
@@ -3328,6 +3400,7 @@ async function pressTile(t, values, extra){
   const cid = C.id; setBusy(true, "„" + t.label + "“ läuft …");
   const r = await api("POST", "api/conv/" + cid + "/press", Object.assign({tile: t.id, digest: t.digest, values}, extra));
   busy = false; $("go").disabled = false; $("t").disabled = false;
+  if (r.offline) showGone("offline");
   if (r.confirm) PRESSASK = {conv: cid, t, values, k: r.confirm};
   else if (r.errors || r.error) {
     const say = r.errors ? r.errors.join(" ") : r.error;
@@ -3497,7 +3570,7 @@ async function loadModels(current){
   const sel = F.elements.model, hint = $("mhint");
   sel.textContent = ""; hint.textContent = "Modelle werden gelesen …";
   let d = {models: [], error: ""};
-  try { const r = await fetch("api/models"); d = await r.json(); }
+  try { const r = await net("api/models"); d = await r.json(); }
   catch (e) { d.error = "Die Modellliste ist nicht erreichbar."; }
   const ids = d.models.map(m => m.id);
   MODELSEES = {}; for (const m of d.models) MODELSEES[m.id] = m.vision === true;
@@ -3536,7 +3609,7 @@ async function loadViews(){
   const list = $("viewlist"), hint = $("vhint");
   list.textContent = ""; VIEWS = []; hint.textContent = "Sichten werden gelesen …";
   let d = {views: [], error: ""};
-  try { const r = await fetch("api/views?gateway=" + encodeURIComponent(F.elements.gateway.value.trim())); d = await r.json(); }
+  try { const r = await net("api/views?gateway=" + encodeURIComponent(F.elements.gateway.value.trim())); d = await r.json(); }
   catch (e) { d.error = "Die Sichtenliste ist nicht erreichbar."; }
   VIEWS = d.views || [];
   for (const v of VIEWS) {
@@ -4633,8 +4706,9 @@ function maybeInstallBar(){
   $("who").textContent = "Chat " + S.version;
   loadMe();
   loadFeedback();
-  const hv = viewOfHash();
-  if (hv !== "chat") showView(hv);
+  const hv = viewOfHash(), un = takeUnsent();
+  if (un) await backToUnsent(un);
+  else if (hv !== "chat") showView(hv);
   else if (ASK) { startDraft(WANT); $("t").value = ASK; $("t").dispatchEvent(new Event("input")); $("t").focus(); }
   else if (WANT && assistant(WANT)) startDraft(WANT);
   else showView("start");   // 0.27.0: die Startseite statt des letzten Gesprächs

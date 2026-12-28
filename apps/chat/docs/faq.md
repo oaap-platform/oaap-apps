@@ -34,6 +34,18 @@ Nein. Dein Verlauf liegt getrennt je Person; nur Du liest, änderst und
 löschst ihn. Eine Sicherung des Chats enthält ihn allerdings – wie jede
 Sicherung Deine Daten enthält.
 
+## Der Chat sagt „Nicht mehr angemeldet“ oder „Konto gesperrt“.
+
+- **Nicht mehr angemeldet:** Deine Anmeldung ist abgelaufen. Mit **Neu
+  anmelden** kommst Du zurück in dasselbe Gespräch, und Dein noch nicht
+  gesendeter Text steht wieder im Eingabefeld. Bilder und Dokumente wählst
+  Du neu aus.
+- **Konto gesperrt:** Die Verwaltung hat Dein Konto gesperrt. Wende Dich an
+  sie oder, in einem Kurs, an die Leitung. Neu anmelden hilft hier nicht.
+- **Keine Verbindung:** Der Server war nicht erreichbar. Sieh nach
+  **Neu laden** im Gespräch nach, ob Dein letzter Schritt noch ankam, bevor
+  Du ihn wiederholst.
+
 ## Wie melde ich mich ab oder ändere mein Passwort?
 
 Unten in der Leiste steht Dein Name. Ein Klick öffnet das Menü mit
