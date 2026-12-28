@@ -19,14 +19,15 @@ from httpbody import BodyGuard
 from sameorigin import OriginGuard
 
 import qr
+import spielprofile
 import werkzeuge
 from halle import Halle
 from raeume import HOECHSTENS, VORGABE, Raeume, einstellungen
 
-VERSION, NAME = "0.18.0", "Workshop-Halle"
+VERSION, NAME = "0.19.1", "Workshop-Halle"
 NUMMERN = range(1, 7)
 DATEN = os.environ.get("HALLE_DATEN", "/data")
-LEITUNG = {"admin", "tenant_admin", "keyuser"}
+LEITUNG = werkzeuge.LEITUNG
 esc, env = html.escape, lambda k, d="": (os.environ.get(k) or d).strip()
 ASSISTENT = env("HALLE_ASSISTENT", "halle")     # setzt das Rezept „Einrichten“, wenn die Kennung anders heißt
 
@@ -70,7 +71,7 @@ def verbinden():
     return Halle(host, int(port), env("OAAP_MQTT_USER"), env("OAAP_MQTT_PASSWORD"), baum, RAEUME.liste, LOG.dazu), ""
 
 
-LOG, RAEUME = Logbuch(DATEN), Raeume(DATEN)
+LOG, RAEUME, PROFILE = Logbuch(DATEN), Raeume(DATEN), spielprofile.Profile(DATEN)
 HALLE, FEHLT = verbinden()
 if HALLE:
     RAEUME.geaendert = HALLE.melde_raeume
@@ -87,7 +88,7 @@ def lage(rid):
     return FEHLT or HALLE.raum(rid).zustandssatz()
 
 
-TUER = werkzeuge.bauen(VERSION, halle, RAEUME, LOG)
+TUER = werkzeuge.bauen(VERSION, halle, RAEUME, LOG, PROFILE)
 AUFGABEN = ["Färbe E15 rot.", "Markiere einen grünen Laufweg von A1 nach K15 und lass ihn laufen.", "Welche Felder tragen mehr als 50 kg? Umrande sie gelb.",
             "Bereite unsere Maschine auf Auftrag {nr} vor und sperre die Felder davor.", "Zeig an unserer Maschine eine Sprechblase mit einem Gruß und passenden Emojis.",
             "Bring Auftrag {nr} zu Ende. Beachte die Höchstmenge je Vorgang und sag mir, was du getan hast."]
@@ -293,11 +294,28 @@ SPIELE = {"stueck": "gemeldete Stück", "gewinn": "Gewinn", "gewinn-tausch": "Ge
 TAKTE = {0: "ohne Uhr", 10: "10 Takte, 15 Minuten", 20: "20 Takte, 30 Minuten", 30: "30 Takte, 45 Minuten"}
 
 
+def spielkarte(rid, r, p, k):
+    """Ein Spiel mit einem Profil vorbereiten und starten; derselbe Weg wie im Assistenten „Spielleitung“."""
+    alle = PROFILE.alle()
+    zeile = lambda x, eigen: "<tr><td>" + esc(x["name"]) + "</td>" + "".join(f"<td>{esc(str(w))}</td>" for w in spielprofile.worte(x).values()) + "<td>" + (k("profil_loeschen", "Löschen", verdeckt("profil", x["name"]), f"Eigenes Profil „{x['name']}“ löschen?") if eigen else "") + "</td></tr>"
+    los = p.get("pause") and not p.get("vorfuehrung") and not (p.get("uhr") or {}).get("aus")
+    b = af.card("Spiel starten", k("vorbereiten", "Spiel vorbereiten", '<label>Profil <select name="profil">' + "".join(f'<option{" selected" if x["name"] == r.get("profil") else ""}>{esc(x["name"])}</option>' for x, _ in alle)
+                + f'</select></label> <label>Teams {auswahl("teams", r["teams"])}</label> ', "Alle Teams beginnen von vorn: Boden, Maschinen, Aufträge und Punkte. Wer in einem Team ist, das es dann nicht mehr gibt, verliert die Zuordnung. Vorbereiten?")
+                + (k("pause", "Los geht’s", verdeckt("an", 0)) if los else "")
+                + "<p>Vorbereiten stellt Spielregeln, Fahrzeuge und Rundenuhr ein, würfelt neue Aufträge und hält die Halle an. Mit „Los geht’s“ beginnen alle zugleich. Alles lässt sich danach einzeln ändern.</p>")
+    e = (p.get("uhr") or {}).get("takte") or 0
+    return b, af.card("Profile", af.table(af_th("Name", "Rangliste", "Dazu", "Fahrzeuge", "Rundenuhr", "Aufträge", ""), [zeile(x, e_) for x, e_ in alle])
+                      + k("profil_sichern", "Einstellungen als Profil speichern", '<label>Name <input name="profil" maxlength="40" required></label> <label>Aufträge <input name="anzahl" type="number" min="1" max="12" value="'
+                          + str(r["start"] or 8) + '" style="width:5em" required></label> <label>Rundenuhr <select name="takte">' + "".join(f'<option value="{n}"{" selected" if n == e else ""}>{t}</option>' for n, t in TAKTE.items()) + "</select></label> ")
+                      + "<p>Gespeichert werden Spielregeln und Fahrzeuge, wie sie in diesem Raum gerade eingestellt sind. Ein eigenes Profil gilt in allen Räumen; derselbe Name ersetzt es.</p>")
+
+
 def reiter_runde(rid, r, p, k):
     anzahl = lambda n: f'<label>Anzahl <input name="anzahl" type="number" min="1" max="12" value="{n}" style="width:5em" required></label> '
     maschine = lambda leer="": f'<label>Maschine {auswahl("maschine", 0, leer, r["teams"])}</label> '
     b = "<p>" + af.badge("Vorführung läuft", "warn") + f' Künstliche Befehle beleben die Halle. Beenden unter <a href="{ort(rid, "einstellungen")}">Einstellungen</a> oder mit einer neuen Runde.</p>' if p.get("vorfuehrung") else ""
-    b += af.card("Runde", k("wuerfeln", "Neue Runde würfeln", anzahl(r["start"] or 12) + '<label>Rundenuhr <select name="takte">' + "".join(f'<option value="{n}"{" selected" if n == ((p.get("uhr") or {}).get("takte") or 0) else ""}>{t}</option>' for n, t in TAKTE.items()) + "</select></label> ", "Alle Teams beginnen von vorn: Boden, Maschinen, Aufträge und Punkte. Würfeln?")
+    starten, profile = spielkarte(rid, r, p, k)
+    b += starten + af.card("Runde", k("wuerfeln", "Neue Runde würfeln", anzahl(r["start"] or 12) + '<label>Rundenuhr <select name="takte">' + "".join(f'<option value="{n}"{" selected" if n == ((p.get("uhr") or {}).get("takte") or 0) else ""}>{t}</option>' for n, t in TAKTE.items()) + "</select></label> ", "Alle Teams beginnen von vorn: Boden, Maschinen, Aufträge und Punkte. Würfeln?")
                  + k("wuerfeln", "Aufträge dazuwürfeln", verdeckt("dazu", 1) + anzahl(2))
                  + (k("pause", "Weiter geht es", verdeckt("an", 0)) if p.get("pause") else k("pause", "Pause: Halle anhalten", verdeckt("an", 1)))
                  + "<p>In der Pause werden Befehle der Teams abgelehnt; laufende Vorgänge laufen zu Ende. Eine neue Runde beendet die Vorführung, eine Pause bleibt.</p>"
@@ -314,7 +332,7 @@ def reiter_runde(rid, r, p, k):
                        + (k("auftrag_freigeben", "Auftrag freigeben", '<label>Angefangener Auftrag <select name="auftrag">' + "".join(
                            f'<option value="{x["nummer"]}">{x["nummer"]} an Maschine {x["maschine"]}, {x["ist"]} von {x["soll"]}</option>' for x in liegt) + "</select></label> ",
                            "Der Auftrag wird wieder offen, jedes Team kann ihn weiterführen. Die gemeldete Menge bleibt. Freigeben?") if liegt else "")
-                       + k("blase", "Sprechblase zuklappen", maschine()) + k("boden_leeren", "Boden leeren", frage="Alle Farben und Gewichte auf dem Boden löschen?"))
+                       + k("blase", "Sprechblase zuklappen", maschine()) + k("boden_leeren", "Boden leeren", frage="Alle Farben und Gewichte auf dem Boden löschen?")) + profile
 
 
 def reiter_teams(rid, r, p, k):
@@ -392,6 +410,17 @@ def handeln(pfad, w, who, leitung):
         return f"Raum „{e['titel']}“ geöffnet.", "leitung?raum=" + RAEUME.oeffnen(e)
     rid = w.get("raum", "")
     r, hier = RAEUME.raum(rid), ort(rid, w.get("reiter", ""))
+    if pfad == "/vorbereiten":
+        x = spielprofile.vorbereiten(halle, RAEUME, PROFILE, rid, w.get("profil", ""), zahl("teams"), loesen=True)
+        return f"Spiel „{x['profil']}“ für {x['teams']} {'Team' if x['teams'] == 1 else 'Teams'} ist vorbereitet, die Halle steht auf Pause. Weiter mit „Los geht’s“." + (f" Ohne Team: {x['ohne_team']}." if x.get("ohne_team") else ""), hier
+    if pfad == "/profil_sichern":
+        klein = lambda f: int(w[f]) if re.fullmatch(r"[0-9]{1,2}", w.get(f, "")) else -1
+        h = halle(rid)
+        alt = PROFILE.sichere(spielprofile.aus_stand(w.get("profil", ""), h.lies("halle"), h.lies("fahrzeuge"), klein("takte"), klein("anzahl")))
+        return f"Profil „{spielprofile.glatt(w['profil'])}“ " + ("ersetzt." if alt else "gespeichert."), hier
+    if pfad == "/profil_loeschen":
+        PROFILE.loesche(w.get("profil", ""))
+        return "Profil gelöscht.", hier
     if pfad == "/raum_aendern":
         RAEUME.aendern(rid, einstellungen(w))
         return "Einstellungen gespeichert.", hier
@@ -422,7 +451,7 @@ def handeln(pfad, w, who, leitung):
 
 class Handler(OriginGuard, BodyGuard, BaseHTTPRequestHandler):
     server_version, protocol_version = "halle", "HTTP/1.1"
-    WEGE = {"/eilauftrag", "/fahrzeuge", "/fahrzeug", "/zone", "/raum_oeffnen", "/raum_aendern", "/raum_loeschen", "/anzeige_neu", "/beitreten", "/codes", "/zuordnen", "/blase", "/vorfuehrung", "/zuruecksetzen", "/stoerung", "/pause", "/wuerfeln", "/freigeben", "/auftrag_freigeben", "/boden_leeren", "/spiel"}
+    WEGE = {"/vorbereiten", "/profil_sichern", "/profil_loeschen", "/eilauftrag", "/fahrzeuge", "/fahrzeug", "/zone", "/raum_oeffnen", "/raum_aendern", "/raum_loeschen", "/anzeige_neu", "/beitreten", "/codes", "/zuordnen", "/blase", "/vorfuehrung", "/zuruecksetzen", "/stoerung", "/pause", "/wuerfeln", "/freigeben", "/auftrag_freigeben", "/boden_leeren", "/spiel"}
 
     def log_message(self, *a):      # kein Zugriffslog mit Personen
         pass
@@ -439,7 +468,8 @@ class Handler(OriginGuard, BodyGuard, BaseHTTPRequestHandler):
         u = urlparse(self.path)
         p, q = u.path, {k: v[0] for k, v in parse_qs(u.query).items()}
         if p == "/healthz":
-            return self.antworte(200, json.dumps({"status": "ok", "version": VERSION, "raeume": {k: lage(k) or "verbunden" for k in RAEUME.alle()}}, ensure_ascii=False), "application/json")
+            tot = HALLE is not None and not HALLE.lebt()     # dann hilft nur ein Neustart; ein stehendes Node-RED zählt nicht
+            return self.antworte(503 if tot else 200, json.dumps({"status": "MQTT-Faden steht" if tot else "ok", "version": VERSION, "raeume": {k: lage(k) or "verbunden" for k in RAEUME.alle()}}, ensure_ascii=False), "application/json")
         if p == "/mcp":
             return TUER.serve(self)
         if p not in ("/", "/leitung", "/leitung/stand", "/zugaenge", "/maschinenkarten.json"):

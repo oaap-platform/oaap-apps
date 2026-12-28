@@ -18,6 +18,20 @@ Bildschirm ohne Anmeldung laufen, öffnet jemand danach das Dashboard der Node-R
 Ein zweites Rezept legt den Assistenten **An der Maschine** an, der erst nach einem Scan spricht. Die Schritte stehen unter
 [Der Code an der Maschine](maschinenkarten.md).
 
+## Der Assistent für die Spielleitung
+
+Ein drittes Rezept, „Workshop-Halle: Assistent für die Spielleitung“, legt den Assistenten **Spielleitung** an, siehe
+[Spiele mit Profil starten](spielleitung.md). Freigeben und ausführen wie das erste, mit sieben Häkchen.
+
+Danach sehen ihn alle im Mandanten, auch wenn die Halle nur der Leitung gehorcht. Soll er bei den Teilnehmern nicht auftauchen:
+
+1. Unter **Rollen & Rechte** aus den Vorlagen der App **MCP-Gateway** (nicht der App Chat) zwei Rollen anlegen: „Assistenten des Teams benutzen“
+   und „Assistenten des Teams pflegen“. Zuweisen immer mit demselben Team, zum Beispiel `spielleitung`: „benutzen“ allen, die leiten,
+   „pflegen“ der Person, die Schritt 2 macht.
+2. Im Chat unter **Assistenten** die **Spielleitung** bearbeiten, bei **Wer sieht ihn?** „ein Team“ wählen und unter **Team** `spielleitung` eintragen.
+
+Auch die Verwaltung sieht ihn danach nur mit einer dieser beiden Rollen.
+
 ## Die Hilfe für den Assistenten
 
 Diese Seiten erscheinen von selbst in der App **Hilfe** des Mandanten. Soll auch der Assistent **Halle** daraus antworten, gibt die
@@ -34,7 +48,7 @@ Die Kacheln und Rechte zum Tauschen kamen mit 0.14.0. Ein Assistent, der schon d
 **Rückgängig** machen und neu einrichten, oder im MCP-Gateway der Sicht `halle` die Werkzeuge `tauschangebote_lesen`, `tausch_anbieten`,
 `tausch_annehmen` und `tausch_ablehnen` freigeben. Beim zweiten Weg fehlen nur die Kacheln, Sätze im Chat gehen.
 Genauso kam mit 0.15.0 das Werkzeug `wetter_lesen` für Strom und Sonne dazu, mit 0.16.0 `eilfahrt_bestellen` und mit 0.17.0 `vorgang_anhalten`. Die beiden letzten
-ändern etwas. Mit 0.18.0 kam `rundenuhr_lesen`, das nur liest.
+ändern etwas. Mit 0.18.0 kam `rundenuhr_lesen`, das nur liest. `leitung_lage` aus 0.19.0 braucht die Sicht `halle` nicht, es antwortet nur der Spielleitung.
 
 ## Rückgängig
 

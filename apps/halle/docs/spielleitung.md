@@ -1,0 +1,38 @@
+# Spiele mit Profil starten
+
+Für die Rollen `keyuser` und `admin`. Ein **Profil** fasst alles zusammen, was ein Spiel ausmacht: Rangliste, Spielregeln, Fahrzeuge,
+Rundenuhr und Zahl der Aufträge. Du musst nichts mehr einzeln einstellen.
+
+| Profil | Rangliste | Dazu | Fahrzeuge | Rundenuhr |
+|---|---|---|---|---|
+| **Kennenlernen** | gemeldete Stück | nichts | keine | ohne |
+| **Gewinn** | Gewinn | nichts | keine | 15 Minuten |
+| **Handel und Sonne** | Gewinn | Tauschen, Strom und Sonne | fahren von selbst | 30 Minuten |
+| **Volle Fabrik** | Gewinn | alles | auf Bestellung | 30 Minuten |
+
+## Auf der Seite der Leitung
+
+1. **Räume** öffnen, den Raum wählen, Reiter **Runde**.
+2. Unter **Spiel starten** das **Profil** und die Zahl der **Teams** wählen, dann **Spiel vorbereiten**. Boden, Aufträge und Punkte beginnen
+   von vorn, die Halle steht auf Pause. Eine laufende Vorführung endet.
+3. Wenn alle so weit sind: **Los geht’s**. Alle Teams beginnen zugleich, und erst jetzt läuft die Rundenuhr.
+
+Wählst Du weniger Teams als vorher, verlieren die Personen der übrigen Teams ihre Zuordnung. Danach kannst Du alles wie bisher einzeln ändern.
+
+**Eigenes Profil:** Stell im Raum Spielregeln und Fahrzeuge ein. Ganz unten im Reiter **Runde** gibst Du unter **Profile** einen Namen, die Zahl der
+Aufträge und die Rundenuhr an und klickst **Einstellungen als Profil speichern**. Es gilt in allen Räumen. Derselbe Name ersetzt es, die vier festen bleiben.
+
+## Im Chat mit dem Assistenten „Spielleitung“
+
+Praktisch am Telefon, wenn Du vor der Gruppe stehst. Per Satz oder Kachel:
+
+- „Neues Spiel mit Profil Gewinn für 4 Teams.“ Der Chat fragt vorher nach, weil Punkte und Aufträge gelöscht werden.
+- „Los geht’s.“, „Pause.“, „Wie steht es?“
+- „Löse eine Störung an Maschine 3 aus.“, „Wirf einen Eilauftrag ein.“, „Würfle zwei Aufträge dazu.“, „Gib Maschine 2 frei.“
+
+Verliert jemand seine Zuordnung, nennt er die Namen und wartet auf Dein Ja. Bei mehreren Räumen sag dazu, welcher gemeint ist.
+
+Die Halle prüft bei jedem Aufruf Deine Rolle. Wer nicht zur Leitung gehört, bekommt nur eine Ablehnung. Räume, Team-Codes, Zuordnungen und eigene
+Profile änderst Du weiter auf der Seite der Leitung.
+
+Fehlt der Assistent, richtet ihn die Verwaltung ein, siehe [Einrichten und aktualisieren](einrichten.md).

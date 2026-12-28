@@ -4,6 +4,7 @@ Der Schiedsrichter sitzt in Node-RED. Hier wird nie Erfolg angenommen: keine Ant
 Befehle gehen mit QoS 0: nach einem Abbruch darf keiner verspätet noch einmal ankommen.
 """
 import json
+import sys
 import threading
 import time
 import uuid
@@ -48,10 +49,24 @@ class Halle:
     def _ab(self, _c, _u, _f, grund, _p):
         self.verbunden, self.fehler = False, self.fehler or f"getrennt ({grund})"
 
-    def _nachricht(self, _c, _u, m):
+    def lebt(self):
+        """Läuft der Faden, der die Nachrichten liest? Ist er tot, bleibt verbunden stehen und nur ein Neustart hilft."""
+        f = getattr(self.c, "_thread", None)
+        return f is not None and f.is_alive()
+
+    def _nachricht(self, c, u, m):
+        """Was hier herausfällt, beendet den Faden von paho und trennt alle Räume: Eine schlechte Nachricht wird gemeldet und übergangen."""
+        try:
+            self._nimm(m)
+        except Exception as e:
+            print(f"Nachricht aus der Halle übergangen: {type(e).__name__}", file=sys.stderr, flush=True)
+
+    def _nimm(self, m):
         try:
             raum, art, rest = m.topic[len(self.thema):].split("/", 2)
             wert = json.loads(m.payload) if m.payload else None
+            if b"\\ud" in m.payload.lower():     # halbe Zeichen lassen sich weder speichern noch ausliefern
+                wert = json.loads(json.dumps(wert, ensure_ascii=False).encode("utf-8", "replace"))
         except ValueError:
             return
         with self.neu:
@@ -81,6 +96,8 @@ class Raum:
 
     def zustandssatz(self):
         """'' wenn der Raum lebt, sonst was fehlt."""
+        if not self.h.lebt():
+            return "die App liest nicht mehr mit, sie braucht einen Neustart"
         if not self.h.verbunden:
             return self.h.fehler or "getrennt"
         puls = self.h.stand.get((self.id, "halle")) or {}

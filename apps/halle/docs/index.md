@@ -18,6 +18,7 @@ Chat sagen, was geschehen soll. Es ist ein Spiel: Dahinter steht keine echte Anl
 | an der Maschine einen Code scannen | [Der Code an der Maschine](maschinenkarten.md) |
 | eine kurze Antwort | [Häufige Fragen](faq.md) |
 | eine Runde leiten | [Eine Runde leiten](leiten.md) |
+| ein Spiel mit einem Profil starten, auch im Chat | [Spiele mit Profil starten](spielleitung.md) |
 | die Halle einrichten oder aktualisieren | [Einrichten und aktualisieren](einrichten.md) |
 
 Über das Vorbild gibt es ein eigenes Produkt in dieser Hilfe: **Elbfabrik (öffentliche Quellen)**.

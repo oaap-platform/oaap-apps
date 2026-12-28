@@ -39,7 +39,7 @@
 <script>
 export default {
   data () {
-    return { nun: Date.now(), versatz: 0, halt: [[3.5, .64], [10.5, .64], [17.5, .64], [3.5, 19.64], [10.5, 19.64], [17.5, 19.64]], code: new URLSearchParams(location.search).get('raum') || '', worte: { frei: 'frei', ruesten: 'Rüsten', bereit: 'gerüstet', produktion: 'Produktion', fertig: 'fertig', stoerung: 'Störung' },
+    return { bild: null, nun: Date.now(), versatz: 0, halt: [[3.5, .64], [10.5, .64], [17.5, .64], [3.5, 19.64], [10.5, 19.64], [17.5, 19.64]], code: new URLSearchParams(location.search).get('raum') || '', worte: { frei: 'frei', ruesten: 'Rüsten', bereit: 'gerüstet', produktion: 'Produktion', fertig: 'fertig', stoerung: 'Störung' },
       bau: `<svg viewBox="0 0 120 100"><rect x="6" y="26" width="92" height="66" rx="7" fill="#455a64"/><rect x="6" y="26" width="92" height="12" rx="6" fill="#607d8b"/>
 <rect x="14" y="43" width="56" height="38" rx="3" fill="#0d1318" stroke="#90a4ae" stroke-width="2"/><rect x="38" y="43" width="9" height="13" fill="#90a4ae"/><g class="spindel"><path d="M37 56h11l-3 8h-5z" fill="#eceff1"/><path d="M42.5 56v8" stroke="#455a64" stroke-width="2"/></g>
 <rect x="26" y="68" width="33" height="8" fill="#b0bec5"/><rect x="19" y="76" width="46" height="4" fill="#78909c"/><rect x="76" y="45" width="16" height="13" rx="2" fill="#4fc3f7" opacity=".8"/><circle cx="80" cy="66" r="2.6" fill="#eceff1"/><circle cx="88" cy="66" r="2.6" fill="#ef5350"/>
@@ -50,7 +50,7 @@ export default {
     wetter () { const w = this.d.wetter; return w && w.an ? w.arten.map(art => ({ art, preis: w.preise[art], bild: { sonnig: '☀️', wolkig: '⛅', bedeckt: '☁️' }[art] })) : null },
     wrest () { return Math.max(0, Math.ceil((this.d.wetter.bis - this.nun - this.versatz) / 1000)) },
     rundenuhr () { const u = this.d.uhr; return u && u.an ? u : null },
-    d () { return (this.msg && this.msg.payload && (this.msg.payload.maschinen || this.msg.payload.unbekannt)) ? { ...this.leer(), ...this.msg.payload } : this.leer() },
+    d () { return { ...this.leer(), ...this.bild } },
     masch () { return this.d.maschinen },
     geld () { return this.d.spiel === 'gewinn' },
     bmax () { return Math.max(1, (this.d.angebote.length ? 2 : 5) - (this.wetter ? 3 : 0)) },   // Angebote und Bestellungen teilen sich die Legende
@@ -63,6 +63,7 @@ export default {
     rang () { return this.d.punkte.map((punkte, i) => ({ team: i + 1, punkte, fertig: this.d.fertig[i], gewinn: (this.d.gewinn || [])[i] || 0 })).slice(0, this.teams).map(r => ({ ...r, wert: this.geld ? r.gewinn : r.punkte })).sort((a, b) => b.wert - a.wert || b.fertig - a.fertig || a.team - b.team)
       .map((r, i, l) => { const v = l[i - 1]; r.platz = v && v.wert === r.wert && v.fertig === r.fertig ? v.platz : i + 1; return r }) }
   },
+  created () { this.nimm() },
   mounted () {
     const g = this.$refs.kanten; this.linien = []; this.alt = { f: '', m: '' }
     for (let k = 0; k < 840; k++) {
@@ -73,8 +74,12 @@ export default {
     this.male(); this.melde(); this.uhrwerk = setInterval(this.melde, 2000); this.sekunde = setInterval(() => { this.nun = Date.now() }, 500)
   },
   unmounted () { clearInterval(this.uhrwerk); clearInterval(this.sekunde) },
-  watch: { msg () { this.nun = Date.now(); if (this.d.zeit) this.versatz = this.d.zeit - this.nun; this.male() } },
+  watch: { msg () { if (!this.nimm()) return; this.nun = Date.now(); if (this.d.zeit) this.versatz = this.d.zeit - this.nun; this.male() } },
   methods: {
+    nimm () { // Das Dashboard reicht verschachtelte Listen eines fremden Browsers ungeprüft an alle weiter. Gültig ist nur, was der Flow an diesen Schirm richtet (_client); sonst bleibt das letzte Bild.
+      const m = this.msg, p = m && !Array.isArray(m) && m._client && m.payload
+      if (!p || !(Array.isArray(p.maschinen) || p.unbekannt)) return false
+      this.bild = p; return true },
     stueck (i, n) { // Feld i von fünf im Polardiagramm, so weit hinaus wie die Zahl der Sterne
       const r = n * 9.4, p = w => `${(r * Math.cos(w)).toFixed(1)} ${(r * Math.sin(w)).toFixed(1)}`, w = (72 * i - 126) * Math.PI / 180
       return `M0 0L${p(w)}A${r} ${r} 0 0 1 ${p(w + 72 * Math.PI / 180)}Z` },

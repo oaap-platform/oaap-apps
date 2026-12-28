@@ -130,6 +130,13 @@ class Raeume:
             self._sichern()
         self.geaendert()
 
+    def merke_profil(self, rid, name):
+        """Womit zuletzt vorbereitet wurde; nur zur Anzeige."""
+        with self.schloss:
+            if rid in self.d["raeume"]:
+                self.d["raeume"][rid]["profil"] = name
+                self._sichern()
+
     def loeschen(self, rid):
         with self.schloss:
             r = self.raum(rid)

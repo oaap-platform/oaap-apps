@@ -5,9 +5,10 @@ in mehreren Räumen zugleich. Alles ist Spiel; es gibt keine echte Anlage dahint
 
 | Teil | Ordner | Wo er läuft |
 |---|---|---|
-| App: Räume, Teams, Zugänge, MCP-Werkzeuge | `app.py`, `halle.py`, `raeume.py`, `werkzeuge.py` | eigener Container |
+| App: Räume, Teams, Zugänge, MCP-Werkzeuge | `app.py`, `halle.py`, `raeume.py`, `spielprofile.py`, `werkzeuge.py` | eigener Container |
 | Flow: Boden, Regeln, Fahrzeuge | `flow/` → `content/halle-boden.json` | Node-RED des Mandanten, als eigener Reiter |
 | Einrichtung samt Assistent und Kacheln | `setup/halle-einrichten.json` | „Einrichten“ im Portal (RFC-0161) |
+| Assistent für die Spielleitung (CS 1373) | `setup/halle-spielleitung.json` | „Einrichten“ |
 | Assistent an der Maschine, spricht erst nach einem Scan (RFC-0164), mit Tafel (RFC-0165) | `setup/halle-maschinenkarten.json`, Karten in `karten.json` | „Einrichten“, danach die Karten im Chat einlesen |
 
 Ob ein Befehl gilt, entscheidet allein der Schiedsrichter im Flow. App und Flow sprechen über den MQTT-Bereich, den die

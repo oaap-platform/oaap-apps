@@ -22,7 +22,7 @@ const neu = () => ({
 });
 let S = flow.get('S');
 // Eine neue Fassung des Flows findet den alten Spielstand im Speicher: Fehlendes ergänzen und alles neu melden.
-const REGELN = '1.6.0'; if (S && S.regeln !== REGELN) { S = { ...neu(), ...S, regeln: REGELN, frisch: true, dirty: true }; flow.set('S', S); }
+const REGELN = '1.6.1'; if (S && S.regeln !== REGELN) { S = { ...neu(), ...S, regeln: REGELN, frisch: true, dirty: true }; flow.set('S', S); }
 // ---- Auftragskarten (Plan §16): fünf Kategorien, je 1 bis 5 Sterne. Sterne heißen „viel davon“, nicht „gut“.
 // Je Teil: Euro je Stück, Rüsten in Sekunden, kWh je Stück; alles erfunden. Umsatz und Rüsten zählen im Spiel „gewinn“, Energie nur, wenn die Leitung dazu „Strom und Sonne“ einschaltet.
 // Was nicht zählt, hat einen leeren Wert, damit niemand danach plant.
@@ -86,7 +86,9 @@ if (msg.geladen !== undefined) return null;
 const aus = [], sende = (thema, inhalt, halten) => aus.push({ topic: P + thema, payload: JSON.stringify(inhalt), retain: !!halten });
 const nein = text => { const e = new Error(text); e.regel = true; throw e; };
 const ampel = m => m.wartet ? 'gelb' : ({ ruesten: 'gelb', bereit: 'gelb', produktion: 'gruen', stoerung: 'rot' })[m.status] || 'aus';
-const finde = n => S.auftraege.find(a => a.nummer === Number(n)) || nein(`Auftrag ${n} gibt es nicht.`);
+// Eingaben stehen nie wörtlich in einer Antwort: Sie landet im Logbuch, im Spielstand und über logbuch_lesen in der KI anderer Teams.
+const ganzzahl = (n, was) => /^\d{1,6}$/.test(String(n)) ? Number(n) : nein(`${was} ist eine ganze Zahl.`);
+const finde = n => { const k = ganzzahl(n, 'Die Auftragsnummer'); return S.auftraege.find(a => a.nummer === k) || nein(`Auftrag ${k} gibt es nicht.`); };
 const maschinenbild = m => { const a = S.auftraege.find(x => x.nummer === m.auftrag);
     return { nr: m.nr, team: m.nr, status: m.status, ampel: ampel(m), text: m.text, auftrag: m.auftrag || null, material: a ? a.material : '',
         soll: a ? a.soll : 0, ist: a ? a.ist : 0, hoechst: a ? a.hoechst : 0, ungemeldet: m.stueck,
@@ -115,10 +117,12 @@ const fahrzeugbild = () => ({ grad: S.grad, tempo: S.tempo, ladung: LADUNG, zone
     bestellungen: [...S.best.filter(o => o.f), ...folge()].map(o => ({ maschine: o.m, art: o.art, fahrzeug: o.f || null, ...(o.eil ? { eil: true } : {}) })) });     // in der Reihenfolge, in der sie drankommen
 const zeigeFahrzeuge = () => { S.fneu = false; S.fzeit = jetzt; sende('zustand/fahrzeuge', fahrzeugbild(), true); };
 // Text aufs Bild: ohne Steuer- und Richtungszeichen (Emoji-Verbinder bleiben), höchstens zwei Zeichen übereinander.
-const saeubern = t => String(t).replace(/(?!\u200D)[\p{Cc}\p{Cf}\p{Zl}\p{Zp}]/gu, ' ').replace(/(\p{Mn}{2})\p{Mn}+/gu, '$1').replace(/\s+/g, ' ').trim();
+// \p{Cs}: halbe Zeichen, die sich nicht als UTF-8 schreiben lassen. Kürzen nur mit kurz(), slice() auf Text schneidet Emojis durch.
+const kurz = (t, n) => [...t].slice(0, n).join('');
+const saeubern = t => String(t).replace(/(?!\u200D)[\p{Cc}\p{Cf}\p{Cs}\p{Zl}\p{Zp}]/gu, ' ').replace(/(\p{Mn}{2})\p{Mn}+/gu, '$1').replace(/\s+/g, ' ').trim();
 
 // ---- Boden: Spalten A-T, Zeilen 1-20. Kanten 0-419 waagerecht, 420-839 senkrecht (siehe Plan §3).
-const feld = t => { const x = /^([A-T])([1-9]|1\d|20)$/.exec(String(t).trim().toUpperCase()); return x ? [x[1].charCodeAt(0) - 65, Number(x[2]) - 1] : nein(`„${String(t).slice(0, 20)}“ ist kein Feld. Felder heißen A1 bis T20.`); };
+const feld = t => { const x = /^([A-T])([1-9]|1\d|20)$/.exec(String(t).trim().toUpperCase()); return x ? [x[1].charCodeAt(0) - 65, Number(x[2]) - 1] : nein(`„${kurz(saeubern(t), 8)}“ ist kein Feld. Felder heißen A1 bis T20.`); };
 const strecke = ([a, b], [c, d]) => { if (a !== c && b !== d) nein('Ein Weg geht nur gerade: Nenne jeden Eckpunkt, zum Beispiel E3>E15>K15.');
     const n = Math.max(Math.abs(c - a), Math.abs(d - b)), r = []; for (let i = 0; i <= n; i++) r.push([a + Math.sign(c - a) * i, b + Math.sign(d - b) * i]); return r; };
 const felder = bereich => { const r = new Map(); if (typeof bereich !== 'string' || !bereich.trim() || bereich.length > 200) nein('Es fehlt der Bereich: ein Feld (E15), ein Rechteck (E3:H8) oder ein Weg (E3>E15>K15).');
@@ -213,7 +217,7 @@ const haelt = (n, t) => { const a = finde(n), m = S.masch[t - 1]; if (a.status !
     if (m.auftrag === a.nummer && (m.status !== 'bereit' || m.stueck)) nein(`Maschine ${t} arbeitet gerade an Auftrag ${a.nummer}. Erst fertig werden lassen und die Menge melden.`);
     return a; };
 const platzBei = (t, weg) => { if (S.auftraege.filter(a => a.status === 'in Arbeit' && a.maschine === t && a !== weg).length >= MINI_MAX) nein(`Bei Team ${t} liegen schon ${MINI_MAX} angefangene Aufträge.`); };
-const angebot = n => S.angebote.find(o => o.nr === Number(n)) || nein(`Angebot ${String(n).slice(0, 12)} gibt es nicht mehr. Angebote gelten zwei Minuten.`);
+const angebot = n => { const k = ganzzahl(n, 'Die Angebotsnummer'); return S.angebote.find(o => o.nr === k) || nein(`Angebot ${k} gibt es nicht mehr. Angebote gelten zwei Minuten.`); };
 const TAUSCH = {
     anbieten (w, t) {
         const an = w.an; if (!Number.isInteger(an) || an < 1 || an > 6) nein('Es fehlt das Team, dem der Auftrag angeboten wird.'); if (an === t) nein('Das ist das eigene Team.');
@@ -327,7 +331,8 @@ const eiltext = a => `Eilauftrag ${a.nummer}: ${a.soll} × ${a.material}, ${a.au
 const laufeEil = () => { const lange = jetzt - S.eiltick, l = S.auftraege.filter(a => a.frist); S.eiltick = jetzt;
     if (S.pause || lange > 3000) { for (const a of l) a.frist += lange; if (S.eilab) S.eilab += lange; if (!S.pause && l.length) zeigeAuftraege(); return; }
     for (const a of l) if (jetzt > a.frist) { a.frist = 0; a.verpasst = true; notiere(`Auftrag ${a.nummer}: Frist abgelaufen, normaler Umsatz`); zeigeAuftraege(); }
-    if (S.uhr || jetzt - S.aktiv >= AKTIV_MS) return;     // mit Uhr kommt er in jedem zweiten Takt if (!S.eilab) S.eilab = jetzt + 60000 + Math.random() * 30000;
+    if (S.uhr || jetzt - S.aktiv >= AKTIV_MS) return;     // mit Uhr kommt er in jedem zweiten Takt
+    if (!S.eilab) S.eilab = jetzt + 60000 + Math.random() * 30000;
     if (jetzt >= S.eilab && !liegtEilig()) { const a = wirfEin(); if (a) notiere(eiltext(a)); else S.eilab = jetzt + 30000; } };
 const laufeUhr = () => { const u = S.uhr, lange = jetzt - u.tick; u.tick = jetzt; if (S.pause || lange > 3000) { u.bis += lange; if (S.sonne) S.wetter.bis = u.bis; if (!S.pause) { zeigeHalle(); if (S.sonne) zeigeWetter(); } return; }
     if (jetzt < u.bis) return;
@@ -386,7 +391,7 @@ const LEITUNG = {
     stoerung (w) {   // Maschine 0: eine, die gerade arbeitet
         const m = w.maschine === 0 ? zufall(S.masch.filter(x => ['ruesten', 'produktion'].includes(x.status))) || nein('Gerade arbeitet keine Maschine.') : S.masch[w.maschine - 1] || nein('Maschinen heißen 1 bis 6.'); if (m.status === 'stoerung') nein(`Maschine ${m.nr} ist schon gestört.`);
         m.wartet = ''; m.vor = { status: m.status, text: m.text, rest: (m.bis || jetzt) - jetzt, lief: jetzt - (m.start || jetzt) };
-        Object.assign(m, { status: 'stoerung', text: saeubern(w.text || '').slice(0, 60) || zufall(['Werkzeugbruch', 'Kühlmittel leer', 'Schutztür offen', 'Sensor verschmutzt', 'Material klemmt']) }); zeigeMaschine(m); return [`Störung an Maschine ${m.nr}: ${m.text}`, {}];
+        Object.assign(m, { status: 'stoerung', text: kurz(saeubern(w.text || ''), 60) || zufall(['Werkzeugbruch', 'Kühlmittel leer', 'Schutztür offen', 'Sensor verschmutzt', 'Material klemmt']) }); zeigeMaschine(m); return [`Störung an Maschine ${m.nr}: ${m.text}`, {}];
     },
     fahrzeuge (w) {   // Grad 0 ohne, 1 Automatik, 2 auf Zuruf, 3 knapp; Lager und Bestellungen beginnen von vorn, Aufträge und Punkte bleiben
         if (![0, 1, 2, 3].includes(w.grad)) nein('Der Schwierigkeitsgrad ist 0, 1, 2 oder 3.'); const n = w.grad === 3 ? w.anzahl ?? 3 : w.grad ? 4 : 0;
@@ -450,11 +455,11 @@ let b = msg.payload; try { if (typeof b !== 'object' || Buffer.isBuffer(b)) b = 
 if (msg.retain || !b || typeof b !== 'object' || !/^[\w-]{1,64}$/.test(b.id || '')) { node.warn('Befehl ohne gültige Form verworfen'); return null; }
 if (Object.hasOwn(S.gesehen, b.id)) { sende(antwortthema(b.team), { id: b.id, ...S.gesehen[b.id] }); return [aus, null, null, null]; }   // jede id wirkt nur einmal
 const [art, nr] = msg.topic.slice((P + 'befehl/').length).split('/'), w = b.werte && typeof b.werte === 'object' ? b.werte : {}, team = Number(b.team), leitung = team === 0;
+const tafeln = { boden: BODEN, gewicht: GEWICHT, maschine: MASCHINE, leitung: LEITUNG, tausch: TAUSCH }, tafelVon = art => Object.hasOwn(tafeln, art) ? tafeln[art] : {};
 let erg;
 try {
     if (!Number.isInteger(team) || team < 0 || team > 6 || b.team === null || b.team === '') nein('Kein Team angegeben.');
-    const tafel = { boden: BODEN, gewicht: GEWICHT, maschine: MASCHINE, leitung: LEITUNG, tausch: TAUSCH };
-    const tun = Object.hasOwn(tafel, art) && Object.hasOwn(tafel[art], b.aktion) ? tafel[art][b.aktion] : nein('Diese Aktion gibt es nicht.');
+    const tun = typeof b.aktion === 'string' && Object.hasOwn(tafelVon(art), b.aktion) ? tafelVon(art)[b.aktion] : nein('Diese Aktion gibt es nicht.');
     if (zuEnde() && !leitung && b.aktion !== 'sagen') nein('Die Runde ist zu Ende. Nichts ausgeführt; die Leitung beginnt eine neue.');
     if (S.pause && !leitung && b.aktion !== 'sagen') nein('Pause: Die Leitung hat die Halle angehalten. Nichts ausgeführt; warten, bis es weitergeht.');
     let r;
@@ -464,7 +469,7 @@ try {
     if (!leitung) S.aktiv = jetzt; erg = { ok: true, text: r[0], werte: r[1] };
 } catch (e) { if (!e.regel) node.error(e.stack || String(e)); erg = { ok: false, text: e.regel ? e.message : 'Interner Fehler, nichts geändert.', werte: {} }; }
 S.gesehen[b.id] = erg; S.reihe.push(b.id); if (S.reihe.length > 300) delete S.gesehen[S.reihe.shift()];
-const zeile = { zeit: jetzt, team, aktion: String(b.aktion).slice(0, 20), ok: erg.ok, kommando: erg.text, vorfuehrung: b.person === 'Vorführung' };
+const zeile = { zeit: jetzt, team, aktion: typeof b.aktion === 'string' && Object.hasOwn(tafelVon(art), b.aktion) ? b.aktion : 'unbekannt', ok: erg.ok, kommando: erg.text, vorfuehrung: b.person === 'Vorführung' };
 S.log.unshift(zeile); S.log.length = Math.min(S.log.length, 200); S.dirty = S.sichern = true;
 zeigeBoden(); sende('ereignis/logbuch', zeile); sende(antwortthema(team), { id: b.id, ...erg });   // Antwort zuletzt: wer danach liest, sieht schon die Wirkung
 return [aus, null, null, null];

@@ -1,0 +1,204 @@
+{
+ "recipe": "oaap.tenant-recipe/1",
+ "id": "halle-spielleitung",
+ "version": "1.0.0",
+ "title": "Workshop-Halle: Assistent für die Spielleitung",
+ "description": "Legt zu einer eingerichteten Workshop-Halle den Assistenten „Spielleitung“ an (CS 1373). Er bereitet Spiele nach Profil vor, startet, hält an und greift ein. Die Halle prüft bei jedem Aufruf, ob die Person Leitung ist (keyuser, admin); anderen antwortet sie nur mit einer Ablehnung. Die sieben Häkchen erlauben ihm je ein Werkzeug; ohne sie kann er nur zusehen. Eine Einrichtung legt Assistenten immer für den ganzen Mandanten an: Soll ihn nur ein Team sehen, danach im Chat unter Assistenten bearbeiten und bei „Wer sieht ihn?“ „ein Team“ wählen (siehe Hilfe).",
+ "needs": {
+  "source": {
+   "app": "halle",
+   "label": "Workshop-Halle"
+  },
+  "tools": {
+   "app": "mcp-gateway",
+   "label": "Werkzeuge (MCP-Gateway)",
+   "min_version": "0.65.0"
+  },
+  "chat": {
+   "app": "chat",
+   "label": "Chat",
+   "min_version": "0.50.0"
+  }
+ },
+ "params": {
+  "quelle_ampel": {
+   "kind": "light",
+   "label": "Ampel der Hallen-App im MCP-Gateway (grün passt: es sind nur Spieldaten)"
+  },
+  "darf_spiel_vorbereiten": {
+   "kind": "bool",
+   "label": "Als Spielleitung: Neues Spiel vorbereiten, löscht Punkte und Aufträge (spiel_vorbereiten)"
+  },
+  "darf_spiel_starten": {
+   "kind": "bool",
+   "label": "Als Spielleitung: Spiel starten oder fortsetzen (spiel_starten)"
+  },
+  "darf_spiel_anhalten": {
+   "kind": "bool",
+   "label": "Als Spielleitung: Pause (spiel_anhalten)"
+  },
+  "darf_stoerung_ausloesen": {
+   "kind": "bool",
+   "label": "Als Spielleitung: Störung auslösen (stoerung_ausloesen)"
+  },
+  "darf_eilauftrag_einwerfen": {
+   "kind": "bool",
+   "label": "Als Spielleitung: Eilauftrag einwerfen (eilauftrag_einwerfen)"
+  },
+  "darf_auftraege_dazuwuerfeln": {
+   "kind": "bool",
+   "label": "Als Spielleitung: Aufträge dazuwürfeln (auftraege_dazuwuerfeln)"
+  },
+  "darf_maschine_freigeben": {
+   "kind": "bool",
+   "label": "Als Spielleitung: Maschine freigeben, nicht gemeldete Stück verfallen (maschine_freigeben)"
+  },
+  "model": {
+   "kind": "text",
+   "max": 60,
+   "default": "standard",
+   "label": "Modellname für den Assistenten, wie er im KI-Gateway oder hinter der Destination ki heißt"
+  },
+  "ceiling": {
+   "kind": "light",
+   "label": "Höchste Ampel des Modells, die der Assistent benutzen darf (rot: Modell außerhalb der EU oder ohne Vertrag)"
+  }
+ },
+ "steps": [
+  {
+   "id": "assistent",
+   "type": "app.setup",
+   "name": "{tools}",
+   "items": [
+    {
+     "kind": "refresh",
+     "id": "{source_key}"
+    },
+    {
+     "kind": "server_light",
+     "id": "{source_key}",
+     "light": "{quelle_ampel}"
+    },
+    {
+     "kind": "view",
+     "id": "halle-leitung",
+     "accesses": [
+      "platform"
+     ],
+     "tools": {
+      "server": "{source_key}",
+      "effect": "read"
+     },
+     "writes": {
+      "spiel_vorbereiten": "{darf_spiel_vorbereiten}",
+      "spiel_starten": "{darf_spiel_starten}",
+      "spiel_anhalten": "{darf_spiel_anhalten}",
+      "stoerung_ausloesen": "{darf_stoerung_ausloesen}",
+      "eilauftrag_einwerfen": "{darf_eilauftrag_einwerfen}",
+      "auftraege_dazuwuerfeln": "{darf_auftraege_dazuwuerfeln}",
+      "maschine_freigeben": "{darf_maschine_freigeben}"
+     }
+    },
+    {
+     "kind": "profile",
+     "id": "{chat_key}-halle-leitung",
+     "group": "@{chat_key}",
+     "views": [
+      "halle-leitung"
+     ],
+     "ceiling": "{ceiling}",
+     "max_effect": "write"
+    },
+    {
+     "kind": "assistant",
+     "id": "spielleitung",
+     "title": "Spielleitung",
+     "view": "halle-leitung",
+     "gateway": "{tools_key}",
+     "model": "{model}",
+     "greeting": "Ich helfe dir, das Spiel in der Workshop-Halle zu leiten. Sag zum Beispiel: „Neues Spiel mit Profil Gewinn für 4 Teams“.",
+     "system": "Du hilfst der Spielleitung, eine simulierte Fabrikhalle für Workshops zu bedienen, nur über deine Werkzeuge. Antworte kurz und auf Deutsch; die Person steht vor der Gruppe.\n- Für die Leitung nimmst du leitung_lage, spiel_vorbereiten, spiel_starten, spiel_anhalten, stoerung_ausloesen, eilauftrag_einwerfen, auftraege_dazuwuerfeln und maschine_freigeben. Die übrigen Werkzeuge gehören den Teams und verlangen meist ein eigenes Team.\n- Fragt die Person nach einem Stand, lies leitung_lage jedes Mal neu.\n- Ein neues Spiel: spiel_vorbereiten mit dem Namen des Profils. Nennt die Person kein Profil oder eines, das es nicht gibt, lies leitung_lage, nenne die Profile mit je einem halben Satz und frage. Nennt sie keine Zahl der Teams, bleibt sie, wie sie ist.\n- Sagt die Halle, dass Personen ihre Zuordnung verlieren, nenne ihre Namen und frage. Erst nach einem Ja noch einmal mit zuordnungen_loesen true.\n- Nach dem Vorbereiten steht die Halle auf Pause. Sag das und frage, ob es losgehen soll. Rufe spiel_starten nie von dir aus auf, nur wenn die Person es sagt, zum Beispiel mit „Los geht’s“. Sagt sie von Anfang an „vorbereiten und gleich starten“, darfst du beides hintereinander.\n- Störung, Eilauftrag, zusätzliche Aufträge und Freigeben nur auf ausdrücklichen Wunsch, jedes nur einmal je Wunsch.\n- Gibt es mehrere Räume, nenne den Raum in jedem Aufruf. Weißt du ihn nicht, frage.\n- Lehnt ein Werkzeug ab, nenne den Grund. Darf die Person das nicht, sag, dass dieser Assistent nur für die Spielleitung ist.\n- Räume, Team-Codes, Zuordnungen und eigene Profile ändert die Person auf der Seite der Workshop-Halle, das kannst du nicht.\n- Erfinde nichts. Sag am Ende, was du getan hast.",
+     "visibility": "tenant",
+     "panel": {
+      "groups": [
+       {
+        "title": "Spiel",
+        "tiles": [
+         {
+          "id": "lage",
+          "tool": "leitung_lage",
+          "label": "Wie steht es?",
+          "icon": "chart",
+          "color": "slate",
+          "say": "Wie steht es im Spiel?"
+         },
+         {
+          "id": "vorbereiten",
+          "tool": "spiel_vorbereiten",
+          "label": "Neues Spiel vorbereiten",
+          "icon": "star",
+          "color": "purple",
+          "say": "Neues Spiel mit Profil {profil} für {teams} Teams vorbereiten."
+         },
+         {
+          "id": "los",
+          "tool": "spiel_starten",
+          "label": "Los geht’s",
+          "icon": "play",
+          "color": "green",
+          "say": "Los geht’s."
+         },
+         {
+          "id": "pause",
+          "tool": "spiel_anhalten",
+          "label": "Pause",
+          "icon": "calendar",
+          "color": "amber",
+          "say": "Halte die Halle an."
+         }
+        ]
+       },
+       {
+        "title": "Eingreifen",
+        "tiles": [
+         {
+          "id": "stoerung",
+          "tool": "stoerung_ausloesen",
+          "label": "Störung auslösen",
+          "icon": "gear",
+          "color": "red",
+          "say": "Löse eine Störung an Maschine {maschine} aus."
+         },
+         {
+          "id": "eil",
+          "tool": "eilauftrag_einwerfen",
+          "label": "Eilauftrag einwerfen",
+          "icon": "rocket",
+          "color": "red",
+          "say": "Wirf einen Eilauftrag ein."
+         },
+         {
+          "id": "dazu",
+          "tool": "auftraege_dazuwuerfeln",
+          "label": "Aufträge dazuwürfeln",
+          "icon": "document",
+          "color": "blue",
+          "say": "Würfle {anzahl} Aufträge dazu."
+         },
+         {
+          "id": "freigeben",
+          "tool": "maschine_freigeben",
+          "label": "Maschine freigeben",
+          "icon": "tool",
+          "color": "amber",
+          "say": "Gib Maschine {maschine} frei."
+         }
+        ]
+       }
+      ]
+     }
+    }
+   ]
+  }
+ ]
+}

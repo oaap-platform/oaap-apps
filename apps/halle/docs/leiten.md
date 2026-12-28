@@ -6,7 +6,7 @@ Für die Rollen `keyuser` und `admin`. Die App zeigt dann oben **Räume**. In ei
 |---|---|
 | **Lage** | Maschinen und Rangliste, erneuert sich von selbst |
 | **Aufträge** | Aufträge und Logbuch, erneuert sich von selbst |
-| **Runde** | würfeln, Pause, Spielregeln, Störung auslösen, Maschine oder Auftrag freigeben, Boden leeren |
+| **Runde** | Spiel mit Profil starten, würfeln, Pause, Spielregeln, Störung auslösen, Maschine oder Auftrag freigeben, Boden leeren |
 | **Teams** | Zugänge mit QR-Codes, Team-Codes, wer in welchem Team ist |
 | **Fahrzeuge** | Schwierigkeit, Tempo, Gefahrenzonen, Lager und Fahrzeuge |
 | **Einstellungen** | Name, Zahl der Teams, letzter Tag, Vorführung, Raum löschen |
@@ -17,7 +17,9 @@ Für die Rollen `keyuser` und `admin`. Die App zeigt dann oben **Räume**. In ei
    sind möglich.
 2. Unter **Teams** die **Zugänge dieses Raums** öffnen: ein Link mit QR-Code für den Bildschirm und einer je Team.
 3. Läuft die **Vorführung**, unter **Einstellungen** beenden. Sie belebt die Halle mit künstlichen Befehlen und stört sonst die Teams.
-4. Unter **Runde**: **Neue Runde würfeln.** Boden, Maschinen, Aufträge und Punkte beginnen von vorn. Bei **Rundenuhr** wählst Du, ob die Runde nach
+4. Unter **Runde**, **Spiel starten**: Profil und Teams wählen, **Spiel vorbereiten**, dann **Los geht’s**. Mehr dazu unter
+   [Spiele mit Profil starten](spielleitung.md). Das geht auch im Chat mit dem Assistenten **Spielleitung**.
+5. Oder alles einzeln: **Neue Runde würfeln.** Boden, Maschinen, Aufträge und Punkte beginnen von vorn. Bei **Rundenuhr** wählst Du, ob die Runde nach
    10, 20 oder 30 Takten zu 90 Sekunden endet, siehe [Die Rundenuhr](rundenuhr.md). Sollen alle zugleich beginnen: erst **Pause: Halle anhalten**, dann
    würfeln, dann **Weiter geht es**.
 

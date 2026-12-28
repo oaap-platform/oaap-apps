@@ -1,6 +1,7 @@
 """Die MCP-Werkzeuge der Teams. Raum und Team sind nie Parameter: sie kommen aus der angemeldeten Person.
 Die Werkzeuge an_maschine_* nennen die Maschine, vor der jemand steht. Sie wählt nichts aus und gibt kein Recht: Sie muss
 die eigene sein, sonst lehnt die App ab. Für Assistenten, denen eine Kontextkarte sagt, wo die Person ist (RFC-0164).
+Die Werkzeuge der Spielleitung (leitung_lage, spiel_*, stoerung_ausloesen …) prüfen bei jedem Aufruf die Rolle der Person.
 
 Beschreibungen sind fest (eine Änderung sperrt das Werkzeug im MCP-Gateway bis zur neuen Freigabe).
 Der Text von Sprechblasen geht nie an die KI: sonst könnte ein Team der KI eines anderen etwas unterschieben.
@@ -12,6 +13,7 @@ import time
 from urllib.parse import unquote
 
 import mcpdoor
+import spielprofile
 from halle import reicht
 from mcpdoor import Refused
 
@@ -19,6 +21,7 @@ FARBEN = {"1": "rot", "2": "grün", "3": "gelb", "4": "blau", "5": "violett", "6
 MUSTER = {"a": "an", "b": "blinken", "l": "lauf"}
 BEREICH = "Feld (E15), Rechteck (E3:H8) oder Weg über Eckpunkte (E3>E15>K15); mehrere mit Komma. Spalten A bis T, Zeilen 1 bis 20."
 JE_MINUTE = 60
+LEITUNG = {"admin", "tenant_admin", "keyuser"}
 ART = {"bringen": "Teile bringen", "abholen": "Teile abholen"}
 BETRIEB = ["Es fahren keine Fahrzeuge.", "Die Fahrzeuge fahren von selbst, Bestellen ist nicht nötig.", "Fahrzeuge fahren nur auf Bestellung.", "Wenige Fahrzeuge, nur auf Bestellung, und sie fallen manchmal aus."]
 TUT = {"depot": "frei", "laden": "lädt", "hin": "fährt hin", "dock": "steht an der Maschine", "zurueck": "fährt zurück", "defekt": "außer Betrieb", "kein Weg": "wartet, kein freier Weg"}
@@ -249,7 +252,7 @@ def angebotssicht(o, auftraege, t):
             "gilt_noch_sekunden": max(0, int(o["bis"] / 1000 - time.time())), "bietet": kurz(o["auftrag"]), "will_dafuer": kurz(o["gegen"]) if o["gegen"] else "nichts"}
 
 
-def bauen(version, halle, raeume, logbuch):
+def bauen(version, halle, raeume, logbuch, profile):
     """halle: Funktion Raum → Sicht auf den Raum (oder Ablehnung); logbuch: Funktion Raum → Zeilen, neueste zuerst."""
     tuer = mcpdoor.Door("oaap-halle", version, (
         "Eine simulierte Fabrikhalle: LED-Boden mit 20 mal 20 Feldern, sechs Maschinen, Aufträge. Jede Person gehört zu "
@@ -275,10 +278,7 @@ def bauen(version, halle, raeume, logbuch):
     def _kein_team():
         raise Refused("Sie gehören noch zu keinem Team. Mit team_beitreten und dem Team-Code der Leitung beitreten.")
 
-    def tu(who, thema, aktion, werte):
-        rid, t = mein_team(who)
-        if raeume.zu(raeume.raum(rid)):
-            raise Refused("Dieser Raum ist beendet. Lesen geht noch, Befehle nicht mehr.")
+    def bremse(who):
         with schloss:
             q, jetzt = takt[who["user_id"]], time.monotonic()
             while q and jetzt - q[0] > 60:
@@ -286,6 +286,21 @@ def bauen(version, halle, raeume, logbuch):
             if len(q) >= JE_MINUTE:
                 raise Refused(f"Mehr als {JE_MINUTE} Befehle in einer Minute. Kurz warten, dann weiter.")
             q.append(jetzt)
+
+    def nummer(w):
+        """Auftrags- und Angebotsnummern sind ganze Zahlen. Etwas anderes geht nicht in die Halle und steht in keiner Antwort."""
+        if isinstance(w, float) and w.is_integer():
+            w = int(w)
+        if isinstance(w, bool) or not isinstance(w, (int, str)) or not re.fullmatch(r"[0-9]{1,6}", str(w).strip()[:9]):
+            raise Refused("Die Nummer ist eine ganze Zahl, zum Beispiel 1000.")
+        return int(w)
+
+    def tu(who, thema, aktion, werte):
+        werte = {k: nummer(v) if k in ("auftrag", "gegen", "angebot") else v for k, v in werte.items()}
+        rid, t = mein_team(who)
+        if raeume.zu(raeume.raum(rid)):
+            raise Refused("Dieser Raum ist beendet. Lesen geht noch, Befehle nicht mehr.")
+        bremse(who)
         return halle(rid).befehl(thema.replace("{t}", str(t)), t, aktion, werte)
 
     def liest(n, titel, text, felder_=None, pflicht=()):
@@ -344,11 +359,11 @@ def bauen(version, halle, raeume, logbuch):
            {"auftrag": {**ZAHL, "title": "Auftrag", "description": "Auftragsnummer, zum Beispiel 1000"}}, ["auftrag"])
     def _(a, who):
         rid, t = platz(who)
-        alle = halle(rid).lies("auftraege")
+        n, alle = nummer(a.get("auftrag")), halle(rid).lies("auftraege")
         for x in alle:
-            if str(x["nummer"]) == str(a.get("auftrag")):
+            if x["nummer"] == n:
                 return auftragssicht(x, halle(rid).maschine(t) if t else None, alle, uhr(halle(rid)))
-        raise Refused(f"Auftrag {str(a.get('auftrag'))[:12]} gibt es nicht. Mit auftraege_lesen nachsehen.")
+        raise Refused(f"Auftrag {n} gibt es nicht. Mit auftraege_lesen nachsehen.")
 
     def auftragssicht(x, m=None, alle=(), u=None):
         rest = max(0, x["soll"] - x["ist"])
@@ -570,4 +585,86 @@ def bauen(version, halle, raeume, logbuch):
     @aendert("an_maschine_abholen", "Teile hier abholen", "Bestellt ein Fahrzeug, das Fertigteile von der Maschine abholt, vor der die Person steht. Nur, wenn das eigene Team sie bedient.", HIER, ["maschine"])
     def _(a, who):
         return hier(a, who, "abholen")
+
+    # ---- Spielleitung: Die Rolle kommt mit jedem Aufruf von der Plattform, nie aus dem Gespräch.
+    RAUM = {"raum": {**TEXT, "title": "Raum", "description": "Name des Raums, nur nötig bei mehreren Räumen"}}
+
+    def leitet(a, who):
+        """→ Raumkennung. Bei mehreren Räumen muss einer genannt sein, geraten wird nicht."""
+        person(who)
+        if not LEITUNG & set(who["roles"]):
+            raise Refused("Das darf nur die Spielleitung. Für Teams gibt es den Assistenten der Halle.")
+        alle, wunsch = raeume.alle(), " ".join(str(a.get("raum") or "").split()).casefold()
+        wahl = [k for k, r in alle.items() if not wunsch or wunsch in (k, r["titel"].casefold())]
+        if len(wahl) == 1:
+            return wahl[0]
+        raise Refused(("Diesen Raum gibt es nicht. " if not wahl else "Mehrere Räume passen. ") + "Bitte den Raum nennen: " + ", ".join(f"„{r['titel']}“" for r in alle.values()) + ".")
+
+    def leite(a, who, aktion, werte):
+        rid = leitet(a, who)
+        bremse(who)
+        return {"raum": raeume.raum(rid)["titel"], **halle(rid).befehl("leitung", 0, aktion, werte)}
+
+    @liest("leitung_lage", "Lage für die Spielleitung", "Nur für die Spielleitung: Spielprofile, eingestellte Regeln, Pause, Rundenuhr, Zahl der Personen je Team, Maschinen und Rangliste eines Raums. Ändert nichts.", RAUM)
+    def _(a, who):
+        rid = leitet(a, who)
+        r, h, je = raeume.raum(rid), halle(rid), collections.Counter(p["team"] for p in raeume.personen(rid).values())
+        p, l = h.lies("halle"), h.lies("auftraege")
+        u = p.get("uhr") if (p.get("uhr") or {}).get("an") else None
+        jetzt = spielprofile.worte(spielprofile.aus_stand("", p, h.lies("fahrzeuge"), u["takte"] if u else 0, 0))
+        jetzt.pop("auftraege")
+        return {"raum": r["titel"], "zustand": "beendet, der letzte Tag ist vorbei" if raeume.zu(r) else "Vorführung läuft, es ist kein Spiel" if p.get("vorfuehrung") else "Runde zu Ende" if u and u["aus"] else "Pause, Befehle der Teams werden abgelehnt" if p.get("pause") else "Spiel läuft",
+                "zuletzt_vorbereitet_mit": r.get("profil") or "noch keinem Profil", "eingestellt": jetzt, **rundensicht(u), "personen_je_team": {f"Team {n}": je[n] for n in range(1, r["teams"] + 1)},
+                "auftraege_offen": sum(x["status"] == "offen" for x in l), "auftraege_erledigt": sum(x["status"] == "erledigt" for x in l),
+                "maschinen": [{k: m[k] for k in ("nr", "status", "auftrag")} for m in (h.maschine(n) for n in range(1, r["teams"] + 1))],
+                "rangliste": rangliste(h.lies("rangliste")[:r["teams"]], nach_gewinn(p)),
+                "profile": [{"name": x["name"], **spielprofile.worte(x)} for x, _ in profile.alle()]}
+
+    @tuer.tool("spiel_vorbereiten", "Neues Spiel vorbereiten", "Nur für die Spielleitung: stellt alles nach einem Spielprofil ein, löscht Boden, Aufträge und Punkte des Raums, würfelt neu und hält die Halle an. Los geht es erst mit spiel_starten. Nur auf ausdrücklichen Wunsch der Person.",
+               {"profil": {**TEXT, "title": "Profil", "description": "Name eines Profils aus leitung_lage"}, "teams": {**ZAHL, "title": "Teams", "minimum": 1, "maximum": 6, "description": "Zahl der Teams, sonst wie bisher"},
+                "zuordnungen_loesen": {"title": "Überzählige Personen aus ihrem Team nehmen", "type": "boolean", "description": "nur, wenn die Halle danach gefragt und die Person zugestimmt hat"}, **RAUM}, ["profil"], read_only=False, destructive=True)
+    def _(a, who):
+        rid = leitet(a, who)
+        bremse(who)
+        return {**spielprofile.vorbereiten(halle, raeume, profile, rid, a.get("profil") or "", a.get("teams") or 0, a.get("zuordnungen_loesen") is True), "zustand": "Pause. Die Halle wartet auf spiel_starten."}
+
+    @aendert("spiel_starten", "Los geht’s", "Nur für die Spielleitung: hebt die Pause auf, alle Teams können sofort arbeiten. Startet ein vorbereitetes Spiel oder setzt ein angehaltenes fort.", RAUM)
+    def _(a, who):
+        p = halle(leitet(a, who)).lies("halle")
+        if p.get("vorfuehrung") or (p.get("uhr") or {}).get("aus"):
+            raise Refused(("Die Vorführung läuft." if p.get("vorfuehrung") else "Die Runde ist zu Ende.") + " Zuerst mit spiel_vorbereiten ein Spiel vorbereiten.")
+        if not p.get("pause"):
+            raise Refused("Das Spiel läuft schon.")
+        return leite(a, who, "pause", {"an": False})
+
+    @aendert("spiel_anhalten", "Pause", "Nur für die Spielleitung: hält die Halle an. Befehle der Teams werden abgelehnt, laufende Vorgänge laufen zu Ende, die Rundenuhr steht.", RAUM)
+    def _(a, who):
+        if halle(leitet(a, who)).lies("halle").get("pause"):
+            raise Refused("Die Halle ist schon angehalten.")
+        return leite(a, who, "pause", {"an": True})
+
+    @aendert("stoerung_ausloesen", "Störung auslösen", "Nur für die Spielleitung: löst an einer Maschine eine Störung aus, die das Team beheben muss. Ohne Maschine trifft es zufällig eine, die gerade arbeitet.",
+             {"maschine": {**ZAHL, "title": "Maschine", "minimum": 1, "maximum": 6, "description": "sonst zufällig"}, "text": {**TEXT, "title": "Text", "maxLength": 60, "description": "was die Anzeige meldet, sonst zufällig"}, **RAUM})
+    def _(a, who):
+        n = a.get("maschine", 0)
+        if n and (isinstance(n, bool) or not isinstance(n, int) or not 1 <= n <= raeume.raum(leitet(a, who))["teams"]):
+            raise Refused("Diese Maschine gibt es in diesem Raum nicht.")
+        return leite(a, who, "stoerung", {"maschine": n or 0, "text": str(a.get("text") or "")[:60]})
+
+    @aendert("eilauftrag_einwerfen", "Eilauftrag einwerfen", "Nur für die Spielleitung: legt sofort einen Eilauftrag mit Frist auf. Geht nur, wenn „Vorziehen und Eilaufträge“ eingeschaltet ist und keiner mehr offen liegt.", RAUM)
+    def _(a, who):
+        return leite(a, who, "eilauftrag", {})
+
+    @aendert("auftraege_dazuwuerfeln", "Aufträge dazuwürfeln", "Nur für die Spielleitung: gibt weitere Aufträge in das laufende Spiel. Punkte und angefangene Arbeit bleiben.",
+             {"anzahl": {**ZAHL, "title": "Anzahl", "minimum": 1, "maximum": 12}, **RAUM}, ["anzahl"])
+    def _(a, who):
+        return leite(a, who, "wuerfeln", {"anzahl": a.get("anzahl"), "dazu": True})
+
+    @tuer.tool("maschine_freigeben", "Maschine freigeben", "Nur für die Spielleitung: hilft einem Team, das feststeckt. Der Auftrag der Maschine wird wieder offen, nicht gemeldete Stück verfallen. Nur auf ausdrücklichen Wunsch der Person.",
+               {"maschine": {**ZAHL, "title": "Maschine", "minimum": 1, "maximum": 6}, **RAUM}, ["maschine"], read_only=False, destructive=True)
+    def _(a, who):
+        n = a.get("maschine")
+        if isinstance(n, bool) or not isinstance(n, int) or not 1 <= n <= raeume.raum(leitet(a, who))["teams"]:
+            raise Refused("Diese Maschine gibt es in diesem Raum nicht.")
+        return leite(a, who, "freigeben", {"maschine": n})
     return tuer
