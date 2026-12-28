@@ -107,7 +107,21 @@ def aussicht(x):
     Liegt er gerade gerüstet auf der Maschine, passt die Rechnung nicht, dann fehlt sie."""
     if "kosten_noch" not in x or x["status"] == "erledigt" or (x["status"] == "in Arbeit" and not x.get("unterbrochen")):
         return {}
-    return {"kosten_noch_euro": x["kosten_noch"], "gewinn_wenn_fertig_euro": x["umsatz"] - x["kosten"] - x["kosten_noch"]}
+    ohne = x["umsatz"] - x["kosten"] - x["kosten_noch"]
+    # Mit Strom und Sonne (0.15.0) gilt der Preis von jetzt; daneben, was bei anderem Wetter bliebe.
+    return {"kosten_noch_euro": x["kosten_noch"], "gewinn_wenn_fertig_euro": ohne,
+            **({"gewinn_wenn_ganz_gefertigt_bei_euro": {w: ohne + x["strom_jetzt"] - e for w, e in x["strom_rest"].items()}} if "strom_rest" in x else {})}
+
+
+def wettersicht(w):
+    """0.15.0: das Wetter jetzt und die Vorhersage. w: der Stand zustand/wetter."""
+    rest = (w["steht"] if w["steht"] is not None else max(0, w["bis"] - time.time() * 1000)) / 1000
+    aus = {"jetzt": {"wetter": w["arten"][0], "strompreis_euro_je_kwh": w["preise"][w["arten"][0]], "noch_sekunden": int(rest)},
+           "vorhersage": [{"beginnt_in_sekunden": int(rest + i * w["abschnitt"] / 1000), "wetter": a, "strompreis_euro_je_kwh": w["preise"][a], "sicher": i == 0} for i, a in enumerate(w["arten"][1:])],
+           "regel": "Für einen Vorgang gilt der Preis beim Start, bis zum Ende. Rüsten kostet keinen Strom."}
+    if w["steht"] is not None:
+        aus["achtung"] = "Pause: Das Wetter steht still."
+    return aus
 
 
 def kartensicht(x):
@@ -337,6 +351,19 @@ def bauen(version, halle, raeume, logbuch):
 
     ANGEBOT = {"angebot": {**ZAHL, "title": "Angebot", "description": "Nummer des Angebots"}}
 
+    @liest("wetter_lesen", "Wetter und Strompreis ansehen", "Das Wetter jetzt, die Vorhersage und der Strompreis dazu, außerdem die Stromkosten für den nächsten Vorgang der eigenen Maschine bei jedem Wetter. Ändert nichts.")
+    def _(a, who):
+        rid, t = platz(who)
+        h = halle(rid)
+        if not h.lies("halle").get("sonne"):
+            return {"strom_und_sonne": "ausgeschaltet, Strom kostet nichts"}
+        aus = {"strom_und_sonne": "eingeschaltet", **wettersicht(h.lies("wetter"))}
+        m = h.maschine(t) if t else {}
+        x = next((x for x in h.lies("auftraege") if x["nummer"] == m.get("auftrag") and x["status"] == "in Arbeit"), {})
+        if m.get("status") in ("ruesten", "bereit") and "strom_vorgang" in x:
+            aus["naechster_vorgang"] = {"auftrag": x["nummer"], "stueck": min(x["hoechst"], x["soll"] - x["ist"]), "stromkosten_bei_euro": x["strom_vorgang"]}
+        return aus
+
     @liest("tauschangebote_lesen", "Tauschangebote ansehen", "Offene Angebote, Aufträge zu tauschen, mit gemeldeter Menge, Umsatz und den Kosten, die mitgehen. Ändert nichts.")
     def _(a, who):
         rid, t = platz(who)
@@ -366,7 +393,7 @@ def bauen(version, halle, raeume, logbuch):
     def _(a, who):
         rid, t = platz(who)
         g = nach_gewinn(halle(rid).lies("halle"))
-        return {"eigenes_team": t or None, "zaehlt_nach": "Gewinn: Umsatz fertiger Aufträge minus Kosten" if g else "gemeldeten Stück", "rangliste": rangliste(halle(rid).lies("rangliste")[:raeume.raum(rid)["teams"]], g)}
+        return {"eigenes_team": t or None, "zaehlt_nach": ("Gewinn: Umsatz fertiger Aufträge minus Kosten" + (", auch für Strom" if halle(rid).lies("halle").get("sonne") else "")) if g else "gemeldeten Stück", "rangliste": rangliste(halle(rid).lies("rangliste")[:raeume.raum(rid)["teams"]], g)}
 
     @liest("logbuch_lesen", "Logbuch lesen", "Die letzten Kommandos aller Teams, neueste zuerst.",
            {"anzahl": {**ZAHL, "title": "Anzahl", "minimum": 1, "maximum": 50, "description": "sonst 10"}, "nur_eigenes_team": {"title": "Nur eigenes Team", "type": "boolean"}})

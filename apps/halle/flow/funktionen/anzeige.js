@@ -3,7 +3,7 @@
 const R = flow.get('RAEUME'), V = context.get('V') || {}, B = context.get('B') || {}, jetzt = msg.jetzt || Date.now(), HOECHSTENS = 300; context.set('V', V); context.set('B', B);
 const raum = code => Object.values(R || {}).find(r => r.anzeige === code);
 const an = (socketId, payload) => ({ payload, _client: { socketId } });
-const bild = r => ({ ...B[r.id], titel: r.titel, teams: r.teams });
+const bild = r => ({ ...B[r.id], titel: r.titel, teams: r.teams, zeit: jetzt });     // zeit: der Bildschirm rechnet Restzeiten damit, seine Uhr darf falsch gehen
 if (msg.anzeige !== undefined) {
     const s = msg._client && msg._client.socketId; if (!s) return null;
     for (const k of Object.keys(V)) if (V[k].bis < jetzt) delete V[k];

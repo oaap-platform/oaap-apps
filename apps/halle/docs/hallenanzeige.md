@@ -10,7 +10,7 @@ aus dem Chat oder von der Leitung.
 | Oben | Maschinen 1 bis 3 |
 | Mitte links | **Offene Aufträge** als Karten, höchstens sechs; weitere liegen im Stapel, der Chat kennt sie alle |
 | Mitte | der Boden mit den Feldern A1 bis T20 |
-| Mitte rechts | Name des Raums, Erklärung von Karten und Rahmen, offene Bestellungen der Fahrzeuge |
+| Mitte rechts | Name des Raums, mit Strom und Sonne das Wetter mit Strompreis und Vorhersage, Erklärung von Karten und Rahmen, offene Bestellungen der Fahrzeuge |
 | Unten | Maschinen 4 bis 6 |
 | Rand rechts | **Logbuch** und **Rangliste** |
 
@@ -24,7 +24,7 @@ Jede Karte beschreibt den Auftrag in fünf Kategorien, mit ein bis fünf Sternen
 | **Dauer** | einmal rüsten und alle Stück fertigen, in Sekunden, ohne Pausen dazwischen |
 | **Umsatz** | Euro, wenn der Auftrag fertig ist; zählt nur, wenn die Rangliste nach Gewinn geht |
 | **Rüsten** | so lange dauert das Rüsten; zählt nur mit Gewinn, sonst dauert es immer 8 Sekunden |
-| **Energie** | zählt noch nicht |
+| **Energie** | so viel Strom braucht der ganze Auftrag, in kWh; zählt nur mit [Strom und Sonne](strom-und-sonne.md) |
 
 Was gerade nicht zählt, steht grau und ohne Zahl.
 

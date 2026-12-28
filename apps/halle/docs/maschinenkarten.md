@@ -17,7 +17,7 @@ welcher Maschine Du stehst, und spricht nur über diese.
 Die **Tafel** zeigt an der Maschine, wie das Spiel dort gerade steht: Zustand, Anzeige, Auftrag, Material, gemeldete Menge und was noch nicht
 gemeldet ist. Sie erneuert sich etwa alle zwei Sekunden.
 
-1. Im Chat links **An der Maschine ansehen** wählen, dann **Kamera starten**.
+1. Im Chat links **QR-Code erkennen** wählen, dann **Kamera starten**.
 2. Die Kamera auf das Etikett halten. Die Tafel erscheint daneben. Mit dem großen Etikett geht das aus rund zwei Metern, mit dem kleinen aus etwa 50 cm.
 3. Sind mehrere Etiketten im Bild, steht die Tafel am größten. Tippe auf ein anderes, um zu wechseln.
 4. **Auf die Tafel tippen** hält sie fest: Die Kamera geht aus, die Werte laufen weiter.

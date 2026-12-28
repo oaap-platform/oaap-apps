@@ -29,6 +29,8 @@ Für die Rollen `keyuser` und `admin`. Die App zeigt dann oben **Räume**. In ei
 - **Spielregeln:** Unter **Rangliste zählt** wählst Du „gemeldete Stück“, „Gewinn“ oder „Gewinn, Teams dürfen Aufträge tauschen“ und klickst
   **Übernehmen**. Am besten vor einer neuen Runde: Gebucht wird immer, aber die Rüstzeiten der Karten gelten nur mit Gewinn. Die Wahl bleibt
   über neue Runden. Offene Tauschangebote stehen im Reiter **Aufträge**.
+- **Strom und Sonne** im selben Feld macht das Wetter zum Strompreis, siehe [Strom und Sonne](strom-und-sonne.md). Das geht nur mit Gewinn. Schalte es
+  erst dazu, wenn die Teams den Gewinn verstanden haben.
 - **Fahrzeuge:** Schwierigkeit und Tempo ändern. Lager und Bestellungen beginnen dann von vorn, Punkte bleiben.
 - **Zone sperren**, zum Beispiel `H8:K12`. Fahrzeuge fahren außen herum.
 

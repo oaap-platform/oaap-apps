@@ -21,10 +21,12 @@
         <g v-for="f in fahrzeuge" :key="'f' + f.nr" :class="['fz', { weg: !f.feld, defekt: f.status === 'defekt', steht: f.status === 'kein Weg' }]" :style="{ transform: `translate(${f.x}px, ${f.y}px)`, transitionDuration: (1 / fz.tempo + .1) + 's' }">
           <rect x=".08" y=".16" width=".84" height=".68" rx=".16" class="wagen"/><rect v-if="f.ladung" x=".2" y=".26" width=".6" height=".48" rx=".06" :class="f.ladung"/><text x=".5" y=".66">{{ f.nr }}</text></g></svg>
       <transition name="blase"><div v-if="d.pause" class="pause">Pause</div></transition>
-      <div class="tafel legende"><h2 class="raum">{{ d.titel }}</h2><template v-if="!grad"><h2>Karte lesen</h2><p v-for="k in arten" :key="k.art" :class="k.zaehlt ? 'a-' + k.art : 'a-grau'"><i class="feld"></i>{{ k.name }}<span v-if="!k.zaehlt"> zählt noch nicht</span></p><p class="klein">Großes Feld, viele Sterne: viel davon. Nicht: besser.</p></template>
-        <h2>Rahmen</h2><p><i class="punkt gruen"></i>läuft <i class="punkt gelb"></i>rüstet <i class="punkt rot"></i>Störung</p><p v-if="!grad || !d.angebote.length" class="klein">Blau: fertig, bitte melden. Gestrichelt: unterbrochen, die gemeldete Menge bleibt.</p>
+      <div class="tafel legende"><h2 class="raum">{{ d.titel }}</h2>
+        <div v-if="wetter" :class="['wetter', 'w-' + wetter[0].art]"><div class="wjetzt"><span class="wbild">{{ wetter[0].bild }}</span><div><b>{{ wetter[0].preis }} € je kWh</b><span>{{ wetter[0].art }}, {{ d.wetter.steht === null ? 'noch ' + wrest + ' s' : 'steht' }}</span></div></div>
+          <div class="wdann"><div v-for="(w, i) in wetter.slice(1)" :key="i" :class="{ vielleicht: i }"><span>{{ w.bild }}{{ i ? '?' : '' }}</span><b>{{ w.preis }} €</b></div></div></div><template v-if="!grad"><h2>Karte lesen</h2><p v-for="k in arten" :key="k.art" :class="k.zaehlt ? 'a-' + k.art : 'a-grau'"><i class="feld"></i>{{ k.name }}<span v-if="!k.zaehlt"> zählt noch nicht</span></p><p class="klein">Großes Feld, viele Sterne: viel davon. Nicht: besser.</p></template>
+        <template v-if="!(grad && wetter && d.angebote.length)"><h2>Rahmen</h2><p><i class="punkt gruen"></i>läuft <i class="punkt gelb"></i>rüstet <i class="punkt rot"></i>Störung</p></template><p v-if="!grad || !d.angebote.length" class="klein">Blau: fertig, bitte melden. Gestrichelt: unterbrochen, die gemeldete Menge bleibt.</p>
         <template v-if="d.angebote.length"><h2>Tauschangebote</h2><p v-for="o in d.angebote.slice(0, 3)" :key="'o' + o.nr" class="angebot">{{ o.auftrag }} → Team {{ o.an }}{{ o.gegen ? ' gegen ' + o.gegen : '' }}</p><p v-if="d.angebote.length > 3" class="klein">und {{ d.angebote.length - 3 }} weitere</p></template>
-        <template v-if="grad"><h2>Fahrzeuge{{ grad === 1 ? ' fahren von selbst' : ' auf Bestellung' }}</h2><p><i class="kiste material"></i>Material <i class="kiste fertigteile"></i>Fertigteile</p><p v-if="zonen.length" class="warn">Rot gefüllt: Gefahrenzone</p>
+        <template v-if="grad"><h2>Fahrzeuge{{ grad === 1 ? ' fahren von selbst' : wetter ? '' : ' auf Bestellung' }}</h2><p><i class="kiste material"></i>Material <i class="kiste fertigteile"></i>Fertigteile</p><p v-if="zonen.length" class="warn">Rot gefüllt: Gefahrenzone</p>
           <p v-for="f in fahrzeuge.filter(f => ['defekt', 'kein Weg'].includes(f.status))" :key="'d' + f.nr" class="warn">Fahrzeug {{ f.nr }}: {{ f.status === 'defekt' ? 'außer Betrieb' : 'kein freier Weg' }}</p>
           <template v-if="grad > 1"><h2>Bestellungen</h2><p v-if="!fz.bestellungen.length">keine offen</p><p v-for="b in fz.bestellungen.slice(0, bmax)" :key="b.maschine + b.art">Maschine {{ b.maschine }}: {{ b.art }}{{ b.fahrzeug ? ' (F' + b.fahrzeug + ')' : '' }}</p><p v-if="fz.bestellungen.length > bmax">und {{ fz.bestellungen.length - bmax }} weitere</p></template></template></div>
     </section>
@@ -36,7 +38,7 @@
 <script>
 export default {
   data () {
-    return { halt: [[3.5, .64], [10.5, .64], [17.5, .64], [3.5, 19.64], [10.5, 19.64], [17.5, 19.64]], code: new URLSearchParams(location.search).get('raum') || '', worte: { frei: 'frei', ruesten: 'Rüsten', bereit: 'gerüstet', produktion: 'Produktion', fertig: 'fertig', stoerung: 'Störung' },
+    return { nun: Date.now(), versatz: 0, halt: [[3.5, .64], [10.5, .64], [17.5, .64], [3.5, 19.64], [10.5, 19.64], [17.5, 19.64]], code: new URLSearchParams(location.search).get('raum') || '', worte: { frei: 'frei', ruesten: 'Rüsten', bereit: 'gerüstet', produktion: 'Produktion', fertig: 'fertig', stoerung: 'Störung' },
       bau: `<svg viewBox="0 0 120 100"><rect x="6" y="26" width="92" height="66" rx="7" fill="#455a64"/><rect x="6" y="26" width="92" height="12" rx="6" fill="#607d8b"/>
 <rect x="14" y="43" width="56" height="38" rx="3" fill="#0d1318" stroke="#90a4ae" stroke-width="2"/><rect x="38" y="43" width="9" height="13" fill="#90a4ae"/><g class="spindel"><path d="M37 56h11l-3 8h-5z" fill="#eceff1"/><path d="M42.5 56v8" stroke="#455a64" stroke-width="2"/></g>
 <rect x="26" y="68" width="33" height="8" fill="#b0bec5"/><rect x="19" y="76" width="46" height="4" fill="#78909c"/><rect x="76" y="45" width="16" height="13" rx="2" fill="#4fc3f7" opacity=".8"/><circle cx="80" cy="66" r="2.6" fill="#eceff1"/><circle cx="88" cy="66" r="2.6" fill="#ef5350"/>
@@ -44,10 +46,12 @@ export default {
 <circle class="l-rot" cx="107.5" cy="9" r="6.5"/><circle class="l-gelb" cx="107.5" cy="23" r="6.5"/><circle class="l-gruen" cx="107.5" cy="37" r="6.5"/></svg>` }
   },
   computed: {
+    wetter () { const w = this.d.wetter; return w && w.an ? w.arten.map(art => ({ art, preis: w.preise[art], bild: { sonnig: '☀️', wolkig: '⛅', bedeckt: '☁️' }[art] })) : null },
+    wrest () { return Math.max(0, Math.ceil((this.d.wetter.bis - this.nun - this.versatz) / 1000)) },
     d () { return (this.msg && this.msg.payload && (this.msg.payload.maschinen || this.msg.payload.unbekannt)) ? { ...this.leer(), ...this.msg.payload } : this.leer() },
     masch () { return this.d.maschinen },
     geld () { return this.d.spiel === 'gewinn' },
-    bmax () { return this.d.angebote.length ? 2 : 5 },   // Angebote und Bestellungen teilen sich die Legende
+    bmax () { return Math.max(1, (this.d.angebote.length ? 2 : 5) - (this.wetter ? 3 : 0)) },   // Angebote und Bestellungen teilen sich die Legende
     teams () { return this.d.teams || 6 },
     offene () { return this.d.auftraege.filter(a => a.status === 'offen') },
     arten () { return (this.d.auftraege[0] || { karte: [] }).karte },
@@ -64,10 +68,10 @@ export default {
       const p = w ? [s + 0.08, z, s + 0.92, z] : [s, z + 0.08, s, z + 0.92]; ['x1', 'y1', 'x2', 'y2'].forEach((a, n) => l.setAttribute(a, p[n]))
       l.setAttribute('class', 'k f0'); g.appendChild(l); this.linien.push(l)
     }
-    this.male(); this.melde(); this.uhrwerk = setInterval(this.melde, 2000)
+    this.male(); this.melde(); this.uhrwerk = setInterval(this.melde, 2000); this.sekunde = setInterval(() => { this.nun = Date.now() }, 500)
   },
-  unmounted () { clearInterval(this.uhrwerk) },
-  watch: { msg () { this.male() } },
+  unmounted () { clearInterval(this.uhrwerk); clearInterval(this.sekunde) },
+  watch: { msg () { this.nun = Date.now(); if (this.d.zeit) this.versatz = this.d.zeit - this.nun; this.male() } },
   methods: {
     stueck (i, n) { // Feld i von fünf im Polardiagramm, so weit hinaus wie die Zahl der Sterne
       const r = n * 9.4, p = w => `${(r * Math.cos(w)).toFixed(1)} ${(r * Math.sin(w)).toFixed(1)}`, w = (72 * i - 126) * Math.PI / 180
@@ -127,6 +131,8 @@ html { overflow: hidden !important } .halle svg text { letter-spacing: 0 }
 .halle .kr { flex: 1; min-width: 0; display: flex; flex-direction: column; justify-content: space-evenly } .halle .kz { display: grid; grid-template-columns: 8vh 6.6vh minmax(0, 1fr); font-size: 1.4vh; line-height: 1.25; align-items: center } .halle .st { font-size: 1.35vh; color: #3a4853 } .halle .st b { font-weight: 400; color: var(--f) } .halle .wert { text-align: right; white-space: nowrap }
 .halle .a-umsatz { --f: #5ee0b0 } .halle .a-ruesten { --f: #b39ddb } .halle .a-komplex { --f: #4fc3f7 } .halle .a-dauer { --f: #f48fb1 } .halle .a-energie { --f: #ffb74d } .halle .a-grau { --f: #5a6a76; color: #90a4ae } .halle .polar path { fill: var(--f); stroke: #0f151b; stroke-width: 2 } .halle .polar .rund { fill: #0f151b; stroke: #37474f }
 .halle .feld { display: inline-block; width: 1.4vh; height: 1.4vh; border-radius: .3vh; margin-right: .7vh; vertical-align: -.2vh; background: var(--f) } .halle .legende .punkt:not(:first-child) { margin-left: .4vh } .halle .angebot { color: #ffe082 } .halle .minus { color: #ff9e99 } .halle .legende .punkt { margin-right: .4vh }
+.halle .wetter { background: #22303b; border-radius: .8vh; border-left: .6vh solid #90a4ae; padding: .5vh .8vh; margin: 0 0 .9vh } .halle .w-sonnig { border-color: #ffe02e } .halle .w-wolkig { border-color: #ffb74d } .halle .w-bedeckt { border-color: #ff7043 } .halle .wjetzt { display: flex; align-items: center; gap: .8vh; line-height: 1.2 } .halle .wjetzt b { display: block; font-size: 2vh } .halle .wbild { font-size: 3.4vh; line-height: 1 }
+.halle .wdann { display: flex; gap: .5vh; margin-top: .4vh } .halle .wdann div { flex: 1; display: flex; justify-content: center; gap: .3vh; padding: .1vh; border-radius: .5vh; background: #11181e; border: .15vh solid #546e7a; font-size: 1.4vh; white-space: nowrap } .halle .wdann .vielleicht { border-style: dashed }
 .halle .achse { fill: #90a4ae; font-size: .5px; text-anchor: middle } .halle .kg { fill: #102027; font-size: .4px; font-weight: 700; text-anchor: middle }
 .halle .tafel { background: #182028; border-radius: 1vh; padding: 1.2vh; min-height: 0; overflow: hidden } .halle .zeile { padding: .55vh 0; border-bottom: 1px solid #2b3640 }
 .halle .logbuch { grid-column: 2; grid-row: 1 / 4; display: flex; flex-direction: column } .halle .liste { flex: 1; min-height: 0; overflow: hidden; margin-bottom: 1.2vh } .halle .nein { color: #ff9e99 }

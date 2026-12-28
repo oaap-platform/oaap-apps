@@ -176,8 +176,8 @@ def pruefe(modus):
     ok("Codes raten endet nach zehn Versuchen, auch mit dem richtigen", "Zu viele" in a[10] and "Zu viele" not in a[9] and not tu("eve", "team_beitreten", code=codes["3"])[0])
     # ---- MCP
     w = mcp(None, "tools/list")["result"]["tools"]
-    ok("Werkzeuge ohne Team-Parameter, Leitung fehlt", len(w) == 31 and not any({"team", "raum"} & set(t["inputSchema"]["properties"]) or "zurueck" in t["name"] for t in w), [t["name"] for t in w])
-    ok("nur Lesendes nennt sich lesend", {t["name"] for t in w if t["annotations"]["readOnlyHint"]} == {"maschinen_status", "auftraege_lesen", "auftrag_lesen", "auf_maschine_warten", "boden_lesen", "gewicht_suchen", "rangliste_lesen", "logbuch_lesen", "lager_lesen", "fahrzeuge_status", "an_maschine_ansehen", "tauschangebote_lesen"})
+    ok("Werkzeuge ohne Team-Parameter, Leitung fehlt", len(w) == 32 and not any({"team", "raum"} & set(t["inputSchema"]["properties"]) or "zurueck" in t["name"] for t in w), [t["name"] for t in w])
+    ok("nur Lesendes nennt sich lesend", {t["name"] for t in w if t["annotations"]["readOnlyHint"]} == {"maschinen_status", "auftraege_lesen", "auftrag_lesen", "auf_maschine_warten", "boden_lesen", "gewicht_suchen", "rangliste_lesen", "logbuch_lesen", "lager_lesen", "fahrzeuge_status", "an_maschine_ansehen", "tauschangebote_lesen", "wetter_lesen"})
     # ---- an der Maschine (RFC-0164): die Nummer kommt vom Ort und gibt kein Recht
     am = [t for t in w if t["name"].startswith("an_maschine_")]
     ok("genau die Werkzeuge am Ort verlangen eine Maschine", len(am) == 7 and all("maschine" in t["inputSchema"]["required"] for t in am) and not any("maschine" in t["inputSchema"]["properties"] for t in w if t not in am))
@@ -393,6 +393,25 @@ def runde():
     ok("der Anbieter kann nicht selbst annehmen", "richtet sich an Team 2" in tu("anna", "tausch_annehmen", angebot=o["angebot"])[1])
     y = tu("ben", "tausch_annehmen", angebot=o["angebot"])
     ok("angenommen: Auftrag und Kosten sind bei Team 2", y[0] and tu("ben", "auftrag_lesen", auftrag=n)[1]["maschine"] == 2 and {r["team"]: r["gewinn_euro"] for r in tu("ben", "rangliste_lesen")[1]["rangliste"]}[2] <= -k["kosten_euro"], y)
+    # ---- Strom und Sonne (0.15.0)
+    ok("Strom und Sonne ist aus, bis die Leitung es einschaltet; ohne Gewinn geht es nicht", "ausgeschaltet" in tu("anna", "wetter_lesen")[1]["strom_und_sonne"] and "nur, wenn die Rangliste nach Gewinn" in L("/spiel", art="stueck", sonne=1) and "Strom und Sonne an" in L("/spiel", art="gewinn", sonne=1))
+    w = tu("ben", "wetter_lesen")[1]
+    ok("Wetter: Preis jetzt, drei Abschnitte, nur der nächste sicher, Kosten je Wetter für die eigene Maschine", w["jetzt"]["strompreis_euro_je_kwh"] in (1, 3, 5) and 80 <= w["jetzt"]["noch_sekunden"] <= 90 and [v["sicher"] for v in w["vorhersage"]] == [True, False, False] and w["vorhersage"][1]["beginnt_in_sekunden"] - w["vorhersage"][0]["beginnt_in_sekunden"] == 90 and "naechster_vorgang" not in w, w)
+    o = next(v for v in tu("anna", "auftraege_lesen", status="offen")[1] if v["gemeldet"] == 0)
+    ok("Auftrag: Gewinn beim Wetter von jetzt und bei jedem anderen", o["gewinn_wenn_fertig_euro"] == o["gewinn_wenn_ganz_gefertigt_bei_euro"][w["jetzt"]["wetter"]] and o["gewinn_wenn_ganz_gefertigt_bei_euro"]["sonnig"] > o["gewinn_wenn_ganz_gefertigt_bei_euro"]["bedeckt"] and "zaehlt_noch_nicht" not in o, o)
+    tu("anna", "maschine_ruesten", auftrag=o["auftrag"])
+    v = tu("anna", "wetter_lesen")[1]
+    while tu("anna", "auf_maschine_warten")[1]["noch_beschaeftigt"]:
+        pass
+    e = tu("anna", "maschine_starten")[1]
+    ok("Der nächste Vorgang kostet, was angekündigt war", v["naechster_vorgang"]["auftrag"] == o["auftrag"] and e["strom_euro"] == v["naechster_vorgang"]["stromkosten_bei_euro"][e["wetter"]], (v, e))
+    s = raumseiten() + ruf("GET", "/leitung/stand?raum=elbfabrik&reiter=lage", person="lea", rollen="keyuser")[1]
+    ok("Leitungsseite zeigt Schalter und Wetter", 'name="sonne" value="1" checked' in s and "Strom je kWh" in s)
+    L("/pause", an=1)
+    v = tu("anna", "wetter_lesen")[1]
+    ok("In der Pause steht das Wetter", "still" in v["achtung"] and v["jetzt"]["noch_sekunden"] == tu("anna", "wetter_lesen")[1]["jetzt"]["noch_sekunden"], v)
+    L("/pause", an=0)
+    L("/freigeben", maschine=1)
     ok("zurück auf Stück", "Rangliste nach Stück, Tauschen aus" in L("/spiel", art="stueck") and "gewinn_euro" not in json.dumps(tu("ben", "rangliste_lesen")[1]))
     L("/auftrag_freigeben", auftrag=n)
     ok("Boden leeren", "Boden und Gewichte geleert" in L("/boden_leeren") and tu("anna", "boden_lesen")[1]["gewichte_kg"] == {})
