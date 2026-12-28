@@ -85,6 +85,8 @@ gebraucht wird.
 Öffnen Sie die Konversation, schreiben Sie unter **Antwort** und wählen Sie
 **Senden**. Gesendet wird genau dieser Text an den Absender, im selben Faden; eine
 Kopie kommt in den Ordner „Gesendet“, und der Vorgang bekommt einen Eintrag.
+Ein Doppelklick sendet nur einmal. Hat inzwischen jemand anderes geantwortet, wird Ihr Text
+nicht gesendet, sondern bleibt als Entwurf liegen: prüfen Sie ihn und senden Sie noch einmal.
 **Entwurf speichern** hält den Text fest, ohne zu senden. **Senden und Vorgang
 schließen** beendet den Vorgang danach; das geht, sobald kein Bereich mehr daran arbeitet.
 Schreibt der Absender später noch einmal, ist der Vorgang wieder offen.

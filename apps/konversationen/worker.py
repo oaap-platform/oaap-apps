@@ -69,6 +69,10 @@ KINDS = {"answer": "Antwort", "question": "Rückfrage", "interim": "Zwischenstan
 DRAFT_KINDS = {"antwort": "answer", "frage": "question", "zwischenstand": "interim"}
 
 
+class AlreadySent(ValueError):
+    """Genau diese Mail ging schon hinaus."""
+
+
 class Worker:
     MAX_SORT_TRIES = 3
     REVIEW_ALWAYS = 10      # die ersten automatischen Mails prüft immer ein Mensch nach
@@ -735,14 +739,33 @@ class Worker:
             self.store.mark_message_noted(mid)
         return msg["Message-ID"], sent_copy
 
+    def last_sent(self, cid):
+        """Die letzte Mail an den Absender, ohne die Eingangsbestätigung."""
+        return next((m for m in reversed(self.store.messages(cid))
+                     if m["direction"] == "out" and m["kind"] != "ack"), None)
+
+    def send_text(self, cid, text, kind, seen, by_name, question_ids=(), close=False):
+        """Der Text aus dem Formular, genau einmal: `seen` ist die letzte gesendete Mail, die diese
+        Seite zeigte. Ging seither eine hinaus (Doppelklick, zweite Person), geht keine zweite."""
+        with self.lock:
+            last = self.last_sent(cid)
+            if seen != str(last["id"] if last else 0):
+                if last and last["text"].strip() == text.strip():
+                    raise AlreadySent("Diese Antwort ist schon gesendet.")
+                self.store.save_draft(cid, text, by_name, kind=kind)
+                raise ValueError("Inzwischen ging schon eine Mail an den Absender hinaus, oder die Seite ist "
+                                 "veraltet. Ihr Text liegt als Entwurf; bitte prüfen und noch einmal senden.")
+            self.store.save_draft(cid, text, by_name, kind=kind)
+            return self.send_draft(cid, by_name, question_ids=question_ids, close=close)
+
     def send_draft(self, cid, by_name, question_ids=(), close=False, auto=False):
         """`question_ids`: die Rückfragen, die die Person auf der Seite sah und hier stellt.
         `close`: danach den Vorgang schließen; Rückgabe (Message-ID, Kopie, Hinweis)."""
-        conv = self.store.conversation(cid)
-        d = self.store.draft(cid)
-        if not conv or not d or not (d["text"] or "").strip():
-            raise ValueError("Kein Entwurf zum Senden.")
         with self.lock:
+            conv = self.store.conversation(cid)
+            d = self.store.draft(cid)            # unter der Sperre: ein Entwurf geht einmal hinaus
+            if not conv or not d or not (d["text"] or "").strip():
+                raise ValueError("Kein Entwurf zum Senden.")
             asks = d["kind"] == "frage"
             if close and self.open_children(cid):
                 raise ValueError("Es sind noch Kind-Vorgänge offen.")

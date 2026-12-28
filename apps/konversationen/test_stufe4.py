@@ -23,7 +23,7 @@ import mailbox  # noqa: E402
 import store as store_mod  # noqa: E402
 import watch  # noqa: E402
 import worker as worker_mod  # noqa: E402
-from testfakes import ME, FakeCases, FakeImap, FakeSmtp, World, incoming  # noqa: E402
+from testfakes import ME, FakeCases, FakeImap, FakeSmtp, World, incoming, with_seen  # noqa: E402
 
 fails = 0
 
@@ -335,7 +335,7 @@ H = {"X-OAAP-User-Id": "1", "X-OAAP-Roles": "tenant_admin,user", "X-OAAP-Display
 
 
 def call(path, data=None, headers=None):
-    req = urllib.request.Request(BASE + path, data=urlencode(data).encode() if data else None,
+    req = urllib.request.Request(BASE + path, data=urlencode(with_seen(srv.worker, path, data)).encode() if data else None,
                                  headers=headers or (dict(H, Origin=BASE) if data else H))
     try:
         with urllib.request.urlopen(req) as r:

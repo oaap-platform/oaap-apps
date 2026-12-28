@@ -22,7 +22,7 @@ import mailbox  # noqa: E402
 import sorting  # noqa: E402
 import store as store_mod  # noqa: E402
 import worker as worker_mod  # noqa: E402
-from testfakes import ME, FakeCases, FakeImap, FakeSmtp, World, incoming  # noqa: E402
+from testfakes import ME, FakeCases, FakeImap, FakeSmtp, World, incoming, with_seen  # noqa: E402
 
 fails = 0
 
@@ -343,7 +343,7 @@ HO = dict(ADMIN, Origin=URL, Host=f"127.0.0.1:{srv.server_port}")
 
 
 def call(path, form=None, headers=ADMIN):
-    req = urllib.request.Request(URL + path, data=urlencode(form, doseq=True).encode() if form else None, headers=headers)
+    req = urllib.request.Request(URL + path, data=urlencode(with_seen(srv.worker, path, form), doseq=True).encode() if form else None, headers=headers)
     try:
         with urllib.request.urlopen(req) as r:
             return r.status, r.read().decode()

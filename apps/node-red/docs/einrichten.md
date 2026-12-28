@@ -105,6 +105,16 @@ Anmeldung. Die Plattform bremst die offene Route wie jede öffentliche
 (Karte **Drosselung öffentlicher Routen**). Eine Generalprobe öffnet nie;
 Wartung und die Anmeldepflicht der Instanz gehen vor.
 
+**Was ein Browser ändern darf (ab 0.8.2).** Betrachter geben Eingaben ab: Knöpfe,
+Formulare, Regler, Schalter, Auswahl und Vorlagen, die selbst `send` oder `submit`
+benutzen. Texte, Zeiger und Diagramme bekommen ihren Wert nur vom Flow. `ui_update`,
+`class`, `enabled`, `visible` und `options` aus dem Browser fallen weg; wer damit
+Bausteine umstellt, setzt sie im Flow, etwa mit einem Function-Knoten. Bekommt eine
+Vorlage ihren Text erst zur Laufzeit und soll sie senden, muss `send` schon in der
+gespeicherten Vorlage vorkommen. Was abgelehnt wurde, steht im Protokoll der Instanz.
+Eine Vorlage, die zugleich sendet und `msg.payload` anzeigt, zeigt allen, was zuletzt
+jemand sendete: Anzeige und Eingabe gehören in getrennte Vorlagen.
+
 **Ziele nach außen.** Reiter **Netz**, Karte **Ziele nach außen**, zeigt,
 mit wem die laufenden Flows sprechen: HTTP, MQTT, TCP, UDP, WebSocket und
 Knoten erlaubter Zusatzmodule mit Host und Port. Gezeigt werden nur Schema,

@@ -4,6 +4,7 @@ const path = require("path");
 const oaap = require(path.join(__dirname, "node_modules", "@oaap", "node-red-setup", "config.js"));
 const door = require(path.join(__dirname, "node_modules", "@oaap", "node-red-setup", "door.js"));
 const git = require(path.join(__dirname, "node_modules", "@oaap", "node-red-setup", "git.js"));
+const dashboard = require(path.join(__dirname, "node_modules", "@oaap", "node-red-setup", "dashboard.js"));
 const crypto = require("crypto");
 
 const env = process.env;
@@ -38,6 +39,8 @@ const settings = {
     projects: { enabled: true, workflow: { mode: "manual" } },
     tours: false,
   },
+  // CS 1379: ein Betrachter gibt Eingaben ab, er ändert keine Bausteine.
+  dashboard: { ioMiddleware: dashboard.ioMiddleware },
   diagnostics: { enabled: false, ui: false },
   telemetry: { enabled: false },
   logging: { console: { level: "info", metrics: false, audit: true } },

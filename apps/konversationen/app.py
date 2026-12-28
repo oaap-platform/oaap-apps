@@ -48,7 +48,7 @@ import store as store_mod  # noqa: E402
 import watch  # noqa: E402
 import worker as worker_mod  # noqa: E402
 
-VERSION = "0.6.3"
+VERSION = "0.6.4"
 CONV_ACT = re.compile(r"/k/([0-9a-f]{12})/(entwurf|sortieren|rueckfrage|pruefen)")
 APP = "Konversationen"
 esc = html.escape
@@ -508,6 +508,7 @@ class Handler(BaseHTTPRequestHandler):
                    if open_qs or self.worker.results(cid) else "")
         draft = (
             "<form class=k-draft method=post action='" + esc(cid) + "/entwurf'>"
+            f"<input type=hidden name=seen value={(self.worker.last_sent(cid) or {'id': 0})['id']}>"
             f"<div class=muted>An: <strong>{esc(c['partner'])}</strong> · Betreff: {subj}</div>"
             f"{hidden}<textarea name=text aria-label='Antwort'>{esc(text)}</textarea>{saved}"
             "<div class=k-actions><button name=do value=save>Entwurf speichern</button>"
@@ -670,13 +671,15 @@ class Handler(BaseHTTPRequestHandler):
                 return self.conv_page(cid, {}, notice="Der Entwurf wird neu aus den Texten der Bereiche erstellt.")
             kind = (form.get("kind") or [""])[0]
             kind = kind if kind in worker_mod.DRAFT_KINDS else "antwort"
-            self.store.save_draft(cid, text, who["name"], kind=kind)
             if do not in ("send", "sendclose"):
+                self.store.save_draft(cid, text, who["name"], kind=kind)
                 return self.conv_page(cid, {}, notice="Entwurf gespeichert.")
             try:
-                mid, copy, hint = self.worker.send_draft(
-                    cid, who["name"], question_ids={int(x) for x in form.get("q") or [] if x.isdigit()},
+                mid, copy, hint = self.worker.send_text(
+                    cid, text, kind, (form.get("seen") or [""])[0], who["name"], question_ids={int(x) for x in form.get("q") or [] if x.isdigit()},
                     close=do == "sendclose")
+            except worker_mod.AlreadySent as e:
+                return self.conv_page(cid, {}, notice=str(e))
             except ValueError as e:
                 return self.conv_page(cid, {}, error=f"Nicht gesendet: {e}")
             except Exception as e:  # noqa: BLE001

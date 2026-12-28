@@ -9,6 +9,7 @@ const { Git, readOnly } = require("./git");
 const steps = require("./steps");
 const targets = require("./targets");
 const content = require("./flows");
+const dashboard = require("./dashboard");
 
 // RFC-0161: ein Inhalt hat bis 1 MB, dazu die Hülle.
 const MAX_BODY = 1280 * 1024;
@@ -31,6 +32,7 @@ function readJson(req) {
 }
 
 module.exports = function (RED) {
+  dashboard.bind(RED);
   const env = process.env;
   const memory = new door.Memory(path.join(RED.settings.userDir || "/data", "oaap", "setup.json"));
   const configGroup = () => env.OAAP_NR_EDIT_GROUP || "";

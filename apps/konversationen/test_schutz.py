@@ -20,7 +20,7 @@ import app  # noqa: E402
 import mail  # noqa: E402
 import store as store_mod  # noqa: E402
 import worker as worker_mod  # noqa: E402
-from testfakes import ME, FakeCases, FakeImap, FakeSmtp, World, incoming  # noqa: E402
+from testfakes import ME, FakeCases, FakeImap, FakeSmtp, World, incoming, with_seen  # noqa: E402
 
 fails = 0
 
@@ -53,7 +53,7 @@ B = f"http://127.0.0.1:{srv.server_address[1]}"
 
 
 def post(path, data, uid="leser", roles="user"):
-    r = urllib.request.Request(B + path, data=urlencode(data).encode(),
+    r = urllib.request.Request(B + path, data=urlencode(with_seen(srv.worker, path, data)).encode(),
                                headers={"X-OAAP-User-Id": uid, "X-OAAP-Roles": roles, "Origin": B})
     try:
         with urllib.request.urlopen(r) as x:

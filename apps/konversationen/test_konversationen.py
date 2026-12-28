@@ -22,7 +22,7 @@ import store as store_mod  # noqa: E402
 import worker as worker_mod  # noqa: E402
 
 fails = 0
-from testfakes import ME  # noqa: E402
+from testfakes import ME, with_seen  # noqa: E402
 
 
 def ok(label, cond, detail=""):
@@ -169,7 +169,7 @@ ADMIN = {"X-OAAP-User-Id": "11111111-1111-4111-8111-111111111111", "X-OAAP-Roles
 
 
 def call(method, path, headers=None, form=None):
-    data = urlencode(form).encode() if form is not None else None
+    data = urlencode(with_seen(srv.worker, path, form)).encode() if form is not None else None
     req = urllib.request.Request(URL + path, method=method, data=data, headers=headers or {})
     if data:
         req.add_header("Content-Type", "application/x-www-form-urlencoded")

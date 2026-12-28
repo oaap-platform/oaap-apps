@@ -12,6 +12,11 @@ RFC-0146 Stufe 1 (`oaap-spec/rfcs/RFC-0146-node-red-as-a-core-component.md`).
   `/oaap/setup` (RFC-0104, Art `editors`) und die prüfbare Logik
   (`config.js`, `door.js`; `flows.js` nimmt Flows anderer Apps als eigenen
   Reiter an, RFC-0161). Tests: `cd nr/oaap-setup && node --test`.
+- `nr/oaap-setup/dashboard.js` — was ein Browser an Dashboard 2.0 schicken darf
+  (0.8.2, CS 1379). Dashboard 1.39.0 nimmt von jedem Betrachter `ui_update` für
+  jeden Baustein an; damit ließ sich die Vorlage eines ui-template für alle
+  ersetzen, samt Skript. Bei einer neuen Fassung des Dashboards `ioMiddleware`
+  mit dessen Vorgabe vergleichen.
 - `docs/` — Hilfe für Menschen und Verwaltung.
 
 Noch nicht in diesem Paket: Plattform-Knoten `@oaap/node-red-*` (Stufe 2),

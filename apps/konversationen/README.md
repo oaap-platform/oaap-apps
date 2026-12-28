@@ -33,6 +33,10 @@ lässt jede angemeldete Person durch, `Handler.enter` fragt je Anfrage mit `op: 
 den Vorgängen darf (`read`, `work`, `triage`, `close`); ohne Antwort von Vorgänge kommt nur die
 Administration herein (503). Eine fremde Konversation sieht aus wie eine unbekannte (404).
 
+Seit 0.6.4 (CS 1379) geht jeder Text genau einmal hinaus. Das Formular trägt die letzte gesendete
+Mail, die die Seite zeigte; ging seither eine hinaus (Doppelklick, zweite Person), sendet die App
+nicht noch einmal. Ein anderer Text bleibt als Entwurf liegen.
+
 Seit 0.6.3 (CS 1363) hält eine unbrauchbare Modellantwort nur ihre eigene Mail auf: halbe Zeichen
 werden zu „?“, jeder andere Fehler zählt als Versuch, nach dreien entscheidet ein Mensch.
 

@@ -179,3 +179,11 @@ def incoming(subject, text, *, frm="Max Kunde <max@kunde.test>", to=ME, mid=None
     if attach:
         m.add_attachment(b"%PDF-1.4 x", maintype="application", subtype="pdf", filename=attach)
     return m
+
+
+def with_seen(worker, path, form):
+    """Das Formular der Seite trägt die letzte gesendete Mail (0.6.4); hier trägt es der Test ein."""
+    if form and path.endswith("/entwurf") and str(form.get("do", "")).startswith("send") and "seen" not in form:
+        last = worker.last_sent(path.split("/")[2])
+        return dict(form, seen=str(last["id"] if last else 0))
+    return form

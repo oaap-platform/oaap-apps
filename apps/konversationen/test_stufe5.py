@@ -18,7 +18,7 @@ sys.path.insert(0, HERE)
 import app  # noqa: E402
 import store as store_mod  # noqa: E402
 import worker as worker_mod  # noqa: E402
-from testfakes import ME, FakeCases, FakeImap, FakeSmtp, World, incoming  # noqa: E402
+from testfakes import ME, FakeCases, FakeImap, FakeSmtp, World, incoming, with_seen  # noqa: E402
 
 fails = 0
 
@@ -59,7 +59,7 @@ BASE = f"http://127.0.0.1:{srv.server_address[1]}"
 
 def call(uid, path, data=None, roles="user"):
     h = {"X-OAAP-User-Id": uid, "X-OAAP-Roles": roles, "X-OAAP-Display-Name": uid.title()}
-    req = urllib.request.Request(BASE + path, data=urlencode(data).encode() if data else None,
+    req = urllib.request.Request(BASE + path, data=urlencode(with_seen(srv.worker, path, data)).encode() if data else None,
                                  headers=dict(h, Origin=BASE) if data else h)
     try:
         with urllib.request.urlopen(req) as r:
