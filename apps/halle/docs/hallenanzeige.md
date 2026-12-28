@@ -8,11 +8,37 @@ aus dem Chat oder von der Leitung.
 | Bereich | Was dort steht |
 |---|---|
 | Oben | Maschinen 1 bis 3 |
-| Mitte links | **Aufträge** mit Nummer, Material, gemeldeter Menge und Höchstmenge je Vorgang |
+| Mitte links | **Offene Aufträge** als Karten, höchstens sechs; weitere liegen im Stapel, der Chat kennt sie alle |
 | Mitte | der Boden mit den Feldern A1 bis T20 |
-| Mitte rechts | Name des Raums, Erklärung von Boden und Ampel, offene Bestellungen der Fahrzeuge |
+| Mitte rechts | Name des Raums, Erklärung von Karten und Rahmen, offene Bestellungen der Fahrzeuge |
 | Unten | Maschinen 4 bis 6 |
 | Rand rechts | **Logbuch** und **Rangliste** |
+
+## Eine Auftragskarte lesen
+
+Jede Karte beschreibt den Auftrag in fünf Kategorien, mit ein bis fünf Sternen und als Bild.
+
+| Kategorie | Was die Zahl heißt |
+|---|---|
+| **Komplexität** | so oft muss mindestens gefertigt und gemeldet werden; 150 Stück bei höchstens 50 sind `3 ×` |
+| **Dauer** | einmal rüsten und alle Stück fertigen, in Sekunden, ohne Pausen dazwischen |
+| **Umsatz**, **Rüsten**, **Energie** | zählen noch nicht und stehen darum grau und ohne Zahl |
+
+Viele Sterne und ein großes Feld im Bild heißen „viel davon“, nicht „besser“. Ein gelbes Schild wie **eilt** ist der Hinweis des Auftrags.
+
+## Angefangene Aufträge
+
+Über jeder Maschine liegen kleine Karten: vorn der Auftrag, der gerade gerüstet ist oder läuft, daneben die unterbrochenen.
+
+| Rahmen | Bedeutung |
+|---|---|
+| Grün | läuft |
+| Gelb | rüstet, ist gerüstet oder wartet auf ein Fahrzeug |
+| Blau | fertig, die Menge ist noch zu melden |
+| Rot | Störung |
+| Gestrichelt | unterbrochen; Balken und Zahl zeigen, was schon gemeldet ist |
+
+Ein Auftrag mit gemeldeter Menge bleibt an seiner Maschine, auch wenn das Team für einen anderen rüstet. Fünf Karten haben Platz.
 
 ## Eine Maschine lesen
 

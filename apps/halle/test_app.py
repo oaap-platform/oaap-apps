@@ -363,6 +363,18 @@ def runde():
     tu("anna", "maschine_ruesten", auftrag=a[0]["auftrag"])
     ok("zufällige Störung trifft die arbeitende Maschine", "Störung an Maschine 1: " in L("/stoerung", maschine=0, text=""))
     ok("Maschine freigeben", f"Auftrag {a[0]['auftrag']} wieder offen" in L("/freigeben", maschine=1) and tu("anna", "maschinen_status")[1]["maschinen"][0]["status"] == "frei")
+    # ---- angefangen bleibt beim Team, bis die Leitung freigibt (0.12.0)
+    z = sorted(tu("anna", "auftraege_lesen", status="offen")[1], key=lambda x: x["hoechstmenge_je_vorgang"])
+    n, n2 = z[0]["auftrag"], z[1]["auftrag"]
+    ok("Auftragskarte: Sterne nur für das, was zählt", set(z[0]["sterne"]) == {"Komplexität", "Dauer"} and z[0]["zaehlt_noch_nicht"] == ["Umsatz", "Rüsten", "Energie"], z[0])
+    tu("anna", "maschine_ruesten", auftrag=n); tu("anna", "auf_maschine_warten"); tu("anna", "maschine_starten"); tu("anna", "auf_maschine_warten")
+    m = tu("anna", "auf_maschine_warten")[1]
+    ok("ein Vorgang gemeldet", tu("anna", "menge_melden", auftrag=n, menge=m["gefertigt_noch_nicht_gemeldet"])[0], m)
+    ok("umrüsten sagt, was liegen bleibt", f"Auftrag {n} bleibt angefangen" in json.dumps(tu("anna", "maschine_ruesten", auftrag=n2)[1], ensure_ascii=False))
+    x = tu("anna", "auftrag_lesen", auftrag=n)[1]
+    ok("unterbrochen und für andere gesperrt", "Maschine 1" in x["unterbrochen"] and x["gemeldet"] > 0 and (lambda e: not e[0] and "angefangen" in e[1])(tu("ben", "maschine_ruesten", auftrag=n)), x)
+    ok("Leitung sieht und gibt ihn frei", f'<option value="{n}">{n} an Maschine 1' in raumseiten() and f"Auftrag {n} wieder offen" in L("/auftrag_freigeben", auftrag=n) and tu("ben", "auftrag_lesen", auftrag=n)[1]["status"] == "offen", re.findall("<select name=.auftrag.*?</select>", raumseiten()))
+    L("/freigeben", maschine=1)
     ok("Boden leeren", "Boden und Gewichte geleert" in L("/boden_leeren") and tu("anna", "boden_lesen")[1]["gewichte_kg"] == {})
     for t, wort in (("lage", "Rangliste"), ("auftraege", "Logbuch"), ("fahrzeuge", "keine Fahrzeuge")):
         s, b = ruf("GET", "/leitung/stand?raum=elbfabrik&reiter=" + t, person="lea", rollen="keyuser")
@@ -401,7 +413,7 @@ def rest(modus, codes):
     ok("Logbuch je Team", l and {z["team"] for z in l} == {4} and any(z["ergebnis"] == "abgelehnt" for z in l), l)
     ok("Logbuch nennt keine Personen", "Carl" not in json.dumps(l) and "carl" not in json.dumps(l))
     # ---- Leitung
-    for p in ("raum_oeffnen", "raum_aendern", "raum_loeschen", "anzeige_neu", "codes", "zuordnen", "blase", "vorfuehrung", "zuruecksetzen", "stoerung", "wuerfeln", "pause", "freigeben", "boden_leeren"):
+    for p in ("raum_oeffnen", "raum_aendern", "raum_loeschen", "anzeige_neu", "codes", "zuordnen", "blase", "vorfuehrung", "zuruecksetzen", "stoerung", "wuerfeln", "pause", "freigeben", "auftrag_freigeben", "boden_leeren"):
         if form("/" + p, "carl")[0] != 403:
             ok("Leitung nur für die Leitung: " + p, False)
     ok("fremde Herkunft abgelehnt", form("/zuruecksetzen", "lea", "admin", {"Origin": "https://boese.example"})[0] == 403)

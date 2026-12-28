@@ -51,7 +51,7 @@ Einmal je Mandant, für die Verwaltung. Die Halle selbst ist schon eingerichtet.
 5. Drucken und aufhängen: **Große Etiketten drucken** ergibt je Maschine ein halbes A4-Blatt mit Symbol, Nummer, Farbe und großem Code, gut zum Ansehen
    aus der Entfernung. **Etiketten drucken** ergibt die kleinen. Beide tragen denselben Code. Drucke mit 100 %, ohne „An Seite anpassen“.
 
-War die Halle schon vor 0.11.0 eingerichtet, fehlt dem Assistenten die Tafel. Die Einrichtung ändert einen bestehenden Assistenten nie, darum:
+War die Halle schon vor 0.13.0 eingerichtet, fehlt dem Assistenten die Tafel. Die Einrichtung ändert einen bestehenden Assistenten nie, darum:
 
 1. Im Portal unter „Einrichten“ bei **Läufe** den alten Lauf „Workshop-Halle: Assistent an der Maschine“ öffnen und **Rückgängig** wählen.
 2. Das Rezept (1.1.0) neu einrichten, mit denselben Angaben.

@@ -20,6 +20,19 @@ const neu = () => ({
     punkte: [0, 0, 0, 0, 0, 0], log: [], gesehen: {}, reihe: [], frisch: true, demo: !!env.get('VORFUEHRUNG'), start: Number(env.get('AUFTRAEGE')) || 0
 });
 let S = flow.get('S');
+// ---- Auftragskarten (Plan §16): fünf Kategorien, je 1 bis 5 Sterne. Sterne heißen „viel davon“, nicht „gut“.
+// Je Teil: Euro je Stück, Rüsten in Sekunden, kWh je Stück. Diese drei zählen im Spiel noch nicht (Stufen B und C); ihr Wert bleibt leer, damit niemand danach plant.
+const TEILWERTE = { 'Gehäuse G1': [8, 12, .25], 'Welle W20': [6, 6, .13], 'Flansch F8': [12, 20, .2], 'Deckel D4': [5, 8, .12], 'Lager L6': [10, 14, .52], 'Zahnrad Z32': [13, 24, .35], 'Platte P2': [5, 5, .37], 'Buchse B10': [9, 8, .32],
+    'Kolben K5': [11, 16, .4], 'Ventil V12': [14, 22, .15], 'Hebel H3': [7, 12, .2], 'Ritzel R16': [9, 16, .13], 'Träger T9': [8, 10, .5], 'Rolle R40': [4, 6, .1], 'Nabe N7': [10, 14, .22], 'Spindel S25': [15, 24, .45] };
+const ZAEHLT = ['komplex', 'dauer'], MINI_MAX = 5;   // so viele Minikarten passen über eine Maschine
+const sterne = (x, grenzen) => 1 + grenzen.filter(g => x >= g).length;
+const karte5 = a => { const [euro, ruest, kwh] = TEILWERTE[a.material] || [8, 12, .25], vorgaenge = Math.ceil(a.soll / a.hoechst), sek = Math.round(RUEST_MS / 1000 + a.soll / 2);
+    return [['umsatz', 'Umsatz', sterne(a.soll * euro, [400, 700, 1000, 1400])], ['ruesten', 'Rüsten', sterne(ruest, [8, 12, 16, 22])],
+        ['komplex', 'Komplexität', Math.min(5, vorgaenge), `${vorgaenge} ×`], ['dauer', 'Dauer', sterne(sek, [35, 50, 65, 85]), `${sek} s`], ['energie', 'Energie', sterne(a.soll * kwh, [10, 20, 30, 42])]]
+        .map(([art, name, n, wert]) => { const zaehlt = ZAEHLT.includes(art); return { art, name, sterne: n, zaehlt, wert: zaehlt ? wert : '' }; }); };
+// Angefangen: Menge gemeldet, aber noch nicht fertig. Ein solcher Auftrag bleibt an seiner Maschine, auch wenn sie gerade etwas anderes tut.
+const unterbrochen = a => a.status === 'in Arbeit' && S.masch[a.maschine - 1].auftrag !== a.nummer;
+const auftragsbild = a => ({ ...a, unterbrochen: unterbrochen(a), karte: karte5(a) });
 // ---- Neustart: Der Spielstand liegt abwechselnd in zwei Dateien; bricht ein Schreiben ab, gilt die andere. Vor dem Laden wirkt kein Befehl.
 const datei = i => `${env.get('STAND')}-${i}.json`;
 if (!S) {
@@ -48,7 +61,7 @@ const maschinenbild = m => { const a = S.auftraege.find(x => x.nummer === m.auft
         blase: m.blase ? m.blase.text : '', blase_nr: m.blase ? m.blase.bis : 0,
         ...(S.grad ? { lager: { material: m.ein, fertigteile: m.aus, platz: PLATZ }, wartet: m.wartet, bestellt: S.best.filter(o => o.m === m.nr).map(o => o.art) } : {}) }; };
 const zeigeMaschine = m => { sende('zustand/maschine/' + m.nr, maschinenbild(m), true); S.dirty = true; };
-const zeigeAuftraege = () => { sende('zustand/auftraege', S.auftraege, true); sende('zustand/rangliste', S.punkte.map((punkte, i) => ({ team: i + 1, punkte, auftraege: S.fertig[i] })), true); S.dirty = true; };
+const zeigeAuftraege = () => { sende('zustand/auftraege', S.auftraege.map(auftragsbild), true); sende('zustand/rangliste', S.punkte.map((punkte, i) => ({ team: i + 1, punkte, auftraege: S.fertig[i] })), true); S.dirty = true; };
 
 const zeigeBoden = () => { if (S.boden) { S.boden = false; sende('zustand/boden', { f: S.f.join(''), m: S.m.join(''), kg: S.kg }, true); } };
 const zeigeHalle = () => { S.puls = jetzt; sende('zustand/halle', { zeit: jetzt, vorfuehrung: S.demo, pause: S.pause }, true); };   // Lebenszeichen, daran erkennt die App einen alten Stand
@@ -96,11 +109,14 @@ const MASCHINE = {
     ruesten (m, w) {
         if (!['frei', 'bereit'].includes(m.status)) nein(`Maschine ${m.nr} ist nicht frei (${m.text}).`);
         const a = finde(w.auftrag); if (a.status === 'erledigt') nein(`Auftrag ${a.nummer} ist schon erledigt.`);
-        if (a.maschine && a.maschine !== m.nr) nein(`Auftrag ${a.nummer} läuft schon auf Maschine ${a.maschine}.`);
-        const alt = S.auftraege.find(x => x.nummer === m.auftrag); if (alt && alt !== a) { alt.maschine = 0; alt.status = 'offen'; }
+        if (a.maschine && a.maschine !== m.nr) nein(unterbrochen(a) ? `Auftrag ${a.nummer} ist an Maschine ${a.maschine} angefangen und bleibt dort. Nur die Leitung kann ihn freigeben.` : `Auftrag ${a.nummer} läuft schon auf Maschine ${a.maschine}.`);
+        const alt = S.auftraege.find(x => x.nummer === m.auftrag), bleibt = alt && alt !== a && alt.ist > 0;
+        const dann = S.auftraege.filter(x => x !== a && x.maschine === m.nr && (x !== alt || bleibt)).length + 1;
+        if (dann > MINI_MAX) nein(`An Maschine ${m.nr} liegen schon ${dann - 1} angefangene Aufträge. Zuerst einen davon fertigstellen.`);
+        if (alt && alt !== a && !bleibt) { alt.maschine = 0; alt.status = 'offen'; }     // ohne gemeldete Menge ist er wieder für alle da
         a.maschine = m.nr; a.status = 'in Arbeit';
         Object.assign(m, { status: 'ruesten', text: `rüstet für ${a.material}`, auftrag: a.nummer, stueck: 0, bis: jetzt + RUEST_MS });
-        zeigeAuftraege(); return [`Maschine ${m.nr} rüstet für Auftrag ${a.nummer}`, { fertig_in_sekunden: RUEST_MS / 1000 }];
+        zeigeAuftraege(); return [`Maschine ${m.nr} rüstet für Auftrag ${a.nummer}`, { fertig_in_sekunden: RUEST_MS / 1000, ...(bleibt ? { unterbrochen: `Auftrag ${alt.nummer} bleibt angefangen an Maschine ${m.nr}: ${alt.ist} von ${alt.soll}` } : {}) }];
     },
     starten (m) {
         if (m.status !== 'bereit') nein(m.status === 'ruesten' ? `Maschine ${m.nr} rüstet noch ${Math.ceil((m.bis - jetzt) / 1000)} Sekunden.` : m.status === 'frei' ? `Maschine ${m.nr} hat keinen Auftrag. Zuerst rüsten.`
@@ -193,7 +209,7 @@ const schlag = t => {   // ein gemeinsamer Takt: jedes Fahrzeug geht höchstens 
     S.fneu = S.dirty = true;
 };
 // ---- Leitung
-const zufall = l => l[Math.floor(Math.random() * l.length)], OFFEN_MAX = 12;   // so viele Aufträge passen aufs Bild
+const zufall = l => l[Math.floor(Math.random() * l.length)], OFFEN_MAX = 12;   // so viele unerledigte Aufträge zugleich
 const TEILE = ['Gehäuse G1', 'Welle W20', 'Flansch F8', 'Deckel D4', 'Lager L6', 'Zahnrad Z32', 'Platte P2', 'Buchse B10', 'Kolben K5', 'Ventil V12', 'Hebel H3', 'Ritzel R16', 'Träger T9', 'Rolle R40', 'Nabe N7', 'Spindel S25'];
 const wuerfle = n => { const teile = [...TEILE];
     return Array.from({ length: n }, () => { const hoechst = zufall([20, 25, 30, 40, 50]);   // immer mindestens zwei Vorgänge, der letzte oft kleiner
@@ -219,6 +235,10 @@ const LEITUNG = {
         const m = S.masch[w.maschine - 1] || nein('Maschinen heißen 1 bis 6.'), a = S.auftraege.find(x => x.nummer === m.auftrag); if (a) { a.maschine = 0; a.status = 'offen'; }
         delete m.vor; Object.assign(m, { status: 'frei', text: 'bereit für einen Auftrag', auftrag: 0, stueck: 0, lauf: 0, wartet: '' }); zeigeMaschine(m); zeigeAuftraege();
         return [`Maschine ${m.nr} freigegeben${a ? `, Auftrag ${a.nummer} wieder offen` : ''}`, {}];
+    },
+    auftrag_freigeben (w) {   // ein unterbrochener Auftrag geht zurück an alle, die gemeldete Menge bleibt
+        const a = finde(w.auftrag); if (!unterbrochen(a)) nein(a.status === 'in Arbeit' ? `Auftrag ${a.nummer} liegt gerade auf Maschine ${a.maschine}. Dafür die Maschine freigeben.` : `Auftrag ${a.nummer} ist nicht angefangen an einer Maschine.`);
+        a.maschine = 0; a.status = 'offen'; zeigeAuftraege(); return [`Auftrag ${a.nummer} wieder offen, ${a.ist} von ${a.soll} gemeldet`, {}];
     },
     boden_leeren () { S.f.fill('0'); S.m.fill('a'); S.kg = {}; S.boden = S.dirty = true; return ['Boden und Gewichte geleert', {}]; },
     stoerung (w) {   // Maschine 0: eine, die gerade arbeitet
@@ -251,8 +271,8 @@ const LEITUNG = {
     }
 };
 
-// Aufs Bild passen 12: bei mehr fallen die ältesten erledigten weg.
-const bildAuftraege = () => { let zuviel = S.auftraege.length - OFFEN_MAX; return S.auftraege.filter(a => !(zuviel > 0 && a.status === 'erledigt' && zuviel--)); };
+// Aufs Bild kommt, was noch zu tun ist: offene als Karten, angefangene als Minikarten an ihrer Maschine.
+const bildAuftraege = () => S.auftraege.filter(a => a.status !== 'erledigt').map(auftragsbild);
 if (msg.takt) {
     if (S.frisch) { if (S.start) { S.auftraege = wuerfle(S.start); S.start = 0; S.sichern = true; } zeigeAlles(); }
     if (!(jetzt - S.puls < 5000)) zeigeHalle();

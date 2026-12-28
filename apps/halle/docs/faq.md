@@ -19,6 +19,8 @@ Der Satz der Halle nennt den Grund. Häufig sind:
 | „… hat keinen Auftrag. Zuerst rüsten.“ | für einen Auftrag rüsten |
 | „Zuerst die 40 gefertigten Stück melden.“ | Menge melden, dann neu starten |
 | „Auftrag 1000 läuft schon auf Maschine 2.“ | einen anderen offenen Auftrag nehmen |
+| „Auftrag 1000 ist an Maschine 2 angefangen und bleibt dort.“ | einen anderen offenen Auftrag nehmen oder die Leitung um Freigabe bitten |
+| „An Maschine 2 liegen schon 5 angefangene Aufträge.“ | zuerst einen davon fertigstellen |
 | „Sie gehören noch zu keinem Team.“ | mit dem Team-Code beitreten |
 
 ## Kann ich die Maschine eines anderen Teams bedienen?

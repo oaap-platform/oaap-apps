@@ -17,6 +17,11 @@ Dasselbe in einem Satz: „Bring Auftrag 1000 zu Ende. Beachte die Höchstmenge 
 
 Hat die Leitung neue Aufträge gewürfelt, gelten andere Nummern und Mengen. Frag dann: „Welche Aufträge sind offen?“
 
+## Einen Auftrag unterbrechen
+
+Ist die Menge gemeldet, kannst Du für einen anderen Auftrag rüsten. Der angefangene bleibt mit seiner Menge an Deiner Maschine, kein anderes Team
+kann ihn nehmen. Zum Weitermachen wieder rüsten: „Rüste unsere Maschine für Auftrag 1000.“ Ohne gemeldete Menge wird der Auftrag wieder offen für alle.
+
 ## Störung
 
 Wird die Maschine rot, sag „Behebe die Störung an unserer Maschine.“ Danach läuft der Vorgang dort weiter, wo er stand.
