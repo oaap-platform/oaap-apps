@@ -691,6 +691,12 @@ kein WebRTC mehr und nichts, was ein frisches Fenster mitbringt: keine `<iframe>
 (Trusted Types). Ein Browser ohne Trusted Types zeigt statt der Ansicht einen Satz. Wer Ansichten baut: alles in eine
 Datei, Stil als `<style>`.
 
+**0.50.2:** Der Eintrag und die Seite heißen „QR-Code erkennen“ statt „An der Maschine ansehen“: Ein Etikett kann an allem hängen, nicht nur an Maschinen (Jörg,
+28.12.). Neben „Scanne den Code an deinem Platz“ heißt der Knopf „Nur Werte ansehen“. Adresse `/ansehen` unverändert.
+
+**0.50.1:** Große Etiketten: Der Druck begann, bevor beim zuletzt geladenen Code die Größe stand; er kam klein aufs Blatt. Das Blatt passt jetzt in den
+Rand, den der Browser vorgibt; Firefox verkleinerte sonst die Seite und damit den Code auf 70 mm.
+
 **0.50.0 (RFC-0165 Stufe 1, CS 1359):** An der Maschine ansehen. `/ansehen` (`static/look/`) liest Etiketten mit der Kamera auf dem Gerät und
 stellt daneben die Werte aus dem Feld `board` des Assistenten. Zwei Wege zum Server: `api/board/find` (ein Etikett nachschlagen, ein Scan) und
 `api/board/read` (Werte). Aus der Anfrage zählen nur Code und Assistent; Werkzeug und Angaben stehen beim Server (`board.py`). Das Werkzeug muss lesen,

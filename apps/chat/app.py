@@ -61,7 +61,7 @@ import store
 import workspace
 from sameorigin import OriginGuard
 
-VERSION = "0.50.0"
+VERSION = "0.50.2"
 PORT = int(os.environ.get("PORT", "8000"))
 DATA = os.environ.get("CHAT_DATA_DIR", "/data")
 CLIENT_KEY = (os.environ.get("OAAP_MCP_CLIENT_KEY") or "").strip()

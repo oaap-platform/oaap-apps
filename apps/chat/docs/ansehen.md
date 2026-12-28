@@ -1,12 +1,12 @@
-# An der Maschine ansehen
+# QR-Code erkennen
 
-Halte die Kamera auf das Etikett einer Maschine oder eines Platzes. Daneben
-erscheint eine **Tafel** mit den wichtigsten Werten, etwa alle zwei Sekunden
+Halte die Kamera auf ein Etikett, zum Beispiel an einer Maschine, einem Gerät
+oder einem Platz. Daneben erscheint eine **Tafel** mit den wichtigsten Werten, etwa alle zwei Sekunden
 neu. Die KI ist daran nicht beteiligt.
 
 ## So geht es
 
-1. In der Leiste links **An der Maschine ansehen** wählen. Der Eintrag
+1. In der Leiste links **QR-Code erkennen** wählen. Der Eintrag
    erscheint, wenn ein Assistent, den Du siehst, eine Tafel hat.
 2. **Kamera starten** und dem Browser die Kamera erlauben.
 3. Die Kamera auf das Etikett halten.
@@ -18,6 +18,8 @@ neu. Die KI ist daran nicht beteiligt.
 Festgehalten hast Du zwei Knöpfe: **Assistent fragen** öffnet das Gespräch zu
 diesem Ort, **Wieder ansehen** startet die Kamera neu. Steht ein Gespräch schon
 an einem Ort, führt dort **Tafel zeigen** zur selben Ansicht, ohne Kamera.
+Verlangt ein Assistent zuerst Deinen Ort, öffnet **Nur Werte ansehen** die
+Kamera, ohne ein Gespräch zu beginnen.
 
 ## Was die Anzeige sagt
 

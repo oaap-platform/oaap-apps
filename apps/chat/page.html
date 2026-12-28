@@ -299,12 +299,13 @@ form.send textarea{flex:1;resize:none;max-height:12rem;line-height:1.4}
   .label{display:flex;gap:4mm;align-items:center;border:1px solid #999;padding:4mm;break-inside:avoid;color:#000}
   .label img{width:34mm;height:34mm;flex:none} .label div{display:flex;flex-direction:column;gap:1mm;min-width:0;overflow-wrap:anywhere} .label b{font-size:14pt}
   body.labels #labels.big{display:block;page:gross}
-  .big .label{box-sizing:border-box;width:210mm;height:148mm;border:0;border-top:12mm solid;border-bottom:1px dashed #999;padding:6mm 10mm;gap:6mm;-webkit-print-color-adjust:exact;print-color-adjust:exact}
+  .big .label{box-sizing:border-box;width:100%;height:125mm;border:0;border-top:12mm solid;border-bottom:1px dashed #999;padding:4mm 0;gap:6mm;-webkit-print-color-adjust:exact;print-color-adjust:exact}
   .big .label:nth-child(2n){break-after:page} .big .label:last-child{break-after:auto}
   .big .label>div{flex:1;gap:4mm} .big .label b{font-size:30pt;line-height:1.1} .big .label svg{width:30mm;height:30mm}
   .big .label .no{align-self:flex-start;color:#fff;font:700 60pt/1 system-ui,sans-serif;padding:3mm 7mm;border-radius:4mm}
 }
-@page gross{size:A4 portrait;margin:0}
+/* 0.50.1: passt in den Rand, den der Browser vorgibt; mit 210 mm Breite verkleinerte Firefox die Seite */
+@page gross{size:A4 portrait;margin:12mm}
 .acard .start{display:flex;flex-wrap:wrap;gap:.35rem;align-items:center}
 .acard .start select{flex:1;min-width:8rem;font-size:.85rem;padding:.25rem .3rem}
 .acard .start label{display:inline-flex;gap:.25rem;align-items:center;font-size:.8rem;color:var(--muted)}
@@ -579,7 +580,7 @@ dialog input,dialog textarea,dialog select{width:100%}
     <button id="wsbtn" type="button">Arbeitsräume</button>
     <button id="readbtn" type="button" title="Hilfe und Wiki lesen – ohne KI">Hilfe &amp; Wiki</button>
     <button id="manage" type="button">Assistenten</button>
-    <button id="lookbtn" type="button" title="Kamera auf ein Etikett halten und sehen, wie es dort aussieht" hidden>An der Maschine ansehen</button>
+    <button id="lookbtn" type="button" title="Kamera auf ein Etikett halten und sehen, wie es dort aussieht" hidden>QR-Code erkennen</button>
     <button id="deskbtn" type="button" hidden>Vorgänge <span class="n" id="deskn"></span></button>
     <button id="casesbtn" type="button" hidden>Feedback <span class="n" id="casesn"></span></button>
     <button id="nset" type="button">Einstellungen</button>
@@ -612,7 +613,7 @@ dialog input,dialog textarea,dialog select{width:100%}
   <section class="view" id="chatview">
     <div id="log"></div>
     <div class="composer">
-      <div id="placebox" hidden><span id="placesay" role="status"></span><button type="button" class="primary" id="placescan">Scanne den Code an deinem Platz</button> <button type="button" class="hbtn" id="placelook" hidden>An der Maschine ansehen</button></div>
+      <div id="placebox" hidden><span id="placesay" role="status"></span><button type="button" class="primary" id="placescan">Scanne den Code an deinem Platz</button> <button type="button" class="hbtn" id="placelook" title="Kamera auf ein Etikett halten und die Werte dort sehen, ohne ein Gespräch zu beginnen" hidden>Nur Werte ansehen</button></div>
       <div id="cmds"></div>
       <div id="codechips" aria-live="polite"></div>
       <form id="f" class="send"><button type="button" class="scanbtn" id="scanbtn" hidden aria-label="Code scannen" title="Code scannen"><svg viewBox="0 0 24 24" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><path d="M4 8V4h4M16 4h4v4M20 16v4h-4M8 20H4v-4M8 8v8M12 8v8M16 8v8"/></svg></button>
@@ -3296,7 +3297,7 @@ async function printLabels(k, cards, big){      // big, 0.50.0 (RFC-0165 §6): z
   const box = $("labels"); box.textContent = ""; const wait = []; box.classList.toggle("big", !!big);
   for (const c of cards) {
     const d = el("div", "label"), im = el("img"), t = el("div"); im.alt = "";
-    wait.push(new Promise((ok, no) => { im.onload = ok; im.onerror = no; }));
+    wait.push(new Promise((ok, no) => { im.onload = () => { if (big) bigCode(im); ok(); }; im.onerror = no; }));
     im.src = "api/qr?text=" + encodeURIComponent(location.origin + location.pathname + "?karte=" + c.code);
     if (big) { bigLabel(d, im, t, k, c); box.appendChild(d); continue; }
     t.append(el("small", "", k.title), el("b", "", c.title));
@@ -3307,14 +3308,14 @@ async function printLabels(k, cards, big){      // big, 0.50.0 (RFC-0165 §6): z
   document.body.classList.add("labels"); addEventListener("afterprint", () => document.body.classList.remove("labels"), {once: true});
   window.print();
 }
+// Das Bild trägt rundum vier Felder Rand: So wird der Code selbst 80 mm breit. Vor ok(), sonst druckt das zuletzt geladene Bild klein (0.50.1)
+function bigCode(im){ const s = im.naturalWidth / 8; im.style.width = im.style.height = 80 * s / (s - 8) + "mm"; }
 function bigLabel(d, im, t, k, c){
-  // Das Bild trägt rundum vier Felder Rand: So wird der Code selbst 80 mm breit
-  im.addEventListener("load", () => { const s = im.naturalWidth / 8; im.style.width = im.style.height = 80 * s / (s - 8) + "mm"; });
   const hex = LPCOLOR[c.color] || "#14202b", key = Object.keys(k.keys).find(x => k.keys[x].show && c.values[x]), n = key ? c.values[key] : "";
   d.style.borderTopColor = hex; t.append(el("small", "", k.title));
   if (c.icon && LPICON[c.icon]) { const p = lpIcon(c.icon, c.color); p.style.color = hex; t.appendChild(p); }
   if (n && n.length <= 4) { const b = el("div", "no", n); b.style.background = hex; t.appendChild(b); }
-  t.append(el("b", "", c.title), el("small", "", "Kamera darauf halten: scannen oder „An der Maschine ansehen“"), el("small", "", c.code + " · Code 80 mm breit, mit 100 % drucken"));
+  t.append(el("b", "", c.title), el("small", "", "Kamera darauf halten, oder im Chat „QR-Code erkennen“ wählen"), el("small", "", c.code + " · Code 80 mm breit, mit 100 % drucken"));
   d.append(im, t);
 }
 $("kcclose").onclick = () => $("cardsdlg").close();

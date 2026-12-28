@@ -79,7 +79,7 @@ Das macht Aufrufe richtig, ist aber keine Sperre. Was eine Person darf, regeln d
 
 ## Eine Tafel an der Maschine
 
-Hat ein Assistent eine **Tafel**, zeigt [An der Maschine ansehen](ansehen.md) Werte neben dem Etikett, ohne die KI zu fragen. Die Tafel kommt mit
+Hat ein Assistent eine **Tafel**, zeigt [QR-Code erkennen](ansehen.md) Werte neben dem Etikett, ohne die KI zu fragen. Die Tafel kommt mit
 der Einrichtung einer App (Feld `board`: ein lesendes Werkzeug, bis acht Felder seiner Antwort, Abstand der Abfragen). Ein Formular dafür gibt es
 noch nicht; beim Ändern des Assistenten bleibt sie erhalten. Das Werkzeug muss im MCP-Gateway als **lesend** eingestuft sein, sonst zeigt die Tafel
 nichts. „Einrichtung prüfen“ sagt, was fehlt.
