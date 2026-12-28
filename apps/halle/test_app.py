@@ -176,7 +176,7 @@ def pruefe(modus):
     ok("Codes raten endet nach zehn Versuchen, auch mit dem richtigen", "Zu viele" in a[10] and "Zu viele" not in a[9] and not tu("eve", "team_beitreten", code=codes["3"])[0])
     # ---- MCP
     w = mcp(None, "tools/list")["result"]["tools"]
-    ok("Werkzeuge ohne Team-Parameter, Leitung fehlt", len(w) == 32 and not any({"team", "raum"} & set(t["inputSchema"]["properties"]) or "zurueck" in t["name"] for t in w), [t["name"] for t in w])
+    ok("Werkzeuge ohne Team-Parameter, Leitung fehlt", len(w) == 33 and not any({"team", "raum"} & set(t["inputSchema"]["properties"]) or "zurueck" in t["name"] for t in w), [t["name"] for t in w])
     ok("nur Lesendes nennt sich lesend", {t["name"] for t in w if t["annotations"]["readOnlyHint"]} == {"maschinen_status", "auftraege_lesen", "auftrag_lesen", "auf_maschine_warten", "boden_lesen", "gewicht_suchen", "rangliste_lesen", "logbuch_lesen", "lager_lesen", "fahrzeuge_status", "an_maschine_ansehen", "tauschangebote_lesen", "wetter_lesen"})
     # ---- an der Maschine (RFC-0164): die Nummer kommt vom Ort und gibt kein Recht
     am = [t for t in w if t["name"].startswith("an_maschine_")]
@@ -262,6 +262,7 @@ def fahrzeuge():
     ok("Warten endet sofort, wenn die Maschine auf eine Bestellung wartet", m["hinweis"].startswith("wartet") and time.time() - t < 19, (m, time.time() - t))
     ok("beides bestellt", tu("anna", "teile_bringen")[0] and tu("anna", "teile_abholen")[0] and "schon bestellt" in tu("anna", "teile_bringen")[1])
     l = tu("anna", "lager_lesen")[1]
+    ok("ohne den Schalter kosten Fahrten nichts", "fahrt_kostet_euro" not in l and "Fahrten kosten" in tu("anna", "eilfahrt_bestellen", was="beides")[1])
     ok("Lager nennt Füllstand und Bestellungen", l["lager"]["platz_je_lager"] == 80 and [b["was"] for b in l["bestellungen"]] == ["Teile bringen", "Teile abholen"] and "auf " in l["maschine_wartet"], l)
     while tu("anna", "auf_maschine_warten")[1]["noch_beschaeftigt"] and time.time() - t < 80:
         pass
@@ -289,6 +290,30 @@ def fahrzeuge():
     L("fahrzeug", nr=1, an=0)
     ok("Fahrzeug außer Betrieb und wieder in Betrieb", "Wieder in Betrieb nehmen" in S() and tu("anna", "fahrzeuge_status")[1]["fahrzeuge"][0]["status"] == "außer Betrieb" and L("fahrzeug", nr=1, an=1)[0] == 303 and "Wieder in Betrieb nehmen" not in S())
     L("zone", bereich="H9:K12", an=0)
+    # ---- Fahrten kosten (0.16.0)
+    L("fahrzeuge", grad="2-0", tempo=3)
+    ok("Fahrten kosten nur mit Gewinn", "nur, wenn die Rangliste nach Gewinn" in L("spiel", art="stueck", fahrgeld=1)[1] or "nur, wenn die Rangliste nach Gewinn" in S())
+    L("spiel", art="gewinn", fahrgeld=1)
+    ok("Leitungsseite: Schalter an, Spalte Fahrten", 'name="fahrgeld" value="1" checked' in S() and "<th>Fahrten</th>" in S())
+    rang = lambda t: next(r for r in tu("anna", "rangliste_lesen")[1]["rangliste"] if r["team"] == t)
+    vor = rang(1)["gewinn_euro"]
+    tu("anna", "maschine_starten")
+    while tu("anna", "auf_maschine_warten")[1]["noch_beschaeftigt"]:
+        pass
+    vor = rang(1)["gewinn_euro"]
+    l = tu("anna", "lager_lesen")[1]
+    ok("Lager nennt Preise und was mitfahren kann", l["fahrt_kostet_euro"]["beides_auf_einer_fahrt"] == 25 and l["fahrt_kostet_euro"]["eilfahrt_beides"] == 75 and f"bringt {min(40, 80 - l['lager']['material'])} und holt {min(40, l['lager']['fertigteile'])} Stück für 25 €" in l["fahrt_jetzt"] and "voll beladen in beide Richtungen 31 Cent" in l["fahrt_jetzt"] and l["bisher_fuer_fahrten_bezahlt_euro"] == 0, l)
+    x = tu("anna", "teile_bringen")[1]
+    ok("Bestellen nennt den Preis und den Tipp", x["fahrt_kostet_bei_ankunft_euro"] == 20 and "nur 5 € mehr" in x["tipp"], x)
+    ok("Eilfahrt nur eigene Wahl der drei Werte", not tu("anna", "eilfahrt_bestellen", was="alles")[0])
+    t = time.time()
+    while tu("anna", "lager_lesen")[1]["bestellungen"] and time.time() - t < 60:
+        time.sleep(.5)
+    r = rang(1)
+    ok("nach der Ankunft bezahlt, Rangliste zählt die Fahrt", vor - r["gewinn_euro"] == r["fahrtkosten_euro"] == 20 and r["fahrten"] == 1 and tu("anna", "lager_lesen")[1]["bisher_fuer_fahrten_bezahlt_euro"] == 20, (vor, r))
+    x = tu("anna", "eilfahrt_bestellen", was="abholen")
+    ok("Eilfahrt zum dreifachen Preis, steht in der Reihe", x[0] and x[1]["fahrt_kostet_bei_ankunft_euro"] == 60 and any(b.get("eilfahrt") for b in tu("ben", "fahrzeuge_status")[1]["bestellungen"]), x)
+    L("spiel", art="stueck")
     L("fahrzeuge", grad="0-0", tempo=2)
     ok("wieder ohne Fahrzeuge", "Es fahren keine" in S() and tu("anna", "fahrzeuge_status")[1]["gefahrenzonen"] == "keine")
 

@@ -149,11 +149,23 @@ def rangliste(punkte, gewinn=False):
     aus, nach = [], "gewinn_euro" if gewinn else "stueck"
     for i, x in enumerate(sorted(punkte, key=lambda x: (-x["gewinn" if gewinn else "punkte"], -x.get("auftraege", 0), x["team"]))):
         v = aus[-1] if aus else None
-        z = {"platz": i + 1, "team": x["team"], **({"gewinn_euro": x["gewinn"]} if gewinn else {}), "stueck": x["punkte"], "auftraege": x.get("auftraege", 0)}
+        z = {"platz": i + 1, "team": x["team"], **({"gewinn_euro": x["gewinn"]} if gewinn else {}), **({"fahrten": x["fahrten"], "fahrtkosten_euro": x["fahrtkosten"]} if gewinn and "fahrten" in x else {}), "stueck": x["punkte"], "auftraege": x.get("auftraege", 0)}
         if v and (v[nach], v["auftraege"]) == (z[nach], z["auftraege"]):
             z["platz"] = v["platz"]
         aus.append(z)
     return aus
+
+
+def fahrpreise(f, m, rang):
+    """0.16.0, nur wenn Fahrten Geld kosten. f: zustand/fahrzeuge, m: die eigene Maschine, rang: zustand/rangliste."""
+    if not (p := f.get("preise")) or not (l := m.get("lager")):
+        return {}
+    hin, her, voll = min(f["ladung"], l["platz"] - l["material"]), min(f["ladung"], l["fertigteile"]), f["ladung"]
+    euro, cent = p["beides"] if hin and her else p["einfach"], lambda e, n: f"{round(100 * e / n)} Cent je Stück"
+    return {"fahrt_kostet_euro": {"nur_bringen": p["einfach"], "nur_abholen": p["einfach"], "beides_auf_einer_fahrt": p["beides"], "eilfahrt_eine_leistung": p["einfach"] * p["eil"], "eilfahrt_beides": p["beides"] * p["eil"]},
+            "fahrt_jetzt": f"bringt {hin} und holt {her} Stück für {euro} €, das sind {cent(euro, hin + her)}; voll beladen in beide Richtungen {cent(p['beides'], 2 * voll)}" if hin + her else "nichts zu bringen und nichts zu holen",
+            "bisher_fuer_fahrten_bezahlt_euro": next((x.get("fahrtkosten", 0) for x in rang if x["team"] == m["team"]), 0),
+            "regel": "Bezahlt das Team bei der Ankunft, voll oder halb leer gleich viel. Der Gewinn bei den Aufträgen ist ohne Fahrten gerechnet."}
 
 
 def nach_gewinn(halle_):
@@ -296,6 +308,11 @@ def bauen(version, halle, raeume, logbuch):
     def _(a, who):
         return tu(who, "maschine/{t}", "abholen", {})
 
+    @aendert("eilfahrt_bestellen", "Eilfahrt bestellen", "Bestellt eine Eilfahrt zur eigenen Maschine. Sie kommt vor den normalen Bestellungen dran und kostet das Dreifache; die Preise nennt lager_lesen. Holt auch eine schon wartende eigene Bestellung nach vorn. Nur auf ausdrücklichen Wunsch der Person.",
+             {"was": {**TEXT, "title": "Was", "enum": ["bringen", "abholen", "beides"], "description": "Material bringen, Fertigteile abholen oder beides auf einer Fahrt"}}, ["was"])
+    def _(a, who):
+        return tu(who, "maschine/{t}", "eilfahrt", {"was": a.get("was")})
+
     @liest("lager_lesen", "Lager ansehen", "Zeigt die Füllstände der eigenen Maschine: Material und Fertigteile, dazu die offenen Bestellungen. Ohne Material oder ohne Platz für Fertigteile wartet die Maschine.")
     def _(a, who):
         rid, t = mein_team(who)
@@ -304,14 +321,14 @@ def bauen(version, halle, raeume, logbuch):
             return {"maschine": t, "hinweis": "Zurzeit fahren keine Fahrzeuge. Material und Platz sind immer genug da."}
         frei = [b for b in f["bestellungen"] if not b["fahrzeug"]]
         return {"maschine": t, **lagersicht(m), "maschine_wartet": {"material": "auf Material", "platz": "auf Platz für Fertigteile"}.get(m.get("wartet"), "nein"),
-                "ladung_je_fahrt": f["ladung"], "bestellungen": [{"was": ART[b["art"]], "stand": f"Fahrzeug {b['fahrzeug']} ist unterwegs" if b["fahrzeug"] else f"wartet, {frei.index(b)} Bestellungen davor"}
-                                                                for b in f["bestellungen"] if b["maschine"] == t], "hinweis": BETRIEB[f["grad"]]}
+                "ladung_je_fahrt": f["ladung"], "bestellungen": [{"was": ART[b["art"]], "stand": f"Fahrzeug {b['fahrzeug']} ist unterwegs" if b["fahrzeug"] else f"wartet, {frei.index(b)} Bestellungen davor", **({"eilfahrt": True} if b.get("eil") else {})}
+                                                                for b in f["bestellungen"] if b["maschine"] == t], "hinweis": BETRIEB[f["grad"]], **fahrpreise(f, m, halle(rid).lies("rangliste"))}
 
     @liest("fahrzeuge_status", "Fahrzeuge ansehen", "Zeigt alle Fahrzeuge der Halle, die Reihe der Bestellungen aller Teams und die Gefahrenzonen.")
     def _(a, who):
         f = halle(platz(who)[0]).lies("fahrzeuge")
         return {"betrieb": BETRIEB[f["grad"]], "fahrzeuge": [{"fahrzeug": v["nr"], "feld": v["feld"] or "im Hauptlager", "status": TUT.get(v["status"], v["status"]), "fuer_maschine": v["maschine"]} for v in f["fahrzeuge"]],
-                "bestellungen": [{"maschine": b["maschine"], "was": ART[b["art"]], "fahrzeug": b["fahrzeug"]} for b in f["bestellungen"]],
+                "bestellungen": [{"maschine": b["maschine"], "was": ART[b["art"]], "fahrzeug": b["fahrzeug"], **({"eilfahrt": True} if b.get("eil") else {})} for b in f["bestellungen"]],
                 "gefahrenzonen": laeufe([(ord(n[0]) - 65, int(n[1:]) - 1) for n in f["zonen"]]) or "keine"}
 
     @aendert("sprechblase_zeigen", "Sprechblase zeigen", "Zeigt an der eigenen Maschine auf der Hallenanzeige für neun Sekunden eine Sprechblase, gern mit Emojis. Höchstens 80 Zeichen. Ein leerer Text klappt sie sofort zu.",
@@ -393,7 +410,7 @@ def bauen(version, halle, raeume, logbuch):
     def _(a, who):
         rid, t = platz(who)
         g = nach_gewinn(halle(rid).lies("halle"))
-        return {"eigenes_team": t or None, "zaehlt_nach": ("Gewinn: Umsatz fertiger Aufträge minus Kosten" + (", auch für Strom" if halle(rid).lies("halle").get("sonne") else "")) if g else "gemeldeten Stück", "rangliste": rangliste(halle(rid).lies("rangliste")[:raeume.raum(rid)["teams"]], g)}
+        return {"eigenes_team": t or None, "zaehlt_nach": ("Gewinn: Umsatz fertiger Aufträge minus Kosten" + "".join(w for k, w in (("sonne", ", auch für Strom"), ("fahrgeld", ", auch für Fahrten")) if halle(rid).lies("halle").get(k))) if g else "gemeldeten Stück", "rangliste": rangliste(halle(rid).lies("rangliste")[:raeume.raum(rid)["teams"]], g)}
 
     @liest("logbuch_lesen", "Logbuch lesen", "Die letzten Kommandos aller Teams, neueste zuerst.",
            {"anzahl": {**ZAHL, "title": "Anzahl", "minimum": 1, "maximum": 50, "description": "sonst 10"}, "nur_eigenes_team": {"title": "Nur eigenes Team", "type": "boolean"}})

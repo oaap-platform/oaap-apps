@@ -20,6 +20,7 @@ Maschine und sagt, warum. Nichts geht kaputt, es kostet nur Zeit.
 - Ein Fahrzeug trägt höchstens 40 Stück und fährt vom Hauptlager am rechten Rand zur Maschine und zurück.
 - Je Team gibt es höchstens eine offene Bestellung je Art. Es gilt die Reihenfolge der Bestellung.
 - Ist beides bestellt, bringt und holt ein Fahrzeug auf derselben Fahrt.
+- Die Leitung kann einstellen, dass Fahrten Geld kosten. Dann gibt es auch Eilfahrten, siehe [Fahrten kosten](fahrten-kosten.md).
 
 ## Warum bestellt man eine Leistung und keine Fahrt?
 

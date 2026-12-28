@@ -13,6 +13,7 @@ Gewinn ist der Umsatz fertiger Aufträge minus Kosten.
 | **Rüsten** | sofort | 8 € je Sekunde, die Sekunden stehen auf der Karte |
 | **Fertigen** | wenn ein Vorgang fertig ist | 1 € je Stück |
 | **Strom** | wenn ein Vorgang fertig ist | nur mit [Strom und Sonne](strom-und-sonne.md) |
+| **Fahrten** | wenn das Fahrzeug ankommt | nur mit [Fahrten kosten](fahrten-kosten.md); zahlt das Team, nicht der Auftrag |
 
 Beispiel Flansch F8, 90 Stück: 1080 € Umsatz − 160 € Rüsten − 90 € Fertigen = 830 € Gewinn. Vor der letzten Meldung steht das Team im Minus,
 das ist normal.
