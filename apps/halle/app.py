@@ -23,7 +23,7 @@ import werkzeuge
 from halle import Halle
 from raeume import HOECHSTENS, VORGABE, Raeume, einstellungen
 
-VERSION, NAME = "0.8.0", "Workshop-Halle"
+VERSION, NAME = "0.9.0", "Workshop-Halle"
 NUMMERN = range(1, 7)
 DATEN = os.environ.get("HALLE_DATEN", "/data")
 LEITUNG = {"admin", "tenant_admin", "keyuser"}
@@ -109,9 +109,18 @@ def auswahl(n, aktuell=0, leer="", bis=6):
     return f'<select name="{n}" aria-label="{esc(n)}">{o}' + "".join(f'<option value="{t}"{" selected" if t == aktuell else ""}>{t}</option>' for t in range(1, bis + 1)) + "</select>"
 
 
-def zeige(wer, titel, inhalt, leitung, aktiv, skript="", rid=None):
-    reiter = [("./", "Mein Team"), ("leitung", "Räume")] if leitung else None
-    b = af.pagehead(titel) + af.msg(*MELDUNG.pop(wer["user_id"], ("",)))
+REITER = [("lage", "Lage"), ("auftraege", "Aufträge"), ("runde", "Runde"), ("teams", "Teams"), ("fahrzeuge", "Fahrzeuge"), ("einstellungen", "Einstellungen")]
+
+
+def ort(rid, reiter=""):
+    """Die Adresse eines Reiters im Raum; Unbekanntes führt zur Lage."""
+    return f"leitung?raum={rid}" + (f"&reiter={reiter}" if reiter in dict(REITER[1:]) else "")
+
+
+def zeige(wer, titel, inhalt, leitung, aktiv, skript="", rid=None, im_raum=""):
+    """im_raum: die Raumkennung, dann stehen oben die Reiter des Raums statt der App."""
+    reiter = [(ort(im_raum, k), t) for k, t in REITER] if im_raum else [("./", "Mein Team"), ("leitung", "Räume")] if leitung else None
+    b = (af.back("leitung", "Zurück zu den Räumen") if im_raum else "") + af.pagehead(titel) + af.msg(*MELDUNG.pop(wer["user_id"], ("",)))
     if rid and (l := lage(rid)):
         b += af.msg("Keine Verbindung zur Halle: " + l + ("" if leitung else ". Bitte der Leitung Bescheid geben."), error=True)
     return af.page(titel, b + inhalt, app=NAME, version=VERSION, product="halle", tabs=reiter, active=aktiv, scripts=skript)
@@ -151,8 +160,12 @@ def rangtabelle(rid, teams, eigenes=0):
 WORTE = {"frei": ("frei", ""), "ruesten": ("rüstet", "warn"), "bereit": ("gerüstet", "warn"), "produktion": ("Produktion", "ok"), "fertig": ("fertig", "info"), "stoerung": ("Störung", "err")}
 
 
-def lageblock(rid):
-    """Der Teil der Leitungsseite, der sich alle drei Sekunden erneuert. Ohne Formulare, damit keine Eingabe verloren geht."""
+def lageblock(rid, reiter=""):
+    """Der Teil eines Reiters, der sich alle drei Sekunden erneuert. Ohne Formulare, damit keine Eingabe verloren geht."""
+    return {"auftraege": auftragsblock, "fahrzeuge": fahrzeugblock}.get(reiter, maschinenblock)(rid)
+
+
+def maschinenblock(rid):
     p, l, teams = stand(rid, "halle", {}), lage(rid), RAEUME.raum(rid)["teams"]
     je = collections.Counter(v["team"] for v in RAEUME.personen(rid).values())
     b = af.facts([("Halle", af.badge("nicht erreichbar", "err") if l else af.badge("verbunden", "ok")), ("Vorführung", af.badge("läuft", "warn") if p.get("vorfuehrung") else af.badge("aus")),
@@ -160,15 +173,22 @@ def lageblock(rid):
     m = [x for x in (stand(rid, f"maschine/{n}", None) for n in range(1, teams + 1)) if x]
     b += "<h3>Maschinen</h3>" + af.table(af_th("Maschine", "Personen", "Status", "Hinweis", "Auftrag", "Gemeldet"), [
         f'<tr><td>{x["nr"]}</td><td>{je[x["nr"]]}</td><td>{af.badge(*WORTE.get(x["status"], (x["status"], "")))}</td><td>{esc(x["text"])}</td><td>{x["auftrag"] or "–"}</td><td>{str(x["ist"]) + " von " + str(x["soll"]) if x["auftrag"] else "–"}</td></tr>' for x in m], "Unbekannt.")
-    f = stand(rid, "fahrzeuge", {})
+    return b + "<h3>Rangliste</h3>" + rangtabelle(rid, teams)
+
+
+def fahrzeugblock(rid):
+    b, f = "", stand(rid, "fahrzeuge", {})
     if f.get("grad"):
-        je = {x["nr"]: x for x in m}
+        je = {x["nr"]: x for x in (stand(rid, f"maschine/{n}", None) for n in range(1, RAEUME.raum(rid)["teams"] + 1)) if x}
         b += "<h3>Lager</h3>" + af.table(af_th("Maschine", "Material", "Fertigteile", "Wartet auf", "Bestellt"), [
             f'<tr><td>{n}</td><td>{x["lager"]["material"]} von {x["lager"]["platz"]}</td><td>{x["lager"]["fertigteile"]} von {x["lager"]["platz"]}</td><td>{dict(material="Material", platz="Platz").get(x["wartet"], "–")}</td><td>{esc(", ".join(werkzeuge.ART[a] for a in x["bestellt"])) or "–"}</td></tr>' for n, x in je.items() if x.get("lager")])
         b += "<h3>Fahrzeuge</h3>" + af.table(af_th("Fahrzeug", "Feld", "Status", "Für Maschine"), [
             f'<tr><td>{v["nr"]}</td><td>{v["feld"] or "Hauptlager"}</td><td>{af.badge(werkzeuge.TUT.get(v["status"], v["status"]), "err" if v["status"] in ("defekt", "kein Weg") else "")}</td><td>{v["maschine"] or "–"}</td></tr>' for v in f["fahrzeuge"]])
-    b += "<h3>Rangliste</h3>" + rangtabelle(rid, teams)
-    b += "<h3>Aufträge</h3>" + af.table(af_th("Auftrag", "Material", "Gemeldet", "Höchstens je Vorgang", "Status", "Maschine", "Hinweis"), [
+    return b or f"<p>{werkzeuge.BETRIEB[0]}</p>"
+
+
+def auftragsblock(rid):
+    b = "<h3>Aufträge</h3>" + af.table(af_th("Auftrag", "Material", "Gemeldet", "Höchstens je Vorgang", "Status", "Maschine", "Hinweis"), [
         f'<tr><td>{x["nummer"]}</td><td>{esc(x["material"])}</td><td>{x["ist"]} von {x["soll"]}</td><td>{x["hoechst"]}</td><td>{esc(x["status"])}</td><td>{x["maschine"] or "–"}</td><td>{esc(x["hinweis"])}</td></tr>' for x in stand(rid, "auftraege", [])], "Unbekannt.")
     b += "<h3>Logbuch</h3>" + af.table(af_th("Zeit", "Team", "Kommando"), [
         f'<tr><td><time data-ms="{int(x["zeit"])}">{time.strftime("%H:%M:%S", time.gmtime(x["zeit"] / 1000))} UTC</time></td><td>{x.get("team") or "Leitung"}</td><td>{esc(str(x.get("kommando")))}{"" if x.get("ok") else " " + af.badge("abgelehnt", "err")}</td></tr>' for x in LOG(rid)[:20]], "Noch nichts da.")
@@ -208,49 +228,75 @@ def raumliste(who):
     return zeige(who, "Räume", b, True, "leitung")
 
 
-def leitungsseite(who, rid):
+def leitungsseite(who, rid, reiter=""):
     r, p = RAEUME.raum(rid), stand(rid, "halle", {})
-    demo, pause = bool(p.get("vorfuehrung")), bool(p.get("pause"))
-    hier = verdeckt("raum", rid)
+    reiter = reiter if reiter in dict(REITER) else "lage"
+    hier = verdeckt("raum", rid) + verdeckt("reiter", reiter)       # nach dem Absenden wieder derselbe Reiter
     k = lambda aktion, text, innen="", frage="": knopf(aktion, text, hier + innen, frage and f"Raum „{r['titel']}“: {frage}")
+    b = af.msg("Dieser Raum ist beendet: Teams können nur noch ansehen. Zum Fortsetzen unter Einstellungen den letzten Tag ändern.") if RAEUME.zu(r) else ""
+    b += {"lage": reiter_lage, "auftraege": reiter_auftraege, "runde": reiter_runde, "teams": reiter_teams, "fahrzeuge": reiter_fahrzeuge, "einstellungen": reiter_einstellungen}[reiter](rid, r, p, k)
+    return zeige(who, "Raum " + r["titel"], b, True, ort(rid, reiter), SKRIPT if reiter in ("lage", "auftraege", "fahrzeuge") else "", rid, rid)
+
+
+def live(titel, rid, reiter):
+    return af.card(titel, f'<p id="alt" hidden>{af.badge("Stand veraltet, die Seite erreicht die App nicht. Bitte neu laden.", "err")}</p><div id="lage">{lageblock(rid, reiter)}</div>')
+
+
+def reiter_lage(rid, r, p, k):
+    return live("Lage", rid, "lage")
+
+
+def reiter_auftraege(rid, r, p, k):
+    return live("Aufträge und Logbuch", rid, "auftraege")
+
+
+def reiter_runde(rid, r, p, k):
     anzahl = lambda n: f'<label>Anzahl <input name="anzahl" type="number" min="1" max="12" value="{n}" style="width:5em" required></label> '
     maschine = lambda leer="": f'<label>Maschine {auswahl("maschine", 0, leer, r["teams"])}</label> '
-    b = '<p><a href="leitung">Alle Räume</a></p>' + (af.msg("Dieser Raum ist beendet: Teams können nur noch ansehen. Zum Fortsetzen den letzten Tag ändern.") if RAEUME.zu(r) else "")
+    b = "<p>" + af.badge("Vorführung läuft", "warn") + f' Künstliche Befehle beleben die Halle. Beenden unter <a href="{ort(rid, "einstellungen")}">Einstellungen</a> oder mit einer neuen Runde.</p>' if p.get("vorfuehrung") else ""
     b += af.card("Runde", k("wuerfeln", "Neue Runde würfeln", anzahl(r["start"] or 12), "Alle Teams beginnen von vorn: Boden, Maschinen, Aufträge und Punkte. Würfeln?")
-                + k("wuerfeln", "Aufträge dazuwürfeln", verdeckt("dazu", 1) + anzahl(2))
-                + (k("pause", "Weiter geht es", verdeckt("an", 0)) if pause else k("pause", "Pause: Halle anhalten", verdeckt("an", 1)))
-                + "<p>In der Pause werden Befehle der Teams abgelehnt; laufende Vorgänge laufen zu Ende. Eine neue Runde beendet die Vorführung, eine Pause bleibt.</p>")
-    b += af.card("Zugänge", f'<p>Links und QR-Codes für Bildschirm und Teams: <a href="zugaenge?raum={rid}">Zugänge dieses Raums</a></p>'
-                 + af.table(af_th("Team", "Code"), [f"<tr><td>{n}</td><td><code>{esc(c)}</code></td></tr>" for n, c in sorted(r["codes"].items())])
-                 + k("codes", "Neue Codes erzeugen", frage="Die alten Codes gelten dann nicht mehr. Zuordnungen bleiben. Erzeugen?")
-                 + k("anzeige_neu", "Neuer Link für den Bildschirm", frage="Alle Bildschirme mit dem alten Link zeigen dann nichts mehr. Erzeugen?"))
-    b += af.card("Eingreifen", k("stoerung", "Störung auslösen", maschine("zufällig, was arbeitet") + '<label>Text <input name="text" maxlength="60" placeholder="leer: zufällig"></label> ')
-                 + k("freigeben", "Maschine freigeben", maschine(), "Der Auftrag dieser Maschine wird wieder offen, nicht gemeldete Stück verfallen. Freigeben?")
-                 + k("blase", "Sprechblase zuklappen", maschine()) + k("boden_leeren", "Boden leeren", frage="Alle Farben und Gewichte auf dem Boden löschen?"))
+                 + k("wuerfeln", "Aufträge dazuwürfeln", verdeckt("dazu", 1) + anzahl(2))
+                 + (k("pause", "Weiter geht es", verdeckt("an", 0)) if p.get("pause") else k("pause", "Pause: Halle anhalten", verdeckt("an", 1)))
+                 + "<p>In der Pause werden Befehle der Teams abgelehnt; laufende Vorgänge laufen zu Ende. Eine neue Runde beendet die Vorführung, eine Pause bleibt.</p>")
+    return b + af.card("Eingreifen", k("stoerung", "Störung auslösen", maschine("zufällig, was arbeitet") + '<label>Text <input name="text" maxlength="60" placeholder="leer: zufällig"></label> ')
+                       + k("freigeben", "Maschine freigeben", maschine(), "Der Auftrag dieser Maschine wird wieder offen, nicht gemeldete Stück verfallen. Freigeben?")
+                       + k("blase", "Sprechblase zuklappen", maschine()) + k("boden_leeren", "Boden leeren", frage="Alle Farben und Gewichte auf dem Boden löschen?"))
+
+
+def reiter_teams(rid, r, p, k):
+    b = af.card("Zugänge", f'<p>Links und QR-Codes für Bildschirm und Teams: <a href="zugaenge?raum={rid}">Zugänge dieses Raums</a></p>'
+                + af.table(af_th("Team", "Code"), [f"<tr><td>{n}</td><td><code>{esc(c)}</code></td></tr>" for n, c in sorted(r["codes"].items())])
+                + k("codes", "Neue Codes erzeugen", frage="Die alten Codes gelten dann nicht mehr. Zuordnungen bleiben. Erzeugen?")
+                + k("anzeige_neu", "Neuer Link für den Bildschirm", frage="Alle Bildschirme mit dem alten Link zeigen dann nichts mehr. Erzeugen?"))
+    l = sorted(RAEUME.personen(rid).items(), key=lambda x: (x[1]["team"], x[1]["name"].lower()))
+    return b + af.card(f"Teilnehmer ({len(l)})", af.table(af_th("Name", "Team"), [
+        f'<tr><td>{esc(v["name"])}</td><td>{k("zuordnen", "Übernehmen", verdeckt("person", pid) + auswahl("team", v["team"], "kein Team", r["teams"]) + " ")}</td></tr>' for pid, v in l], "Noch niemand ist beigetreten."))
+
+
+def reiter_fahrzeuge(rid, r, p, k):
     f = stand(rid, "fahrzeuge", {})
     waehle = lambda n, l, a: f'<select name="{n}">' + "".join(f'<option value="{w}"{" selected" if w == a else ""}>{esc(t)}</option>' for w, t in l) + "</select>"
     nrn = [(v["nr"], str(v["nr"])) for v in f.get("fahrzeuge", [])]
     aus = [(v["nr"], str(v["nr"])) for v in f.get("fahrzeuge", []) if v["status"] == "defekt"]
     grad = (3, len(nrn)) if f.get("grad") == 3 else (f.get("grad", 0), 0)
-    b += af.card("Fahrzeuge", f"<p>{werkzeuge.BETRIEB[grad[0]]}</p>"
-                 + k("fahrzeuge", "Übernehmen", "<label>Schwierigkeit " + waehle("grad", [("0-0", "0: ohne Fahrzeuge"), ("1-0", "1: vier, fahren von selbst"), ("2-0", "2: vier, auf Bestellung"), ("3-3", "3: drei, auf Bestellung, mit Ausfällen"), ("3-2", "3: zwei, auf Bestellung, mit Ausfällen")], "%d-%d" % grad)
-                     + "</label> <label>Tempo " + waehle("tempo", [(2, "normal"), (3, "schnell")], f.get("tempo", 2)) + "</label> ", "Alle Lager und Bestellungen beginnen von vorn, Aufträge und Punkte bleiben. Übernehmen?")
-                 + (k("fahrzeug", "Außer Betrieb setzen", verdeckt("an", 0) + "<label>Fahrzeug " + waehle("nr", [(0, "irgendeines, das fährt")] + nrn, 0) + "</label> ") if nrn else "")
-                 + (k("fahrzeug", "Wieder in Betrieb nehmen", verdeckt("an", 1) + "<label>Fahrzeug " + waehle("nr", aus, 0) + "</label> ") if aus else "")
-                 + f'<p>Gefahrenzonen: {esc(werkzeuge.laeufe([(ord(n[0]) - 65, int(n[1:]) - 1) for n in f.get("zonen", [])])) or "keine"}. Fahrzeuge fahren außen herum.</p>'
-                 + "".join(k("zone", t, verdeckt("an", an) + '<label>Bereich <input name="bereich" maxlength="100" placeholder="zum Beispiel H8:K12" required></label> ') for an, t in ((1, "Zone sperren"), (0, "Zone aufheben")))
-                 + (k("zone", "Alle Zonen aufheben", verdeckt("an", 0) + verdeckt("bereich", "A1:T20")) if f.get("zonen") else ""))
-    b += af.card("Lage", f'<p id="alt" hidden>{af.badge("Stand veraltet, die Seite erreicht die App nicht. Bitte neu laden.", "err")}</p><div id="lage">{lageblock(rid)}</div>')
-    b += af.card("Vor und nach dem Workshop", f"<p>Vorführung: {af.badge('läuft', 'warn') if demo else af.badge('aus', 'ok')} Künstliche Befehle beleben die Halle. Vor einer Runde ausschalten.</p>"
-                 + (k("vorfuehrung", "Vorführung beenden und Halle leeren", verdeckt("an", 0)) if demo else k("vorfuehrung", "Vorführung starten", verdeckt("an", 1), "Künstliche Befehle bedienen dann alle Maschinen. Starten?"))
-                 + k("zuruecksetzen", "Halle zurücksetzen", frage="Boden, Maschinen und Punkte aller Teams beginnen von vorn, mit den acht Übungsaufträgen. Zurücksetzen?"))
-    p = sorted(RAEUME.personen(rid).items(), key=lambda x: (x[1]["team"], x[1]["name"].lower()))
-    b += af.card(f"Teilnehmer ({len(p)})", af.table(af_th("Name", "Team"), [
-        f'<tr><td>{esc(v["name"])}</td><td>{k("zuordnen", "Übernehmen", verdeckt("person", pid) + auswahl("team", v["team"], "kein Team", r["teams"]) + " ")}</td></tr>' for pid, v in p], "Noch niemand ist beigetreten."))
-    b += af.card("Einstellungen", k("raum_aendern", "Speichern", raumfelder(r), "Wer in einem Team ist, das es dann nicht mehr gibt, verliert die Zuordnung. Speichern?")
-                 + "<p>Die Zahl der Aufträge wirkt bei der nächsten Runde.</p>"
-                 + k("raum_loeschen", "Raum löschen", frage="Spielstand, Punkte, Zugänge und Zuordnungen sind dann weg. Löschen?"))
-    return zeige(who, "Raum " + r["titel"], b, True, "leitung", SKRIPT, rid)
+    b = af.card("Betrieb", f"<p>{werkzeuge.BETRIEB[grad[0]]}</p>"
+                + k("fahrzeuge", "Übernehmen", "<label>Schwierigkeit " + waehle("grad", [("0-0", "0: ohne Fahrzeuge"), ("1-0", "1: vier, fahren von selbst"), ("2-0", "2: vier, auf Bestellung"), ("3-3", "3: drei, auf Bestellung, mit Ausfällen"), ("3-2", "3: zwei, auf Bestellung, mit Ausfällen")], "%d-%d" % grad)
+                    + "</label> <label>Tempo " + waehle("tempo", [(2, "normal"), (3, "schnell")], f.get("tempo", 2)) + "</label> ", "Alle Lager und Bestellungen beginnen von vorn, Aufträge und Punkte bleiben. Übernehmen?")
+                + (k("fahrzeug", "Außer Betrieb setzen", verdeckt("an", 0) + "<label>Fahrzeug " + waehle("nr", [(0, "irgendeines, das fährt")] + nrn, 0) + "</label> ") if nrn else "")
+                + (k("fahrzeug", "Wieder in Betrieb nehmen", verdeckt("an", 1) + "<label>Fahrzeug " + waehle("nr", aus, 0) + "</label> ") if aus else ""))
+    return b + af.card("Gefahrenzonen", f'<p>Jetzt: {esc(werkzeuge.laeufe([(ord(n[0]) - 65, int(n[1:]) - 1) for n in f.get("zonen", [])])) or "keine"}. Fahrzeuge fahren außen herum.</p>'
+                       + "".join(k("zone", t, verdeckt("an", an) + '<label>Bereich <input name="bereich" maxlength="100" placeholder="zum Beispiel H8:K12" required></label> ') for an, t in ((1, "Zone sperren"), (0, "Zone aufheben")))
+                       + (k("zone", "Alle Zonen aufheben", verdeckt("an", 0) + verdeckt("bereich", "A1:T20")) if f.get("zonen") else "")) + live("Lager und Fahrzeuge", rid, "fahrzeuge")
+
+
+def reiter_einstellungen(rid, r, p, k):
+    demo = bool(p.get("vorfuehrung"))
+    return (af.card("Raum", k("raum_aendern", "Speichern", raumfelder(r), "Wer in einem Team ist, das es dann nicht mehr gibt, verliert die Zuordnung. Speichern?")
+                    + "<p>Die Zahl der Aufträge wirkt bei der nächsten Runde.</p>")
+            + af.card("Vor und nach dem Workshop", f"<p>Vorführung: {af.badge('läuft', 'warn') if demo else af.badge('aus', 'ok')} Künstliche Befehle beleben die Halle. Vor einer Runde ausschalten.</p>"
+                      + (k("vorfuehrung", "Vorführung beenden und Halle leeren", verdeckt("an", 0)) if demo else k("vorfuehrung", "Vorführung starten", verdeckt("an", 1), "Künstliche Befehle bedienen dann alle Maschinen. Starten?"))
+                      + k("zuruecksetzen", "Halle zurücksetzen", frage="Boden, Maschinen und Punkte aller Teams beginnen von vorn, mit den acht Übungsaufträgen. Zurücksetzen?"))
+            + af.card("Raum löschen", k("raum_loeschen", "Raum löschen", frage="Spielstand, Punkte, Zugänge und Zuordnungen sind dann weg. Löschen?")))
 
 
 def ursprung(kopf):
@@ -265,14 +311,14 @@ def zugaenge(who, rid, basis):
     r, anz = RAEUME.raum(rid), env("HALLE_ANZEIGE")
     def zugang(titel, link, text):
         return af.card(titel, f'<div style="display:flex;gap:1.5em;flex-wrap:wrap;align-items:center;break-inside:avoid">{qr.svg(qr.encode(link), 5)}<div style="min-width:0">{text}<p style="overflow-wrap:anywhere"><a href="{esc(link)}">{esc(link)}</a></p></div></div>')
-    b = f'<p><a href="leitung?raum={rid}">Zurück zum Raum</a></p>'
+    b = ""
     if re.fullmatch(r"https?://[^\s\"'<>?#]{3,150}", anz):
         b += zugang("Bildschirm", f"{anz}?raum={r['anzeige']}", "<p>Für Beamer oder Hallenbildschirm. Dort meldet sich einmal jemand an, danach zeigt er nur diesen Raum.</p>")
     else:
         b += af.card("Bildschirm", "<p>Die Adresse der Hallenanzeige fehlt in der Konfiguration (HALLE_ANZEIGE).</p>")
     for n, c in sorted(r["codes"].items()):
         b += zugang(f"Team {n}", f"{basis}/?code={c}", f"<p>Raum <b>{esc(r['titel'])}</b>, Maschine {n}.</p><p>Team-Code: <code style='font-size:1.6em'>{esc(c)}</code></p><p>Link öffnen, anmelden, beitreten. Oder im Chat sagen: „Mein Team-Code ist {esc(c)}“.</p>")
-    return zeige(who, "Zugänge " + r["titel"], b, True, "leitung")
+    return zeige(who, "Zugänge " + r["titel"], b, True, ort(rid, "teams"), im_raum=rid)
 
 
 def af_th(*k):
@@ -291,7 +337,7 @@ def handeln(pfad, w, who, leitung):
         e = einstellungen(w)
         return f"Raum „{e['titel']}“ geöffnet.", "leitung?raum=" + RAEUME.oeffnen(e)
     rid = w.get("raum", "")
-    r, hier = RAEUME.raum(rid), "leitung?raum=" + rid
+    r, hier = RAEUME.raum(rid), ort(rid, w.get("reiter", ""))
     if pfad == "/raum_aendern":
         RAEUME.aendern(rid, einstellungen(w))
         return "Einstellungen gespeichert.", hier
@@ -355,7 +401,7 @@ class Handler(OriginGuard, BodyGuard, BaseHTTPRequestHandler):
         rid = q.get("raum", "")
         if rid not in RAEUME.alle():
             return self.antworte(200, raumliste(who)) if p == "/leitung" else self.antworte(404, "Diesen Raum gibt es nicht.", "text/plain")
-        self.antworte(200, leitungsseite(who, rid) if p == "/leitung" else lageblock(rid) if p == "/leitung/stand" else zugaenge(who, rid, ursprung(self.headers)))
+        self.antworte(200, leitungsseite(who, rid, q.get("reiter", "")) if p == "/leitung" else lageblock(rid, q.get("reiter", "")) if p == "/leitung/stand" else zugaenge(who, rid, ursprung(self.headers)))
 
     def do_POST(self):
         p = urlparse(self.path).path
@@ -368,7 +414,7 @@ class Handler(OriginGuard, BodyGuard, BaseHTTPRequestHandler):
         if not who["user_id"] or not n.isdigit() or int(n) > 10000:
             return self.antworte(400, "So nicht.", "text/plain")
         w = {k: v[0] for k, v in parse_qs(self.rfile.read(int(n)).decode("utf-8", "replace"), keep_blank_values=True).items()}
-        ziel = "./" if p == "/beitreten" else "leitung?raum=" + w["raum"] if w.get("raum") in RAEUME.alle() else "leitung"
+        ziel = "./" if p == "/beitreten" else ort(w["raum"], w.get("reiter", "")) if w.get("raum") in RAEUME.alle() else "leitung"
         try:
             text, ziel = handeln(p, w, who, bool(LEITUNG & set(who["roles"])))
             MELDUNG[who["user_id"]] = (text, False)

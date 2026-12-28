@@ -259,7 +259,7 @@ try:
     con.close()
 
     # --- Verwaltung und Status ------------------------------------------------
-    st, b = http("GET", "/admin", headers={"X-OAAP-Roles": "admin"})
+    st, b = http("GET", "/admin?reiter=anfragen", headers={"X-OAAP-Roles": "admin"})
     ok("Verwaltung zeigt Anfragen und Schlüsselstand", "Anfragen nach Anleitungen" in b and "Schlüssel gesetzt" in b)
     st, b = http("GET", "/public/api/v1/status")
     s_ = json.loads(b)["requests"]

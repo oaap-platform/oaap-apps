@@ -1,6 +1,14 @@
 # Die Hilfe verwalten
 
-Für Administratoren: der Reiter **Verwaltung**.
+Für Administratoren: der Reiter **Verwaltung**. Darin wechselt die Leiste oben; **Übersicht** führt zurück.
+
+| Reiter | Was dort steht |
+| --- | --- |
+| **Quellen** | woher die Dokumente kommen, wer sie sieht, **Jetzt holen** |
+| **Aussehen** | Logo und Farbe der öffentlichen Seiten, Fußzeile, Übernahme von der Webseite |
+| **Suchmaschinen** | wer die öffentlichen Seiten finden und lesen darf |
+| **Anfragen** | ob Anfragen nach Anleitungen an sind und wie viele offen sind |
+| **Eigene Notizen** | Texte, die nur auf diesem Server liegen |
 
 ## Quellen
 
@@ -120,7 +128,7 @@ Haben Sie Ihre Webseite mit dem Webbaukasten gebaut, müssen Sie nichts abtippen
 
 1. Im Portal unter **Destinationen** eine mit dem Ziel `app:<Instanz des Webbaukastens>` anlegen und
    dieser Hilfe zuordnen. Bei einer Redaktion mit Ausgaben nehmen Sie die Produktiv-Ausgabe.
-2. In der Verwaltung der Hilfe **Von der Webseite übernehmen …** drücken.
+2. In der Verwaltung der Hilfe, Reiter **Aussehen**, **Von der Webseite übernehmen …** drücken.
 3. Seiten für die Fußzeile ankreuzen, auf Wunsch auch Logo und Hauptfarbe, dann **Übernehmen**.
 
 Übernommen werden Adressen, nie Texte: Ihr Impressum steht weiterhin nur auf der Webseite. Ändert

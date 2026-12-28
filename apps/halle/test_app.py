@@ -52,6 +52,14 @@ def form(pfad, wer, rollen="user", kopf=None, **w):
     return ruf("POST", pfad, urlencode({"raum": "elbfabrik", **w}), wer, rollen, **{"Content-Type": "application/x-www-form-urlencoded", **(kopf or {})})
 
 
+REITER = ["lage", "auftraege", "runde", "teams", "fahrzeuge", "einstellungen"]
+
+
+def raumseiten(raum="elbfabrik"):
+    """Alle Reiter eines Raums hintereinander; eine Meldung steht nur im ersten."""
+    return "".join(ruf("GET", f"/leitung?raum={raum}&reiter={t}", person="lea", rollen="keyuser")[1] for t in REITER)
+
+
 def kette(person, team, auftrag, ort=False):
     """So, wie es eine KI tun soll: nur mit dem, was die Werkzeuge sagen. Mit `ort` über die Werkzeuge an der Maschine."""
     M = {"maschine": team}
@@ -105,7 +113,7 @@ def main():
         if TEIL == "regeln":
             pruefe(modus)
         else:
-            c = dict(re.findall(r"<tr><td>(\d)</td><td><code>(\w{6})</code>", ruf("GET", "/leitung?raum=elbfabrik", person="lea", rollen="keyuser")[1]))
+            c = dict(re.findall(r"<tr><td>(\d)</td><td><code>(\w{6})</code>", raumseiten()))
             tu("anna", "team_beitreten", code=c["1"])
             for i in range(10):
                 tu("anna", "sprechblase_zeigen", text="Hallo")
@@ -134,7 +142,7 @@ def main():
 
 def pruefe(modus):
     # ---- Teams
-    s, seite = ruf("GET", "/leitung?raum=elbfabrik", person="lea", rollen="keyuser")
+    seite = raumseiten()
     codes = dict(re.findall(r"<tr><td>(\d)</td><td><code>(\w{6})</code>", seite))
     ok("Leitung sieht sechs Codes", len(set(codes.values())) == 6, seite[-500:])
     s, seite = ruf("GET", "/", person="anna")
@@ -145,6 +153,18 @@ def pruefe(modus):
     ok("ohne Person gar nichts", not tu(None, "auftraege_lesen")[0])
     ok("beitreten im Chat", tu("anna", "team_beitreten", code=codes["1"].lower()) == (True, {"raum": "Elbfabrik", "team": 1, "eigene_maschine": 1}))
     ok("beitreten auf der Seite", form("/beitreten", "ben", code=codes["2"][:3] + " " + codes["2"][3:])[0] == 303 and "Willkommen in Team 2, Raum Elbfabrik" in ruf("GET", "/", person="ben")[1])
+    je = {t: ruf("GET", f"/leitung?raum=elbfabrik&reiter={t}", person="lea", rollen="keyuser")[1] for t in REITER}
+    ok("Reiter: jeder zeigt nur seinen Teil, der aktive ist markiert", all(je[t].count('aria-current="page"') == 1 and f'aria-current="page">{dict(auftraege="Aufträge").get(t, t.title())}' in je[t] for t in REITER)
+       and [("Neue Runde würfeln" in je[t], "Teilnehmer (" in je[t], "Zone sperren" in je[t], "Raum löschen" in je[t], "<h3>Maschinen" in je[t], "<h3>Logbuch" in je[t]) for t in REITER] == [tuple(i == n for i in (2, 3, 4, 5, 0, 1)) for n in range(6)])
+    ok("ohne oder mit unbekanntem Reiter: die Lage, ohne Formulare des Raums", all('id="lage"' in x and "<form" not in x for x in (ruf("GET", "/leitung?raum=elbfabrik" + z, person="lea", rollen="keyuser")[1] for z in ("", "&reiter=x%22%3E"))))
+    c = http.client.HTTPConnection("127.0.0.1", AP, timeout=40)
+    def ziel(reiter):
+        c.request("POST", "/blase", urlencode({"raum": "elbfabrik", "maschine": 1, "reiter": reiter}), {"X-OAAP-User-Id": "id-lea", "X-OAAP-User": "lea", "X-OAAP-Roles": "keyuser", "Content-Type": "application/x-www-form-urlencoded"})
+        a = c.getresponse()
+        a.read()
+        return a.getheader("Location")
+    ok("nach dem Absenden derselbe Reiter, nie eine fremde Adresse", [ziel("runde"), ziel("lage"), ziel("//boese.example")] == ["leitung?raum=elbfabrik&reiter=runde"] + ["leitung?raum=elbfabrik"] * 2)
+    raumseiten()
     ok("Meldung nur einmal", "Willkommen" not in ruf("GET", "/", person="ben")[1])
     a = [tu("eve", "team_beitreten", code="AAAAAA")[1] for _ in range(11)]
     ok("Codes raten endet nach zehn Versuchen, auch mit dem richtigen", "Zu viele" in a[10] and "Zu viele" not in a[9] and not tu("eve", "team_beitreten", code=codes["3"])[0])
@@ -202,7 +222,7 @@ def pruefe(modus):
 def fahrzeuge():
     """Schwierigkeitsgrad 2: ohne Bestellung steht die Maschine, mit Bestellung läuft sie weiter."""
     L = lambda pfad, **w: form("/" + pfad, "lea", "keyuser", **w)
-    S = lambda: ruf("GET", "/leitung?raum=elbfabrik", person="lea", rollen="keyuser")[1]
+    S = lambda: raumseiten()
     L("zuruecksetzen")
     ok("ohne Fahrzeuge: Lager egal, Bestellen abgelehnt", "immer genug" in tu("anna", "lager_lesen")[1]["hinweis"] and "keine Fahrzeuge" in tu("anna", "teile_bringen")[1] and "lager" not in tu("anna", "maschinen_status")[1]["maschinen"][0])
     ok("Fahrzeuge stellt nur die Leitung ein", all(form("/" + p, "anna", grad="2-0", tempo=2)[0] == 403 for p in ("fahrzeuge", "fahrzeug", "zone")))
@@ -270,7 +290,7 @@ def raeume():
     s = S("/leitung")[1]
     zwei = re.search(r'leitung\?raum=(r-\w{8})', s)[1]
     ok("zweiter Raum steht in der Liste, Name maskiert", "Zwei &lt;b&gt;" in s and "<b>\"" not in s and "Elbfabrik" in s)
-    s = S("/leitung?raum=" + zwei)[1]
+    s = raumseiten(zwei)
     codes = dict(re.findall(r"<tr><td>(\d)</td><td><code>(\w{6})</code>", s))
     ok("zwei Teams, zwei Codes", sorted(codes) == ["1", "2"], codes)
     z = S("/zugaenge?raum=" + zwei)[1]
@@ -315,7 +335,7 @@ def raeume():
 
 def runde():
     """Stufe 3: die Leitung führt eine Runde nur über ihre Seite."""
-    L = lambda pfad, **w: (form(pfad, "lea", "keyuser", **w), ruf("GET", "/leitung?raum=elbfabrik", person="lea", rollen="keyuser")[1])[1]
+    L = lambda pfad, **w: (form(pfad, "lea", "keyuser", **w), raumseiten())[1]
     r = tu("anna", "rangliste_lesen")[1]
     ok("Rangliste: Stück und fertige Aufträge", [(x["platz"], x["team"], x["stueck"], x["auftraege"]) for x in r["rangliste"][:3]] == [(1, 2, 75, 1), (2, 1, 60, 1), (3, 3, 0, 0)] and r["rangliste"][5]["platz"] == 3, r)
     ok("Rangliste auf der Seite der Teilnehmer", "Ihr Team" in ruf("GET", "/", person="anna")[1])
@@ -332,8 +352,9 @@ def runde():
     ok("zufällige Störung trifft die arbeitende Maschine", "Störung an Maschine 1: " in L("/stoerung", maschine=0, text=""))
     ok("Maschine freigeben", f"Auftrag {a[0]['auftrag']} wieder offen" in L("/freigeben", maschine=1) and tu("anna", "maschinen_status")[1]["maschinen"][0]["status"] == "frei")
     ok("Boden leeren", "Boden und Gewichte geleert" in L("/boden_leeren") and tu("anna", "boden_lesen")[1]["gewichte_kg"] == {})
-    s, b = ruf("GET", "/leitung/stand?raum=elbfabrik", person="lea", rollen="keyuser")
-    ok("Lage erneuert sich ohne Formulare", s == 200 and "<form" not in b and "<html" not in b and "Rangliste" in b)
+    for t, wort in (("lage", "Rangliste"), ("auftraege", "Logbuch"), ("fahrzeuge", "keine Fahrzeuge")):
+        s, b = ruf("GET", "/leitung/stand?raum=elbfabrik&reiter=" + t, person="lea", rollen="keyuser")
+        ok(f"{t} erneuert sich ohne Formulare", s == 200 and "<form" not in b and "<html" not in b and wort in b, b)
 
 
 def rest(modus, codes):
@@ -373,7 +394,7 @@ def rest(modus, codes):
             ok("Leitung nur für die Leitung: " + p, False)
     ok("fremde Herkunft abgelehnt", form("/zuruecksetzen", "lea", "admin", {"Origin": "https://boese.example"})[0] == 403)
     form("/stoerung", "lea", "keyuser", maschine=4, text="Tür <offen>")
-    s = ruf("GET", "/leitung?raum=elbfabrik", person="lea", rollen="keyuser")[1]
+    s = raumseiten()
     ok("Störung durch die Leitung, Text maskiert", "Störung an Maschine 4: Tür &lt;offen&gt;" in s and "<offen>" not in s)
     ok("Störung beheben im Chat", tu("carl", "stoerung_beheben")[0])
     form("/zuordnen", "lea", "admin", person="id-carl", team=5)
@@ -383,7 +404,7 @@ def rest(modus, codes):
     form("/codes", "lea", "admin")
     ok("neue Codes: alte gelten nicht mehr", not tu("dora", "team_beitreten", code=codes["6"])[0])
     # ---- Bremse
-    s = ruf("GET", "/leitung?raum=elbfabrik", person="lea", rollen="keyuser")[1]
+    s = raumseiten()
     tu("dora", "team_beitreten", code=dict(re.findall(r"<tr><td>(\d)</td><td><code>(\w{6})</code>", s))["6"])
     a = [tu("dora", "gewicht_setzen", feld="A1", kg=0)[0] for _ in range(62)]
     ok("60 Befehle je Minute und Person", a.count(True) == 60 and not any(a[60:]), a.count(True))

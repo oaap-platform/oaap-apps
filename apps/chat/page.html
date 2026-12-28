@@ -2,7 +2,7 @@
 <html lang="de">
 <head>
 <meta charset="utf-8">
-<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover, interactive-widget=resizes-content">
 <title>__TITLE__</title>
 <link rel="icon" href="static/favicon.svg" type="image/svg+xml">
 <link rel="apple-touch-icon" href="static/icon-180.png">
@@ -27,6 +27,9 @@ body[data-size=large]{--fs:1.12rem}
 html,body{height:100%}
 body{margin:0;font-family:system-ui,sans-serif;font-size:var(--fs);background:var(--bg);color:var(--ink);
 height:100vh;height:100dvh;overflow:hidden;display:flex}
+/* 0.47.1: eingeblendete Bildschirmtastatur. Android verkleinert die Seite selbst (viewport), iOS legt die
+   Tastatur darüber: dann folgt die Seite dem sichtbaren Ausschnitt, siehe keyboard(). */
+body.kb{position:fixed;left:0;right:0;top:var(--vvt);height:var(--vvh)}
 button{font:inherit;padding:.45rem .9rem;border-radius:.4rem;border:1px solid var(--line);background:var(--panel);color:var(--ink);cursor:pointer}
 button.primary{background:var(--accent);color:var(--accentink);border-color:var(--accent)}
 button:disabled{opacity:.5;cursor:default}
@@ -550,6 +553,7 @@ dialog input,dialog textarea,dialog select{width:100%}
   .crow .note{display:none}
   #chatview.pn>#panel{position:fixed;inset:auto 0 0 0;max-height:75vh;max-height:75dvh;z-index:28;border-top:1px solid var(--line);
     border-radius:.8rem .8rem 0 0;box-shadow:0 -8px 30px rgba(0,0,0,.25);padding-bottom:env(safe-area-inset-bottom)}
+  body.kb #chatview.pn>#panel{bottom:var(--kbh);max-height:calc(var(--vvh) - 2rem)}
   /* 0.17.0: schmal nur suchen und ein Gespräch beginnen -- Pflege am großen Bildschirm */
   .edit{display:none!important}
 }
@@ -1058,6 +1062,23 @@ document.addEventListener("keydown", ev => {
   }
 });
 addEventListener("resize", closeCtx);
+// 0.47.1: Was die Bildschirmtastatur verdeckt, sagt nur visualViewport. Vergrößern mit zwei Fingern ist keine Tastatur.
+// Wer unten im Verlauf war, bleibt unten.
+let LOGH = 0;
+function keyboard(){
+  const v = window.visualViewport, full = document.documentElement.clientHeight, log = $("log");
+  if (v) {
+    const on = v.scale < 1.05 && full - v.height > 80, st = document.body.style;
+    st.setProperty("--vvt", v.offsetTop + "px"); st.setProperty("--vvh", v.height + "px");
+    st.setProperty("--kbh", Math.max(0, full - v.height - v.offsetTop) + "px");
+    document.body.classList.toggle("kb", on);
+  }
+  const h = log.clientHeight;
+  if (h < LOGH && log.scrollHeight - log.scrollTop - LOGH < 60) log.scrollTop = log.scrollHeight;
+  LOGH = h;
+}
+addEventListener("resize", keyboard);
+if (window.visualViewport) for (const e of ["resize", "scroll"]) visualViewport.addEventListener(e, keyboard);
 document.addEventListener("scroll", closeCtx, true);
 let TOAST_T = 0;
 function toast(text){

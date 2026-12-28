@@ -51,7 +51,7 @@ import apps_source
 from library import APPS_SOURCE, ARCHIVE_SOURCE, LOCAL_SOURCE, Library
 
 APP_ID = "help"
-VERSION = "0.15.1"
+VERSION = "0.16.0"
 PORT = int(os.environ.get("PORT", "8000"))
 DATA_DIR = os.environ.get("HELP_DATA_DIR", "/data")
 LIB = None
@@ -95,6 +95,19 @@ ul.plain{list-style:none;padding:0}ul.plain li{padding:3px 0}
 header a.brand{display:flex;gap:10px;align-items:center}header a.brand img{height:36px;width:auto;max-width:160px;object-fit:contain}
 .doc img{max-width:100%;height:auto}.hfoot{border-top:1px solid var(--line);margin-top:32px;padding-top:12px;display:flex;flex-wrap:wrap;gap:6px 18px;font-size:.9em}
 """
+ADMIN_TABS = [("/admin", "Quellen"), ("/admin?reiter=aussehen", "Aussehen"), ("/admin?reiter=suche", "Suchmaschinen"),
+              ("/admin?reiter=anfragen", "Anfragen"), ("/admin?reiter=notizen", "Eigene Notizen")]
+
+
+def admin_tab(path):
+    """Der Reiter, auf dem das Formular mit diesem Ziel steht; dorthin geht es danach zurück."""
+    for start, tab in (("/admin/aussehen", "aussehen"), ("/admin/webseite", "aussehen"), ("/admin/fusszeile", "aussehen"),
+                       ("/admin/suche", "suche"), ("/admin/local", "notizen")):
+        if path.startswith(start):
+            return "/admin?reiter=" + tab
+    return "/admin"
+
+
 # Was der Hilfe im Rahmen eigen ist -- Farben nur aus dem Kit (var(--oaap-…)).
 FRAME_STYLE = """
 .hsearch{display:flex;gap:8px;margin:0 0 18px}.hsearch input{flex:1;min-width:0}
@@ -242,7 +255,9 @@ class Handler(BaseHTTPRequestHandler):
         search = (f'<form class="hsearch" action="/" method="get" role="search">'
                   f'<input type="search" name="q" value="{esc(q)}" placeholder="Wie richte ich …?" '
                   f'aria-label="In der Hilfe suchen"><button class="primary">Suchen</button></form>')
-        tabs = [("/", "Übersicht")] + ([("/admin", "Verwaltung")] if "admin" in self.roles() else [])
+        # In der Verwaltung stehen deren Reiter oben, sonst die der App: immer nur eine Leiste
+        admin = "admin" in self.roles()
+        tabs = [("/", "Übersicht")] + (ADMIN_TABS if admin and active.startswith("/admin") else [("/admin", "Verwaltung")] if admin else [])
         return af.page(title, back + search + body, app=site_title(), version=VERSION, product=APP_ID,
                        tabs=tabs, active=active, style=FRAME_STYLE)
 
@@ -336,7 +351,7 @@ class Handler(BaseHTTPRequestHandler):
         if p == "/api/v1/status":
             return self.json(200, self.status())
         if p == "/admin" or p == "/admin/":
-            return self.admin_page(one("m"))
+            return self.admin_page(one("m"), one("reiter"))
         if p.startswith("/admin/"):
             return self.admin_sub(unquote(p), one("m"))
         if p == "/logo":
@@ -432,7 +447,7 @@ class Handler(BaseHTTPRequestHandler):
             if not self.same_origin():
                 return self.send(403, self.page("Abgelehnt", "<p>Dieses Formular kam nicht von dieser Seite.</p>"))
             f = {k: v[0] for k, v in parse_qs(body.decode("utf-8", "replace"), keep_blank_values=True).items()}
-            to = "/admin"
+            to = home = admin_tab(p)
             try:
                 if p == "/admin/fetch":
                     sid = f.get("id") or None
@@ -471,10 +486,11 @@ class Handler(BaseHTTPRequestHandler):
             except written.Conflict:
                 return self.send(409, self.page("Inzwischen geändert", "<p class=err>Seit dieser Vorschau hat jemand diese "
                                                 "Quelle geändert. Übernommen wurde nichts; bitte noch einmal prüfen.</p>"
-                                                "<p><a href='/admin'>Zurück</a></p>"))
+                                                f"<p><a href='{home}'>Zurück</a></p>", active=home))
             except src.Refused as e:
-                return self.send(400, self.page("Nicht möglich", f"<p class=err>{esc(e)}</p><p><a href='/admin'>Zurück</a></p>"))
-            return self.send(303, "", headers={"Location": to + "?m=" + quote(m)})
+                return self.send(400, self.page("Nicht möglich", f"<p class=err>{esc(e)}</p><p><a href='{home}'>Zurück</a></p>",
+                                                active=home))
+            return self.send(303, "", headers={"Location": to + ("&" if "?" in to else "?") + "m=" + quote(m)})
         return self.send(404, "")
 
     # --- die Einrichtungstür (RFC-0104 §3.1): nur OAAP_SETUP_KEY, nie Identität
@@ -769,35 +785,42 @@ class Handler(BaseHTTPRequestHandler):
             "Cross-Origin-Resource-Policy": "same-origin"})
 
     # --- Verwaltung
-    def admin_page(self, msg):
+    def admin_page(self, msg, tab=""):
         if "admin" not in self.roles():
             return self.send(403, self.page("Nur für Administratoren",
                                             "<p>Diese Verwaltung ist nur für Administratoren.</p>"))
-        st = self.status()
-        body = (af.pagehead("Verwaltung", '<form method=post action="/admin/fetch"><button class="primary">Jetzt holen</button></form>')
-                + (af.msg(f"Erledigt: {msg}") if msg else "")
-                + admin_sources.overview(self.lib, st)
-                + admin_sources.footer_card(self.lib)
-                + admin_look.look_card(self.lib) + admin_look.finding_card(self.lib)
-                + admin_look.site_card(self.lib))
-        local = src.read_local(self.lib.data_dir)
-        files = "".join(
-            f"<li><code>{esc(n)}</code> <form method=post action=\"/admin/local/delete\" style=\"display:inline\">"
-            f"<input type=hidden name=name value=\"{esc(n)}\"><button class=danger>entfernen</button></form></li>"
-            for n, _t in local) or "<li class=meta>keine</li>"
-        rq = self.lib.requests
-        body += (af.card("Anfragen nach Anleitungen",
-                         f"<p>{'An' if rq.enabled else 'Aus'} (<code>HELP_REQUESTS</code>) · offen: {rq.counts()['open']}"
-                         f" · Bearbeitungstür <code>/maint/mcp</code>: "
-                         f"{'Schlüssel gesetzt' if st['requests']['maintainer_key'] else 'kein Schlüssel (HELP_MAINT_KEY_SHA256)'}</p>")
-                 + af.card("Eigene Notizen", "<p>Eine Notiz mit derselben <code>id</code> wie ein Plattformtext überdeckt "
-                           "ihn auf diesem Server; das Original bleibt lesbar.</p>"
-                           f"<ul class=plain>{files}</ul>"
-                           '<form method=post action="/admin/local" class="oaap-form" style="max-width:none">'
-                           '<label>Dateiname<input type=text name=name placeholder="dateiname.md (a-z, 0-9, / _ . -)" required></label>'
-                           '<label>Text (Markdown)<textarea name=text rows=12 placeholder="---&#10;id: szenarien/server-aufsetzen&#10;---&#10;# …"></textarea></label>'
-                           '<p><button class="primary">Speichern</button></p></form>'))
-        return self.send(200, self.page("Verwaltung", body, active="/admin"))
+        here = "/admin?reiter=" + tab
+        title = dict(ADMIN_TABS).get(here)
+        if not title:
+            here, title = "/admin", "Quellen"
+        body = (af.pagehead(title, '<form method=post action="/admin/fetch"><button class="primary">Jetzt holen</button></form>'
+                            if here == "/admin" else "")
+                + (af.msg(f"Erledigt: {msg}") if msg else ""))
+        if title == "Aussehen":
+            body += admin_look.look_card(self.lib) + admin_sources.footer_card(self.lib) + admin_look.site_card(self.lib)
+        elif title == "Suchmaschinen":
+            body += admin_look.finding_card(self.lib)
+        elif title == "Anfragen":
+            rq = self.lib.requests
+            body += af.card("Anfragen nach Anleitungen",
+                            f"<p>{'An' if rq.enabled else 'Aus'} (<code>HELP_REQUESTS</code>) · offen: {rq.counts()['open']}"
+                            f" · Bearbeitungstür <code>/maint/mcp</code>: "
+                            f"{'Schlüssel gesetzt' if self.status()['requests']['maintainer_key'] else 'kein Schlüssel (HELP_MAINT_KEY_SHA256)'}</p>")
+        elif title == "Eigene Notizen":
+            files = "".join(
+                f"<li><code>{esc(n)}</code> <form method=post action=\"/admin/local/delete\" style=\"display:inline\">"
+                f"<input type=hidden name=name value=\"{esc(n)}\"><button class=danger>entfernen</button></form></li>"
+                for n, _t in src.read_local(self.lib.data_dir)) or "<li class=meta>keine</li>"
+            body += af.card("Notizen auf diesem Server", "<p>Eine Notiz mit derselben <code>id</code> wie ein Plattformtext überdeckt "
+                            "ihn auf diesem Server; das Original bleibt lesbar.</p>"
+                            f"<ul class=plain>{files}</ul>"
+                            '<form method=post action="/admin/local" class="oaap-form" style="max-width:none">'
+                            '<label>Dateiname<input type=text name=name placeholder="dateiname.md (a-z, 0-9, / _ . -)" required></label>'
+                            '<label>Text (Markdown)<textarea name=text rows=12 placeholder="---&#10;id: szenarien/server-aufsetzen&#10;---&#10;# …"></textarea></label>'
+                            '<p><button class="primary">Speichern</button></p></form>')
+        else:
+            body += admin_look.hint(self.lib) + admin_sources.overview(self.lib, self.status())
+        return self.send(200, self.page(title, body, active=here))
 
     def admin_sub(self, path, msg=""):
         """/admin/quelle/neu, /admin/quelle/neu-geschrieben und /admin/quelle/<id>"""
@@ -810,16 +833,16 @@ class Handler(BaseHTTPRequestHandler):
             return self.send(404, self.page("Nicht gefunden", "<p>Diese Quelle gibt es nicht.</p>", active="/admin"))
         title, body = admin_sources.form(self.lib, entry, kind or "git")
         return self.send(200, self.page(title, (af.msg(f"Erledigt: {msg}") if msg else "") + body, active="/admin",
-                                        back=af.back("/admin", "Zur Verwaltung")))
+                                        back=af.back("/admin", "Zu den Quellen")))
 
     def admin_source_post(self, p, f):
         """(Meldung, Ziel) nach dem Speichern -- oder eine fertige Antwort, wenn
         die Änderung noch einmal bestätigt werden muss."""
-        ask = lambda t, b: (None, self.send(200, self.page(t, b, active="/admin", back=af.back("/admin", "Zur Verwaltung"))))  # noqa: E731
+        ask = lambda t, b: (None, self.send(200, self.page(t, b, active="/admin", back=af.back("/admin", "Zu den Quellen"))))  # noqa: E731
         lib, sid = self.lib, f.get("id", "").strip()
         if p == "/admin/fusszeile":
             lib.list.save_links(admin_sources.links_from(f, lib))
-            return "Fußzeile gespeichert", "/admin"
+            return "Fußzeile gespeichert", admin_tab(p)
         if p == "/admin/quelle/entfernen":
             entry = lib.list.get(sid)
             if not entry or entry["kind"] not in source_list.OWN:
@@ -869,23 +892,23 @@ class Handler(BaseHTTPRequestHandler):
                 look.drop_logo()
             look.save(accent=accent)
         except (multipart.MultipartError, src.Refused) as x:
-            self.send(400, self.page("Nicht möglich", f"<p class=err>{esc(x)}</p><p><a href='/admin'>Zurück</a></p>",
-                                     active="/admin"))
+            self.send(400, self.page("Nicht möglich", f"<p class=err>{esc(x)}</p><p><a href='/admin?reiter=aussehen'>Zurück</a></p>",
+                                     active=admin_tab("/admin/aussehen")))
             return write_door.discard(self) if n > limit else None
         finally:
             multipart.cleanup(files)
-        return self.send(303, "", headers={"Location": "/admin?m=" + quote("Aussehen gespeichert")})
+        return self.send(303, "", headers={"Location": admin_tab("/admin/aussehen") + "&m=" + quote("Aussehen gespeichert")})
 
     def admin_site_post(self, p, f):
         """(Meldung, Ziel) -- oder (None, Antwort): erst zeigen, was die Webseite anbietet."""
         lib = self.lib
         if p == "/admin/webseite/vergessen":
             lib.look.save(site=None)
-            return "Webseite vergessen; Links, Logo und Farbe bleiben", "/admin"
+            return "Webseite vergessen; Links, Logo und Farbe bleiben", admin_tab(p)
         site = lib.look.look_at_site(f.get("destination", ""), lib.env)
         if p == "/admin/webseite":
             return None, self.send(200, self.page("Von der Webseite übernehmen", admin_look.site_question(lib, site),
-                                                  active="/admin", back=af.back("/admin", "Zur Verwaltung")))
+                                                  active=admin_tab(p), back=af.back(admin_tab(p), "Zum Aussehen")))
         if p != "/admin/webseite/ja":
             raise src.Refused("Das gibt es hier nicht.")
         picked = {v for k, v in f.items() if k.startswith("page")}
@@ -894,7 +917,7 @@ class Handler(BaseHTTPRequestHandler):
             raise src.Refused(f"Das wären {len(links)} Links; in die Fußzeile passen {source_list.MAX_LINKS}.")
         lib.look.take(site, lib.env, f.get("logo") == "on", f.get("color") == "on")
         lib.list.save_links(links)
-        return "Von der Webseite übernommen", "/admin"
+        return "Von der Webseite übernommen", admin_tab(p)
 
     # --- geschriebene Quellen im Browser (RFC-0156 §5)
     def written_source(self, sid):

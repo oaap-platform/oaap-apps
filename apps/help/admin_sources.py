@@ -98,7 +98,7 @@ def overview(lib, st):
     missing = lib.legal_missing()
     if missing:
         notes += (f"<p class=warn>Diese Hilfe ist öffentlich, aber die Fußzeile hat keinen Link namens "
-                  f"{esc(' und '.join(missing))}.</p>")
+                  f"{esc(' und '.join(missing))}. Eintragen unter <a href='/admin?reiter=aussehen'>Aussehen</a>.</p>")
     return af.card("Quellen", notes + '<div class="oaap-tablewrap"><table class="oaap-table"><thead><tr><th>Quelle</th>'
                    "<th>Wer sieht sie</th><th>Stand</th><th></th></tr></thead><tbody>" + "".join(rows) + "</tbody></table></div>"
                    '<p><a href="/admin/quelle/neu">Git-Repository als Quelle anlegen</a> · '

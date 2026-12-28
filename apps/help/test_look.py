@@ -165,7 +165,7 @@ ok("Sitemap nur mit Öffentlichem", c == 200 and set(re.findall("<loc>(.*?)</loc
 ENV["OAAP_INSTANCE_NAMES"] = ""
 c, b, h = page("/public/")
 ok("ohne Adresse bleibt es gesperrt", "noindex" in b and call("/public/sitemap.xml")[0] == 404
-   and "keinen eigenen Namen" in page("/admin", ADMIN)[1])
+   and "keinen eigenen Namen" in page("/admin?reiter=suche", ADMIN)[1])
 ENV["OAAP_INSTANCE_NAMES"] = "https://hilfe.example"
 
 
@@ -192,10 +192,10 @@ ok("Neustart behält alles", appearance.Appearance(DATA).get() == lib.look.get()
 for ch in ("test", "rehearsal"):
     ENV["OAAP_INSTANCE_CHANNEL"] = ch
     ok(f"Instanz {ch}: bleibt gesperrt und sagt es", "noindex" in page("/public/")[1] and "Sitemap" not in page("/robots.txt")[1]
-       and call("/public/sitemap.xml")[0] == 404 and "zum Testen da" in page("/admin", ADMIN)[1])
+       and call("/public/sitemap.xml")[0] == 404 and "zum Testen da" in page("/admin?reiter=suche", ADMIN)[1])
 ENV["OAAP_INSTANCE_CHANNEL"] = "production"
 ENV["OAAP_PORTAL_URL"] = "https://portal.example/instances/hilfe"
-ok("Weg zum Schalter KI-Abrufer", 'href="https://portal.example/instances/hilfe?tab=statistik"' in page("/admin", ADMIN)[1])
+ok("Weg zum Schalter KI-Abrufer", 'href="https://portal.example/instances/hilfe?tab=statistik"' in page("/admin?reiter=suche", ADMIN)[1])
 ENV["HELP_PUBLIC"] = "off"
 ok("öffentlicher Pfad aus: beide 404", call("/robots.txt")[0] == 404 and call("/llms.txt")[0] == 404)
 ENV["HELP_PUBLIC"] = "on"
@@ -243,7 +243,7 @@ ok("Link steht auf der öffentlichen Seite", f'href="{W}/impressum/"' in page("/
 INFO["pages"][1]["url"] = W + "/anbieter/"
 lib.look.recheck(ENV)
 ok("verschwundene Seite ist markiert", lib.look.dead(lib.list.links()) == {W + "/impressum/"}
-   and "steht nicht mehr auf der Webseite" in page("/admin", ADMIN)[1])
+   and "steht nicht mehr auf der Webseite" in page("/admin?reiter=aussehen", ADMIN)[1] and "stimmt etwas nicht" in page("/admin", ADMIN)[1])
 call("/admin/webseite/ja", dict(Q, page1=W + "/anbieter/"), ADMIN)
 ok("erneutes Übernehmen: neue Adresse am alten Platz, Abgewähltes fällt weg", lib.list.links() == [
    {"label": "Kontakt", "target": "offen:index"}, {"label": "Impressum", "target": W + "/anbieter/"}], lib.list.links())
@@ -251,7 +251,7 @@ SITE["code"] = 502
 lib.look.recheck(ENV)
 site = lib.look.get()["site"]
 ok("Webseite antwortet nicht: Links bleiben, Hinweis", site["error"] and site["pages"] and not lib.look.dead(lib.list.links())
-   and "nicht wie erwartet" in page("/admin", ADMIN)[1], site)
+   and "nicht wie erwartet" in page("/admin?reiter=aussehen", ADMIN)[1] and "stimmt etwas nicht" in page("/admin", ADMIN)[1], site)
 ok("und das Übernehmen sagt es", call("/admin/webseite", Q, ADMIN)[0] == 400)
 SITE["code"] = 200
 SITE["info"] = {"documents": 3}

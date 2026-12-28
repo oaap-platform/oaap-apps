@@ -1,14 +1,23 @@
 # Eine Runde leiten
 
-Für die Rollen `keyuser` und `admin`. Die App zeigt dann eine Seite für die Leitung.
+Für die Rollen `keyuser` und `admin`. Die App zeigt dann oben **Räume**. In einem Raum gibt es sechs Reiter:
+
+| Reiter | Was dort steht |
+|---|---|
+| **Lage** | Maschinen und Rangliste, erneuert sich von selbst |
+| **Aufträge** | Aufträge und Logbuch, erneuert sich von selbst |
+| **Runde** | würfeln, Pause, Störung auslösen, Maschine freigeben, Boden leeren |
+| **Teams** | Zugänge mit QR-Codes, Team-Codes, wer in welchem Team ist |
+| **Fahrzeuge** | Schwierigkeit, Tempo, Gefahrenzonen, Lager und Fahrzeuge |
+| **Einstellungen** | Name, Zahl der Teams, letzter Tag, Vorführung, Raum löschen |
 
 ## Vor dem Workshop
 
 1. **Raum wählen oder öffnen.** Ein Raum ist eine eigene Halle mit Boden, Aufträgen, Teams und Punkten. Höchstens sechs Räume
    sind möglich.
-2. **Zugänge** öffnen: ein Link mit QR-Code für den Bildschirm und einer je Team.
-3. Läuft die **Vorführung**, beenden. Sie belebt die Halle mit künstlichen Befehlen und stört sonst die Teams.
-4. **Neue Runde würfeln.** Boden, Maschinen, Aufträge und Punkte beginnen von vorn.
+2. Unter **Teams** die **Zugänge dieses Raums** öffnen: ein Link mit QR-Code für den Bildschirm und einer je Team.
+3. Läuft die **Vorführung**, unter **Einstellungen** beenden. Sie belebt die Halle mit künstlichen Befehlen und stört sonst die Teams.
+4. Unter **Runde**: **Neue Runde würfeln.** Boden, Maschinen, Aufträge und Punkte beginnen von vorn.
 
 ## Während der Runde
 

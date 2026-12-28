@@ -375,7 +375,7 @@ try:
     ok("Verwaltung ohne Origin → 403", s == 403)
     adm = {"X-OAAP-Roles": "admin", "Origin": BASE, "Content-Type": "application/x-www-form-urlencoded"}
     s, _, hd = http("POST", "/admin/local", form, adm)
-    ok("Notiz ablegen", s == 303 and hd["Location"].startswith("/admin?m="), (s, hd))
+    ok("Notiz ablegen", s == 303 and hd["Location"].startswith("/admin?reiter=notizen&m="), (s, hd))
     d = lib.read(roles=U, ref="szenarien/backup-cli")
     ok("M5: local antwortet unter der id", d["source"] == "local" and "Zitronenfalter" in d["markdown"]
        and d["other_versions"] == ["oaap-docs:szenarien/backup-cli"], d)
@@ -387,7 +387,15 @@ try:
     s, b, _ = http("GET", "/doc/oaap-docs/szenarien/backup-cli", headers={"X-OAAP-Roles": "server_admin"})
     ok("Leseseite des Originals nennt die Überdeckung", "überdeckt von" in b)
     s, b, _ = http("GET", "/admin", headers={"X-OAAP-Roles": "admin"})
-    ok("Verwaltungsseite zeigt Quelle und Notiz", s == 200 and "notizen/backup.md" in b and "Jetzt holen" in b)
+    s2, b2, _ = http("GET", "/admin?reiter=notizen", headers={"X-OAAP-Roles": "admin"})
+    ok("Verwaltung zeigt Quelle und, auf ihrem Reiter, die Notiz", s == s2 == 200 and "Jetzt holen" in b and "Jetzt holen" not in b2
+       and "notizen/backup.md" in b2 and "notizen/backup.md" not in b)
+    je = {t: http("GET", "/admin?reiter=" + t, headers={"X-OAAP-Roles": "admin"})[1] for t in ("", "aussehen", "suche", "anfragen", "notizen", "x\"><b>")}
+    names = ["Quellen", "Aussehen", "Suchmaschinen", "Anfragen", "Eigene Notizen", "Quellen"]
+    ok("Reiter der Verwaltung: genau einer aktiv, Unbekanntes zeigt die Quellen", all(
+        p.count('aria-current="page"') == 1 and f'aria-current="page">{n}<' in p for p, n in zip(je.values(), names)))
+    ok("jede Karte steht auf genau einem Reiter", all(sum(f"<h2>{t}</h2>" in p for p in list(je.values())[:5]) == 1 for t in (
+        "Quellen", "Aussehen ohne Anmeldung", "Fußzeile", "Von der Webseite übernehmen", "Gefunden werden", "Anfragen nach Anleitungen", "Notizen auf diesem Server")))
     s, _, _ = http("GET", "/admin")
     ok("Verwaltungsseite ohne admin → 403", s == 403)
     s, _, _ = http("POST", "/admin/local", b"name=../x.md&text=a", adm)
@@ -481,7 +489,7 @@ try:
     ok("Reiter: Übersicht zuerst, Verwaltung zuletzt (admin)",
        b.index(">Übersicht<") < b.index(">Verwaltung<") and 'aria-current="page">Übersicht' in b)
     s, b, _ = http("GET", "/admin", headers={"X-OAAP-Roles": "admin"})
-    ok("Verwaltung im Rahmen, Reiter aktiv, Tabelle aus dem Kit", 'aria-current="page">Verwaltung' in b
+    ok("Verwaltung im Rahmen, Reiter aktiv, Tabelle aus dem Kit", 'aria-current="page">Quellen' in b and ">Übersicht<" in b
        and "oaap-table" in b and "oaap-card" in b)
     s, b, _ = http("GET", "/produkt/oaap", headers={"X-OAAP-Roles": "admin"})
     ok("Produktseite: Zurück zur Übersicht", s == 200 and "oaap-back" in b, b[:400])

@@ -55,6 +55,13 @@ def finding_card(lib):
                    '<p><button class="primary">Speichern</button></p></form>')
 
 
+def hint(lib):
+    """Was auf dem Reiter „Aussehen“ zu prüfen ist, steht sonst nur dort."""
+    if lib.look.dead(lib.list.links()) or (lib.look.get()["site"] or {}).get("error"):
+        return '<p class=warn>Mit Fußzeile oder Webseite stimmt etwas nicht, siehe <a href="/admin?reiter=aussehen">Aussehen</a>.</p>'
+    return ""
+
+
 def site_card(lib):
     dests, site = sl.destinations(lib.env), lib.look.get()["site"]
     text = ("<p>Impressum, Datenschutz und andere Seiten stehen auf Ihrer Webseite, die Hilfe verlinkt sie. Übernommen werden "
@@ -97,4 +104,4 @@ def site_question(lib, site):
                       f"<fieldset><legend>Links in der Fußzeile</legend>{rows or '<p>Die Webseite nennt keine Seiten.</p>'}</fieldset>"
                       "<p class=meta>Links dieser Webseite, die Sie abwählen, fallen aus der Fußzeile. Andere Links bleiben.</p>"
                       + (f"<fieldset><legend>Aussehen ohne Anmeldung</legend>{look}</fieldset>" if look else "")
-                      + '<p><button class="primary">Übernehmen</button> <a href="/admin">Abbrechen</a></p></form>'))
+                      + '<p><button class="primary">Übernehmen</button> <a href="/admin?reiter=aussehen">Abbrechen</a></p></form>'))
