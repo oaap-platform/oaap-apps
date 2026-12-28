@@ -1646,6 +1646,8 @@ check("0.20.0: Abmelden ist ein POST an /auth/logout, kein Link",
       'f.method = "post"' in _me and '"/auth/logout"' in _me and 'href="/auth/logout"' not in _pg, None)
 check("0.20.0: kein Rahmen-Skript, keine Rollen in der Leiste",
       'src="/platform/app.js"' not in _pg and "roles" not in _me and 'S.user || "") + " · Chat' not in _pg, None)
+check("0.48.0: ?assistent= wählt nur vor, aus der Adresse genommen, Unbekanntes sagt es", 'q.get("assistent")' in _pg and 'q.delete("assistent")' in _pg
+      and "WANT && assistant(WANT)) startDraft(WANT)" in _pg and "ist hier nicht freigegeben" in _pg, None)
 check("0.20.0: der Sprung aus „Fragen“ (?frage=) bleibt", "const ASK = (() =>" in _pg and 'q.get("frage")' in _pg, None)
 _pg = open(os.path.join(os.path.dirname(os.path.abspath(__file__)), "page.html"), encoding="utf-8").read()
 check("0.33.0 (RFC-0154 D1): kein Popup für Ansichten mehr, dieselbe Karte",

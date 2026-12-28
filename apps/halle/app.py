@@ -23,11 +23,12 @@ import werkzeuge
 from halle import Halle
 from raeume import HOECHSTENS, VORGABE, Raeume, einstellungen
 
-VERSION, NAME = "0.9.0", "Workshop-Halle"
+VERSION, NAME = "0.10.0", "Workshop-Halle"
 NUMMERN = range(1, 7)
 DATEN = os.environ.get("HALLE_DATEN", "/data")
 LEITUNG = {"admin", "tenant_admin", "keyuser"}
 esc, env = html.escape, lambda k, d="": (os.environ.get(k) or d).strip()
+ASSISTENT = env("HALLE_ASSISTENT", "halle")     # setzt das Rezept „Einrichten“, wenn die Kennung anders heißt
 
 
 class Logbuch:
@@ -143,12 +144,14 @@ def seite(who, leitung, code=""):
     else:
         wo = "<p>Sie gehören noch zu keinem Team.</p>"
     feld = f'<label>Team-Code <input name="code" maxlength="12" autocomplete="off" value="{esc(code)}" required></label> '
-    b = af.card("Mein Team", wo + knopf("beitreten", "Team wechseln" if t else "Beitreten", feld))
+    # Die Adresse des Chats kennt nur die Plattform (context.json); ohne Chat bleibt der Knopf weg.
+    chat = f'<p id="zumchat" data-assistent="{esc(ASSISTENT)}" hidden><a class="oaap-btn primary" style="display:inline-flex;align-items:center" href="#">Zum Chat</a></p>' if t else ""
+    b = af.card("Mein Team", wo + chat + knopf("beitreten", "Team wechseln" if t else "Beitreten", feld))
     offen = next((x["nummer"] for x in stand(rid, "auftraege", []) if x["status"] == "offen"), 1000)
     b += af.card("Das können Sie im Chat sagen", "<ul>" + "".join(f"<li>{esc(a.format(nr=offen))}</li>" for a in AUFGABEN + ([FAHRT] if stand(rid, "fahrzeuge", {}).get("grad", 0) > 1 else [])) + "</ul>")
     if rid:
         b += af.card("Rangliste", rangtabelle(rid, r["teams"], t))
-    return zeige(who, NAME, b, leitung, "./", rid=rid)
+    return zeige(who, NAME, b, leitung, "./", rid=rid, skript=CHATSKRIPT if t else "")
 
 
 def rangtabelle(rid, teams, eigenes=0):
@@ -195,6 +198,8 @@ def auftragsblock(rid):
     return b
 
 
+CHATSKRIPT = """<script>(function(){var p=document.getElementById('zumchat');fetch('/platform/context.json',{credentials:'same-origin'}).then(function(r){return r.ok?r.json():{}}).then(function(c){
+if(!/^https?:\\/\\//.test(c.chat||''))return;p.querySelector('a').href=c.chat.replace(/\\/+$/,'')+'/?assistent='+encodeURIComponent(p.dataset.assistent);p.hidden=false}).catch(function(){})})()</script>"""
 SKRIPT = """<script>(function(){var e=document.getElementById('lage');function uhr(){e.querySelectorAll('time').forEach(function(t){t.textContent=new Date(+t.dataset.ms).toLocaleTimeString('de-DE')})}
 function neu(){fetch('leitung/stand'+location.search,{cache:'no-store',redirect:'error'}).then(function(r){if(!r.ok)throw 0;return r.text()}).then(function(t){e.innerHTML=t;uhr();document.getElementById('alt').hidden=true},function(){document.getElementById('alt').hidden=false}).then(function(){setTimeout(neu,3000)})}
 uhr();setTimeout(neu,3000)})()</script>"""

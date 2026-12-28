@@ -98,3 +98,11 @@ alle lesen, die den Assistenten benutzen: Trage dort keine Geheimnisse ein.
 
 Assistenten lassen sich als Datei exportieren und wieder importieren. Ein
 Import gilt ganz oder gar nicht.
+
+## Einen Link zu einem Assistenten bauen
+
+Häng an die Adresse des Chats `?assistent=` und seine Kennung an, zum
+Beispiel `https://<adresse-des-chats>/?assistent=halle`. Wer den Link
+öffnet, bekommt ein neues Gespräch mit diesem Assistenten. Gesendet wird
+dabei nichts. Wer den Assistenten nicht sehen darf, sieht einen Hinweis und
+wählt selbst.

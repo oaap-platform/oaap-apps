@@ -1,7 +1,7 @@
 {
  "recipe": "oaap.tenant-recipe/1",
  "id": "halle-einrichten",
- "version": "1.0.0",
+ "version": "1.1.0",
  "title": "Workshop-Halle einrichten",
  "description": "Kommt mit der App Workshop-Halle (RFC-0161). Installiert Node-RED, MCP-Gateway und Chat, falls sie fehlen, lässt Node-RED in den MQTT-Bereich der Halle, bringt den Flow mit Boden, Maschinen und Aufträgen als eigenen Reiter nach Node-RED und legt den Assistenten mit seinen Kacheln an. Der Flow enthält eigenen Programmcode; was er tut, steht in der Vorschau. Andere Reiter in Node-RED bleiben unberührt, von Hand Geändertes wird nie überschrieben. Die zehn Häkchen erlauben dem Assistenten je ein Werkzeug; ohne sie kann er nur zusehen. Für einen Workshop alle zehn setzen. Ein Modell muss der Mandant selbst haben: im KI-Gateway für den Chat freigegeben oder am Chat als Destination ki zugeordnet. Voraussetzung: MQTT-Broker auf dem Knoten.",
  "needs": {
@@ -132,6 +132,13 @@
    "name": "{source}",
    "key": "HALLE_ANZEIGE",
    "address_of": "{flows}/dashboard/halle"
+  },
+  {
+   "id": "zumchat",
+   "type": "app.config",
+   "name": "{source}",
+   "key": "HALLE_ASSISTENT",
+   "value": "{aid}"
   },
   {
    "id": "assistent",

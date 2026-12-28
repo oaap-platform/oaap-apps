@@ -166,6 +166,10 @@ def pruefe(modus):
     ok("nach dem Absenden derselbe Reiter, nie eine fremde Adresse", [ziel("runde"), ziel("lage"), ziel("//boese.example")] == ["leitung?raum=elbfabrik&reiter=runde"] + ["leitung?raum=elbfabrik"] * 2)
     raumseiten()
     ok("Meldung nur einmal", "Willkommen" not in ruf("GET", "/", person="ben")[1])
+    p = ruf("GET", "/", person="ben")[1]
+    ok("nach dem Beitritt: Knopf Zum Chat mit dem Assistenten der Halle, versteckt bis die Plattform den Chat nennt", 'data-assistent="halle" hidden' in p and "Zum Chat" in p and "/platform/context.json" in p)
+    p = ruf("GET", "/", person="ohneteam")[1]
+    ok("ohne Team kein Knopf und kein Skript dafür", "zumchat" not in p and "context.json" not in p)
     a = [tu("eve", "team_beitreten", code="AAAAAA")[1] for _ in range(11)]
     ok("Codes raten endet nach zehn Versuchen, auch mit dem richtigen", "Zu viele" in a[10] and "Zu viele" not in a[9] and not tu("eve", "team_beitreten", code=codes["3"])[0])
     # ---- MCP

@@ -20,7 +20,8 @@ Chat sagen, was geschehen soll. Es ist ein Spiel: Dahinter steht keine echte Anl
 ## Mitspielen
 
 1. Die Leitung gibt Deinem Team einen Code oder einen Link mit QR-Code.
-2. Öffne im Chat den Assistenten **Halle** und wähle im Bedienfeld **Team beitreten**, oder schreib ihm den Code.
+2. Mit dem Link: anmelden, **Beitreten**, dann **Zum Chat**. Der Assistent **Halle** ist schon gewählt.
+   Mit dem Code: Öffne im Chat den Assistenten **Halle** und wähle im Bedienfeld **Team beitreten**, oder schreib ihm den Code.
 3. Frag nach den offenen Aufträgen. Team 3 bedient immer Maschine 3.
 
 Was die Halle nicht erlaubt, sagt sie mit einem Satz und dem Grund.

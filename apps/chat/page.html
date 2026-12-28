@@ -1081,9 +1081,9 @@ addEventListener("resize", keyboard);
 if (window.visualViewport) for (const e of ["resize", "scroll"]) visualViewport.addEventListener(e, keyboard);
 document.addEventListener("scroll", closeCtx, true);
 let TOAST_T = 0;
-function toast(text){
+function toast(text, ms){
   const t = $("toast"); t.textContent = text; t.hidden = false;
-  clearTimeout(TOAST_T); TOAST_T = setTimeout(() => { t.hidden = true; }, 1800);
+  clearTimeout(TOAST_T); TOAST_T = setTimeout(() => { t.hidden = true; }, ms || 1800);
 }
 // Kopieren: als formatierter Text (HTML) und als Klartext (bei Antworten der Markdown-Quelltext);
 // ohne ClipboardItem nur Klartext, ohne Zwischenablage-Schnittstelle der alte Weg über eine Auswahl.
@@ -3763,6 +3763,11 @@ const LABEL = (() => { try { const q = new URLSearchParams(location.search), c =
 (() => { try { const q = new URLSearchParams(location.search);
   if (q.has("login_hint")) { q.delete("login_hint"); const s = q.toString();
     history.replaceState(null, "", location.pathname + (s ? "?" + s : "") + location.hash); } } catch (e) {} })();
+// 0.48.0 (CS 1356): ?assistent=<Kennung> aus einer App ("Zum Chat"): neues Gespräch mit diesem Assistenten.
+// Nur eine Vorauswahl -- gesendet wird nichts, und wer ihn nicht sehen darf, bekommt ihn auch so nicht.
+const WANT = (() => { try { const q = new URLSearchParams(location.search), a = (q.get("assistent") || "").trim();
+  if (q.has("assistent")) { q.delete("assistent"); const s = q.toString(); history.replaceState(null, "", location.pathname + (s ? "?" + s : "") + location.hash); }
+  return /^[A-Za-z0-9][A-Za-z0-9._:-]{0,79}$/.test(a) ? a : ""; } catch (e) { return ""; } })();
 const ASK = (() => {
   try {
     const q = new URLSearchParams(location.search);
@@ -4612,7 +4617,7 @@ async function installHelp(){
 $("instclose").onclick = () => $("instdlg").close();
 // beim ersten Mal auf dem Handy, später wieder nach 30 Tagen -- nicht, wenn er schon vom Startbildschirm läuft
 function maybeInstallBar(){
-  if (!narrow() || standalone() || LABEL || needPlace() || Date.now() < (load("chat.installhint", 0) || 0)) return;
+  if (!narrow() || standalone() || LABEL || WANT || needPlace() || Date.now() < (load("chat.installhint", 0) || 0)) return;
   const bar = $("instbar"); bar.textContent = "";
   bar.appendChild(el("span", "", "Leg den Chat als Symbol auf deinen Startbildschirm – dann startet er wie eine App."));
   const yes = el("button", "primary", "So geht’s"); yes.type = "button"; yes.onclick = installHelp;
@@ -4630,9 +4635,11 @@ function maybeInstallBar(){
   loadFeedback();
   const hv = viewOfHash();
   if (hv !== "chat") showView(hv);
-  else if (ASK) { startDraft(); $("t").value = ASK; $("t").dispatchEvent(new Event("input")); $("t").focus(); }
+  else if (ASK) { startDraft(WANT); $("t").value = ASK; $("t").dispatchEvent(new Event("input")); $("t").focus(); }
+  else if (WANT && assistant(WANT)) startDraft(WANT);
   else showView("start");   // 0.27.0: die Startseite statt des letzten Gesprächs
   if (LABEL) takeLabel(LABEL);
+  if (WANT && !assistant(WANT)) toast("Der Assistent „" + WANT + "“ ist hier nicht freigegeben. Bitte selbst einen wählen.", 7000);
   // Fehlt dem Chat ein Teil, zeigt er gleich, welches -- statt erst beim ersten Senden.
   if ((!S.client || !S.model) && (C || S.assistants.length)) checkSetup(C ? C.assistant : S.assistants[0].id);
   for (const e of S.errors || []) $("log").appendChild(el("div", "err", e));
