@@ -36,6 +36,8 @@ COPY app.py pkg.py deployer.py multipart.py fleet.py helpdocs.py /srv/
 COPY httpbody/ /srv/httpbody/
 COPY appframe/ /srv/appframe/
 COPY mcpdoor/ /srv/mcpdoor/
+# YAML mit Grenze (Kopie von lib/safeyaml)
+COPY safeyaml/ /srv/safeyaml/
 COPY docs/ /srv/docs/
 # Das Starter-Paket wird auf Anfrage zu einer ZIP gepackt und
 # herausgegeben — es gehört also ins Image, nicht nur ins Repository.

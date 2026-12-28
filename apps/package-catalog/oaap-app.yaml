@@ -3,7 +3,7 @@ oaap_manifest: "0.18"
 app:
   id: package-catalog
   name: Paketkatalog
-  version: 0.5.1
+  version: 0.5.2
   type: native
   class: frontend
   description: "Freigegebene App-Pakete (ZIP) mit Versionsverlauf: hochladen, freigeben, laden, Sichtbarkeit je Mandant. Wird zur Store-Quelle des Knotens; übernimmt getestete Pakete einer Instanz und spiegelt auf Wunsch einen Marktplatz."

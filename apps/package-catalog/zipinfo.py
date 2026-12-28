@@ -20,6 +20,8 @@ import zipfile
 
 import yaml
 
+import safeyaml
+
 MANIFEST_NAME = "oaap-app.yaml"
 MAX_ENTRIES = 20000
 MAX_UNCOMPRESSED = 1024 * 1024 * 1024
@@ -107,7 +109,7 @@ def read(path, max_bytes):
     except zipfile.BadZipFile:
         raise PackageError("Die Datei ist kein ZIP-Archiv.")
     try:
-        m = yaml.safe_load(raw.decode("utf-8"))
+        m = safeyaml.load(raw.decode("utf-8"))
     except (UnicodeDecodeError, yaml.YAMLError) as e:
         raise PackageError(f"{MANIFEST_NAME} ist nicht lesbar: {str(e)[:120]}")
     app = (m or {}).get("app") if isinstance(m, dict) else None

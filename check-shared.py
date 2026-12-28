@@ -55,6 +55,9 @@ SHARED = {
     # RFC-0102: was eine Datei ist, entscheiden die Bytes -- im Chat und in den Vorgängen gleich,
     # sonst kommt eine Anlage mit einer anderen Prüfsumme an.
     "filecheck": ["chat", "vorgaenge"],
+    # Manifeste fremder Pakete lesen, ohne dass ein paar Verweise den Speicher
+    # füllen (CS 1369); lib/test_safeyaml.py prüft auch die Kopie der Plattform.
+    "safeyaml": ["marketplace", "package-catalog", "store-editor", "studio"],
     # RFC-0118 P7: die MCP-Tür der Apps, die keine eigene haben.
     "mcpdoor": ["spezialisten", "studio", "wegweiser", "partnerverwaltung",
                 "mitarbeiterverwaltung", "projekt", "raci", "ai-gateway", "fleetview",

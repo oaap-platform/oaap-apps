@@ -28,6 +28,8 @@ COPY static/ /srv/static/
 # Rahmen und MCP-Tür (Kopien aus lib/, RFC-0118)
 COPY appframe/ /srv/appframe/
 COPY mcpdoor/ /srv/mcpdoor/
+# YAML mit Grenze (Kopie von lib/safeyaml)
+COPY safeyaml/ /srv/safeyaml/
 # Karten im Chat (RFC-0158 §9.1)
 COPY chatview/ /srv/chatview/
 

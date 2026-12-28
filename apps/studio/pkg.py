@@ -32,6 +32,8 @@ import zipfile
 
 import yaml
 
+import safeyaml
+
 # Prüfergebnis-Stufen — dieselbe Dreiteilung wie im Store Editor, damit
 # beide Werkzeuge dasselbe meinen, wenn sie dasselbe Wort benutzen.
 FEHLER = "fehler"      # so lehnt der Knoten ab
@@ -269,7 +271,7 @@ def read_package(path, max_bytes):
 def parse_manifest(text):
     """YAML lesen. Wirft `PackageError` mit lesbarer Begründung."""
     try:
-        m = yaml.safe_load(text)
+        m = safeyaml.load(text)
     except yaml.YAMLError as e:
         raise PackageError(f"{MANIFEST_NAME} ist kein gültiges YAML: {e}")
     if not isinstance(m, dict):

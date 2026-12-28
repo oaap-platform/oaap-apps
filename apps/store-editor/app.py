@@ -46,18 +46,19 @@ import urllib.request
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from urllib.parse import parse_qs, quote, unquote, urlparse
 
-import yaml
-
 import appframe as af
 import checker as ck
 import editor as ed
 import helpdocs
 import mcpdoor
+import safeyaml
 from sameorigin import OriginGuard
 
-VERSION = "0.4.1"
+VERSION = "0.4.2"
 PORT = 8000
 FETCH_TIMEOUT = 15
+FETCH_MAX = 4 * 1024 * 1024     # eine Liste oder ein Manifest, nie mehr (0.4.2)
+FORM_MAX = 8 * 1024 * 1024      # eine eingefügte Liste, als Formular kodiert
 
 # Deklarierte Konfiguration (Manifest `config`). Mehrere Listen je
 # Instanz ist RFC-0013 Entscheidung 3. Diese Angabe ist nur noch das
@@ -355,7 +356,10 @@ def fetch(url, headers=None):
     head.update(headers or {})
     req = urllib.request.Request(url, headers=head)
     with OPENER.open(req, timeout=FETCH_TIMEOUT) as r:
-        return r.read().decode("utf-8", "replace")
+        raw = r.read(FETCH_MAX + 1)
+    if len(raw) > FETCH_MAX:
+        raise urllib.error.URLError(f"die Datei ist größer als {FETCH_MAX // 1024 ** 2} MB")
+    return raw.decode("utf-8", "replace")
 
 
 def http_reason(exc):
@@ -401,7 +405,7 @@ def fetch_manifest(entry, token="", forge=""):
     if not url:
         return None, "", why
     try:
-        manifest = yaml.safe_load(fetch(url, headers))
+        manifest = safeyaml.load(fetch(url, headers))
     except Exception as exc:                                   # noqa: BLE001
         return None, url, http_reason(exc)
     if not isinstance(manifest, dict):
@@ -526,6 +530,9 @@ class Handler(OriginGuard, BaseHTTPRequestHandler):
 
     def form(self):
         length = int(self.headers.get("Content-Length") or 0)
+        if not 0 <= length <= FORM_MAX:
+            self.close_connection = True
+            length = 0
         raw = self.rfile.read(length).decode("utf-8", "replace") if length else ""
         return parse_qs(raw, keep_blank_values=True)
 
@@ -651,7 +658,7 @@ class Handler(OriginGuard, BaseHTTPRequestHandler):
 
     def checked(self, src, doc):
         """Ein Dokument pruefen — mit dem Schluessel dieser Quelle."""
-        return ck.check_document(doc, fetch=fetch, load_yaml=yaml.safe_load,
+        return ck.check_document(doc, fetch=fetch, load_yaml=safeyaml.load,
                                  token=token_of(src),
                                  token_forge=ed.source_forge(src["url"]))
 
@@ -1613,7 +1620,7 @@ def _may_read(who):
 
 
 def _check(src, doc):
-    return ck.check_document(doc, fetch=fetch, load_yaml=yaml.safe_load,
+    return ck.check_document(doc, fetch=fetch, load_yaml=safeyaml.load,
                              token=token_of(src), token_forge=ed.source_forge(src["url"]))
 
 

@@ -32,6 +32,8 @@ COPY app.py checker.py editor.py helpdocs.py /srv/
 COPY sameorigin/ /srv/sameorigin/
 COPY appframe/ /srv/appframe/
 COPY mcpdoor/ /srv/mcpdoor/
+# YAML mit Grenze (Kopie von lib/safeyaml)
+COPY safeyaml/ /srv/safeyaml/
 COPY docs/ /srv/docs/
 
 USER 10001

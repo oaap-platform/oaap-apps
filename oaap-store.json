@@ -58,7 +58,7 @@
       "id": "studio",
       "name": "Studio",
       "type": "native",
-      "version": "0.9.4",
+      "version": "0.9.5",
       "released": "2026-12-28",
       "package": {
         "git": "https://github.com/oaap-platform/oaap-apps",
@@ -115,7 +115,7 @@
       "id": "store-editor",
       "name": "Store-Editor",
       "type": "native",
-      "version": "0.4.1",
+      "version": "0.4.2",
       "released": "2026-11-11",
       "package": {
         "git": "https://github.com/oaap-platform/oaap-apps",
@@ -659,7 +659,7 @@
       "id": "package-catalog",
       "name": "Paketkatalog",
       "type": "native",
-      "version": "0.5.1",
+      "version": "0.5.2",
       "released": "2026-12-28",
       "package": {
         "git": "https://github.com/oaap-platform/oaap-apps",
@@ -700,7 +700,7 @@
       "id": "marketplace",
       "name": "Marktplatz",
       "type": "native",
-      "version": "0.12.2",
+      "version": "0.12.3",
       "released": "2026-12-28",
       "package": {
         "git": "https://github.com/oaap-platform/oaap-apps",

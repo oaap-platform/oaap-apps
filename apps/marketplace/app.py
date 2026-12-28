@@ -54,7 +54,7 @@ import talk
 import views
 import zipinfo
 
-VERSION = "0.12.2"
+VERSION = "0.12.3"
 PORT = 8000
 DATA_DIR = os.environ.get("MARKET_DATA_DIR", "/data")
 APP_NAME = "Marktplatz"          # RFC-0118 §3: derselbe Name wie im Manifest
@@ -1093,6 +1093,14 @@ class Handler(BaseHTTPRequestHandler):
 
     # -- Einchecken (§6, §15.8.2, §15.8.4, §15.8.5) ----------------------------------
     def publish(self, p):
+        if not access.may_publish_anything(p, M.publishers()):
+            # wegwerfen, nicht aufheben: ungelesen käme der Satz oft nicht an
+            left = min(int(self.headers.get("Content-Length") or 0), MAX_BYTES + 1024 * 1024)
+            while left > 0:
+                got = len(self.rfile.read(min(left, 65536)))
+                left = left - got if got else 0
+            self.close_connection = True
+            return self.json(403, {"error": "Du darfst hier nichts veröffentlichen."})
         files = {}
         try:
             try:

@@ -153,6 +153,14 @@ def can_manage(p, asset_id, publishers):
     return can_publish(p, asset_id, None, publishers)
 
 
+def may_publish_anything(p, publishers):
+    """Hat diese Person überhaupt irgendein Recht zum Veröffentlichen? Gefragt,
+    BEVOR ein Paket angenommen und gelesen wird (CS 1369); für welches Asset,
+    sagt erst das Paket, und dann entscheidet can_publish."""
+    return is_admin(p) or (not p["anon"] and any(
+        _matches(p, r["principal_kind"], r["principal"]) for r in publishers))
+
+
 def can_publish(p, asset_id, channel, publishers):
     """Ins Asset einchecken / in einen Kanal legen. channel=None: irgendeiner."""
     if is_admin(p):

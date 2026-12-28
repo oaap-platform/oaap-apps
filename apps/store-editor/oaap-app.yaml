@@ -3,7 +3,7 @@ oaap_manifest: "0.18"
 app:
   id: store-editor
   name: Store-Editor
-  version: 0.4.1
+  version: 0.4.2
   type: native
   # Der Editor hat eine Oberfläche — das ist der Normalfall und stünde
   # auch ohne diese Zeile so da. Sie steht trotzdem hier, weil eine App,

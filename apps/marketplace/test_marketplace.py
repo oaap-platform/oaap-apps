@@ -140,6 +140,20 @@ st, d = publish(CI, zip_bytes("other-app", "0.1.0"))
 ok("M4 ci in other-*: 403", st == 403, (st, d))
 st, d = publish(OTHER, zip_bytes("probe-zwei", "0.1.0"))
 ok("M4 jemand ohne Recht: 403", st == 403, (st, d))
+import zipinfo  # noqa: E402
+_lesen, _gelesen = zipinfo.read, []
+zipinfo.read = lambda *a: _gelesen.append(1) or _lesen(*a)
+st, d = publish(OTHER, zip_bytes("probe-app", "9.9.8"))
+ok("ohne jedes Recht wird das Paket nicht einmal gelesen (CS 1369)", st == 403 and not _gelesen, (st, d))
+zipinfo.read = _lesen
+bombe = "\n".join(["a0: &a0 {x: 1}"] + [f"a{i}: &a{i} {{<<: [{', '.join([f'*a{i - 1}'] * 8)}]}}"
+                                        for i in range(1, 30)])
+buf = io.BytesIO()
+with zipfile.ZipFile(buf, "w") as z:
+    z.writestr("oaap-app.yaml", bombe + "\napp: {id: probe-app, name: P, version: 9.9.9}\n")
+st, d = publish(CI, buf.getvalue())
+ok("Verweise, die sich vervielfachen: 400 mit Satz (CS 1369)",
+   st == 400 and "Verweise" in str(d.get("error")), (st, d))
 st, d = publish({}, zip_bytes("probe-zwei", "0.1.0"))
 ok("ohne Anmeldung: 401", st == 401, st)
 
