@@ -1,6 +1,6 @@
 # Quellen und Stand
 
-Zusammengestellt am 24. Dezember 2026, in eigenen Worten. Viele Zahlen stammen aus Veröffentlichungen zur Eröffnung 2023 und
+Zusammengestellt am 24. Dezember 2026, ergänzt am 29. Dezember 2026, in eigenen Worten. Viele Zahlen stammen aus Veröffentlichungen zur Eröffnung 2023 und
 können sich geändert haben.
 
 ## Im Original gelesen
@@ -11,6 +11,10 @@ können sich geändert haben.
 | [Einweihung der Elbfabrik, 15.09.2023](https://wissenschaft.magdeburg.de/System/Aktuelles/Fraunhofer-IFF-weiht-Elbfabrik-ein.php?object=tx%2C574.5.1&ModID=7&FID=574.152.1&NavID=574.33&La=1&kat=574.3), Stadt Magdeburg | Eröffnung, Zweck, Demonstratoren |
 | [Digitale Elbfabrik](https://www.digitalzentrum-magdeburg.de/demonstratoren-digitalisierung/digitale-elbfabrik-den-digitalen-zwilling-echtzeitnah-mit-vr-erleben/), Digitalzentrum Magdeburg | Beispielprodukt, digitaler Zwilling, VR |
 | [Beiträge zur datengetriebenen Fertigung](datengetriebene-fertigung.md), einzeln auf der Seite genannt | Unified Namespace, MQTT, Node-RED |
+| Reihenfolgeplanung, Folien von Tobias Kutzler, Fraunhofer IFF, 27.02.2026, ohne öffentlichen Verweis | Reihenfolgeplanung |
+| [Verordnung (EU) 2023/1542](https://eur-lex.europa.eu/legal-content/DE/TXT/HTML/?uri=CELEX:32023R1542), Artikel 77 | Batteriepass |
+| [MQTT 5.0](https://docs.oasis-open.org/mqtt/mqtt/v5.0/os/mqtt-v5.0-os.html), OASIS | Aufgehobene Nachrichten |
+| [Technologie](https://industrialdigitaltwin.org/technologie), IDTA | Verwaltungsschale |
 | [About Us](https://www.iff.fraunhofer.de/en/about-fraunhofer-iff.html), Fraunhofer IFF | Themen und Arbeitsweise des Instituts |
 | [Fraunhofer IFF](https://www.magdeburg.de/index.php?FID=37.23598.1&object=tx%7C37.23598.1), Stadt Magdeburg | Standort Wissenschaftshafen |
 
@@ -34,6 +38,10 @@ Ob seit dem Archivstand etwas geändert wurde, ist nicht zu sehen.
 
 Die Förderung des Mittelstand-Digital Zentrums Magdeburg endet laut seiner Website am 31. Dezember 2026. Die Seiten sollen danach
 noch zwei Jahre bestehen bleiben.
+
+## Noch nicht ausgewertet
+
+Die beiden Videos von Jörg Müller sind verlinkt. Ihr Inhalt ist in diese Seiten noch nicht eingeflossen.
 
 ## Rechte
 

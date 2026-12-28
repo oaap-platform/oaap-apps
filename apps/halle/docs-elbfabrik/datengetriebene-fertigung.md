@@ -35,6 +35,9 @@ Auch in der Workshop-Halle laufen die Nachrichten über MQTT, und der Leitstand 
 Kleinen erleben, wie Aufträge, Maschinen und Fahrzeuge über gemeinsame Nachrichten zusammenarbeiten. Die Halle ist trotzdem eine
 eigene, vereinfachte Simulation, siehe [Vergleich](vergleich.md).
 
+Zum Vertiefen: [Melden statt abfragen](ereignisse.md), [Reihenfolgeplanung und ihre Daten](reihenfolgeplanung.md),
+[Fragen und Antworten](fragen-datengetrieben.md).
+
 ## Drei Empfehlungen aus dem Whitepaper
 
 1. Daten zentral halten und abgleichen.
@@ -45,6 +48,8 @@ eigene, vereinfachte Simulation, siehe [Vergleich](vergleich.md).
 
 | Beitrag | Art |
 |---|---|
+| [Einführung in die datengetriebene Fertigung, mit SAP-Perspektive](https://www.youtube.com/watch?v=VmIV7EXRXWY), Jörg Müller, Brandeis Labor News #3, Juni 2026 | Video, 32 Minuten |
+| [Asset Administration Shell (AAS) bzw. Verwaltungsschale](https://www.youtube.com/watch?v=-0xiCo92CUY), Jörg Müller, Brandeis Labor News #2, Juni 2026 | Video, 14 Minuten |
 | [Datengetriebene Fertigung – Smarte Lösungen für flexible Produktionsprozesse](https://web.archive.org/web/20251208063431/https://www.iff.fraunhofer.de/content/dam/iff/de/dokumente/paper-datengetriebene-fertigung-fraunhoferiff.pdf), Fraunhofer IFF | Whitepaper, 14 Seiten, Archivstand Dezember 2025 |
 | [Die Automatisierung des Nicht-Automatisierbaren](https://hec.de/magazin/automatisierung-fraunhofer-iff-erforscht-die-intralogistik-der-zukunft), HEC, November 2026 | Artikel mit Aussagen von Tobias Kutzler. HEC ist Projektpartner. |
 | [Komm in die Zukunft: Datengetriebene Fertigung in der Elbfabrik](https://events.in4md-service.de/sap-anwendertag-ost-2026), Tobias Kutzler und Jörg Müller, SAP Anwendertag Ost, 3. November 2026 | Vortrag, Kurzbeschreibung |
