@@ -33,8 +33,8 @@ geändert hat“ wählst Du dann: `stop` hält an, `keep` lässt ihn so, `beside
 Die Kacheln und Rechte zum Tauschen kamen mit 0.14.0. Ein Assistent, der schon da ist, bekommt sie nicht von selbst: Entweder den alten Lauf
 **Rückgängig** machen und neu einrichten, oder im MCP-Gateway der Sicht `halle` die Werkzeuge `tauschangebote_lesen`, `tausch_anbieten`,
 `tausch_annehmen` und `tausch_ablehnen` freigeben. Beim zweiten Weg fehlen nur die Kacheln, Sätze im Chat gehen.
-Genauso kam mit 0.15.0 das Werkzeug `wetter_lesen` für Strom und Sonne dazu , mit 0.16.0 `eilfahrt_bestellen` und mit 0.17.0 `vorgang_anhalten`. Die beiden letzten
-ändern etwas.
+Genauso kam mit 0.15.0 das Werkzeug `wetter_lesen` für Strom und Sonne dazu, mit 0.16.0 `eilfahrt_bestellen` und mit 0.17.0 `vorgang_anhalten`. Die beiden letzten
+ändern etwas. Mit 0.18.0 kam `rundenuhr_lesen`, das nur liest.
 
 ## Rückgängig
 

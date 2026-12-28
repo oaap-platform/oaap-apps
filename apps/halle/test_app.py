@@ -177,12 +177,22 @@ def pruefe(modus):
     def eil(rest, aufschlag):
         y = {"nummer": 7, "soll": 75, "ist": 0, "hoechst": 25, "ruesten_euro": 192}
         return werkzeuge.eilsicht({"nummer": 8, "soll": 90, "ist": 0, "hoechst": 30, "ruesten_euro": 160, "maschine": 0, "eil": {"bis": 0, "steht": rest * 1000, "aufschlag": aufschlag}}, {"nr": 1, "auftrag": 7, "ungemeldet": 0}, [y])["eilauftrag"]
+    ich = {"nr": 1, "auftrag": 7, "ungemeldet": 0}
+    u = {"an": True, "nr": 9, "takte": 10, "bis": 0, "steht": 30000, "abschnitt": 90000, "aus": False}
+    y = lambda soll: {"nummer": 8, "soll": soll, "ist": 0, "hoechst": 30, "ruest_s": 10, "maschine": 0, "status": "offen"}
+    ok("Uhr: Rest der Runde, reicht, knapp, nicht mehr", werkzeuge.rundenrest(u) == 120 and [werkzeuge.endesicht(y(n), ich, u)["bis_rundenende"].split(": ")[1] for n in (30, 90, 120)] == ["reicht", "wird knapp", "wird nicht mehr fertig"], [werkzeuge.endesicht(y(n), ich, u) for n in (30, 90, 120)])
+    ok("Uhr: zu Ende und ohne Uhr", "zu Ende" in werkzeuge.rundensicht({**u, "aus": True})["rundenuhr"] and "ohne Uhr" in werkzeuge.rundensicht(None)["rundenuhr"] and werkzeuge.endesicht(y(30), ich, None) == {} and werkzeuge.endesicht({**y(30), "maschine": 3}, ich, u) == {})
     faelle = [eil(*x) for x in ((250, 540), (150, 540), (150, 150), (60, 540))]
     ok("Rat zum Vorziehen: unnötig, lohnt, lohnt nicht, zu spät", all(w in f["rat"] for w, f in zip(("nicht nötig", "lohnt sich um 348", "lohnt sich nicht", "kaum"), faelle)) and faelle[2]["vorziehen"]["wenn_ihr_unterbrecht"].endswith("= -42 € Nachteil"), faelle)
     # ---- MCP
     w = mcp(None, "tools/list")["result"]["tools"]
-    ok("Werkzeuge ohne Team-Parameter, Leitung fehlt", len(w) == 34 and not any({"team", "raum"} & set(t["inputSchema"]["properties"]) or "zurueck" in t["name"] for t in w), [t["name"] for t in w])
-    ok("nur Lesendes nennt sich lesend", {t["name"] for t in w if t["annotations"]["readOnlyHint"]} == {"maschinen_status", "auftraege_lesen", "auftrag_lesen", "auf_maschine_warten", "boden_lesen", "gewicht_suchen", "rangliste_lesen", "logbuch_lesen", "lager_lesen", "fahrzeuge_status", "an_maschine_ansehen", "tauschangebote_lesen", "wetter_lesen"})
+    sys.path.insert(0, os.path.join(H, "..", "..", "lib"))
+    import assistants       # der Chat lehnt einen Assistenten mit ungültigem Bedienfeld ganz ab
+    with open(os.path.join(H, "setup", "halle-einrichten.json"), encoding="utf-8") as f:
+        a = next(i for st in json.load(f)["steps"] for i in st.get("items") or [] if i.get("kind") == "assistant")
+    ok("Der Chat nimmt das Bedienfeld aus dem Rezept an, jede Kachel hat ein Werkzeug", not assistants.check_panel(a["panel"]) and {k["tool"] for g in a["panel"]["groups"] for k in g["tiles"]} <= {t["name"] for t in w}, assistants.check_panel(a["panel"]))
+    ok("Werkzeuge ohne Team-Parameter, Leitung fehlt", len(w) == 35 and not any({"team", "raum"} & set(t["inputSchema"]["properties"]) or "zurueck" in t["name"] for t in w), [t["name"] for t in w])
+    ok("nur Lesendes nennt sich lesend", {t["name"] for t in w if t["annotations"]["readOnlyHint"]} == {"maschinen_status", "auftraege_lesen", "auftrag_lesen", "auf_maschine_warten", "boden_lesen", "gewicht_suchen", "rangliste_lesen", "logbuch_lesen", "lager_lesen", "fahrzeuge_status", "an_maschine_ansehen", "tauschangebote_lesen", "wetter_lesen", "rundenuhr_lesen"})
     # ---- an der Maschine (RFC-0164): die Nummer kommt vom Ort und gibt kein Recht
     am = [t for t in w if t["name"].startswith("an_maschine_")]
     ok("genau die Werkzeuge am Ort verlangen eine Maschine", len(am) == 7 and all("maschine" in t["inputSchema"]["required"] for t in am) and not any("maschine" in t["inputSchema"]["properties"] for t in w if t not in am))
@@ -442,6 +452,11 @@ def runde():
     ok("In der Pause steht das Wetter", "still" in v["achtung"] and v["jetzt"]["noch_sekunden"] == tu("anna", "wetter_lesen")[1]["jetzt"]["noch_sekunden"], v)
     L("/pause", an=0)
     L("/freigeben", maschine=1)
+    # ---- Rundenuhr (0.18.0)
+    ok("Runde ohne Uhr", "ohne Uhr" in tu("anna", "rundenuhr_lesen")[1]["rundenuhr"] and "bis_rundenende" not in tu("anna", "auftraege_lesen")[1][0])
+    ok("Leitung stellt die Uhr, nur vorgesehene Längen", "10, 20 oder 30 Takte" in L("/wuerfeln", anzahl=4, takte=7) and "Neue Runde mit 4 Aufträgen, 10 Takte" in L("/wuerfeln", anzahl=4, takte=10) and '<option value="10" selected' in raumseiten() and "Takt 1 von 10, noch 14:" in raumseiten())
+    u, o = tu("anna", "rundenuhr_lesen")[1]["rundenuhr"], tu("anna", "auftraege_lesen", status="offen")[1][0]
+    ok("Uhr im Chat, jeder Auftrag nennt, ob er noch fertig wird", (u["takt"], u["von_takten"]) == (1, 10) and 880 < u["runde_noch_sekunden"] <= 900 and o["bis_rundenende"].endswith("reicht") and tu("anna", "maschinen_status")[1]["rundenuhr"]["takt"] == 1, (u, o))
     # ---- Vorziehen und Eilaufträge (0.17.0)
     ok("Anhalten und Einwerfen erst mit dem Schalter", "eingeschaltet" in tu("anna", "vorgang_anhalten")[1] and "Eilauftrag einwerfen" not in raumseiten() and "nur, wenn die Rangliste nach Gewinn" in L("/spiel", art="stueck", vorzug=1) and "Eilaufträge an" in L("/spiel", art="gewinn", vorzug=1))
     L("/wuerfeln", anzahl=3)

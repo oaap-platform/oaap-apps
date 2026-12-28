@@ -13,6 +13,7 @@ Chat sagen, was geschehen soll. Es ist ein Spiel: Dahinter steht keine echte Anl
 | Gewinn machen und Aufträge tauschen | [Gewinn und Tauschen](gewinn-und-tauschen.md) |
 | Fahrten bezahlen und Eilfahrten bestellen | [Fahrten kosten](fahrten-kosten.md) |
 | einen Eilauftrag vorziehen, die Maschine anhalten | [Vorziehen und Eilaufträge](vorziehen.md) |
+| wissen, wie lange die Runde noch dauert | [Die Rundenuhr](rundenuhr.md) |
 | den Strompreis und die Vorhersage nutzen | [Strom und Sonne](strom-und-sonne.md) |
 | an der Maschine einen Code scannen | [Der Code an der Maschine](maschinenkarten.md) |
 | eine kurze Antwort | [Häufige Fragen](faq.md) |

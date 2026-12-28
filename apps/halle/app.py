@@ -23,7 +23,7 @@ import werkzeuge
 from halle import Halle
 from raeume import HOECHSTENS, VORGABE, Raeume, einstellungen
 
-VERSION, NAME = "0.17.0", "Workshop-Halle"
+VERSION, NAME = "0.18.0", "Workshop-Halle"
 NUMMERN = range(1, 7)
 DATEN = os.environ.get("HALLE_DATEN", "/data")
 LEITUNG = {"admin", "tenant_admin", "keyuser"}
@@ -94,6 +94,7 @@ AUFGABEN = ["Färbe E15 rot.", "Markiere einen grünen Laufweg von A1 nach K15 u
 
 
 FAHRGELD = ["Lohnt sich jetzt eine Fahrt, oder warten wir, bis sie voll wird?"]
+UHR = ["Wie lange geht die Runde noch? Schaffen wir unseren Auftrag?"]
 EILIG = ["Gibt es einen Eilauftrag? Lohnt es sich, ihn vorzuziehen?", "Halt unseren laufenden Vorgang an und melde, was fertig ist."]
 SONNE = ["Wie wird das Wetter? Lohnt es sich, mit dem nächsten Vorgang zu warten?"]
 TAUSCH = ["Gibt es Tauschangebote für uns? Lohnt sich eines?", "Biete Team 2 unseren angefangenen Auftrag {nr} zum Tausch an."]
@@ -152,7 +153,7 @@ def seite(who, leitung, code=""):
     chat = f'<p id="zumchat" data-assistent="{esc(ASSISTENT)}" hidden><a class="oaap-btn primary" style="display:inline-flex;align-items:center" href="#">Zum Chat</a></p>' if t else ""
     b = af.card("Mein Team", wo + chat + knopf("beitreten", "Team wechseln" if t else "Beitreten", feld))
     offen = next((x["nummer"] for x in stand(rid, "auftraege", []) if x["status"] == "offen"), 1000)
-    b += af.card("Das können Sie im Chat sagen", "<ul>" + "".join(f"<li>{esc(a.format(nr=offen))}</li>" for a in AUFGABEN + ([FAHRT] if stand(rid, "fahrzeuge", {}).get("grad", 0) > 1 else []) + (TAUSCH if stand(rid, "halle", {}).get("tausch") else []) + (SONNE if stand(rid, "halle", {}).get("sonne") else []) + (EILIG if stand(rid, "halle", {}).get("vorzug") else []) + (FAHRGELD if stand(rid, "fahrzeuge", {}).get("preise") else [])) + "</ul>")
+    b += af.card("Das können Sie im Chat sagen", "<ul>" + "".join(f"<li>{esc(a.format(nr=offen))}</li>" for a in AUFGABEN + ([FAHRT] if stand(rid, "fahrzeuge", {}).get("grad", 0) > 1 else []) + (TAUSCH if stand(rid, "halle", {}).get("tausch") else []) + (SONNE if stand(rid, "halle", {}).get("sonne") else []) + (UHR if (stand(rid, "halle", {}).get("uhr") or {}).get("an") else []) + (EILIG if stand(rid, "halle", {}).get("vorzug") else []) + (FAHRGELD if stand(rid, "fahrzeuge", {}).get("preise") else [])) + "</ul>")
     if rid:
         b += af.card("Rangliste", rangtabelle(rid, r["teams"], t))
     return zeige(who, NAME, b, leitung, "./", rid=rid, skript=CHATSKRIPT if t else "")
@@ -184,11 +185,16 @@ def wetterwort(rid):
     return " → ".join(f'{a} ({w["preise"][a]} €)' for a in w["arten"]) + ", Strom je kWh"
 
 
+def uhrwort(u):
+    rest = werkzeuge.rundenrest(u)
+    return af.badge("Runde zu Ende", "warn") if u["aus"] else f'Takt {u["nr"]} von {u["takte"]}, noch {rest // 60}:{rest % 60:02d} min'
+
+
 def maschinenblock(rid):
     p, l, teams = stand(rid, "halle", {}), lage(rid), RAEUME.raum(rid)["teams"]
     je = collections.Counter(v["team"] for v in RAEUME.personen(rid).values())
     b = af.facts([("Halle", af.badge("nicht erreichbar", "err") if l else af.badge("verbunden", "ok")), ("Vorführung", af.badge("läuft", "warn") if p.get("vorfuehrung") else af.badge("aus")),
-                  ("Teams", af.badge("Pause", "warn") if p.get("pause") else af.badge("dürfen arbeiten", "ok")), *([("Wetter", esc(wetterwort(rid)))] if p.get("sonne") else [])])
+                  ("Teams", af.badge("Pause", "warn") if p.get("pause") else af.badge("dürfen arbeiten", "ok")), *([("Wetter", esc(wetterwort(rid)))] if p.get("sonne") else []), *([("Rundenuhr", uhrwort(p["uhr"]))] if (p.get("uhr") or {}).get("an") else [])])
     m = [x for x in (stand(rid, f"maschine/{n}", None) for n in range(1, teams + 1)) if x]
     b += "<h3>Maschinen</h3>" + af.table(af_th("Maschine", "Personen", "Status", "Hinweis", "Auftrag", "Gemeldet"), [
         f'<tr><td>{x["nr"]}</td><td>{je[x["nr"]]}</td><td>{af.badge(*WORTE.get(x["status"], (x["status"], "")))}</td><td>{esc(x["text"])}</td><td>{x["auftrag"] or "–"}</td><td>{str(x["ist"]) + " von " + str(x["soll"]) if x["auftrag"] else "–"}</td></tr>' for x in m], "Unbekannt.")
@@ -284,14 +290,18 @@ def reiter_auftraege(rid, r, p, k):
 SPIELE = {"stueck": "gemeldete Stück", "gewinn": "Gewinn", "gewinn-tausch": "Gewinn, Teams dürfen Aufträge tauschen"}
 
 
+TAKTE = {0: "ohne Uhr", 10: "10 Takte, 15 Minuten", 20: "20 Takte, 30 Minuten", 30: "30 Takte, 45 Minuten"}
+
+
 def reiter_runde(rid, r, p, k):
     anzahl = lambda n: f'<label>Anzahl <input name="anzahl" type="number" min="1" max="12" value="{n}" style="width:5em" required></label> '
     maschine = lambda leer="": f'<label>Maschine {auswahl("maschine", 0, leer, r["teams"])}</label> '
     b = "<p>" + af.badge("Vorführung läuft", "warn") + f' Künstliche Befehle beleben die Halle. Beenden unter <a href="{ort(rid, "einstellungen")}">Einstellungen</a> oder mit einer neuen Runde.</p>' if p.get("vorfuehrung") else ""
-    b += af.card("Runde", k("wuerfeln", "Neue Runde würfeln", anzahl(r["start"] or 12), "Alle Teams beginnen von vorn: Boden, Maschinen, Aufträge und Punkte. Würfeln?")
+    b += af.card("Runde", k("wuerfeln", "Neue Runde würfeln", anzahl(r["start"] or 12) + '<label>Rundenuhr <select name="takte">' + "".join(f'<option value="{n}"{" selected" if n == ((p.get("uhr") or {}).get("takte") or 0) else ""}>{t}</option>' for n, t in TAKTE.items()) + "</select></label> ", "Alle Teams beginnen von vorn: Boden, Maschinen, Aufträge und Punkte. Würfeln?")
                  + k("wuerfeln", "Aufträge dazuwürfeln", verdeckt("dazu", 1) + anzahl(2))
                  + (k("pause", "Weiter geht es", verdeckt("an", 0)) if p.get("pause") else k("pause", "Pause: Halle anhalten", verdeckt("an", 1)))
-                 + "<p>In der Pause werden Befehle der Teams abgelehnt; laufende Vorgänge laufen zu Ende. Eine neue Runde beendet die Vorführung, eine Pause bleibt.</p>")
+                 + "<p>In der Pause werden Befehle der Teams abgelehnt; laufende Vorgänge laufen zu Ende. Eine neue Runde beendet die Vorführung, eine Pause bleibt.</p>"
+                 + "<p>Mit Rundenuhr zählt die Hallenanzeige Takte zu 90 Sekunden. Jeder Takt bringt neue Aufträge, am Ende bleibt die Halle stehen und zeigt die Rangliste. Sollen alle zugleich beginnen: erst Pause, dann würfeln, dann „Weiter geht es“.</p>")
     art = "gewinn-tausch" if p.get("tausch") else "gewinn" if werkzeuge.nach_gewinn(p) else "stueck"
     b += af.card("Spielregeln", k("spiel", "Übernehmen", '<label>Rangliste zählt <select name="art">' + "".join(f'<option value="{w}"{" selected" if w == art else ""}>{t}</option>' for w, t in SPIELE.items()) + f'</select></label> <label><input type="checkbox" name="sonne" value="1"{" checked" if p.get("sonne") else ""}> Strom und Sonne (nur mit Gewinn)</label> <label><input type="checkbox" name="fahrgeld" value="1"{" checked" if p.get("fahrgeld") else ""}> Fahrten kosten (nur mit Gewinn)</label> <label><input type="checkbox" name="vorzug" value="1"{" checked" if p.get("vorzug") else ""}> Vorziehen und Eilaufträge (nur mit Gewinn)</label> ')
                  + "<p>Gewinn ist der Umsatz fertiger Aufträge minus Kosten für Rüsten und Fertigen. Gebucht wird immer; Rüstzeiten wie auf den Karten gelten nur mit Gewinn. Am besten vor einer neuen Runde umstellen.</p>"
@@ -403,7 +413,7 @@ def handeln(pfad, w, who, leitung):
         return halle(rid).befehl(f"maschine/{zahl('maschine')}", 0, "sagen", {"text": ""})["ergebnis"], hier
     aktion, werte = {"/vorfuehrung": ("vorfuehrung", {"an": w.get("an") == "1"}), "/zuruecksetzen": ("zuruecksetzen", {}),
                      "/stoerung": ("stoerung", {"maschine": zahl("maschine"), "text": w.get("text", "")[:60]}), "/pause": ("pause", {"an": w.get("an") == "1"}),
-                     "/wuerfeln": ("wuerfeln", {"anzahl": int(w["anzahl"]) if re.fullmatch(r"\d{1,2}", w.get("anzahl", "")) else 0, "dazu": w.get("dazu") == "1"}),
+                     "/wuerfeln": ("wuerfeln", {"anzahl": int(w["anzahl"]) if re.fullmatch(r"\d{1,2}", w.get("anzahl", "")) else 0, "dazu": w.get("dazu") == "1", "takte": int(w["takte"]) if re.fullmatch(r"\d{1,2}", w.get("takte", "")) else 0}),
                      "/freigeben": ("freigeben", {"maschine": zahl("maschine")}), "/auftrag_freigeben": ("auftrag_freigeben", {"auftrag": int(w["auftrag"]) if re.fullmatch(r"[0-9]{1,6}", w.get("auftrag", "")) else 0}), "/boden_leeren": ("boden_leeren", {}), "/spiel": ("spiel", {"rangliste": w.get("art", "").split("-")[0], "tausch": w.get("art") == "gewinn-tausch", "sonne": w.get("sonne") == "1", "fahrgeld": w.get("fahrgeld") == "1", "vorzug": w.get("vorzug") == "1"}), "/eilauftrag": ("eilauftrag", {}),
                      "/fahrzeuge": ("fahrzeuge", {"grad": int(w["grad"][0]), "tempo": zahl("tempo"), **({"anzahl": int(w["grad"][2])} if w["grad"][0] == "3" else {})} if re.fullmatch(r"\d-\d", w.get("grad", "")) else {}),
                      "/fahrzeug": ("fahrzeug", {"nr": zahl("nr"), "an": w.get("an") == "1"}), "/zone": ("zone", {"bereich": w.get("bereich", "")[:100], "an": w.get("an") == "1"})}[pfad]

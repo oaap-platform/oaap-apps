@@ -12,6 +12,7 @@ Beispiel `⏱ 3:10 · +540 €`. Nimmt ihn ein Team, läuft die Zeit auf der kle
 - **Zu spät:** Dann gilt der normale Umsatz. Eine Strafe gibt es nicht.
 - **Frist:** zwei Minuten plus zweimal die Dauer auf der Karte. Sie läuft, sobald der Auftrag erscheint. In der Pause steht sie still.
 - **Wie oft:** etwa alle drei Minuten, höchstens einer liegt offen. Ein abgelaufener, den niemand angefangen hat, verschwindet, wenn der nächste kommt.
+  Mit [Rundenuhr](rundenuhr.md) kommt er in jedem zweiten Takt, und keine Frist reicht über das Ende der Runde hinaus.
 - **Tauschen:** Die Frist wandert mit. Den Aufschlag bekommt das Team, das rechtzeitig fertig wird.
 
 ## Einen Vorgang anhalten

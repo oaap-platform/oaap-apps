@@ -20,7 +20,8 @@
         <g v-if="grad" class="halt"><text v-for="(h, i) in halt" :key="i" :x="h[0]" :y="h[1]" v-show="i < teams">M{{ i + 1 }}</text></g>
         <g v-for="f in fahrzeuge" :key="'f' + f.nr" :class="['fz', { weg: !f.feld, defekt: f.status === 'defekt', steht: f.status === 'kein Weg' }]" :style="{ transform: `translate(${f.x}px, ${f.y}px)`, transitionDuration: (1 / fz.tempo + .1) + 's' }">
           <rect x=".08" y=".16" width=".84" height=".68" rx=".16" class="wagen"/><rect v-if="f.ladung" x=".2" y=".26" width=".6" height=".48" rx=".06" :class="f.ladung"/><text x=".5" y=".66">{{ f.nr }}</text></g></svg>
-      <transition name="blase"><div v-if="d.pause" class="pause">Pause</div></transition>
+      <transition name="blase"><div v-if="d.pause && !(rundenuhr && rundenuhr.aus)" class="pause">Pause</div></transition>
+      <transition name="blase"><div v-if="rundenuhr && rundenuhr.aus" class="ende"><h2>Runde beendet</h2><div v-for="r in rang" :key="r.team" :class="'p' + r.platz"><span>{{ { 1: '🥇', 2: '🥈', 3: '🥉' }[r.platz] || r.platz + '.' }}</span><b>Team {{ r.team }}</b><span>{{ geld ? euro(r.gewinn) : r.punkte + ' Stück' }}</span></div></div></transition>
       <div class="tafel legende"><h2 class="raum">{{ d.titel }}</h2>
         <div v-if="wetter" :class="['wetter', 'w-' + wetter[0].art]"><div class="wjetzt"><span class="wbild">{{ wetter[0].bild }}</span><div><b>{{ wetter[0].preis }} € je kWh</b><span>{{ wetter[0].art }}, {{ d.wetter.steht === null ? 'noch ' + wrest + ' s' : 'steht' }}</span></div></div>
           <div class="wdann"><div v-for="(w, i) in wetter.slice(1)" :key="i" :class="{ vielleicht: i }"><span>{{ w.bild }}{{ i ? '?' : '' }}</span><b>{{ w.preis }} €</b></div></div></div><template v-if="!grad"><h2>Karte lesen</h2><p v-for="k in arten" :key="k.art" :class="k.zaehlt ? 'a-' + k.art : 'a-grau'"><i class="feld"></i>{{ k.name }}<span v-if="!k.zaehlt"> zählt noch nicht</span></p><p class="klein">Großes Feld, viele Sterne: viel davon. Nicht: besser.</p></template>
@@ -30,7 +31,7 @@
           <p v-for="f in fahrzeuge.filter(f => ['defekt', 'kein Weg'].includes(f.status))" :key="'d' + f.nr" class="warn">Fahrzeug {{ f.nr }}: {{ f.status === 'defekt' ? 'außer Betrieb' : 'kein freier Weg' }}</p>
           <template v-if="grad > 1"><h2>Bestellungen{{ fz.preise ? ' ab ' + fz.preise.einfach + ' €' : '' }}</h2><p v-if="!fz.bestellungen.length">keine offen</p><p v-for="b in fz.bestellungen.slice(0, bmax)" :key="b.maschine + b.art"><span v-if="b.eil">⚡</span>Maschine {{ b.maschine }}: {{ b.art }}{{ b.fahrzeug ? ' (F' + b.fahrzeug + ')' : '' }}</p><p v-if="fz.bestellungen.length > bmax">und {{ fz.bestellungen.length - bmax }} weitere</p></template></template></div>
     </section>
-    <aside class="tafel logbuch"><h2>Logbuch</h2><div class="liste"><div v-for="l in d.log" :key="l.zeit + l.kommando" :class="['zeile', { nein: !l.ok }]">
+    <aside class="tafel logbuch"><div v-if="rundenuhr" :class="['uhr', { schluss: rundenuhr.takte - rundenuhr.nr < 2 }]"><div><span>Takt {{ rundenuhr.nr }} von {{ rundenuhr.takte }}</span><b>{{ rundenuhr.aus ? 'Ende' : frist(rundenuhr) }}</b></div><i><u :style="{ width: anteil(rundenuhr.aus ? rundenuhr.takte : rundenuhr.nr - 1, rundenuhr.takte) }"></u></i></div><h2>Logbuch</h2><div class="liste"><div v-for="l in d.log" :key="l.zeit + l.kommando" :class="['zeile', { nein: !l.ok }]">
         <div class="klein">{{ uhr(l.zeit) }} · {{ l.team ? 'Team ' + l.team : 'Leitung' }}{{ l.ok ? '' : ' · abgelehnt' }}</div><div>{{ l.kommando }}</div></div></div>
       <h2>Rangliste{{ geld ? ' nach Gewinn' : '' }}</h2><p v-if="geld" class="klein">Umsatz fertiger Aufträge minus Kosten</p><div class="rang"><div v-for="r in rang" :key="r.team"><span>{{ r.platz }}. Team {{ r.team }}</span><span v-if="geld"><b :class="{ minus: r.gewinn < 0 }">{{ euro(r.gewinn) }}</b> · {{ r.fertig }} fertig</span><span v-else><b>{{ r.punkte }}</b> Stück · {{ r.fertig }} fertig</span></div></div></aside>
   </div>
@@ -48,6 +49,7 @@ export default {
   computed: {
     wetter () { const w = this.d.wetter; return w && w.an ? w.arten.map(art => ({ art, preis: w.preise[art], bild: { sonnig: '☀️', wolkig: '⛅', bedeckt: '☁️' }[art] })) : null },
     wrest () { return Math.max(0, Math.ceil((this.d.wetter.bis - this.nun - this.versatz) / 1000)) },
+    rundenuhr () { const u = this.d.uhr; return u && u.an ? u : null },
     d () { return (this.msg && this.msg.payload && (this.msg.payload.maschinen || this.msg.payload.unbekannt)) ? { ...this.leer(), ...this.msg.payload } : this.leer() },
     masch () { return this.d.maschinen },
     geld () { return this.d.spiel === 'gewinn' },
@@ -115,6 +117,8 @@ export default {
 .halle .s-produktion .spindel { transform-origin: 42.5px 60px; animation: hspindel .5s steps(3, jump-none) infinite alternate }
 .halle .paar { display: flex; justify-content: space-between; gap: .6vh; white-space: nowrap }
 .halle .pause { position: absolute; z-index: 4; inset: 0; margin: auto; width: 34vh; height: 12vh; display: grid; place-items: center; border-radius: 2vh; background: #fdd835; color: #102027; font-size: 7vh; font-weight: 700; line-height: 1 }
+.halle .uhr { margin-bottom: 1.2vh; padding: .8vh 1vh; border-radius: .8vh; background: #22303b; border-left: .6vh solid #4fc3f7 } .halle .uhr div { display: flex; justify-content: space-between; align-items: center; font-size: 2vh; white-space: nowrap } .halle .uhr b { font-size: 4vh; line-height: 1.1; font-variant-numeric: tabular-nums } .halle .uhr i { display: block; height: .8vh; margin-top: .5vh; border-radius: .4vh; background: #37474f; overflow: hidden } .halle .uhr u { display: block; height: 100%; background: #4fc3f7 } .halle .uhr.schluss { border-color: #fdd835 } .halle .uhr.schluss b { color: #ffe93b } .halle .uhr.schluss u { background: #fdd835 }
+.halle .ende { position: absolute; z-index: 4; inset: 0; margin: auto; width: 62vh; height: fit-content; padding: 2.4vh 3vh; border-radius: 2vh; background: #22303b; border: .4vh solid #fdd835; box-shadow: 0 1vh 4vh rgba(0, 0, 0, .7) } .halle .ende h2 { font-size: 4vh; color: #fdd835; text-align: center } .halle .ende div { display: grid; grid-template-columns: 6vh 1fr auto; font-size: 2.8vh; padding: .5vh 0 } .halle .ende .p1 { font-size: 3.6vh }
 .halle .mitte { position: relative; grid-column: 1; grid-row: 2; display: grid; grid-template-columns: minmax(0, 1fr) auto 24vh; gap: 1.2vh; min-height: 0 } .halle .boden { height: 100%; min-height: 0; aspect-ratio: 1 }
 .halle .blase { position: absolute; z-index: 5; left: 1.5vh; right: 1.5vh; padding: 1.4vh 2vh; border-radius: 2.4vh; background: #fff; color: #102027; font-size: 2.9vh; line-height: 1.25; font-weight: 600; text-align: center; overflow-wrap: anywhere; box-shadow: 0 .8vh 2.4vh rgba(0, 0, 0, .55) }
 .halle .blase::after { content: ''; position: absolute; left: 6vh; border: 1.5vh solid transparent } .halle .oben .blase { top: calc(100% + 1.6vh); transform-origin: 7.5vh -1.5vh } .halle .oben .blase::after { bottom: 100%; border-bottom-color: #fff }

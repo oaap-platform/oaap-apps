@@ -22,7 +22,7 @@ Beispiel Platte P2, 60 Stück in drei Vorgängen, 22 kWh: Strom kostet bei Sonne
 
 ## Die Vorhersage lesen
 
-Das Wetter wechselt alle 90 Sekunden. Groß steht das Wetter jetzt, mit Preis und Restzeit, darunter die nächsten drei Abschnitte.
+Das Wetter wechselt alle 90 Sekunden, mit [Rundenuhr](rundenuhr.md) bei jedem Takt. Groß steht das Wetter jetzt, mit Preis und Restzeit, darunter die nächsten drei Abschnitte.
 
 - Der **erste** davon ist sicher.
 - Die beiden mit **Fragezeichen** und gestricheltem Rand können sich noch ändern.

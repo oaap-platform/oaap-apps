@@ -17,12 +17,12 @@ const neu = () => ({
     auftraege: [auftrag(1000, 'Gehäuse G1', 120, 40), auftrag(1001, 'Welle W20', 60, 30), auftrag(1002, 'Flansch F8', 90, 30, 'eilt'),
         auftrag(1003, 'Deckel D4', 100, 50), auftrag(1004, 'Lager L6', 80, 20), auftrag(1005, 'Zahnrad Z32', 75, 25),
         auftrag(1006, 'Platte P2', 60, 20), auftrag(1007, 'Buchse B10', 150, 50)],
-    umsatz: [0, 0, 0, 0, 0, 0], konto: [0, 0, 0, 0, 0, 0], spiel: 'stueck', tausch: false, angebote: [], angebot: 0, sonne: false, wetter: null, fahrgeld: false, fahrten: [0, 0, 0, 0, 0, 0], fahreuro: [0, 0, 0, 0, 0, 0], eilfolge: 0, vorzug: false, eilab: 0, eiltick: jetzt, aktiv: 0,
+    umsatz: [0, 0, 0, 0, 0, 0], konto: [0, 0, 0, 0, 0, 0], spiel: 'stueck', tausch: false, angebote: [], angebot: 0, sonne: false, wetter: null, fahrgeld: false, fahrten: [0, 0, 0, 0, 0, 0], fahreuro: [0, 0, 0, 0, 0, 0], eilfolge: 0, vorzug: false, eilab: 0, eiltick: jetzt, aktiv: 0, uhr: null,
     punkte: [0, 0, 0, 0, 0, 0], log: [], gesehen: {}, reihe: [], frisch: true, demo: !!env.get('VORFUEHRUNG'), start: Number(env.get('AUFTRAEGE')) || 0
 });
 let S = flow.get('S');
 // Eine neue Fassung des Flows findet den alten Spielstand im Speicher: Fehlendes ergänzen und alles neu melden.
-const REGELN = '1.5.0'; if (S && S.regeln !== REGELN) { S = { ...neu(), ...S, regeln: REGELN, frisch: true, dirty: true }; flow.set('S', S); }
+const REGELN = '1.6.0'; if (S && S.regeln !== REGELN) { S = { ...neu(), ...S, regeln: REGELN, frisch: true, dirty: true }; flow.set('S', S); }
 // ---- Auftragskarten (Plan §16): fünf Kategorien, je 1 bis 5 Sterne. Sterne heißen „viel davon“, nicht „gut“.
 // Je Teil: Euro je Stück, Rüsten in Sekunden, kWh je Stück; alles erfunden. Umsatz und Rüsten zählen im Spiel „gewinn“, Energie nur, wenn die Leitung dazu „Strom und Sonne“ einschaltet.
 // Was nicht zählt, hat einen leeren Wert, damit niemand danach plant.
@@ -44,7 +44,11 @@ const gewinn = t => S.umsatz[t - 1] - S.konto[t - 1] - S.auftraege.reduce((n, a)
 const PREIS = { sonnig: 1, wolkig: 3, bedeckt: 5 }, WETTER_MS = 90000, ANDERS = .25;
 const naechstes = (l, alt) => { const [x, y] = l.slice(-2), geht = w => !(w === x && w === y); if (alt && geht(alt) && Math.random() >= ANDERS) return alt;
     const topf = ['sonnig', 'sonnig', 'sonnig', 'wolkig', 'wolkig', 'wolkig', 'wolkig', 'bedeckt', 'bedeckt', 'bedeckt'].filter(geht); return topf[Math.floor(Math.random() * topf.length)]; };
-const neuesWetter = () => { const l = ['', '']; for (let i = 0; i < 4; i++) l.push(naechstes(l)); return { arten: l.slice(2), bis: jetzt + WETTER_MS, tick: jetzt }; };
+const neuesWetter = () => { const l = ['', '']; for (let i = 0; i < 4; i++) l.push(naechstes(l)); return { arten: l.slice(2), bis: S.uhr && !S.uhr.aus ? S.uhr.bis : jetzt + WETTER_MS, tick: jetzt }; };
+// ---- Rundenuhr (Plan §16): Die Runde hat eine feste Zahl von Takten, so lang wie ein Abschnitt des Wetters. Wetter, Eilaufträge und neue Aufträge hängen am Takt.
+// Nach dem letzten Takt steht die Halle (aus), bis die Leitung neu würfelt. In der Pause steht die Uhr.
+const TAKTE = [0, 10, 20, 30], OFFEN_ZIEL = 6, zuEnde = () => !!(S.uhr && S.uhr.aus), rundenrest = () => !S.uhr ? Infinity : S.uhr.aus ? 0 : S.uhr.bis - S.uhr.tick + (S.uhr.takte - S.uhr.nr) * WETTER_MS;
+const uhrbild = () => S.uhr ? { an: true, nr: S.uhr.nr, takte: S.uhr.takte, bis: S.uhr.bis, abschnitt: WETTER_MS, steht: S.uhr.aus ? 0 : S.pause ? S.uhr.bis - S.uhr.tick : null, aus: S.uhr.aus } : { an: false };
 const wechsle = w => { const l = [w.arten[0], w.arten[1]]; l.push(naechstes(l, w.arten[2])); l.push(naechstes(l, w.arten[3])); l.push(naechstes(l)); w.arten = l.slice(1); w.bis += WETTER_MS; };
 const strom = (a, stueck, preis) => Math.round(stueck * (TEILWERTE[a.material] || [8, 12, .25])[2] * preis);     // je Vorgang auf ganze Euro
 const stromRest = (a, preis) => { let e = 0; for (let n = a.soll - a.ist; n > 0; n -= a.hoechst) e += strom(a, Math.min(n, a.hoechst), preis); return e; };
@@ -59,7 +63,7 @@ const unterbrochen = a => a.status === 'in Arbeit' && S.masch[a.maschine - 1].au
 // ---- Vorziehen und Eilaufträge (Plan §16 Stufe E). frist: bis wann die letzte Menge gemeldet sein muss; steht in der Pause. Abgelaufen heißt normaler Umsatz, keine Strafe.
 const EIL_PLUS = .5, EIL_GRUND_MS = 120000, AKTIV_MS = 300000;
 const eilbild = a => a.frist ? { eil: { bis: a.frist, steht: S.pause ? a.frist - S.eiltick : null, aufschlag: a.aufschlag } } : a.verpasst ? { eil_verpasst: true } : a.plus ? { aufschlag_bekommen: a.plus } : {};
-const auftragsbild = ({ kosten, frist, aufschlag, plus, verpasst, ...a }) => ({ ...a, hinweis: S.vorzug ? (frist ? 'eilt' : '') : a.hinweis, ...eilbild({ frist, aufschlag, plus, verpasst }), unterbrochen: unterbrochen(a), karte: karte5(a), ...(S.spiel === 'gewinn' ? { umsatz: erloes({ ...a, plus }), ruesten_euro: ruestSek(a) * RUEST_EURO, kosten: kosten || 0, kosten_noch: ruestSek(a) * RUEST_EURO + (a.soll - a.ist) * STUECK_EURO + stromRest(a, preisJetzt()) } : {}),
+const auftragsbild = ({ kosten, frist, aufschlag, plus, verpasst, ...a }) => ({ ...a, hinweis: S.vorzug ? (frist ? 'eilt' : '') : a.hinweis, ...eilbild({ frist, aufschlag, plus, verpasst }), unterbrochen: unterbrochen(a), karte: karte5(a), ruest_s: ruestSek(a), ...(S.spiel === 'gewinn' ? { umsatz: erloes({ ...a, plus }), ruesten_euro: ruestSek(a) * RUEST_EURO, kosten: kosten || 0, kosten_noch: ruestSek(a) * RUEST_EURO + (a.soll - a.ist) * STUECK_EURO + stromRest(a, preisJetzt()) } : {}),
     ...(S.sonne ? { strom_jetzt: stromRest(a, preisJetzt()), strom_rest: jeWetter(p => stromRest(a, p)), strom_vorgang: jeWetter(p => strom(a, Math.min(a.hoechst, a.soll - a.ist), p)) } : {}) });
 // ---- Neustart: Der Spielstand liegt abwechselnd in zwei Dateien; bricht ein Schreiben ab, gilt die andere. Vor dem Laden wirkt kein Befehl.
 const datei = i => `${env.get('STAND')}-${i}.json`;
@@ -90,12 +94,12 @@ const maschinenbild = m => { const a = S.auftraege.find(x => x.nummer === m.auft
         ...(S.grad ? { lager: { material: m.ein, fertigteile: m.aus, platz: PLATZ }, wartet: m.wartet, bestellt: S.best.filter(o => o.m === m.nr).map(o => o.art) } : {}) }; };
 const zeigeMaschine = m => { sende('zustand/maschine/' + m.nr, maschinenbild(m), true); S.dirty = true; };
 const zeigeAuftraege = () => { sende('zustand/auftraege', S.auftraege.map(auftragsbild), true); sende('zustand/rangliste', S.punkte.map((punkte, i) => ({ team: i + 1, punkte, auftraege: S.fertig[i], gewinn: gewinn(i + 1), ...(S.fahrgeld ? { fahrten: S.fahrten[i], fahrtkosten: S.fahreuro[i] } : {}) })), true); S.dirty = true; };
-const wetterbild = () => S.sonne ? { an: true, arten: S.wetter.arten, preise: PREIS, bis: S.wetter.bis, abschnitt: WETTER_MS, steht: S.pause ? S.wetter.bis - jetzt : null } : { an: false };     // steht: Rest in der Pause
+const wetterbild = () => S.sonne ? { an: true, arten: S.wetter.arten, preise: PREIS, bis: S.wetter.bis, abschnitt: WETTER_MS, steht: zuEnde() ? 0 : S.pause ? S.wetter.bis - jetzt : null } : { an: false };     // steht: Rest in der Pause
 const zeigeWetter = () => { sende('zustand/wetter', wetterbild(), true); S.dirty = true; };
 const zeigeAngebote = () => { sende('zustand/angebote', S.angebote, true); S.dirty = true; };
 
 const zeigeBoden = () => { if (S.boden) { S.boden = false; sende('zustand/boden', { f: S.f.join(''), m: S.m.join(''), kg: S.kg }, true); } };
-const zeigeHalle = () => { S.puls = jetzt; sende('zustand/halle', { zeit: jetzt, vorfuehrung: S.demo, pause: S.pause, spiel: S.spiel, tausch: S.tausch, sonne: S.sonne, fahrgeld: S.fahrgeld, vorzug: S.vorzug }, true); };   // Lebenszeichen, daran erkennt die App einen alten Stand
+const zeigeHalle = () => { S.puls = jetzt; sende('zustand/halle', { zeit: jetzt, vorfuehrung: S.demo, pause: S.pause, spiel: S.spiel, tausch: S.tausch, sonne: S.sonne, fahrgeld: S.fahrgeld, vorzug: S.vorzug, uhr: uhrbild() }, true); };   // Lebenszeichen, daran erkennt die App einen alten Stand
 const feldname = i => String.fromCharCode(65 + i % 20) + (Math.floor(i / 20) + 1);
 // ---- Fahrten kosten (Plan §16 Stufe D): bezahlt wird bei der Ankunft, vom Team und nicht vom Auftrag; voll oder halb leer kostet gleich viel.
 const FAHRT = [0, 20, 25], EIL = 3, EIL_REIHE = 2, kostetFahrt = () => S.fahrgeld && S.grad > 1;     // eine Leistung, beide auf einer Fahrt; nach zwei Eilfahrten ist eine normale dran
@@ -155,7 +159,7 @@ const MASCHINE = {
         if (alt && alt !== a && !bleibt) loslassen(alt);     // ohne gemeldete Menge ist er wieder für alle da
         const sek = ruestSek(a); a.maschine = m.nr; a.status = 'in Arbeit'; koste(a, sek * RUEST_EURO);
         Object.assign(m, { status: 'ruesten', text: `rüstet für ${a.material}`, auftrag: a.nummer, stueck: 0, bis: jetzt + sek * 1000 });
-        zeigeAuftraege(); return [`Maschine ${m.nr} rüstet für Auftrag ${a.nummer}`, { fertig_in_sekunden: sek, ...(S.spiel === 'gewinn' ? { kosten_euro: sek * RUEST_EURO } : {}), ...(bleibt ? { unterbrochen: `Auftrag ${alt.nummer} bleibt angefangen an Maschine ${m.nr}: ${alt.ist} von ${alt.soll}` } : {}) }];
+        zeigeAuftraege(); return [`Maschine ${m.nr} rüstet für Auftrag ${a.nummer}`, { fertig_in_sekunden: sek, ...(sek * 1000 + (a.soll - a.ist) * 500 > rundenrest() ? { achtung: `Dieser Auftrag wird bis zum Ende der Runde nicht mehr fertig, sie dauert noch ${Math.round(rundenrest() / 1000)} Sekunden.` } : {}), ...(S.spiel === 'gewinn' ? { kosten_euro: sek * RUEST_EURO } : {}), ...(bleibt ? { unterbrochen: `Auftrag ${alt.nummer} bleibt angefangen an Maschine ${m.nr}: ${alt.ist} von ${alt.soll}` } : {}) }];
     },
     starten (m) {
         if (m.status !== 'bereit') nein(m.status === 'ruesten' ? `Maschine ${m.nr} rüstet noch ${Math.ceil((m.bis - jetzt) / 1000)} Sekunden.` : m.status === 'frei' ? `Maschine ${m.nr} hat keinen Auftrag. Zuerst rüsten.`
@@ -308,40 +312,52 @@ const zeigeAlles = () => { S.frisch = false; S.boden = true; S.masch.forEach(zei
 const leeren = () => { const { log, gesehen, reihe, demo, pause, naechste, nr, grad, tempo, zonen, fz, spiel, tausch, angebot, sonne, fahrgeld, vorzug } = S;
     S = Object.assign(neu(), { log, gesehen, reihe, demo, pause, naechste, nr, grad, tempo, zonen, spiel, tausch, angebot, sonne, fahrgeld, vorzug, wetter: sonne ? neuesWetter() : null, fz: flotte(fz.length), start: 0 }); flow.set('S', S); };
 // Die Zeit des Wetters steht in der Pause und nach einem Neustart: Dann rückt das Ende des Abschnitts mit.
-const laufeWetter = () => { const w = S.wetter, lange = jetzt - w.tick; w.tick = jetzt; if (S.pause || lange > 3000) { w.bis += lange; if (!S.pause) zeigeWetter(); return; }
+const laufeWetter = () => { const w = S.wetter, lange = jetzt - w.tick; w.tick = jetzt; if (S.uhr) return;     // dann wechselt es mit dem Takt
+    if (S.pause || lange > 3000) { w.bis += lange; if (!S.pause) zeigeWetter(); return; }
     if (jetzt >= w.bis) { wechsle(w); S.sichern = true; zeigeWetter(); zeigeAuftraege(); } };
 const dazu = l => { S.auftraege.push(...l); while (S.auftraege.length > 40) S.auftraege.splice(S.auftraege.findIndex(a => a.status === 'erledigt'), 1); zeigeAuftraege(); };
 const notiere = text => { const z = { zeit: jetzt, team: 0, aktion: 'halle', ok: true, kommando: text, vorfuehrung: false }; S.log.unshift(z); S.log.length = Math.min(S.log.length, 200); S.dirty = S.sichern = true; sende('ereignis/logbuch', z); };
 // Eilaufträge: höchstens einer liegt mit laufender Frist offen. Ein neuer räumt abgelaufene weg, die niemand angefangen hat.
 const liegtEilig = () => S.auftraege.find(a => a.status === 'offen' && a.frist);
 const wirfEin = () => { const weg = a => a.verpasst && a.status === 'offen' && !a.ist; if (S.auftraege.filter(a => a.status !== 'erledigt' && !weg(a)).length >= OFFEN_MAX) return null;
-    S.auftraege = S.auftraege.filter(a => !weg(a)); const [a] = wuerfle(1); a.hinweis = ''; a.frist = jetzt + EIL_GRUND_MS + 2000 * Math.round(ruestSek(a) + a.soll / 2); a.aufschlag = Math.round(grundpreis(a) * EIL_PLUS);
+    S.auftraege = S.auftraege.filter(a => !weg(a)); const [a] = wuerfle(1); a.hinweis = ''; a.frist = jetzt + Math.min(rundenrest(), EIL_GRUND_MS + 2000 * Math.round(ruestSek(a) + a.soll / 2)); a.aufschlag = Math.round(grundpreis(a) * EIL_PLUS);
     S.eilab = jetzt + 150000 + Math.random() * 60000; dazu([a]); return a; };
 const eiltext = a => `Eilauftrag ${a.nummer}: ${a.soll} × ${a.material}, ${a.aufschlag} € Aufschlag`;
 // In der Pause und nach einem Neustart rücken alle Fristen mit. Von selbst kommt ein Eilauftrag nur, solange Teams spielen.
 const laufeEil = () => { const lange = jetzt - S.eiltick, l = S.auftraege.filter(a => a.frist); S.eiltick = jetzt;
     if (S.pause || lange > 3000) { for (const a of l) a.frist += lange; if (S.eilab) S.eilab += lange; if (!S.pause && l.length) zeigeAuftraege(); return; }
     for (const a of l) if (jetzt > a.frist) { a.frist = 0; a.verpasst = true; notiere(`Auftrag ${a.nummer}: Frist abgelaufen, normaler Umsatz`); zeigeAuftraege(); }
-    if (jetzt - S.aktiv >= AKTIV_MS) return; if (!S.eilab) S.eilab = jetzt + 60000 + Math.random() * 30000;
+    if (S.uhr || jetzt - S.aktiv >= AKTIV_MS) return;     // mit Uhr kommt er in jedem zweiten Takt if (!S.eilab) S.eilab = jetzt + 60000 + Math.random() * 30000;
     if (jetzt >= S.eilab && !liegtEilig()) { const a = wirfEin(); if (a) notiere(eiltext(a)); else S.eilab = jetzt + 30000; } };
+const laufeUhr = () => { const u = S.uhr, lange = jetzt - u.tick; u.tick = jetzt; if (S.pause || lange > 3000) { u.bis += lange; if (S.sonne) S.wetter.bis = u.bis; if (!S.pause) { zeigeHalle(); if (S.sonne) zeigeWetter(); } return; }
+    if (jetzt < u.bis) return;
+    if (u.nr >= u.takte) { u.aus = true; for (const a of S.auftraege) if (a.frist) { a.frist = 0; a.verpasst = true; } if (S.angebote.length) { S.angebote = []; zeigeAngebote(); }
+        notiere('Die Runde ist zu Ende'); zeigeAuftraege(); if (S.sonne) zeigeWetter(); zeigeHalle(); return; }
+    u.nr++; u.bis += WETTER_MS; if (S.sonne) { wechsle(S.wetter); S.wetter.bis = u.bis; S.wetter.tick = jetzt; zeigeWetter(); }
+    const l = S.auftraege.filter(a => a.status !== 'erledigt'), rest = u.takte - u.nr, neue = Math.min(u.offen - l.filter(a => a.status === 'offen').length, OFFEN_MAX - 1 - l.length);     // einer bleibt für den Eilauftrag frei
+    if (rest >= 1 && neue > 0) { const n = wuerfle(neue); dazu(n); notiere(`Neue Aufträge: ${n.map(a => a.nummer).join(', ')}`); }
+    if (S.vorzug && u.nr % 2 === 0 && rest >= 2 && !liegtEilig()) { const a = wirfEin(); if (a) notiere(eiltext(a)); }
+    if (rest === 1) notiere('Noch zwei Takte bis zum Ende der Runde'); if (!rest) notiere('Letzter Takt'); S.sichern = true; zeigeAuftraege(); zeigeHalle(); };
 const LEITUNG = {
     eilauftrag () {
+        if (zuEnde()) nein('Die Runde ist zu Ende. Zuerst eine neue Runde würfeln.');
         if (!S.vorzug) nein('Eilaufträge gibt es nur, wenn „Vorziehen und Eilaufträge“ eingeschaltet ist.');
         const da = liegtEilig(); if (da) nein(`Eilauftrag ${da.nummer} liegt noch offen. Höchstens einer zugleich.`);
         const a = wirfEin() || nein(`Höchstens ${OFFEN_MAX} unerledigte Aufträge zugleich.`); return [eiltext(a), { auftrag: a.nummer }];
     },
     wuerfeln (w) {   // dazu: weitere Aufträge in die laufende Runde; sonst neue Runde mit leerer Halle
         if (!Number.isInteger(w.anzahl) || w.anzahl < 1 || w.anzahl > OFFEN_MAX) nein(`Die Anzahl ist eine ganze Zahl von 1 bis ${OFFEN_MAX}.`);
+        const takte = w.takte ?? 0; if (!TAKTE.includes(takte)) nein('Eine Runde hat 10, 20 oder 30 Takte oder 0 für ohne Uhr.'); if (w.dazu && zuEnde()) nein('Die Runde ist zu Ende. Zuerst eine neue Runde würfeln.');
         if (w.dazu) { const offen = S.auftraege.filter(a => a.status !== 'erledigt').length;
             if (offen + w.anzahl > OFFEN_MAX) nein(`Höchstens ${OFFEN_MAX} unerledigte Aufträge zugleich, jetzt sind es ${offen}.`);
             const n = wuerfle(w.anzahl); dazu(n);
             return [`Neue Aufträge: ${n.map(a => a.nummer).join(', ')}`, { auftraege: n.map(a => a.nummer) }]; }
-        leeren(); S.demo = false; S.auftraege = wuerfle(w.anzahl); zeigeAlles(); zeigeHalle();
-        return [`Neue Runde mit ${w.anzahl} ${w.anzahl === 1 ? 'Auftrag' : 'Aufträgen'}`, { auftraege: S.auftraege.map(a => a.nummer) }];
+        leeren(); S.demo = false; if (takte) { S.uhr = { takte, nr: 1, bis: jetzt + WETTER_MS, tick: jetzt, aus: false, offen: Math.min(OFFEN_ZIEL, w.anzahl) }; if (S.sonne) S.wetter.bis = S.uhr.bis; } S.auftraege = wuerfle(w.anzahl); zeigeAlles(); zeigeHalle();
+        return [`Neue Runde mit ${w.anzahl} ${w.anzahl === 1 ? 'Auftrag' : 'Aufträgen'}${takte ? `, ${takte} Takte` : ''}`, { auftraege: S.auftraege.map(a => a.nummer) }];
     },
     pause (w) {
         if (typeof w.an !== 'boolean') nein('Pause: an ist true oder false.');
-        if (S.sonne && w.an !== S.pause) laufeWetter(); if (S.vorzug && w.an !== S.pause) laufeEil(); S.pause = w.an; if (S.vorzug) zeigeAuftraege(); S.dirty = true; zeigeHalle(); if (S.sonne) zeigeWetter(); return [w.an ? 'Pause: Die Halle nimmt keine Befehle an' : 'Es geht weiter', {}];
+        if (S.sonne && w.an !== S.pause) laufeWetter(); if (S.vorzug && w.an !== S.pause) laufeEil(); if (S.uhr && !S.uhr.aus && w.an !== S.pause) laufeUhr(); S.pause = w.an; if (S.vorzug) zeigeAuftraege(); S.dirty = true; zeigeHalle(); if (S.sonne) zeigeWetter(); return [w.an ? 'Pause: Die Halle nimmt keine Befehle an' : 'Es geht weiter', {}];
     },
     freigeben (w) {   // hilft einem Team, das feststeckt; Ungemeldetes verfällt
         const m = S.masch[w.maschine - 1] || nein('Maschinen heißen 1 bis 6.'), a = S.auftraege.find(x => x.nummer === m.auftrag); if (a) { if ((m.vor ? m.vor.status : m.status) === 'produktion') koste(a, m.stueck * STUECK_EURO + strom(a, m.stueck, m.strom || 0)); loslassen(a); }
@@ -390,10 +406,10 @@ const LEITUNG = {
         const weg = w.an ? [1, 2, 3, 4, 5, 6].filter(m => !erreichbar(m)) : [];
         return [`Gefahrenzone ${w.bereich.toUpperCase()} ${w.an ? 'gesperrt' : 'aufgehoben'}${weg.length ? `. Kein Fahrzeug erreicht mehr Maschine ${weg.join(', ')}` : ''}`, { felder: l.length, nicht_erreichbar: weg }];
     },
-    zuruecksetzen () { leeren(); zeigeAlles(); return ['Halle zurückgesetzt', {}]; },
+    zuruecksetzen () { leeren(); zeigeAlles(); zeigeHalle(); return ['Halle zurückgesetzt', {}]; },
     vorfuehrung (w) {   // aus = Runde beginnt: ohne Reste der künstlichen Befehle
         if (typeof w.an !== 'boolean') nein('Vorführung: an ist true oder false.');
-        S.demo = w.an; if (w.an) { if (S.sonne) laufeWetter(); if (S.vorzug) laufeEil(); S.pause = false; if (S.vorzug) zeigeAuftraege(); if (S.sonne) zeigeWetter(); } else { leeren(); zeigeAlles(); } zeigeHalle(); return [w.an ? 'Vorführung läuft' : 'Vorführung beendet, Halle zurückgesetzt', {}];
+        S.demo = w.an; if (w.an) { S.uhr = null; if (S.sonne) laufeWetter(); if (S.vorzug) laufeEil(); S.pause = false; if (S.vorzug) zeigeAuftraege(); if (S.sonne) zeigeWetter(); } else { leeren(); zeigeAlles(); } zeigeHalle(); return [w.an ? 'Vorführung läuft' : 'Vorführung beendet, Halle zurückgesetzt', {}];
     }
 };
 
@@ -401,9 +417,11 @@ const LEITUNG = {
 const bildAuftraege = () => S.auftraege.filter(a => a.status !== 'erledigt').map(auftragsbild);
 if (msg.takt) {
     if (S.frisch) { if (S.start) { S.auftraege = wuerfle(S.start); S.start = 0; S.sichern = true; } zeigeAlles(); }
+    if (S.uhr && !S.uhr.aus) laufeUhr();
     if (!(jetzt - S.puls < 5000)) zeigeHalle();
     for (const m of S.masch) {
         if (m.blase && jetzt >= m.blase.bis) { delete m.blase; zeigeMaschine(m); }
+        if (zuEnde()) continue;     // alles bleibt stehen, damit sich der Stand am Ende nicht mehr ändert
         if (m.status === 'ruesten' && jetzt >= m.bis) { Object.assign(m, { status: 'bereit', text: 'gerüstet, bereit zum Start' }); zeigeMaschine(m); }
         if (m.status === 'produktion') { let n = Math.min(m.lauf, Math.floor((jetzt - m.start) / 500)), wartet = '';
             if (S.grad) { const kann = m.stueck + Math.min(m.ein, PLATZ - m.aus);     // ohne Material oder Platz steht die Zeit der Maschine still
@@ -413,15 +431,15 @@ if (msg.takt) {
             if (n !== m.stueck || text !== m.text) { Object.assign(m, { stueck: n, wartet, text }); if (n >= m.lauf) { Object.assign(m, { status: 'fertig', wartet: '', text: `${n} Stück fertig, bitte melden` }); const a = S.auftraege.find(x => x.nummer === m.auftrag); if (a) { koste(a, n * STUECK_EURO + strom(a, n, m.strom || 0)); zeigeAuftraege(); } } zeigeMaschine(m); } }
     }
     if (S.sonne) laufeWetter();
-    if (S.vorzug) laufeEil();
+    if (S.vorzug && !zuEnde()) laufeEil();
     // Angebote verfallen nach ihrer Zeit, oder wenn einer der Aufträge nicht mehr dem Team gehört
     const gilt = o => jetzt < o.bis && [[o.auftrag, o.von], [o.gegen, o.an]].every(([n, t]) => !n || S.auftraege.some(a => a.nummer === n && a.status === 'in Arbeit' && a.maschine === t));
     if (!S.angebote.every(gilt)) { S.angebote = S.angebote.filter(gilt); zeigeAngebote(); }
-    if (S.grad) { const takt = 1000 / S.tempo; if (!(jetzt - S.schlag < 3000)) S.schlag = jetzt - takt;     // nach einem Neustart weiter, nicht nachholen
+    if (S.grad && !zuEnde()) { const takt = 1000 / S.tempo; if (!(jetzt - S.schlag < 3000)) S.schlag = jetzt - takt;     // nach einem Neustart weiter, nicht nachholen
         while (jetzt - S.schlag >= takt) { S.schlag += takt; schlag(S.schlag); }
         if (S.fneu && !(jetzt - S.fzeit < 1000)) zeigeFahrzeuge(); }
     zeigeBoden();
-    const bild = S.dirty ? { payload: { f: S.f.join(''), m: S.m.join(''), kg: S.kg, maschinen: S.masch.map(maschinenbild), auftraege: bildAuftraege(), punkte: S.punkte, fertig: S.fertig, spiel: S.spiel, gewinn: S.punkte.map((_, i) => gewinn(i + 1)), angebote: S.angebote, wetter: wetterbild(), fahrzeuge: fahrzeugbild(), pause: S.pause, log: S.log.slice(0, 16) } } : null;
+    const bild = S.dirty ? { payload: { f: S.f.join(''), m: S.m.join(''), kg: S.kg, maschinen: S.masch.map(maschinenbild), auftraege: bildAuftraege(), punkte: S.punkte, fertig: S.fertig, spiel: S.spiel, gewinn: S.punkte.map((_, i) => gewinn(i + 1)), angebote: S.angebote, wetter: wetterbild(), uhr: uhrbild(), fahrzeuge: fahrzeugbild(), pause: S.pause, log: S.log.slice(0, 16) } } : null;
     S.dirty = false; let stand = null;   // höchstens 200 ms nach einem Befehl; was die Zeit allein ändert, rechnet der nächste Takt nach
     if (S.sichern) { S.sichern = false; S.nr++; stand = { filename: datei(S.nr % 2), payload: JSON.stringify(S) }; }
     return [aus, bild, null, stand];
@@ -437,6 +455,7 @@ try {
     if (!Number.isInteger(team) || team < 0 || team > 6 || b.team === null || b.team === '') nein('Kein Team angegeben.');
     const tafel = { boden: BODEN, gewicht: GEWICHT, maschine: MASCHINE, leitung: LEITUNG, tausch: TAUSCH };
     const tun = Object.hasOwn(tafel, art) && Object.hasOwn(tafel[art], b.aktion) ? tafel[art][b.aktion] : nein('Diese Aktion gibt es nicht.');
+    if (zuEnde() && !leitung && b.aktion !== 'sagen') nein('Die Runde ist zu Ende. Nichts ausgeführt; die Leitung beginnt eine neue.');
     if (S.pause && !leitung && b.aktion !== 'sagen') nein('Pause: Die Leitung hat die Halle angehalten. Nichts ausgeführt; warten, bis es weitergeht.');
     let r;
     if (art === 'maschine') { const m = S.masch[Number(nr) - 1] || nein('Maschinen heißen 1 bis 6.');

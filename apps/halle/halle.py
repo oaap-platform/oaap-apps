@@ -105,6 +105,8 @@ class Raum:
         ende, m = time.monotonic() + sekunden, self.maschine(nr)
         ruht = m["status"] in ("frei", "bereit")
         def weiter():
+            if (self.lies("halle").get("uhr") or {}).get("aus"):      # Runde zu Ende, die Maschine bleibt stehen
+                return False
             if ruht:
                 return m["status"] in ("frei", "bereit") and bool(m.get("bestellt")) and not reicht(m)
             if m["status"] not in status:

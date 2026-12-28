@@ -171,6 +171,42 @@ def fahrpreise(f, m, rang):
 GRIFF = 15      # Sekunden, die ein Team je Vorgang für Starten und Melden im Chat braucht (gemessen: 10 bis 15)
 
 
+def dauer(x, m, ruesten):
+    """Wie lange ein Auftrag noch etwa braucht, mit der Zeit für den Chat und ohne Warten auf Fahrzeuge. m: die eigene Maschine."""
+    stueck = max(0, x["soll"] - x["ist"] - (m["ungemeldet"] if x["nummer"] == m["auftrag"] else 0))
+    return (x.get("ruest_s", 8) if ruesten else 0) + -(-stueck // 2) + GRIFF * max(1, -(-stueck // x["hoechst"]))
+
+
+def rundenrest(u):
+    """0.18.0: Sekunden bis zum Ende der Runde. u: die Uhr aus zustand/halle; None ohne Uhr."""
+    if not u or not u.get("an"):
+        return None
+    if u["aus"]:
+        return 0
+    return int(((u["steht"] if u["steht"] is not None else max(0, u["bis"] - time.time() * 1000)) + (u["takte"] - u["nr"]) * u["abschnitt"]) / 1000)
+
+
+ENDE = "Die Runde ist zu Ende. Befehle wirken erst wieder, wenn die Leitung eine neue Runde beginnt."
+
+
+def rundensicht(u):
+    if (rest := rundenrest(u)) is None:
+        return {"rundenuhr": "ohne Uhr, die Runde läuft, bis die Leitung sie beendet"}
+    if u["aus"]:
+        return {"rundenuhr": ENDE}
+    return {"rundenuhr": {"takt": u["nr"], "von_takten": u["takte"], "takt_noch_sekunden": rest - (u["takte"] - u["nr"]) * u["abschnitt"] // 1000, "runde_noch_sekunden": rest, "runde_noch": f"{rest // 60} Minuten {rest % 60} Sekunden",
+                          **({"achtung": "Pause: Die Uhr steht."} if u["steht"] is not None else {})}}
+
+
+def endesicht(x, m, u):
+    """Wird dieser Auftrag bis zum Ende der Runde noch fertig? Nur mit Uhr, nur für Aufträge, die das eigene Team fertigen kann."""
+    rest = rundenrest(u)
+    if rest is None or not m or x["status"] == "erledigt" or x["maschine"] not in (0, m["nr"]):
+        return {}
+    noch = dauer(x, m, m["auftrag"] != x["nummer"])
+    return {"bis_rundenende": f"braucht noch etwa {noch} s, die Runde dauert noch {rest} s: " + ("wird nicht mehr fertig" if noch > rest else "wird knapp" if noch * 1.3 > rest else "reicht")}
+
+
 def eilsicht(x, m=None, alle=()):
     """0.17.0: Frist und Aufschlag eines Eilauftrags, dazu die Rechnung, ob Vorziehen lohnt. m: die eigene Maschine, alle: alle Aufträge."""
     if not (e := x.get("eil")):
@@ -181,17 +217,14 @@ def eilsicht(x, m=None, alle=()):
         aus["gewinn_wenn_rechtzeitig_euro"] = a["gewinn_wenn_fertig_euro"] + e["aufschlag"]
     if not m or x["maschine"] not in (0, m["nr"]):
         return {"eilauftrag": aus}
-    def dauer(y, ruesten):
-        stueck = max(0, y["soll"] - y["ist"] - (m["ungemeldet"] if y["nummer"] == m["auftrag"] else 0))
-        return (y["ruesten_euro"] // 8 if ruesten else 0) + -(-stueck // 2) + GRIFF * max(1, -(-stueck // y["hoechst"]))
     drauf = m["auftrag"] == x["nummer"]
-    noch = dauer(x, not drauf)
+    noch = dauer(x, m, not drauf)
     aus["braucht_noch_etwa_sekunden"] = noch
     alt = next((y for y in alle if y["nummer"] == m["auftrag"]), None) if not drauf else None
     if noch > rest:
         aus["rat"] = "Die Frist ist kaum noch zu schaffen. Ohne Aufschlag eilt der Auftrag nicht."
     elif alt:
-        zuerst, bleibt = dauer(alt, False), e["aufschlag"] - alt["ruesten_euro"]
+        zuerst, bleibt = dauer(alt, m, False), e["aufschlag"] - alt["ruesten_euro"]
         aus["vorziehen"] = {"unterbricht_auftrag": alt["nummer"], "wenn_ihr_unterbrecht": f'{e["aufschlag"]} € Aufschlag − {alt["ruesten_euro"]} € neues Rüsten für Auftrag {alt["nummer"]} = {bleibt} € ' + ("Vorteil" if bleibt > 0 else "Nachteil") if zuerst + noch > rest else f'kostet unnötig {alt["ruesten_euro"]} € neues Rüsten für Auftrag {alt["nummer"]}', "erst_fertigmachen_dauert_etwa_sekunden": zuerst}
         aus["rat"] = (f'Unterbrechen ist nicht nötig: Auftrag {alt["nummer"]} erst fertigmachen, dann reicht die Zeit noch. Solange der Eilauftrag offen liegt, kann ihn aber auch ein anderes Team nehmen.' if zuerst + noch <= rest else
                       f'Vorziehen lohnt sich um {bleibt} €: Erst Auftrag {alt["nummer"]} fertigzumachen dauert zu lange.' if bleibt > 0 else
@@ -274,6 +307,8 @@ def bauen(version, halle, raeume, logbuch):
         rid, t = platz(who)
         h, r = halle(rid), raeume.raum(rid)
         aus = {"raum": r["titel"], "eigenes_team": t or None, "maschinen": [maschinensicht(h.maschine(n), t) for n in range(1, r["teams"] + 1)]}
+        if uhr(h):
+            aus |= rundensicht(uhr(h))
         if h.lies("halle").get("pause"):
             aus["achtung"] = "Pause: Die Leitung hat die Halle angehalten. Befehle werden bis dahin abgelehnt."
         if h.lies("halle").get("vorfuehrung"):
@@ -285,12 +320,25 @@ def bauen(version, halle, raeume, logbuch):
     def angebote(h):
         return h.lies("angebote") if h.lies("halle").get("tausch") else []
 
+    def uhr(h):
+        u = h.lies("halle").get("uhr")
+        return u if u and u["an"] else None
+
+    @liest("rundenuhr_lesen", "Rundenuhr ansehen", "Sagt, welcher Takt läuft, wie lange die Runde noch dauert und ob der Auftrag auf der eigenen Maschine bis dahin noch fertig wird. Ändert nichts.")
+    def _(a, who):
+        rid, t = platz(who)
+        h = halle(rid)
+        aus, m = rundensicht(uhr(h)), h.maschine(t) if t else None
+        if m and m["auftrag"] and (e := next((endesicht(x, m, uhr(h)) for x in h.lies("auftraege") if x["nummer"] == m["auftrag"]), {})) and rundenrest(uhr(h)):
+            aus["eigener_auftrag"] = {"auftrag": m["auftrag"], **e}
+        return aus
+
     @liest("auftraege_lesen", "Aufträge ansehen", "Liste der Fertigungsaufträge mit Material, Sollmenge, gemeldeter Menge, Höchstmenge je Vorgang, Status und Hinweis.",
            {"status": {**TEXT, "title": "Status", "enum": ["offen", "in Arbeit", "erledigt"], "description": "nur Aufträge mit diesem Status"}})
     def _(a, who):
         rid, t = platz(who)
         alle, m = halle(rid).lies("auftraege"), halle(rid).maschine(t) if t else None
-        return [auftragssicht(x, m, alle) for x in alle if not a.get("status") or x["status"] == a["status"]]
+        return [auftragssicht(x, m, alle, uhr(halle(rid))) for x in alle if not a.get("status") or x["status"] == a["status"]]
 
     @liest("auftrag_lesen", "Einen Auftrag lesen", "Ein Fertigungsauftrag mit Restmenge und der Zahl der Vorgänge, die noch nötig sind.",
            {"auftrag": {**ZAHL, "title": "Auftrag", "description": "Auftragsnummer, zum Beispiel 1000"}}, ["auftrag"])
@@ -299,14 +347,14 @@ def bauen(version, halle, raeume, logbuch):
         alle = halle(rid).lies("auftraege")
         for x in alle:
             if str(x["nummer"]) == str(a.get("auftrag")):
-                return auftragssicht(x, halle(rid).maschine(t) if t else None, alle)
+                return auftragssicht(x, halle(rid).maschine(t) if t else None, alle, uhr(halle(rid)))
         raise Refused(f"Auftrag {str(a.get('auftrag'))[:12]} gibt es nicht. Mit auftraege_lesen nachsehen.")
 
-    def auftragssicht(x, m=None, alle=()):
+    def auftragssicht(x, m=None, alle=(), u=None):
         rest = max(0, x["soll"] - x["ist"])
         return {"auftrag": x["nummer"], "material": x["material"], "soll": x["soll"], "gemeldet": x["ist"], "rest": rest,
                 "hoechstmenge_je_vorgang": x["hoechst"], "vorgaenge_noch": -(-rest // x["hoechst"]), "status": x["status"],
-                "maschine": x["maschine"] or None, "hinweis": x["hinweis"], **kartensicht(x), **eilsicht(x, m, alle)}
+                "maschine": x["maschine"] or None, "hinweis": x["hinweis"], **kartensicht(x), **eilsicht(x, m, alle), **endesicht(x, m, u)}
 
     @aendert("maschine_ruesten", "Maschine rüsten", "Bereitet die eigene Maschine auf einen Auftrag vor. Das dauert einige Sekunden; danach ist sie bereit zum Start.",
              {"auftrag": {**ZAHL, "title": "Auftrag", "description": "Auftragsnummer"}}, ["auftrag"])
@@ -327,6 +375,8 @@ def bauen(version, halle, raeume, logbuch):
         (rid, t), n = mein_team(who), a.get("sekunden")
         m = halle(rid).warte(t, min(max(n, 1), 20) if isinstance(n, int) else 20, ("ruesten", "produktion"))
         aus = {"noch_beschaeftigt": m["status"] in ("ruesten", "produktion"), **maschinensicht(m, t)}
+        if (u := uhr(halle(rid))) and u["aus"]:
+            return {**aus, "noch_beschaeftigt": False, "achtung": ENDE}
         if m.get("lager"):
             aus["lieferung_offen"] = [ART[x] for x in m["bestellt"]] or "nichts, alles Bestellte ist erledigt"
         if reicht(m):

@@ -17,7 +17,9 @@ Für die Rollen `keyuser` und `admin`. Die App zeigt dann oben **Räume**. In ei
    sind möglich.
 2. Unter **Teams** die **Zugänge dieses Raums** öffnen: ein Link mit QR-Code für den Bildschirm und einer je Team.
 3. Läuft die **Vorführung**, unter **Einstellungen** beenden. Sie belebt die Halle mit künstlichen Befehlen und stört sonst die Teams.
-4. Unter **Runde**: **Neue Runde würfeln.** Boden, Maschinen, Aufträge und Punkte beginnen von vorn.
+4. Unter **Runde**: **Neue Runde würfeln.** Boden, Maschinen, Aufträge und Punkte beginnen von vorn. Bei **Rundenuhr** wählst Du, ob die Runde nach
+   10, 20 oder 30 Takten zu 90 Sekunden endet, siehe [Die Rundenuhr](rundenuhr.md). Sollen alle zugleich beginnen: erst **Pause: Halle anhalten**, dann
+   würfeln, dann **Weiter geht es**.
 
 ## Während der Runde
 

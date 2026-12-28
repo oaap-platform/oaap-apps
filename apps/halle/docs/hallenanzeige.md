@@ -12,7 +12,7 @@ aus dem Chat oder von der Leitung.
 | Mitte | der Boden mit den Feldern A1 bis T20 |
 | Mitte rechts | Name des Raums, mit Strom und Sonne das Wetter mit Strompreis und Vorhersage, Erklärung von Karten und Rahmen, offene Bestellungen der Fahrzeuge |
 | Unten | Maschinen 4 bis 6 |
-| Rand rechts | **Logbuch** und **Rangliste** |
+| Rand rechts | **Logbuch** und **Rangliste**, darüber die [Rundenuhr](rundenuhr.md), wenn die Leitung sie gestellt hat |
 
 ## Eine Auftragskarte lesen
 
