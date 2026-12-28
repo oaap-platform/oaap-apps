@@ -264,7 +264,7 @@
       "id": "mcp-gateway",
       "name": "MCP-Gateway",
       "type": "native",
-      "version": "0.65.2",
+      "version": "0.66.0",
       "released": "2026-12-28",
       "package": {
         "git": "https://github.com/oaap-platform/oaap-apps",
@@ -320,7 +320,7 @@
       "id": "chat",
       "name": "Chat",
       "type": "native",
-      "version": "0.50.2",
+      "version": "0.51.0",
       "released": "2026-12-28",
       "package": {
         "git": "https://github.com/oaap-platform/oaap-apps",
@@ -1488,7 +1488,7 @@
       "id": "halle",
       "name": "Workshop-Halle",
       "type": "native",
-      "version": "0.19.1",
+      "version": "0.20.0",
       "released": "2026-12-28",
       "package": {
         "git": "https://github.com/oaap-platform/oaap-apps",

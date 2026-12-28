@@ -102,9 +102,16 @@ Wer einen Assistenten pflegt, gibt ihm im Menü ⋯ seiner Karte unter
 2. Je Feld entscheiden: **fragen**, **vorbelegen** oder **fest**. Sind alle
    Felder fest, wird die Kachel ein Knopf, sonst ein Formular. Das steht
    gleich neben der Kachel.
-3. Freiwillig: **Dieselbe Aktion als Satz**. In geschweiften Klammern
+3. Freiwillig: Bei einem Feld mit Text oder Zahl statt **keine Auswahlliste**
+   ein Werkzeug wählen, das eine Liste liefert. **Wert aus dem Feld** nennt
+   das Feld der Liste, das eingesetzt wird, **Beschriftung** den Text dazu,
+   zum Beispiel `{auftrag} · {material}`. **Angaben für das Werkzeug**
+   schränken die Liste ein, zum Beispiel `{"status": "offen"}`.
+   **Auswahl prüfen** zeigt die ersten Einträge; passt ein Name nicht, steht
+   da, welche es gibt. Es gehen nur Werkzeuge, die nichts ändern.
+4. Freiwillig: **Dieselbe Aktion als Satz**. In geschweiften Klammern
    steht der Name eines Felds, zum Beispiel `{auftrag}`.
-4. **Speichern**. Das gibt eine neue Fassung des Assistenten.
+5. **Speichern**. Das gibt eine neue Fassung des Assistenten.
 
 Der Haken **Zusätzlich alle übrigen Werkzeuge der Sicht als Kacheln
 anbieten** zeigt sie in der Gruppe „Alle Werkzeuge“. Feste Werte können

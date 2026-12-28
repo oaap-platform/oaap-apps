@@ -1,7 +1,7 @@
 {
  "recipe": "oaap.tenant-recipe/1",
  "id": "halle-spielleitung",
- "version": "1.0.0",
+ "version": "1.1.0",
  "title": "Workshop-Halle: Assistent für die Spielleitung",
  "description": "Legt zu einer eingerichteten Workshop-Halle den Assistenten „Spielleitung“ an (CS 1373). Er bereitet Spiele nach Profil vor, startet, hält an und greift ein. Die Halle prüft bei jedem Aufruf, ob die Person Leitung ist (keyuser, admin); anderen antwortet sie nur mit einer Ablehnung. Die sieben Häkchen erlauben ihm je ein Werkzeug; ohne sie kann er nur zusehen. Eine Einrichtung legt Assistenten immer für den ganzen Mandanten an: Soll ihn nur ein Team sehen, danach im Chat unter Assistenten bearbeiten und bei „Wer sieht ihn?“ „ein Team“ wählen (siehe Hilfe).",
  "needs": {
@@ -12,12 +12,12 @@
   "tools": {
    "app": "mcp-gateway",
    "label": "Werkzeuge (MCP-Gateway)",
-   "min_version": "0.65.0"
+   "min_version": "0.66.0"
   },
   "chat": {
    "app": "chat",
    "label": "Chat",
-   "min_version": "0.50.0"
+   "min_version": "0.51.0"
   }
  },
  "params": {
@@ -130,7 +130,17 @@
           "label": "Wie steht es?",
           "icon": "chart",
           "color": "slate",
-          "say": "Wie steht es im Spiel?"
+          "say": "Wie steht es im Spiel?",
+          "choices": {
+           "raum": {
+            "tool": "spielauswahl_lesen",
+            "args": {
+             "was": "raeume"
+            },
+            "value": "raum",
+            "label": "{raum} · {teams} Teams · {zustand}"
+           }
+          }
          },
          {
           "id": "vorbereiten",
@@ -138,7 +148,25 @@
           "label": "Neues Spiel vorbereiten",
           "icon": "star",
           "color": "purple",
-          "say": "Neues Spiel mit Profil {profil} für {teams} Teams vorbereiten."
+          "say": "Neues Spiel mit Profil {profil} für {teams} Teams vorbereiten.",
+          "choices": {
+           "profil": {
+            "tool": "spielauswahl_lesen",
+            "args": {
+             "was": "profile"
+            },
+            "value": "profil",
+            "label": "{profil} · {art}"
+           },
+           "raum": {
+            "tool": "spielauswahl_lesen",
+            "args": {
+             "was": "raeume"
+            },
+            "value": "raum",
+            "label": "{raum} · {teams} Teams · {zustand}"
+           }
+          }
          },
          {
           "id": "los",
@@ -146,7 +174,17 @@
           "label": "Los geht’s",
           "icon": "play",
           "color": "green",
-          "say": "Los geht’s."
+          "say": "Los geht’s.",
+          "choices": {
+           "raum": {
+            "tool": "spielauswahl_lesen",
+            "args": {
+             "was": "raeume"
+            },
+            "value": "raum",
+            "label": "{raum} · {teams} Teams · {zustand}"
+           }
+          }
          },
          {
           "id": "pause",
@@ -154,7 +192,17 @@
           "label": "Pause",
           "icon": "calendar",
           "color": "amber",
-          "say": "Halte die Halle an."
+          "say": "Halte die Halle an.",
+          "choices": {
+           "raum": {
+            "tool": "spielauswahl_lesen",
+            "args": {
+             "was": "raeume"
+            },
+            "value": "raum",
+            "label": "{raum} · {teams} Teams · {zustand}"
+           }
+          }
          }
         ]
        },
@@ -167,7 +215,17 @@
           "label": "Störung auslösen",
           "icon": "gear",
           "color": "red",
-          "say": "Löse eine Störung an Maschine {maschine} aus."
+          "say": "Löse eine Störung an Maschine {maschine} aus.",
+          "choices": {
+           "raum": {
+            "tool": "spielauswahl_lesen",
+            "args": {
+             "was": "raeume"
+            },
+            "value": "raum",
+            "label": "{raum} · {teams} Teams · {zustand}"
+           }
+          }
          },
          {
           "id": "eil",
@@ -175,7 +233,17 @@
           "label": "Eilauftrag einwerfen",
           "icon": "rocket",
           "color": "red",
-          "say": "Wirf einen Eilauftrag ein."
+          "say": "Wirf einen Eilauftrag ein.",
+          "choices": {
+           "raum": {
+            "tool": "spielauswahl_lesen",
+            "args": {
+             "was": "raeume"
+            },
+            "value": "raum",
+            "label": "{raum} · {teams} Teams · {zustand}"
+           }
+          }
          },
          {
           "id": "dazu",
@@ -183,7 +251,17 @@
           "label": "Aufträge dazuwürfeln",
           "icon": "document",
           "color": "blue",
-          "say": "Würfle {anzahl} Aufträge dazu."
+          "say": "Würfle {anzahl} Aufträge dazu.",
+          "choices": {
+           "raum": {
+            "tool": "spielauswahl_lesen",
+            "args": {
+             "was": "raeume"
+            },
+            "value": "raum",
+            "label": "{raum} · {teams} Teams · {zustand}"
+           }
+          }
          },
          {
           "id": "freigeben",
@@ -191,7 +269,17 @@
           "label": "Maschine freigeben",
           "icon": "tool",
           "color": "amber",
-          "say": "Gib Maschine {maschine} frei."
+          "say": "Gib Maschine {maschine} frei.",
+          "choices": {
+           "raum": {
+            "tool": "spielauswahl_lesen",
+            "args": {
+             "was": "raeume"
+            },
+            "value": "raum",
+            "label": "{raum} · {teams} Teams · {zustand}"
+           }
+          }
          }
         ]
        }

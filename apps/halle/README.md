@@ -28,4 +28,5 @@ Plattform der App gibt (RFC-0162).
 | Räume auf einem Knoten | `python test_raeume.py http://<knoten>:<port> 6` |
 | Rezept und Inhalt gegen die Regeln der Plattform | `test/test_app_content.py` in `oaap-reference` |
 
-Voraussetzungen: Plattform mit Manifest 0.38, Profil `broker`, Node-RED ab 0.7.0, MCP-Gateway ab 0.59.0, Chat ab 0.39.0.
+Voraussetzungen: Plattform mit Manifest 0.38, Profil `broker`, Node-RED ab 0.7.0, MCP-Gateway ab 0.59.0, Chat ab 0.39.0. Die Rezepte brauchen wegen der Suchhilfen
+MCP-Gateway 0.66.0 und Chat 0.51.0.

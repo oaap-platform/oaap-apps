@@ -8,12 +8,15 @@ Der Browser schickt nur Werte offener Felder; alles andere steht hier fest.
 """
 import hashlib
 import json
+import re
 
 import loop
 
 ALL = "alle:"                       # Kennung einer Kachel aus „Alle Werkzeuge“ (kein ID des Formats)
 MAX_ROWS, MAX_COLS, MAX_CELL = 50, 12, 300
 MAX_OPTIONS = 200
+MAX_CHOICES = 100                   # Einträge einer Suchhilfe (Stufe 3)
+CHOOSABLE = ("string", "integer", "number")
 LINES_FROM = 200                    # erlaubt ein Feld mehr Zeichen, ist es mehrzeilig
 TYPES = ("string", "integer", "number", "boolean")
 
@@ -129,6 +132,8 @@ def tile_of(t, tool, bound=None):
             continue
         if f["name"] in preset:
             f["preset"] = preset[f["name"]]
+        if f["name"] in (t.get("choices") or {}) and f["type"] in CHOOSABLE:
+            f["choices"] = True         # die Liste holt die Seite erst, wenn das Formular aufgeht
         open_.append(f)
     out.update(kind="form" if open_ else "button", title=desc["title"] or t["tool"], source=desc["source"],
                about=loop._plain(tool.get("description") or "", 400), effect=loop.effect_of(tool),
@@ -268,14 +273,11 @@ def _table(title, rows):
             "more": max(0, len(rows) - MAX_ROWS), "more_cols": max(0, len(cols) - MAX_COLS)}
 
 
-def readable(raw):
-    """Blöcke für die Seite aus einem CallToolResult: Felder, Tabellen -- sonst [] (dann Text).
-
-    Ein Objekt gibt seine einfachen Werte als „Feld: Wert“, jede Liste flacher Objekte
-    darin als Tabelle. Alles bleibt Text; die Seite macht nie HTML oder einen Link daraus."""
+def _data(raw):
+    """Die Daten eines CallToolResult -- None, wenn es keine sind oder das Werkzeug abgelehnt hat."""
     raw = raw if isinstance(raw, dict) else {}
     if raw.get("isError"):
-        return []
+        return None
     data = raw.get("structuredContent")
     if data is None:
         parts = [c.get("text", "") for c in raw.get("content") or []
@@ -283,9 +285,18 @@ def readable(raw):
         try:
             data = json.loads("\n".join(parts))
         except ValueError:
-            return []
+            return None
     if isinstance(data, dict) and set(data) == {"result"}:
         data = data["result"]           # MCP packt eine Liste so ein
+    return data
+
+
+def readable(raw):
+    """Blöcke für die Seite aus einem CallToolResult: Felder, Tabellen -- sonst [] (dann Text).
+
+    Ein Objekt gibt seine einfachen Werte als „Feld: Wert“, jede Liste flacher Objekte
+    darin als Tabelle. Alles bleibt Text; die Seite macht nie HTML oder einen Link daraus."""
+    data = _data(raw)
     if data in ([], {}):
         return [{"empty": True}]
     if isinstance(data, list):
@@ -300,3 +311,68 @@ def readable(raw):
             fields.append([_head(k), _cell(v)])
     out = [{"fields": fields[:MAX_ROWS], "more": max(0, len(fields) - MAX_ROWS)}] if fields else []
     return out + tables[:6]
+
+
+# ---------------------------------------------------------------- Suchhilfe an einem Feld (Stufe 3)
+
+def choice_tool(c, tools, bound=None):
+    """(Werkzeug, Argumente, "") einer Auswahl -- oder (None, {}, warum nicht). Nur, was liest."""
+    name = loop._plain(c["tool"], 60)
+    tool = next((x for x in tools if isinstance(x, dict) and x.get("name") == c["tool"]), None)
+    if tool is None or not loop.visible_to_model(tool):
+        return None, {}, f"Das Werkzeug {name} gibt es in dieser Sicht nicht."
+    if loop.effect_of(tool) != "read":
+        return None, {}, f"{name} liest nicht nur. Eine Auswahl darf nichts ändern."
+    here = (bound or {}).get(c["tool"]) or {}
+    if here.get("why"):
+        return None, {}, here["why"]
+    return tool, dict(c.get("args") or {}, **(here.get("values") or {})), ""
+
+
+def choice_problems(panel, tools):
+    """Für den Editor: Sätze zu Auswahlen, die beim Öffnen nicht gingen."""
+    by, errs = {t.get("name"): t for t in tools if isinstance(t, dict)}, []
+    for t in stored(panel).values():
+        fields = {f["name"]: f for f in split(by[t["tool"]])[0]} if t["tool"] in by else None
+        for name, c in (t.get("choices") or {}).items():
+            why = choice_tool(c, tools)[2]
+            if not why and fields is not None and (name not in fields or fields[name]["type"] not in CHOOSABLE):
+                why = "Eine Auswahl gibt es nur für ein Feld mit Text oder Zahl."
+            if why:
+                errs.append(f"{loop._plain(t['label'], 60)}, {loop._plain(name, 60)}: {why}")
+    return errs
+
+
+def options(c, f, raw):
+    """{options, more} aus dem Ergebnis des Werkzeugs -- oder {error}. Der Wert steht immer im Text:
+    Das Formular ist die Zustimmung, also darf eine Beschriftung ihn nicht verschweigen."""
+    data = _data(raw)
+    if data is None:
+        parts = (raw or {}).get("content") or []
+        said = next((x.get("text") for x in parts if isinstance(x, dict) and isinstance(x.get("text"), str)), "")
+        return {"error": loop._plain(said, 200) or "Das Werkzeug hat keine Liste geliefert."}
+    lists = [data] if isinstance(data, list) else \
+        [v for v in data.values() if isinstance(v, list)] if isinstance(data, dict) else []
+    lists = [[r for r in v if isinstance(r, dict)] for v in lists]
+    hits = [v for v in lists if any(c["value"] in r for r in v)]
+    if len(hits) != 1:
+        have = list(dict.fromkeys(k for v in lists for r in v[:MAX_ROWS] for k in r))[:MAX_COLS]
+        if not hits and not have and lists:
+            return {"options": [], "more": 0}
+        what = loop._plain(c["value"], 60)
+        return {"error": f"Im Ergebnis steht „{what}“ in mehreren Listen." if hits else
+                f"Im Ergebnis gibt es kein Feld „{what}“." + (" Es gibt: " + ", ".join(loop._plain(k, 60) for k in have) + "."
+                                                              if have else "")}
+    out, seen = [], set()
+    for r in hits[0]:
+        v = r.get(c["value"])
+        if v is None or v == "" or isinstance(v, (bool, dict, list)):
+            continue
+        v, bad = _convert(f, str(v) if f["type"] == "string" else v)
+        if bad or v in seen or f["type"] == "string" and len(v) > f.get("maxlen", 10 ** 6):
+            continue
+        seen.add(v)
+        text = re.sub(r"\{([^{}]{1,64})\}", lambda m: _cell(r.get(m[1])), c.get("label") or "{" + c["value"] + "}")
+        plain, text = _whole(v, None), loop._plain(text, 120)
+        out.append({"value": v, "label": text if re.search(r"(?<!\w)" + re.escape(plain) + r"(?!\w)", text) else f"{text} ({plain})" if text else plain})
+    return {"options": out[:MAX_CHOICES], "more": max(0, len(out) - MAX_CHOICES)}

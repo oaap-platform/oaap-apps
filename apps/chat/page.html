@@ -506,6 +506,7 @@ border-left:4px solid var(--tc,var(--line));overflow-wrap:anywhere;font-size:.88
 .pntile small{color:var(--muted);font-size:.74rem}
 .pnform label{display:block;font-size:.85rem;margin:.7rem 0 .2rem}
 .pnform input,.pnform select,.pnform textarea{width:100%}
+.pnchoice{display:grid;gap:.3rem} .pnchoice [hidden]{display:none}
 .pnform .help{font-size:.78rem;color:var(--muted);margin:.15rem 0 0}
 .pnform .undo{color:var(--red);font-weight:600} .pnform .row{margin-top:.8rem}
 .pnform .fix{font-size:.88rem;margin:.3rem 0;overflow-wrap:anywhere} .pnform .fix b{white-space:pre-wrap}
@@ -524,6 +525,7 @@ border-left:4px solid var(--tc,var(--line));overflow-wrap:anywhere;font-size:.88
 #pndlg details{border-top:1px solid var(--line);padding:.4rem 0} #pndlg summary{cursor:pointer}
 #pndlg summary .st{color:var(--muted);font-size:.82rem;margin-left:.5rem} #pndlg summary .st.off{color:var(--err)}
 #pndlg .g2{display:grid;grid-template-columns:1fr 1fr;gap:0 .8rem}
+#pndlg .ch{margin:0 0 .5rem 1rem;font-size:.85rem} #pndlg .ch[hidden]{display:none} #pndlg .chm{display:grid;gap:.35rem;margin-top:.35rem}
 #pndlg .ff{display:grid;grid-template-columns:minmax(7rem,1fr) 9rem minmax(8rem,2fr);gap:.4rem;align-items:center;margin:.3rem 0;font-size:.88rem}
 #pndlg input[type=checkbox]{width:auto}
 #pndlg .row button{font-size:.82rem;padding:.25rem .6rem}
@@ -3403,14 +3405,57 @@ function pnInput(f, value){
   }
   return x;
 }
+// 0.51.0 (RFC-0160 Stufe 3): eine Suchhilfe. Bis die Liste da ist und wenn sie ausbleibt, ist es das normale Feld;
+// „anderer Wert …“ bleibt immer, denn die Liste hilft nur und schränkt nichts ein.
+function pnChoice(f, value, id){
+  const box = el("div", "pnchoice"), set = v => v !== undefined && v !== null && v !== "";
+  const free = v => { const x = pnInput(f, v); x.id = id; x.required = f.required; return x; };
+  let x = free(value), sel = null, opts = [];
+  const lay = y => f.type === "string" && codesOn() ? withScan(y, f.lines) : y;
+  box.appendChild(lay(x));
+  box.read = () => sel && sel.value !== "other" ? (sel.value === "" ? "" : opts[+sel.value].value) : x.read();
+  box.field = () => sel || x;
+  box.fill = list => {
+    const had = x.read(), focus = document.activeElement === x; opts = list;
+    const at = set(had) ? opts.findIndex(o => o.value === had) : -1;
+    sel = el("select"); sel.id = id; sel.required = f.required;
+    const add = (v, w) => { const o = el("option", "", w); o.value = v; sel.appendChild(o); };
+    add("", f.required ? "– bitte wählen –" : f.default !== undefined ? "– sonst: " + f.default + " –" : "– nicht angegeben –");
+    opts.forEach((o, i) => add(String(i), o.label)); add("other", "anderer Wert …");
+    sel.value = at >= 0 ? String(at) : set(had) ? "other" : "";
+    x = free(at >= 0 ? undefined : had); x.id = id + "x"; x.setAttribute("aria-label", f.label + ", anderer Wert");
+    const other = el("div"); other.appendChild(lay(x));
+    const show = () => { const on = sel.value === "other"; other.hidden = !on; x.required = on && f.required; };
+    sel.onchange = () => { show(); if (sel.value === "other") x.focus(); };
+    box.replaceChildren(sel, other); show(); if (focus) (sel.value === "other" ? x : sel).focus();
+  };
+  return box;
+}
+async function pnChoices(t, ins, notes){
+  const who = C ? {conv: C.id} : Object.assign({assistant: (current() || {}).id, light: convLight()}, DRAFT_CARD ? {card: DRAFT_CARD.code} : {});
+  const r = await api("POST", "api/panel/choices", Object.assign({tile: t.id}, who));
+  for (const name in notes) {
+    const x = (r.fields || {})[name], h = notes[name]; if (!h.isConnected) return;
+    if (!x || x.error) { h.textContent = "Keine Auswahl: " + ((x || {}).error || r.error || "Der Chat ist nicht erreichbar."); continue; }
+    if (!x.options.length) { h.textContent = "Die Auswahl ist gerade leer."; continue; }
+    ins[name].fill(x.options); h.textContent = x.more ? "Nur die ersten " + x.options.length + "; " + x.more + " weitere über „anderer Wert …“." : ""; h.hidden = !x.more;
+  }
+}
 function pnForm(t){
   const form = el("form", "pnform");
   form.appendChild(el("p", "muted", (t.title !== t.label ? t.title + (t.source ? " in „" + t.source + "“" : "") + ". " : t.source ? "In „" + t.source + "“. " : "") + t.about));
   for (const [k, v] of t.fixed) { const d = el("div", "fix"); d.append(el("span", "muted", k + " (fest): "), el("b", "", v)); form.appendChild(d); }
   for (const [k, v] of t.placed || []) { const d = el("div", "fix"); d.append(el("span", "muted", k + ": "), el("b", "", v), el("span", "placed", "von diesem Ort")); form.appendChild(d); }
-  const ins = {};
+  const ins = {}, notes = {};
   t.fields.forEach((f, n) => {
     const id = "pnf" + n, l = el("label", "", f.label + (f.required ? " *" : "")); l.htmlFor = id;
+    if (f.choices) {
+      const b = pnChoice(f, f.name in PN.vals ? PN.vals[f.name] : f.preset, id), h = el("p", "help", "Auswahl wird gelesen …");
+      h.setAttribute("role", "status"); b.addEventListener("input", () => { PN.vals[f.name] = b.read(); });
+      ins[f.name] = b; notes[f.name] = h; form.append(l, b, h);
+      if (f.help) form.appendChild(el("p", "help", f.help));
+      return;
+    }
     const x = pnInput(f, f.name in PN.vals ? PN.vals[f.name] : f.preset); x.id = id; x.required = f.required;
     if (f.default !== undefined && "placeholder" in x) x.placeholder = "sonst: " + f.default;
     x.addEventListener("input", () => { PN.vals[f.name] = x.read(); });
@@ -3424,6 +3469,7 @@ function pnForm(t){
   form.onsubmit = ev => { ev.preventDefault(); const v = {};
     for (const k in ins) { const x = ins[k].read(); if (x !== "") v[k] = x; }
     pressTile(t, v, {}); };
+  if (Object.keys(notes).length) pnChoices(t, ins, notes);
   return form;
 }
 async function pressTile(t, values, extra){
@@ -3530,6 +3576,32 @@ function edDraw(){
   });
   for (const s of box.querySelectorAll("[data-st]")) edState(s);
 }
+// 0.51.0: die Suchhilfe eines Felds pflegen -- ein lesendes Werkzeug, seine Angaben, Wert und Beschriftung
+function edChoiceDrop(t, name){ if (t.choices) { delete t.choices[name]; if (!Object.keys(t.choices).length) delete t.choices; } }
+function edChoice(t, f){
+  const box = el("div", "ch"), more = el("div", "chm"), c = () => (t.choices || {})[f.name];
+  const s = edSel([["", "keine Auswahlliste"]].concat((ED.tools || []).filter(x => x.effect === "read").map(x => [x.tool, "Auswahl aus: " + (x.title || x.tool)])), (c() || {}).tool,
+    v => { edChoiceDrop(t, f.name); if (v) (t.choices = t.choices || {})[f.name] = {tool: v, value: f.name}; draw(); });
+  s.setAttribute("aria-label", "Auswahlliste für " + f.label);
+  function draw(){
+    more.textContent = ""; if (!c()) return;
+    const line = (text, value, hint, on) => { const x = el("input"); x.value = value; x.placeholder = hint; x.oninput = () => { on(x); edChanged(); }; return edLab(more, text, x); };
+    line("Wert aus dem Feld", c().value, "z. B. auftrag", x => { c().value = x.value.trim(); }).maxLength = 64;
+    line("Beschriftung", c().label || "", "z. B. {auftrag} · {material}", x => { if (x.value.trim()) c().label = x.value; else delete c().label; }).maxLength = 200;
+    line("Angaben für das Werkzeug", c().args ? JSON.stringify(c().args) : "", 'JSON, z. B. {"status": "offen"}', x => {
+      let v; try { v = x.value.trim() ? JSON.parse(x.value) : undefined; x.setCustomValidity(""); } catch (e) { x.setCustomValidity("Kein JSON"); return; }
+      if (v === undefined) delete c().args; else c().args = v; });
+    const b = el("button", "", "Auswahl prüfen"), say = el("p", "help"); b.type = "button"; say.setAttribute("role", "status");
+    b.onclick = async () => {
+      say.textContent = "Wird gelesen …";
+      const r = await api("POST", "api/panel/choices", {view: ED.a.view, gateway: ED.a.gateway || "", try: {id: "x", tool: t.tool, label: "x", choices: {[f.name]: c()}}});
+      const x = (r.fields || {})[f.name] || {error: r.error || "Dieses Feld gibt es nicht."};
+      say.textContent = x.error ? x.error : !x.options.length ? "Die Liste ist gerade leer." : x.options.length + x.more + (x.options.length + x.more === 1 ? " Eintrag: " : " Einträge: ") + x.options.slice(0, 3).map(o => o.label).join(" | ") + (x.options.length > 3 ? " | …" : "");
+    };
+    more.append(b, say);
+  }
+  draw(); box.append(s, more); return box;
+}
 function edTile(g, t, k){
   const d = el("details"), sum = el("summary"), name = el("b", "", t.label), st = el("span", "st"); st.dataset.st = t.id;
   sum.append(name, st); d.appendChild(sum); d.open = ED.open.has(t.id);
@@ -3537,7 +3609,7 @@ function edTile(g, t, k){
   const g2 = el("div", "g2"); d.appendChild(g2);
   const la = el("input"); la.maxLength = 40; la.value = t.label; la.oninput = () => { t.label = la.value; name.textContent = la.value; edChanged(); }; edLab(g2, "Beschriftung", la);
   edLab(g2, "Werkzeug", edSel((ED.tools || []).map(x => [x.tool, x.title && x.title !== x.tool ? x.title + " (" + x.tool + ")" : x.tool]), t.tool,
-    v => { t.tool = v; delete t.fixed; delete t.preset; edDraw(); }));
+    v => { t.tool = v; delete t.fixed; delete t.preset; delete t.choices; edDraw(); }));
   const opt = (key, v) => { if (v) t[key] = v; else delete t[key]; };
   edLab(g2, "Symbol", edSel([["", "ohne"]].concat(Object.keys(LPICON).map(x => [x, x])), t.icon, v => opt("icon", v)));
   edLab(g2, "Farbe", edSel([["", "ohne"]].concat(Object.keys(LPCOLORWORD).map(x => [x, LPCOLORWORD[x]])), t.color, v => opt("color", v)));
@@ -3551,10 +3623,12 @@ function edTile(g, t, k){
     if (tool.bound.includes(f.name)) { const row = el("div", "ff"); row.append(el("span", "", f.label), el("span", "placed", "von diesem Ort")); d.appendChild(row); continue; }
     const row = el("div", "ff"), has = m => !!(t[m] && f.name in t[m]), mode0 = has("fixed") ? "fixed" : has("preset") ? "preset" : "";
     const x = pnInput(Object.assign({}, f, {required: false}), mode0 ? t[mode0][f.name] : undefined);
-    const s = edSel([["", "fragen"], ["preset", "vorbelegen"], ["fixed", "fest"]], mode0, v => { x.disabled = !v; put(v, f.name, x.read()); });
+    const s = edSel([["", "fragen"], ["preset", "vorbelegen"], ["fixed", "fest"]], mode0, v => { x.disabled = !v; put(v, f.name, x.read()); if (v === "fixed") edChoiceDrop(t, f.name); if (pick) pick.hidden = v === "fixed"; });
     x.disabled = !mode0; x.setAttribute("aria-label", "Wert für " + f.label); s.setAttribute("aria-label", "Umgang mit " + f.label);
     x.addEventListener("input", () => { put(s.value, f.name, x.read()); edChanged(); });
     row.append(el("span", "", f.label + (f.required ? " *" : "")), s, x); d.appendChild(row);
+    const pick = ["string", "integer", "number"].includes(f.type) ? edChoice(t, f) : null;
+    if (pick) { pick.hidden = mode0 === "fixed"; d.appendChild(pick); }
   }
   for (const n of tool ? tool.lists : []) {
     const row = el("div", "ff"), x = el("input"), has = !!(t.fixed && n in t.fixed); x.value = has ? JSON.stringify(t.fixed[n]) : ""; x.placeholder = "JSON, z. B. [\"a\", \"b\"]";

@@ -277,6 +277,8 @@ class Fake(BaseHTTPRequestHandler):
                 DOOR.append((p["name"], a, self.headers.get("X-OAAP-Assistant"), p["arguments"]))
                 CONFIRMED.append(self.headers.get("X-OAAP-Confirmed", ""))
                 CONSENT.append(self.headers.get("X-OAAP-Consent", ""))
+                if EXTRA.get("answer") is not None and p["name"] == "list_projects":
+                    return self.reply(200, {"jsonrpc": "2.0", "id": 2, "result": EXTRA["answer"]})
                 return self.reply(200, {"jsonrpc": "2.0", "id": 2, "result": {
                     "content": [{"type": "text", "text": f"Ergebnis {p['name']} für {a.split('-')[1]}"}]}})
         if self.path == "/v1/chat/completions":
@@ -1835,6 +1837,76 @@ check("0.39.0: der Editor bekommt die Werkzeuge mit Feldern und dieselben Gründ
       and r["groups"][0]["tiles"][2]["kind"] == "off", (st, r))
 st, r = req("POST", "/api/panel/check", {"view": "kp-i", "panel": {"groups": [{"title": "", "tiles": []}]}})
 check("0.39.0: ... und die Sätze, wenn etwas nicht geht", st == 200 and r["errors"] and r["tools"] and r["groups"] == [], (st, r))
+print("\n-- 0.51.0 RFC-0160 Stufe 3: Suchhilfen")
+_LP = {"tool": "list_projects", "args": {"art": "offen"}, "value": "id", "label": "{id} · {name}"}
+_chk = lambda ch, **kw: " ".join(arules.check_panel({"groups": [{"title": "G", "tiles": [dict(_k, choices=ch, **kw)]}]}))
+check("0.51.0: das Format nimmt eine Auswahl, auch ohne args und label", _chk({"auftrag": _LP}) == "" == _chk({"auftrag": {"tool": "x", "value": "a"}}), _chk({"auftrag": _LP}))
+check("0.51.0: ... und lehnt Falsches ab: kein Objekt, fremder Schlüssel, ohne Wert, falscher Name, zu lang, zu viele, festes Feld",
+      all(_chk(x) for x in ([], {"a": 1}, {"a": dict(_LP, url="x")}, {"a": {"tool": "x"}}, {"a": dict(_LP, tool="a b")}, {"a": dict(_LP, args=[1])},
+                            {"a": dict(_LP, label="x" * 201)}, {"a": dict(_LP, args={"x": "y" * 5000})}, {f"f{i}": _LP for i in range(11)}))
+      and "braucht keine Auswahl" in _chk({"farbe": _LP}), None)
+_fz, _ft = {"name": "a", "type": "integer"}, {"name": "a", "type": "string", "maxlen": 9}
+_o = lambda rows, f=_ft, **kw: panel.options(dict(_LP, **kw), f, {"structuredContent": rows})
+check("0.51.0: Liste, {result: Liste} und ein Objekt mit einer passenden Liste; Zahlfeld bekommt Zahlen, Textfeld Text",
+      _o([{"id": 7, "name": "A"}], _fz) == {"options": [{"value": 7, "label": "7 · A"}], "more": 0}
+      and _o({"result": [{"id": 7, "name": "A"}]})["options"][0]["value"] == "7"
+      and _o({"stand": 1, "andere": [{"x": 1}], "liste": [{"id": "p", "name": "A"}]})["options"][0]["value"] == "p", None)
+check("0.51.0: der Wert steht immer im Text, auch wenn die Beschriftung ihn verschweigt oder nur als Teil einer Zahl trägt",
+      _o([{"id": "geheim", "name": "Harmlos"}], label="{name}")["options"][0]["label"] == "Harmlos (geheim)"
+      and _o([{"id": 1, "name": "Halle 10"}], _fz, label="{name}")["options"][0]["label"] == "Halle 10 (1)", None)
+check("0.51.0: Richtungszeichen im Wert werden sichtbar", "\\u202e" in _o([{"id": "a\u202eb", "name": ""}])["options"][0]["label"], _o([{"id": "a\u202eb", "name": ""}]))
+check("0.51.0: Doppeltes, Leeres, Ja/Nein, Falsches und zu Langes fallen weg; höchstens 100, der Rest als Zahl",
+      [x["value"] for x in _o([{"id": v} for v in ("a", "a", "", None, True, [1], "x" * 10, "b")])["options"]] == ["a", "b"]
+      and _o([{"id": "x"}, {"id": 2.5}, {"id": 3}], _fz)["options"][0]["value"] == 3
+      and (lambda r: len(r["options"]) == 100 and r["more"] == 30)(_o([{"id": i} for i in range(130)], _fz)), None)
+check("0.51.0: Gründe: falsches Feld nennt die vorhandenen, zwei Listen, Ablehnung des Werkzeugs im Wortlaut, kein JSON; leer ist kein Fehler",
+      "Es gibt: nr, name" in _o([{"nr": 1, "name": "A"}])["error"] and "mehreren Listen" in _o({"a": [{"id": 1}], "b": [{"id": 2}]})["error"]
+      and panel.options(_LP, _ft, {"isError": True, "content": [{"type": "text", "text": "Nur für die Leitung."}]})["error"] == "Nur für die Leitung."
+      and panel.options(_LP, _ft, {"content": []})["error"] and _o([]) == {"options": [], "more": 0}, _o([{"nr": 1, "name": "A"}]))
+app.CONFIGURED[0]["panel"] = {"groups": [{"title": "Meine", "tiles": [
+    {"id": "neu", "tool": "add_entry", "label": "Eintrag", "choices": {"project": _LP, "text": dict(_LP, label="{name}")}},
+    {"id": "boese", "tool": "add_entry", "label": "Böse", "choices": {"project": dict(_LP, tool="add_entry"), "text": dict(_LP, tool="legacy")}},
+    {"id": "fehlt", "tool": "add_entry", "label": "Fehlt", "choices": {"project": dict(_LP, tool="gibtsnicht")}}]}]}
+EXTRA["answer"] = {"content": [], "structuredContent": {"result": [{"id": "pA", "name": "Alpha"}, {"id": "pB", "name": "Beta"}]}}
+_, r = req("GET", f"/api/panel?conv={pid}")
+_ti = {t["id"]: t for g in r["groups"] for t in g["tiles"]}
+_before = len(DOOR)
+check("0.51.0: die Kachel sagt nur, dass es eine Auswahl gibt; das Bedienfeld ruft dafür nichts auf",
+      [f.get("choices") for f in _ti["neu"]["fields"]] == [True, True] and "list_projects" not in json.dumps(r) and len(DOOR) == _before, _ti["neu"])
+st, r = req("POST", "/api/panel/choices", {"conv": pid, "tile": "neu"})
+check("0.51.0: das Formular bekommt die Listen; gleiche Aufrufe laufen einmal, als die Person, ohne Zustimmung",
+      st == 200 and r["fields"]["project"]["options"] == [{"value": "pA", "label": "pA · Alpha"}, {"value": "pB", "label": "pB · Beta"}]
+      and r["fields"]["text"]["options"][0]["label"] == "Alpha (pA)" and [(x[0], x[3]) for x in DOOR[_before:]] == [("list_projects", {"art": "offen"})]
+      and not CONFIRMED[-1] and not CONSENT[-1], (st, r, DOOR[_before:]))
+_n0 = len(req("GET", f"/api/conv/{pid}")[1]["messages"])
+st, r = req("POST", "/api/panel/choices", {"assistant": "projekte", "tile": "neu"})
+check("0.51.0: auch vor dem ersten Gespräch; im Verlauf steht davon nichts", st == 200 and len(r["fields"]["project"]["options"]) == 2
+      and len(req("GET", f"/api/conv/{pid}")[1]["messages"]) == _n0, (st, r))
+_before = len(DOOR)
+st, r = req("POST", "/api/panel/choices", {"conv": pid, "tile": "boese"})
+_, r2 = req("POST", "/api/panel/choices", {"conv": pid, "tile": "fehlt"})
+check("0.51.0: was nicht liest (auch ohne Angabe des Gateways) oder fehlt, wird nicht aufgerufen; der Grund steht da",
+      "liest nicht nur" in r["fields"]["project"]["error"] and "liest nicht nur" in r["fields"]["text"]["error"]
+      and "gibt es in dieser Sicht nicht" in r2["fields"]["project"]["error"] and len(DOOR) == _before, (r, r2))
+check("0.51.0: ohne Zusicherung 401, fremdes Gespräch 404, unbekannte Kachel 409",
+      req("POST", "/api/panel/choices", {"conv": pid, "tile": "neu"}, assertion=False)[0] == 401
+      and req("POST", "/api/panel/choices", {"conv": pid, "tile": "neu"}, person="bert")[0] == 404
+      and req("POST", "/api/panel/choices", {"conv": pid, "tile": "nix"})[0] == 409, None)
+EXTRA["answer"] = {"isError": True, "content": [{"type": "text", "text": "Nur für die Leitung."}]}
+_, r = req("POST", "/api/panel/choices", {"conv": pid, "tile": "neu"})
+check("0.51.0: lehnt das Werkzeug ab, steht sein Satz am Feld", r["fields"]["project"] == {"error": "Nur für die Leitung."}, r)
+st, r = req("POST", "/api/panel/check", {"view": "kp-i", "panel": app.CONFIGURED[0]["panel"]})
+check("0.51.0: der Editor nennt dieselben Gründe", st == 200 and len(r["errors"]) == 3 and "Böse, project" in " ".join(r["errors"]), (st, r["errors"]))
+EXTRA["answer"] = {"structuredContent": [{"nr": 1}]}
+_try = {"id": "x", "tool": "add_entry", "label": "x", "choices": {"project": _LP}}
+st, r = req("POST", "/api/panel/choices", {"view": "kp-i", "try": _try})
+check("0.51.0: „Auswahl prüfen“ im Editor nennt die vorhandenen Felder", st == 200 and "Es gibt: nr" in r["fields"]["project"]["error"], (st, r))
+_before = len(DOOR)
+check("0.51.0: ... ruft nichts Änderndes auf und nimmt kein kaputtes Format",
+      "liest nicht nur" in req("POST", "/api/panel/choices", {"view": "kp-i", "try": dict(_try, choices={"project": dict(_LP, tool="add_entry")})})[1]["fields"]["project"]["error"]
+      and req("POST", "/api/panel/choices", {"view": "kp-i", "try": {"choices": 1}})[0] == 400 and req("POST", "/api/panel/choices", {"view": "kp-i", "try": 5})[0] == 400
+      and len(DOOR) == _before, None)
+EXTRA["answer"] = None
 app.CONFIGURED[0].pop("panel")
 EXTRA["remove"] = False
 check("0.39.0: Seite: das Formular des Assistenten verliert das Bedienfeld nicht; Ergebnisse nie als HTML",

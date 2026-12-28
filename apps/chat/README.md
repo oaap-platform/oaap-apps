@@ -691,6 +691,11 @@ kein WebRTC mehr und nichts, was ein frisches Fenster mitbringt: keine `<iframe>
 (Trusted Types). Ein Browser ohne Trusted Types zeigt statt der Ansicht einen Satz. Wer Ansichten baut: alles in eine
 Datei, Stil als `<style>`.
 
+**0.51.0 (RFC-0160 Stufe 3, CS 1378):** Suchhilfen. Eine Kachel nennt je Feld ein lesendes Werkzeug der Sicht (`choices`, `oaap.ai.assistants` 0.21).
+Beim Öffnen des Formulars ruft der Chat es als die Person auf (`POST /api/panel/choices`), ohne Modell und ohne Spur im Verlauf; höchstens 100
+Einträge, gleiche Aufrufe einmal. Die Liste schränkt nichts ein: „anderer Wert …“ bleibt, und der Wert steht immer im Text der Auswahl. Fehlt die
+Liste, ist es das normale Feld mit dem Grund. Was nicht liest, wird im Editor und beim Aufruf abgelehnt. Braucht das MCP-Gateway ab 0.66.0.
+
 **0.50.2:** Der Eintrag und die Seite heißen „QR-Code erkennen“ statt „An der Maschine ansehen“: Ein Etikett kann an allem hängen, nicht nur an Maschinen (Jörg,
 28.12.). Neben „Scanne den Code an deinem Platz“ heißt der Knopf „Nur Werte ansehen“. Adresse `/ansehen` unverändert.
 

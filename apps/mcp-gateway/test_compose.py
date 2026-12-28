@@ -196,7 +196,7 @@ check("0.56.0: der Name ist eine Zeile ohne Steuer- und Richtungszeichen, höchs
       books.server_title("Vor\u202egänge\n  intern") == "Vor gänge intern"
       and len(books.server_title("x" * 99)) == 60 and books.server_title(None) == "")
 
-modules = {f for f in os.listdir(HERE) if f.endswith(".py") and not f.startswith("test_")}
+modules = {f for f in os.listdir(HERE) if f.endswith(".py") and not f.startswith("test_")} - {"shown_text.py"}   # Helfer nur der Tests
 check("jedes Modul steht in einer COPY-Zeile", modules <= copied, sorted(modules - copied))
 
 print(f"\n{ok} passed, {fail} failed")

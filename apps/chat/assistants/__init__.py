@@ -41,8 +41,11 @@ PANEL_ICONS = ("folder", "document", "code", "calendar", "tool", "person", "peop
                "cloud", "gear", "rocket", "heart", "box", "play")
 PANEL_COLORS = ("blue", "green", "amber", "red", "purple", "pink", "teal", "slate")
 PANEL_GROUPS, PANEL_TILES, PANEL_LABEL, PANEL_SAY, PANEL_VALUES = 6, 24, 40, 200, 4000
-TILE_FIELDS = {"id", "tool", "label", "icon", "color", "fixed", "preset", "say"}
+TILE_FIELDS = {"id", "tool", "label", "icon", "color", "fixed", "preset", "say", "choices"}
 TOOL = re.compile(r"^[A-Za-z0-9_.:-]{1,128}$")
+# 0.21 (RFC-0160 Stufe 3): die Suchhilfe eines Felds -- ein lesendes Werkzeug der Sicht, dessen Liste zur
+# Auswahl steht. Sie hilft beim Ausfüllen und schränkt nichts ein; dass es liest, prüft der Chat beim Aufruf.
+CHOICE_FIELDS, CHOICE_KEY, CHOICE_LABEL = 10, 64, 200
 # 0.13 (RFC-0102 §1a): was die Person außer Text in eine Nachricht legen darf. Fehlt das Feld oder
 # ein Schalter, heißt das nein. Der Schalter erlaubt nur: Mandant, Modell und Ampel gelten weiter.
 INPUTS = ("codes", "images", "photos", "documents")
@@ -87,6 +90,35 @@ def check_tile(t, at):
     if isinstance(t.get("fixed"), dict) and isinstance(t.get("preset"), dict):
         for f in sorted(set(t["fixed"]) & set(t["preset"])):
             errs.append(f"{at}: {f} ist entweder fest oder vorbelegt, nicht beides.")
+    if "choices" in t:
+        errs += check_choices(t, at)
+    return errs
+
+
+def check_choice(c, at):
+    """Eine Suchhilfe: {tool, value} und freiwillig {args, label}."""
+    if not isinstance(c, dict) or set(c) - {"tool", "args", "value", "label"} \
+            or not (isinstance(c.get("tool"), str) and TOOL.match(c["tool"])) \
+            or not _text(c.get("value"), CHOICE_KEY):
+        return [f"{at}: eine Auswahl ist {{tool, value}}, freiwillig mit args und label."]
+    errs = []
+    if "args" in c and not (isinstance(c["args"], dict)
+                            and len(json.dumps(c["args"], ensure_ascii=False)) <= PANEL_VALUES):
+        errs.append(f"{at}: args einer Auswahl ist {{Feld: Wert}}, höchstens {PANEL_VALUES} Zeichen.")
+    if "label" in c and not _text(c["label"], CHOICE_LABEL):
+        errs.append(f"{at}: label einer Auswahl hat 1 bis {CHOICE_LABEL} Zeichen.")
+    return errs
+
+
+def check_choices(t, at):
+    ch = t["choices"]
+    if not isinstance(ch, dict) or len(ch) > CHOICE_FIELDS or not all(isinstance(f, str) and f for f in ch):
+        return [f"{at}: choices ist {{Feld: Auswahl}} mit höchstens {CHOICE_FIELDS} Feldern."]
+    errs = []
+    for f, c in ch.items():
+        errs += check_choice(c, f"{at}, {f}")
+        if isinstance(t.get("fixed"), dict) and f in t["fixed"]:
+            errs.append(f"{at}: {f} ist fest und braucht keine Auswahl.")
     return errs
 
 

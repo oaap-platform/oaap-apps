@@ -61,7 +61,7 @@ import store
 import workspace
 from sameorigin import OriginGuard
 
-VERSION = "0.50.2"
+VERSION = "0.51.0"
 PORT = int(os.environ.get("PORT", "8000"))
 DATA = os.environ.get("CHAT_DATA_DIR", "/data")
 CLIENT_KEY = (os.environ.get("OAAP_MCP_CLIENT_KEY") or "").strip()
@@ -1976,6 +1976,25 @@ def panel_view(person, assertion, a, conv=None, light="", doc=None, card=None):
     return {"groups": panel.view(doc, tools, place.bound(a, (conv or {}).get("card") or card, tools))}
 
 
+def panel_choices(way, a, wanted, tools, card=None):
+    """{Feld: {options, more} | {error}} für die Suchhilfen eines Formulars (0.51.0, Stufe 3): die lesenden
+    Werkzeuge der Sicht, als die Person. `wanted` ist [(Feld aus panel.split, Auswahl)]. Gleiche Aufrufe laufen einmal."""
+    bound, done, out = place.bound(a, card, tools), {}, {}
+    for f, c in wanted:
+        tool, args, why = panel.choice_tool(c, tools, bound)
+        if why:
+            out[f["name"]] = {"error": why}
+            continue
+        key = json.dumps([c["tool"], args], sort_keys=True)
+        if key not in done:
+            try:
+                done[key] = loop.raw_result(way.rpc("tools/call", {"name": c["tool"], "arguments": args}), loop.MAX_RAW_CALL)
+            except Stop as exc:
+                done[key] = {"isError": True, "content": [{"type": "text", "text": exc.text}]}
+        out[f["name"]] = panel.options(c, f, done[key])
+    return out
+
+
 def press(person, assertion, a, conv, body):
     """Ein Druck auf eine Kachel: (Status, Antwort). Kein Modellzug, kein Seiteneingang --
     dieselbe Sicht, dieselbe Person, dieselbe Ampel, dieselbe Zustimmung.
@@ -2523,6 +2542,54 @@ class Handler(OriginGuard, BaseHTTPRequestHandler):
                       {"error": doc.get("error") if st in (404, 429) and doc.get("error") else
                        "Das MCP-Gateway kann den Code gerade nicht nachschlagen."})
 
+    def panel_choices(self, body, person, who, assertion):
+        """0.51.0 (RFC-0160 Stufe 3): die Suchhilfen einer Kachel -- im Gespräch, im Entwurf oder (mit `try`)
+        eine einzelne aus dem Editor, bevor sie gespeichert ist."""
+        if not assertion:
+            return self.json(401, {"error": NO_ASSERTION})
+        conv = card = None
+        t = body.get("try")
+        if t is not None:
+            a = {"id": "chat-bedienfeld", "view": str(body.get("view") or ""), "gateway": str(body.get("gateway") or "")}
+            t = t if isinstance(t, dict) else {}
+            errs = [] if store.assistants.ID.match(a["view"]) else ["Dieser Assistent hat keine Sicht."]
+            errs = errs or store.assistants.check_tile(t, "Kachel")
+            if errs:
+                return self.json(400, {"error": " ".join(errs)})
+        else:
+            cid = str(body.get("conv") or "")
+            if cid:
+                conv = load_conv(person, cid) if CONV.match(cid) else None
+                if conv is None:
+                    return self.json(404, {"error": "Kein solches Gespräch."})
+            a = self.assistant_for(conv or {"assistant": str(body.get("assistant") or "")}, who)
+            if isinstance(a, str):
+                return self.json(403, {"error": a})
+            card = (conv or {}).get("card")
+            if not conv and body.get("card"):
+                hit, bad = self.place_scan(body, assertion, False)
+                if bad:
+                    return self.json(*bad)
+                if a["id"] not in [x["id"] for x in hit["assistants"]]:
+                    return self.json(409, {"error": "Dieser Code gehört nicht zu diesem Assistenten."})
+                card = place.keep(hit)
+            if not card and store.assistants.needs_card(a):
+                return self.json(409, {"error": place.NEEDED})
+        way = McpWay(person, assertion, a, conv_light(conv) if conv else str(body.get("light") or DEFAULT_LIGHT), ws_of(conv or {}))
+        try:
+            tools = way.tools()
+        except Stop as exc:
+            return self.json(200, {"fields": {}, "error": exc.text})
+        if body.get("try") is None:
+            t, tool = panel.find(a.get("panel"), tools, str(body.get("tile") or ""))
+        else:
+            tool = next((x for x in tools if isinstance(x, dict) and x.get("name") == t["tool"]), None)
+        if t is None or tool is None:
+            return self.json(409, {"error": "Diese Kachel gibt es nicht mehr."})
+        wanted = [(f, t["choices"][f["name"]]) for f in panel.split(tool)[0]
+                  if f["name"] in (t.get("choices") or {}) and f["type"] in panel.CHOOSABLE]
+        return self.json(200, {"fields": panel_choices(way, a, wanted, tools, card)})
+
     def board_find(self, body, who, assertion):
         """0.50.0 (RFC-0165 §4): ein Etikett nachschlagen, einmal je geöffneter Seite."""
         hit, bad = self.place_scan(body, assertion, body.get("seen") is not True)
@@ -2704,6 +2771,7 @@ class Handler(OriginGuard, BaseHTTPRequestHandler):
             except Stop as exc:
                 return self.json(200, {"tools": [], "error": exc.text})
             errs = store.assistants.check_panel(doc)
+            errs = errs or panel.choice_problems(doc, tools)         # 0.51.0
             ctx = body.get("context")
             if isinstance(ctx, dict) and ctx.get("bind"):       # 0.46.0: was der Ort füllt, wie bei einem nötigen Scan
                 errs = errs or store.assistants.check_bind(ctx["bind"], dict(a, panel=doc))
@@ -2743,6 +2811,8 @@ class Handler(OriginGuard, BaseHTTPRequestHandler):
                              {"error": (doc or {}).get("error") or " ".join(gw_errors(st, doc))})
         if path.startswith("/api/cards/"):
             return self.cards_post(path, body, assertion)
+        if path == "/api/panel/choices":
+            return self.panel_choices(body, person, who, assertion)
         if path == "/api/panel":
             # 0.46.0 (RFC-0164 §5): das Bedienfeld eines Entwurfs, dessen Ort schon gescannt ist
             a = self.assistant_for({"assistant": str(body.get("assistant") or "")}, who)

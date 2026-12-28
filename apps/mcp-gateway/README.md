@@ -1,5 +1,8 @@
 # MCP-Gateway
 
+**0.66.0 (RFC-0160 Stufe 3, CS 1378):** Eine Kachel darf je Feld eine Auswahlliste nennen (`choices`, `oaap.ai.assistants` 0.21). Das Gateway prüft
+beim Speichern das Format; dass das Werkzeug nur liest, prüft der Chat ab 0.51.0 bei jedem Aufruf.
+
 **0.65.2 (CS 1377):** Freigegeben wird der Text, den die Person auf der Seite sah: Ändert der Server ihn zwischen Anzeige
 und Klick, übernimmt das Gateway nichts und bittet um Neuladen. Meldet sich ein Werkzeug nicht mehr als lesend, warnt die
 Seite, wählt die strengere Klasse vor, und „lesen“ bleibt nur ausdrücklich (`view confirm … --lesend-bestaetigt ja`). Bei

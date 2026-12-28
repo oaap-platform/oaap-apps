@@ -589,11 +589,13 @@ def bauen(version, halle, raeume, logbuch, profile):
     # ---- Spielleitung: Die Rolle kommt mit jedem Aufruf von der Plattform, nie aus dem Gespräch.
     RAUM = {"raum": {**TEXT, "title": "Raum", "description": "Name des Raums, nur nötig bei mehreren Räumen"}}
 
+    NUR_LEITUNG = "Das darf nur die Spielleitung. Für Teams gibt es den Assistenten der Halle."
+
     def leitet(a, who):
         """→ Raumkennung. Bei mehreren Räumen muss einer genannt sein, geraten wird nicht."""
         person(who)
         if not LEITUNG & set(who["roles"]):
-            raise Refused("Das darf nur die Spielleitung. Für Teams gibt es den Assistenten der Halle.")
+            raise Refused(NUR_LEITUNG)
         alle, wunsch = raeume.alle(), " ".join(str(a.get("raum") or "").split()).casefold()
         wahl = [k for k, r in alle.items() if not wunsch or wunsch in (k, r["titel"].casefold())]
         if len(wahl) == 1:
@@ -619,6 +621,18 @@ def bauen(version, halle, raeume, logbuch, profile):
                 "maschinen": [{k: m[k] for k in ("nr", "status", "auftrag")} for m in (h.maschine(n) for n in range(1, r["teams"] + 1))],
                 "rangliste": rangliste(h.lies("rangliste")[:r["teams"]], nach_gewinn(p)),
                 "profile": [{"name": x["name"], **spielprofile.worte(x)} for x, _ in profile.alle()]}
+
+    @liest("spielauswahl_lesen", "Räume oder Spielprofile zur Auswahl", "Nur für die Spielleitung: die Räume oder die Spielprofile als kurze Liste, für das Auswahlfeld eines Formulars. Für den Stand des Spiels ist leitung_lage da. Ändert nichts.",
+           {"was": {**TEXT, "title": "Was", "enum": ["raeume", "profile"]}}, ["was"])
+    def _(a, who):
+        person(who)
+        if not LEITUNG & set(who["roles"]):
+            raise Refused(NUR_LEITUNG)
+        if a.get("was") == "raeume":
+            return [{"raum": r["titel"], "teams": r["teams"], "zustand": "beendet" if raeume.zu(r) else "offen", "zuletzt": r.get("profil") or "noch kein Profil"} for r in raeume.alle().values()]
+        if a.get("was") == "profile":
+            return [{"profil": x["name"], "art": "eigenes" if eigen else "mitgeliefert"} for x, eigen in profile.alle()]
+        raise Refused("was ist raeume oder profile.")
 
     @tuer.tool("spiel_vorbereiten", "Neues Spiel vorbereiten", "Nur für die Spielleitung: stellt alles nach einem Spielprofil ein, löscht Boden, Aufträge und Punkte des Raums, würfelt neu und hält die Halle an. Los geht es erst mit spiel_starten. Nur auf ausdrücklichen Wunsch der Person.",
                {"profil": {**TEXT, "title": "Profil", "description": "Name eines Profils aus leitung_lage"}, "teams": {**ZAHL, "title": "Teams", "minimum": 1, "maximum": 6, "description": "Zahl der Teams, sonst wie bisher"},

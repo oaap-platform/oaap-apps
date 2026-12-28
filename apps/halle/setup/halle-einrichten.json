@@ -1,7 +1,7 @@
 {
  "recipe": "oaap.tenant-recipe/1",
  "id": "halle-einrichten",
- "version": "1.6.0",
+ "version": "1.7.0",
  "title": "Workshop-Halle einrichten",
  "description": "Kommt mit der App Workshop-Halle (RFC-0161). Installiert Node-RED, MCP-Gateway und Chat, falls sie fehlen, lässt Node-RED in den MQTT-Bereich der Halle, bringt den Flow mit Boden, Maschinen und Aufträgen als eigenen Reiter nach Node-RED und legt den Assistenten mit seinen Kacheln an. Der Flow enthält eigenen Programmcode; was er tut, steht in der Vorschau. Andere Reiter in Node-RED bleiben unberührt, von Hand Geändertes wird nie überschrieben. Die fünfzehn Häkchen erlauben dem Assistenten je ein Werkzeug; ohne sie kann er nur zusehen. Für einen Workshop alle fünfzehn setzen. Ein Modell muss der Mandant selbst haben: im KI-Gateway für den Chat freigegeben oder am Chat als Destination ki zugeordnet. Voraussetzung: MQTT-Broker auf dem Knoten.",
  "needs": {
@@ -21,14 +21,14 @@
    "label": "Werkzeuge (MCP-Gateway)",
    "install": true,
    "name": "werkzeuge",
-   "min_version": "0.59.0"
+   "min_version": "0.66.0"
   },
   "chat": {
    "app": "chat",
    "label": "Chat",
    "install": true,
    "name": "chat",
-   "min_version": "0.39.0"
+   "min_version": "0.51.0"
   }
  },
  "params": {
@@ -253,7 +253,17 @@
           "label": "Rüsten",
           "icon": "tool",
           "color": "amber",
-          "say": "Rüste unsere Maschine für Auftrag {auftrag}."
+          "say": "Rüste unsere Maschine für Auftrag {auftrag}.",
+          "choices": {
+           "auftrag": {
+            "tool": "auftraege_lesen",
+            "args": {
+             "status": "offen"
+            },
+            "value": "auftrag",
+            "label": "{auftrag} · {material} · noch {rest} Stück"
+           }
+          }
          },
          {
           "id": "starten",
@@ -288,7 +298,17 @@
           "label": "Menge melden",
           "icon": "flag",
           "color": "blue",
-          "say": "Melde {menge} Stück zu Auftrag {auftrag}."
+          "say": "Melde {menge} Stück zu Auftrag {auftrag}.",
+          "choices": {
+           "auftrag": {
+            "tool": "auftraege_lesen",
+            "args": {
+             "status": "in Arbeit"
+            },
+            "value": "auftrag",
+            "label": "{auftrag} · {material} · noch {rest} Stück · Maschine {maschine}"
+           }
+          }
          },
          {
           "id": "beheben",
@@ -365,7 +385,14 @@
           "label": "Einen Auftrag ansehen",
           "icon": "book",
           "color": "blue",
-          "say": "Was ist mit Auftrag {auftrag}?"
+          "say": "Was ist mit Auftrag {auftrag}?",
+          "choices": {
+           "auftrag": {
+            "tool": "auftraege_lesen",
+            "value": "auftrag",
+            "label": "{auftrag} · {material} · noch {rest} Stück · {status}"
+           }
+          }
          },
          {
           "id": "wetter",
@@ -397,7 +424,25 @@
           "label": "Auftrag anbieten",
           "icon": "flag",
           "color": "amber",
-          "say": "Biete Team {an_team} unseren Auftrag {auftrag} zum Tausch an."
+          "say": "Biete Team {an_team} unseren Auftrag {auftrag} zum Tausch an.",
+          "choices": {
+           "auftrag": {
+            "tool": "auftraege_lesen",
+            "args": {
+             "status": "in Arbeit"
+            },
+            "value": "auftrag",
+            "label": "{auftrag} · {material} · noch {rest} Stück · Maschine {maschine}"
+           },
+           "gegen_auftrag": {
+            "tool": "auftraege_lesen",
+            "args": {
+             "status": "in Arbeit"
+            },
+            "value": "auftrag",
+            "label": "{auftrag} · {material} · noch {rest} Stück · Maschine {maschine}"
+           }
+          }
          },
          {
           "id": "annehmen",
@@ -405,7 +450,14 @@
           "label": "Angebot annehmen",
           "icon": "star",
           "color": "green",
-          "say": "Nimm Tauschangebot {angebot} an."
+          "say": "Nimm Tauschangebot {angebot} an.",
+          "choices": {
+           "angebot": {
+            "tool": "tauschangebote_lesen",
+            "value": "angebot",
+            "label": "Angebot {angebot} von Team {von_team} · {richtung}"
+           }
+          }
          }
         ]
        },

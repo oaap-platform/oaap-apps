@@ -213,8 +213,8 @@ def pruefe(modus):
     with open(os.path.join(H, "setup", "halle-einrichten.json"), encoding="utf-8") as f:
         a = next(i for st in json.load(f)["steps"] for i in st.get("items") or [] if i.get("kind") == "assistant")
     ok("Der Chat nimmt das Bedienfeld aus dem Rezept an, jede Kachel hat ein Werkzeug", not assistants.check_panel(a["panel"]) and {k["tool"] for g in a["panel"]["groups"] for k in g["tiles"]} <= {t["name"] for t in w}, assistants.check_panel(a["panel"]))
-    ok("Werkzeuge ohne Team-Parameter, Leitung fehlt", len(w) == 43 and not any({"team", "raum"} & set(t["inputSchema"]["properties"]) or "zurueck" in t["name"] for t in w if t["name"] not in LEITEND), [t["name"] for t in w])
-    ok("nur Lesendes nennt sich lesend", {t["name"] for t in w if t["annotations"]["readOnlyHint"]} == {"maschinen_status", "auftraege_lesen", "auftrag_lesen", "auf_maschine_warten", "boden_lesen", "gewicht_suchen", "rangliste_lesen", "logbuch_lesen", "lager_lesen", "fahrzeuge_status", "an_maschine_ansehen", "tauschangebote_lesen", "wetter_lesen", "rundenuhr_lesen", "leitung_lage"})
+    ok("Werkzeuge ohne Team-Parameter, Leitung fehlt", len(w) == 44 and not any({"team", "raum"} & set(t["inputSchema"]["properties"]) or "zurueck" in t["name"] for t in w if t["name"] not in LEITEND), [t["name"] for t in w])
+    ok("nur Lesendes nennt sich lesend", {t["name"] for t in w if t["annotations"]["readOnlyHint"]} == {"maschinen_status", "auftraege_lesen", "auftrag_lesen", "auf_maschine_warten", "boden_lesen", "gewicht_suchen", "rangliste_lesen", "logbuch_lesen", "lager_lesen", "fahrzeuge_status", "an_maschine_ansehen", "tauschangebote_lesen", "wetter_lesen", "rundenuhr_lesen", "leitung_lage", "spielauswahl_lesen"})
     # ---- an der Maschine (RFC-0164): die Nummer kommt vom Ort und gibt kein Recht
     am = [t for t in w if t["name"].startswith("an_maschine_")]
     ok("genau die Werkzeuge am Ort verlangen eine Maschine", len(am) == 7 and all("maschine" in t["inputSchema"]["required"] for t in am) and not any("maschine" in t["inputSchema"]["properties"] for t in w if t not in am and t["name"] not in LEITEND))
@@ -362,7 +362,7 @@ def fahrzeuge():
     ok("wieder ohne Fahrzeuge", "Es fahren keine" in S() and tu("anna", "fahrzeuge_status")[1]["gefahrenzonen"] == "keine")
 
 
-LEITEND = {"leitung_lage", "spiel_vorbereiten", "spiel_starten", "spiel_anhalten", "stoerung_ausloesen", "eilauftrag_einwerfen", "auftraege_dazuwuerfeln", "maschine_freigeben"}
+LEITEND = {"spielauswahl_lesen", "leitung_lage", "spiel_vorbereiten", "spiel_starten", "spiel_anhalten", "stoerung_ausloesen", "eilauftrag_einwerfen", "auftraege_dazuwuerfeln", "maschine_freigeben"}
 
 
 def spielleitung():
@@ -373,7 +373,7 @@ def spielleitung():
         return not x["isError"], t if x["isError"] else json.loads(t)
     L = lambda pfad, **w: (form("/" + pfad, "lea", "keyuser", **w), runde_())[1]
     runde_ = lambda: ruf("GET", "/leitung?raum=elbfabrik&reiter=runde", person="lea", rollen="keyuser")[1]
-    pflicht = {"spiel_vorbereiten": {"profil": "Gewinn"}, "auftraege_dazuwuerfeln": {"anzahl": 1}, "maschine_freigeben": {"maschine": 1}}
+    pflicht = {"spiel_vorbereiten": {"profil": "Gewinn"}, "auftraege_dazuwuerfeln": {"anzahl": 1}, "maschine_freigeben": {"maschine": 1}, "spielauswahl_lesen": {"was": "raeume"}}
     a = [tu("anna", w, **pflicht.get(w, {})) for w in LEITEND]
     ok("jedes Werkzeug der Leitung lehnt Teilnehmer ab", all(not g and "nur die Spielleitung" in x for g, x in a), a)
     ok("und ohne Person auch", not tu(None, "leitung_lage")[0])
@@ -422,12 +422,30 @@ def spielleitung():
     ok("beendeter Raum: nicht vorbereiten", "beendet" in leit("spiel_vorbereiten", raum="Nebenan", profil="Gewinn")[1])
     L("raum_loeschen", raum=neu)
     L("zuruecksetzen", raum="elbfabrik")
+    # ---- die Suchhilfen der Rezepte (CS 1378): jede Liste gibt es, mit den Feldern, die sie nennt
+    ok("Auswahl: Räume und Profile, auch eigene", leit("spielauswahl_lesen", was="raeume")[1] == [{"raum": "Elbfabrik", "teams": 6, "zustand": "offen", "zuletzt": leit("leitung_lage")[1]["zuletzt_vorbereitet_mit"].replace("noch keinem", "noch kein")}]
+       and [x["art"] for x in leit("spielauswahl_lesen", was="profile")[1]][:4] == ["mitgeliefert"] * 4 and not leit("spielauswahl_lesen", was="codes")[0], leit("spielauswahl_lesen", was="raeume"))
+    fehlt, gesehen = [], 0
+    schema = {t["name"]: t["inputSchema"].get("properties", {}) for t in json.loads(ruf("POST", "/mcp", json.dumps({"jsonrpc": "2.0", "id": 1, "method": "tools/list"}), "lea", "user,keyuser", **{"Content-Type": "application/json"})[1])["result"]["tools"]}
+    for datei in ("halle-einrichten", "halle-maschinenkarten", "halle-spielleitung"):
+        with open(os.path.join(H, "setup", datei + ".json"), encoding="utf-8") as f:
+            kacheln = [k for st in json.load(f)["steps"] for i in st.get("items") or [] for g in (i.get("panel") or {}).get("groups", []) for k in g["tiles"]]
+        for k in kacheln:
+            for feld, c in k.get("choices", {}).items():
+                gesehen += 1
+                if feld not in schema[k["tool"]] or set(c.get("args", {})) - set(schema[c["tool"]]):
+                    fehlt.append((datei, k["id"], feld))
+                g_, liste = leit(c["tool"], **{**c.get("args", {}), **({"status": "offen"} if c["tool"] == "auftraege_lesen" else {})})
+                liste = liste["angebote"] if isinstance(liste, dict) else liste
+                if not g_ or c["tool"] != "tauschangebote_lesen" and (not liste or {c["value"], *re.findall(r"\{(\w+)\}", c["label"])} - set(liste[0])):
+                    fehlt.append((datei, k["id"], feld, liste))
+    ok("jede Suchhilfe zeigt auf ein Feld der Kachel und auf Felder, die die Liste wirklich hat", gesehen >= 15 and not fehlt, (gesehen, fehlt))
     # ---- das Rezept
     import assistants
     with open(os.path.join(H, "setup", "halle-spielleitung.json"), encoding="utf-8") as f:
         z = {i["kind"]: i for st in json.load(f)["steps"] for i in st["items"]}
     n = {k["tool"] for g in z["assistant"]["panel"]["groups"] for k in g["tiles"]}
-    ok("Rezept: Bedienfeld gültig, jedes Werkzeug der Leitung hat eine Kachel, die ändernden je ein Häkchen", not assistants.check_panel(z["assistant"]["panel"]) and n == LEITEND and set(z["view"]["writes"]) == LEITEND - {"leitung_lage"}, assistants.check_panel(z["assistant"]["panel"]))
+    ok("Rezept: Bedienfeld gültig, jedes Werkzeug der Leitung hat eine Kachel, die ändernden je ein Häkchen", not assistants.check_panel(z["assistant"]["panel"]) and n == LEITEND - {"spielauswahl_lesen"} and set(z["view"]["writes"]) == LEITEND - {"leitung_lage", "spielauswahl_lesen"}, assistants.check_panel(z["assistant"]["panel"]))
 
 
 def raeume():

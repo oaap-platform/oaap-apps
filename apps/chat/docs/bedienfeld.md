@@ -13,6 +13,10 @@ Auf dem Telefon kommt es nach einem Tipp darauf von unten.
 - Eine Kachel mit „…“ öffnet ein **Formular**. Felder mit * brauchst Du,
   die anderen darfst Du leer lassen. **Ausführen** startet das Werkzeug.
   Was mit **(fest)** dasteht, hat der Assistent vorgegeben. Es geht genau so mit.
+- Manche Felder haben eine **Auswahlliste**, zum Beispiel offene Aufträge.
+  Die Liste ist jedes Mal frisch. Steht das Gesuchte nicht darin, wähle
+  **anderer Wert …** und trag es ein. Lässt sich die Liste nicht lesen,
+  steht der Grund am Feld, und Du tippst den Wert wie sonst.
 - Eine Kachel ohne „…“ ist ein **Knopf**. Liest das Werkzeug nur, läuft es
   sofort. Ändert es etwas, siehst Du erst, was genau geschieht, und
   bestätigst mit **Ausführen**. Willst Du nicht jedes Mal gefragt werden,

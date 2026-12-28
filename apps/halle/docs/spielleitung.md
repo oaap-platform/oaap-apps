@@ -30,6 +30,8 @@ Praktisch am Telefon, wenn Du vor der Gruppe stehst. Per Satz oder Kachel:
 - „Los geht’s.“, „Pause.“, „Wie steht es?“
 - „Löse eine Störung an Maschine 3 aus.“, „Wirf einen Eilauftrag ein.“, „Würfle zwei Aufträge dazu.“, „Gib Maschine 2 frei.“
 
+In den Kacheln wählst Du **Profil** (auch eigene) und **Raum** aus einer Liste. Der Raum ist nur bei mehreren Räumen nötig.
+
 Verliert jemand seine Zuordnung, nennt er die Namen und wartet auf Dein Ja. Bei mehreren Räumen sag dazu, welcher gemeint ist.
 
 Die Halle prüft bei jedem Aufruf Deine Rolle. Wer nicht zur Leitung gehört, bekommt nur eine Ablehnung. Räume, Team-Codes, Zuordnungen und eigene
