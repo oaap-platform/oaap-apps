@@ -93,6 +93,18 @@ def lagersicht(m):
     return {"lager": {"material": l["material"], "fertigteile": l["fertigteile"], "platz_je_lager": l["platz"]}}
 
 
+def kartensicht(x):
+    """0.12.0: die Auftragskarte in Worten. Was in dieser Stufe nicht zählt, bekommt die KI nicht als Wert, sonst plant sie danach."""
+    if not (k := x.get("karte")):
+        return {}
+    aus = {"sterne": {z["name"]: z["sterne"] for z in k if z["zaehlt"]}}
+    if fehlt := [z["name"] for z in k if not z["zaehlt"]]:
+        aus["zaehlt_noch_nicht"] = fehlt
+    if x.get("unterbrochen"):
+        aus["unterbrochen"] = f'Liegt angefangen an Maschine {x["maschine"]}. Nur dieses Team kann ihn dort durch neues Rüsten fortsetzen.'
+    return aus
+
+
 def logsicht(z):
     text = "hat eine Sprechblase gezeigt" if z.get("aktion") == "sagen" and z.get("ok") else z.get("kommando")
     return {"vor_sekunden": max(0, int(time.time() - z["zeit"] / 1000)), "team": z.get("team") or "Leitung",
@@ -192,7 +204,7 @@ def bauen(version, halle, raeume, logbuch):
         rest = max(0, x["soll"] - x["ist"])
         return {"auftrag": x["nummer"], "material": x["material"], "soll": x["soll"], "gemeldet": x["ist"], "rest": rest,
                 "hoechstmenge_je_vorgang": x["hoechst"], "vorgaenge_noch": -(-rest // x["hoechst"]), "status": x["status"],
-                "maschine": x["maschine"] or None, "hinweis": x["hinweis"]}
+                "maschine": x["maschine"] or None, "hinweis": x["hinweis"], **kartensicht(x)}
 
     @aendert("maschine_ruesten", "Maschine rüsten", "Bereitet die eigene Maschine auf einen Auftrag vor. Das dauert einige Sekunden; danach ist sie bereit zum Start.",
              {"auftrag": {**ZAHL, "title": "Auftrag", "description": "Auftragsnummer"}}, ["auftrag"])

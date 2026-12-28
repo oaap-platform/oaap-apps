@@ -14,8 +14,9 @@ if (n % 4 === 1) { const t = 1 + n % 6; return [
     b('gewicht', t, 'setzen', { feld: 'F15', kg: 75 }), b('boden', t, 'faerben', { bereich: 'M3:P6', farbe: 'rot', muster: 'blinken', kanten: 'außen' }),
     b('boden', t, 'faerben', { bereich: 'K12>K18>R18', farbe: 'blau', kanten: 'außen' }), b('gewicht', t, 'setzen', { feld: 'N5', kg: 320 }),
     b('boden', t, 'faerben', { bereich: 'A1:T20', farbe: 'aus' }), b('boden', t, 'faerben', { bereich: 'C3:C6,S13:S16', farbe: 'violett' })][Math.floor(n / 4) % 8]; }
-const m = S.masch[n % 6], a = S.auftraege.find(x => x.nummer === m.auftrag);
-if (m.status === 'frei') { const o = S.auftraege.find(x => x.status === 'offen'); return o ? b('maschine/' + m.nr, m.nr, 'ruesten', { auftrag: o.nummer }) : null; }
+const m = S.masch[n % 6], a = S.auftraege.find(x => x.nummer === m.auftrag), mein = S.auftraege.filter(x => x.status === 'in Arbeit' && x.maschine === m.nr && x !== a), offen = S.auftraege.find(x => x.status === 'offen');
+if (m.status === 'bereit' && a.ist && !mein.length && offen && n % 5 < 2) return b('maschine/' + m.nr, m.nr, 'ruesten', { auftrag: offen.nummer });     // zeigt einen unterbrochenen Auftrag
+if (m.status === 'frei') { const o = mein[0] || offen; return o ? b('maschine/' + m.nr, m.nr, 'ruesten', { auftrag: o.nummer }) : null; }
 if (m.status === 'bereit') return b('maschine/' + m.nr, m.nr, 'starten');
 if (m.status === 'fertig') return b('maschine/' + m.nr, m.nr, 'melden', { auftrag: a.nummer, menge: n % 5 === 0 ? a.hoechst + 10 : m.stueck });
 return null;
