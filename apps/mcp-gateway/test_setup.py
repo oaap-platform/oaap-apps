@@ -300,6 +300,14 @@ st, doc = call("POST", body={"v": 1, "items": [dict(ITEMS[4], id="privat", visib
 ok("ein privater Assistent: refused (die Einrichtung legt nur Mandanten-Assistenten an)",
    results(doc) == ["refused"] and books.assistant_row(app.DB, "privat") is None, doc)
 
+TAFEL = {"tool": "help_search", "fields": [{"key": "stand", "label": "Stand"}], "refresh_s": 2}
+st, doc = call("POST", body={"v": 1, "dry": True, "items": [dict(ITEMS[4], id="tafel", board=TAFEL, context={"required": True, "kinds": ["ort"], "bind": {"help_search": {"query": "nr"}}})]})
+ok("RFC-0165: die Tafel eines Assistenten geht durch, ihr key ist kein Geheimnis", results(doc) == ["would_make"], doc)
+st, doc = call("POST", body={"v": 1, "dry": True, "items": [
+    dict(ITEMS[4], id="t1", board=dict(TAFEL, token="x")), dict(ITEMS[4], id="t2", panel={"key": "x"}), dict(ITEMS[3], id="t3", board={"key": "x"})]})
+ok("KÖDER token in der Tafel, key woanders: refused", results(doc)[0] == "refused" and all(
+    app.setup_secret_field(x) for x in (dict(ITEMS[4], panel={"key": "x"}), dict(ITEMS[3], board={"key": "x"}))), doc)
+
 print("--- §8 Köder 3: was ein Mensch geändert hat, bleibt")
 name = next(i["name"] for i in books.items(app.DB, "hilfe") if i["source"] == "help_products")
 books.remove_item(app.DB, "anna", "hilfe", "tool", name)          # wie /item-remove

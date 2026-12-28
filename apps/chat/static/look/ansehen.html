@@ -1,0 +1,29 @@
+<!doctype html>
+<html lang="de">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<meta name="theme-color" content="#0f1720">
+<title>An der Maschine ansehen</title>
+<link rel="icon" href="static/favicon.svg" type="image/svg+xml">
+<link rel="stylesheet" href="static/look/look.css">
+</head>
+<body>
+<header><a href="./" id="back">‹ Zum Chat</a><b>An der Maschine ansehen</b><span id="who">__NAME__</span></header>
+<main id="stage">
+  <video id="v" playsinline muted hidden></video>
+  <canvas id="still" hidden></canvas>
+  <div id="marks"></div>
+  <section id="start">
+    <p id="startsay">Halte die Kamera auf ein Etikett. Daneben steht, wie es dort gerade aussieht.</p>
+    <button type="button" class="primary" id="go">Kamera starten</button>
+    <p class="small">Die Bilder bleiben auf diesem Gerät. Nichts davon wird gesendet oder gespeichert.</p>
+    <p class="small">Eine Tafel informiert. Sie ist keine Sicherheitseinrichtung.</p>
+  </section>
+  <section id="board" hidden tabindex="0" aria-live="off"><h1 id="btitle"></h1><div id="bbody"></div><p id="bage" class="small"></p></section>
+</main>
+<footer><p id="say" role="status"></p>
+  <div id="acts" hidden><button type="button" class="primary" id="ask">Assistent fragen</button><button type="button" id="again">Wieder ansehen</button></div></footer>
+<script type="module" src="static/look/look.js"></script>
+</body>
+</html>

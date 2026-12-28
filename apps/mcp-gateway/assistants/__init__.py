@@ -19,7 +19,7 @@ CONTEXT_KEY = re.compile(r"^[a-z][a-z0-9_]{0,31}$")
 # 0.6 (RFC-0101 D6): der Bereich der App Vorgänge, in den „Nicht zufrieden“ geht
 QUEUE = re.compile(r"^[a-z0-9][a-z0-9-]{0,39}$")
 FIELDS = {"id", "title", "greeting", "system", "model", "view", "gateway", "visibility",
-          "owner", "commands", "views", "support_queue", "from", "panel", "inputs", "context"}
+          "owner", "commands", "views", "support_queue", "from", "panel", "inputs", "context", "board"}
 # 0.8 (RFC-0117 Stufe 2): `from` in einer Austauschdatei nennt die Vorlage, aus der die
 # Einrichtung den Assistenten machte -- recipe:<id>@<major>. Eine Auskunft für den Import,
 # kein Recht und kein Teil, nach dem sich der Assistent verhält.
@@ -51,6 +51,11 @@ INPUTS = ("codes", "images", "photos", "documents")
 CONTEXT_KINDS = 10
 BIND_TOOLS, BIND_ARGS = 20, 10
 BIND_KEY = re.compile(r"^[a-z][a-z0-9_]{0,31}$")      # ein Schlüssel der Kartenart (oaap.ai.mcp-gateway §3.9f)
+
+# 0.20 (RFC-0165): die Tafel an einem Ort -- ein lesendes Werkzeug der Sicht und die Werte daraus, die
+# neben dem Etikett stehen. Was das Werkzeug braucht, kommt von der Karte; gefragt wird nie.
+BOARD_FIELDS, BOARD_LABEL, BOARD_UNIT, BOARD_REFRESH = 6, 40, 12, (2, 60, 5)      # kürzestens, längstens, Vorgabe
+BOARD_KEY = re.compile(r"^[A-Za-z_][A-Za-z0-9_]{0,63}$")
 
 
 def _text(v, n):
@@ -170,6 +175,8 @@ def check(a):
                 errs.append(f"context.kinds: 1 bis {CONTEXT_KINDS} Kennungen von Kartenarten, jede einmal.")
             if "bind" in c:
                 errs += check_bind(c["bind"], a)
+    if "board" in a:
+        errs += check_board(a["board"], a)
     if "panel" in a:
         errs += check_panel(a["panel"])
         if "view" not in a:
@@ -299,6 +306,32 @@ def check_bind(b, a):
         for t in g.get("tiles") or []:
             for f in sorted((set(t.get("fixed") or {}) | set(t.get("preset") or {})) & set(b.get(t["tool"]) or {})):
                 errs.append(f"Kachel {t['id']}: {f} kommt schon vom Ort (context.bind).")
+    return errs
+
+
+def check_board(b, a):
+    """Die Tafel (§2k). Ob das Werkzeug liest und was es braucht, weiß erst das Gateway."""
+    if not isinstance(b, dict) or set(b) - {"tool", "fields", "refresh_s"}:
+        return ["board: {tool, fields: [{key, label, unit}], refresh_s}."]
+    errs = [] if "view" in a else ["board ohne view: Die Werte kommen aus einem Werkzeug einer Sicht."]
+    tool, c = b.get("tool"), a.get("context")
+    if not (isinstance(tool, str) and TOOL.match(tool)):
+        errs.append("board.tool: der Name eines lesenden Werkzeugs der Sicht.")
+    elif not (isinstance(c, dict) and isinstance(c.get("bind"), dict) and tool in c["bind"]):
+        errs.append(f"board.tool: {tool} bekommt keinen Wert vom Ort. Nenne es in context.bind.")
+    low, high, _ = BOARD_REFRESH
+    r = b.get("refresh_s", low)
+    if isinstance(r, bool) or not isinstance(r, int) or not low <= r <= high:
+        errs.append(f"board.refresh_s: eine ganze Zahl von {low} bis {high} (Sekunden).")
+    fs = b.get("fields")
+    if not isinstance(fs, list) or not 1 <= len(fs) <= BOARD_FIELDS or not all(
+            isinstance(f, dict) and not set(f) - {"key", "label", "unit"} and isinstance(f.get("key"), str)
+            and BOARD_KEY.match(f["key"]) and _text(f.get("label"), BOARD_LABEL)
+            and ("unit" not in f or _text(f["unit"], BOARD_UNIT)) for f in fs):
+        errs.append(f"board.fields: 1 bis {BOARD_FIELDS} Werte {{key, label (bis {BOARD_LABEL} Zeichen), "
+                    f"unit (bis {BOARD_UNIT} Zeichen, freiwillig)}}.")
+    elif len({f["key"] for f in fs}) != len(fs):
+        errs.append("board.fields: jeder Wert nur einmal.")
     return errs
 
 

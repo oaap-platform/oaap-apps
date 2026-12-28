@@ -1518,13 +1518,13 @@ ASRT = "eyJhbGciOiJIUzI1NiJ9.eyJhdWQiOiJndyJ9.ZusicherungNurFuerDenTest012345678
 
 
 def rpc_a(view, msg, sid=None, client="chat", uid="u-anna", asrt=ASRT, assistant="reklamationen",
-          key=None, confirmed="", light=""):
+          key=None, confirmed="", light="", board=""):
     """Wie hinter der via-Tür: die sechs Kopfzeilen der Person und der Name des Chats."""
     headers = {"Content-Type": "application/json", "Accept": "application/json, text/event-stream"}
     for h, v in (("X-OAAP-MCP-Client", client), ("X-OAAP-User-Id", uid),
                  ("X-OAAP-User-Assertion", asrt), ("X-OAAP-User", "vp-anna" if uid else ""),
                  ("X-OAAP-Roles", "user"), ("X-OAAP-Assistant", assistant),
-                 ("X-OAAP-Confirmed", confirmed), ("X-OAAP-Light", light)):
+                 ("X-OAAP-Confirmed", confirmed), ("X-OAAP-Light", light), ("X-OAAP-Board", board)):
         if v:
             headers[h] = v
     if key:
@@ -1887,7 +1887,7 @@ check("Anna sieht in der Pflege nichts", cx("GET", "") == (200, {"v": 1, "kinds"
 st, d = cx("POST", "/_scan", {"code": kc})
 check("Anna scannt und bekommt Karte und Assistent", st == 200 and d["card"]["id"] == "p1" and d["assistants"][0]["id"] == "ortsgebunden", (st, d))
 check("falscher und fremder Code gleich: 404", cx("POST", "/_scan", {"code": "2222222222"}) == cx("POST", "/_scan", {"code": 7}))
-check("gilt noch", cx("POST", "/_check", {"id": "p1", "assistant": "ortsgebunden"})[1] == {"ok": True})
+check("gilt noch", cx("POST", "/_check", {"id": "p1", "assistant": "ortsgebunden"})[1] == {"ok": True, "rev": 1})
 check("Anna schaltet nichts ab (404)", cx("POST", "/_state", {"type": "card", "id": "p1", "state": "deleted"})[0] == 404)
 check("neuer Code", len(cx("POST", "/_code", {"id": "p1"}, **adm)[1].get("code", "")) == 10 and cx("POST", "/_scan", {"code": kc})[0] == 404)
 check("abschalten wirkt sofort", cx("POST", "/_state", {"type": "card", "id": "p1", "state": "inactive"}, **adm)[0] == 200
@@ -1898,6 +1898,66 @@ check("der 31. Scan in einer Minute: 429", n429[29] == 404 and n429[30] == 429, 
 trail = [dict(r) for r in app.DB.execute("SELECT * FROM audit WHERE action LIKE 'context.%'")]
 check("die Prüfspur nennt, wer pflegte, und niemanden, der scannte",
       len(trail) == 4 and "u-anna" not in str(trail) and "u-eilig" not in str(trail), trail)
+print("\n-- 0.65.0 RFC-0165 Stufe 1: Tafeln lesen, gezählt ohne Person")
+admin("/view-save", name="tafel", max_effect="write", ways="key,platform")
+for _t, _e in (("echo", "read"), ("rpcerr", "read"), ("write_thing", "write")):
+    add("tafel", _t, _e)
+admin("/issue", label="a-tafel", kind="profile", groups="@tafelchat", views="tafel", max_effect="write")
+TB = {"tool": "echo", "fields": [{"key": "x", "label": "X"}]}
+
+
+def tdoc(tool, bind, **kw):
+    return adoc("tafelt", "tenant", view="tafel", context={"kinds": ["platz"], "bind": {tool: bind}}, board=dict(TB, tool=tool), **kw)
+
+
+st, d = ax("POST", "", tdoc("write_thing", {"text": "nr"}), **adm)
+check("Tafel mit schreibendem Werkzeug: abgelehnt", st == 400 and "nur lesen" in str(d), (st, d))
+st, d = ax("POST", "", tdoc("gibtsnicht", {"text": "nr"}), **adm)
+check("Tafel mit fremdem Werkzeug: abgelehnt", st == 400 and "gibt es in der Sicht" in str(d), (st, d))
+st, d = ax("POST", "", tdoc("echo", {"anders": "nr"}), **adm)
+check("eine Pflichtangabe, die nicht vom Ort kommt: abgelehnt", st == 400 and "fragt nie" in str(d), (st, d))
+st, d = ax("POST", "", tdoc("echo", {"text": "nr"}), **adm)
+check("richtig: gespeichert", st == 200, (st, d))
+
+
+def tcall(tool, board="yes", uid="u-anna", args=None):
+    """Ein Aufruf aus dem Chat, mit oder ohne Marke."""
+    kw = {"client": "tafelchat", "uid": uid, "assistant": "tafelt"}
+    sid = session_a("tafel", **kw)[1]
+    return rpc_a("tafel", {"jsonrpc": "2.0", "id": 7, "method": "tools/call",
+                           "params": {"name": tool, "arguments": {"text": "a"} if args is None else args}}, sid, board=board, **kw)[2]
+
+
+def rows_of(uid="u-anna"):
+    time.sleep(0.3)                     # die Messzeile kommt nach der Antwort
+    return [tuple(r) for r in app.DB.execute("SELECT tool, outcome, reason FROM usage WHERE view='tafel' AND user_sub=? ORDER BY id", (uid,))]
+
+
+m = tcall("echo")
+for _ in range(2):
+    tcall("echo")
+check("eine gelesene Tafel: Antwort ja, Messzeile nein, gezählt je Tag", "result" in m[0] and rows_of() == [] and books.board_total(app.DB, "tafel") == 3, (m, rows_of()))
+check("keine Spalte der Zählung nennt eine Person oder Uhrzeit", {r["name"] for r in app.DB.execute("PRAGMA table_info(board_reads)")}
+      == {"day", "key_id", "view", "tool", "count"} and "u-anna" not in str([tuple(r) for r in app.DB.execute("SELECT * FROM board_reads")]))
+check("ohne Marke steht die Zeile wie immer", tcall("echo", board="") and rows_of() == [("echo", "ok", "")], rows_of())
+m = tcall("write_thing")
+check("Marke an einem schreibenden Werkzeug: nicht ausgeführt, aber gemessen", "error" in m[0] and "liest nur" in str(m) and rows_of()[-1] == ("write_thing", "refused", "board"), (m, rows_of()))
+for _ in range(3):
+    tcall("rpcerr", uid="u-bert", args={})
+check("drei Fehler in einer Minute: eine Zeile", [r[0] for r in rows_of("u-bert")] == ["rpcerr"], rows_of("u-bert"))
+_kid = app.DB.execute("SELECT id FROM keys WHERE label='a-tafel'").fetchone()["id"]
+check("das Budget zählt sie mit", books.calls_used(app.DB, _kid) >= 3 + 1 + 3, books.calls_used(app.DB, _kid))
+page = admin("/view-save", name="tafel", max_effect="write", ways="key,platform", boards="person")
+n0 = books.board_total(app.DB, "tafel")
+tcall("echo", uid="u-carl")
+check("je Sicht abgeschaltet: wieder mit Person", rows_of("u-carl") == [("echo", "ok", "")] and books.board_total(app.DB, "tafel") == n0, rows_of("u-carl"))
+check("… und das steht in der Prüfspur", app.DB.execute("SELECT 1 FROM audit WHERE action='view.boards'").fetchone() is not None)
+admin("/view-save", name="tafel", max_effect="write", ways="key,platform", boards="")
+_sec = secret_from(admin("/issue", label="tafelkey", views="tafel", max_effect="read"))
+_ks = rpc_a("tafel", {"jsonrpc": "2.0", "id": 1, "method": "initialize", "params": {"protocolVersion": "2025-11-25", "capabilities": {}, "clientInfo": {"name": "p", "version": "1"}}},
+            client="", uid="", asrt="", assistant="", key=_sec)[1].get("Mcp-Session-Id")
+rpc_a("tafel", {"jsonrpc": "2.0", "id": 2, "method": "tools/call", "params": {"name": "echo", "arguments": {"text": "a"}}}, _ks, client="", uid="", asrt="", assistant="", key=_sec, board="yes")
+check("die Marke eines Schlüssels gilt nicht", rows_of("") == [("echo", "ok", "")], rows_of(""))
 print("\n-- 0.23.0 RFC-0101 Stufe 2: Sterne je Antwort und Gespräch")
 
 

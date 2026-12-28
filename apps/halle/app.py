@@ -23,7 +23,7 @@ import werkzeuge
 from halle import Halle
 from raeume import HOECHSTENS, VORGABE, Raeume, einstellungen
 
-VERSION, NAME = "0.10.0", "Workshop-Halle"
+VERSION, NAME = "0.11.0", "Workshop-Halle"
 NUMMERN = range(1, 7)
 DATEN = os.environ.get("HALLE_DATEN", "/data")
 LEITUNG = {"admin", "tenant_admin", "keyuser"}
@@ -160,7 +160,7 @@ def rangtabelle(rid, teams, eigenes=0):
         for r in werkzeuge.rangliste(stand(rid, "rangliste", [])[:teams])], "Unbekannt, die Halle meldet sich nicht.")
 
 
-WORTE = {"frei": ("frei", ""), "ruesten": ("rüstet", "warn"), "bereit": ("gerüstet", "warn"), "produktion": ("Produktion", "ok"), "fertig": ("fertig", "info"), "stoerung": ("Störung", "err")}
+WORTE = werkzeuge.WORTE
 
 
 def lageblock(rid, reiter=""):

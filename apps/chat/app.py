@@ -46,6 +46,7 @@ from datetime import datetime, timezone
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 
 import authz_client
+import board
 import codes
 import documents
 import images
@@ -60,7 +61,7 @@ import store
 import workspace
 from sameorigin import OriginGuard
 
-VERSION = "0.49.0"
+VERSION = "0.50.0"
 PORT = int(os.environ.get("PORT", "8000"))
 DATA = os.environ.get("CHAT_DATA_DIR", "/data")
 CLIENT_KEY = (os.environ.get("OAAP_MCP_CLIENT_KEY") or "").strip()
@@ -438,7 +439,7 @@ def gateway_list():
     return [g for g in doc["gateways"] if isinstance(g, dict) and g.get("name")]
 
 
-def mcp_post(url, msg, session, assertion, assistant_id, confirmed=False, light="", ws=""):
+def mcp_post(url, msg, session, assertion, assistant_id, confirmed=False, light="", ws="", board_read=False):
     headers = {"Content-Type": "application/json",
                "Accept": "application/json, text/event-stream",
                "Authorization": "Bearer " + CLIENT_KEY, ACT_ASSERTION: assertion,
@@ -451,6 +452,8 @@ def mcp_post(url, msg, session, assertion, assistant_id, confirmed=False, light=
         headers["X-OAAP-Confirmed"] = "yes"
         if isinstance(confirmed, str):
             headers["X-OAAP-Consent"] = confirmed     # 0.30.0: click | grant:<Reichweite>
+    if board_read:
+        headers["X-OAAP-Board"] = "yes"           # 0.50.0 (RFC-0165 §4.1): das Gateway zählt ohne Person
     if session:
         headers["Mcp-Session-Id"] = session
         headers["MCP-Protocol-Version"] = MCP_VERSION
@@ -523,14 +526,15 @@ class McpWay:
             _MCP[self.key] = sess
         return sess
 
-    def rpc(self, method, params, confirmed=False):
+    def rpc(self, method, params, confirmed=False, board_read=False):
         with _MCP_GUARD:
             sess = _MCP.get(self.key)
         for attempt in (0, 1):
             sess = sess or self._open()
             status, _, msgs = mcp_post(self.url, {"jsonrpc": "2.0", "id": 2, "method": method,
                                                   "params": params}, sess, self.assertion,
-                                       self.aid, confirmed, light=self.light, ws=self.ws)
+                                       self.aid, confirmed, light=self.light, ws=self.ws,
+                                       board_read=board_read)
             if status in (400, 404) and attempt == 0:     # Sitzung unbekannt oder abgelaufen
                 sess = None
                 continue
@@ -568,6 +572,10 @@ class McpWay:
         """(Text für das Modell, CallToolResult für eine Ansicht)."""
         msgs = self.rpc("tools/call", {"name": name, "arguments": args}, confirmed)
         return loop.result_text(msgs), loop.raw_result(msgs, limit)
+
+    def look(self, name, args):
+        """Ein lesender Aufruf für eine Tafel (0.50.0): nie bestätigt, vom Gateway ohne Person gezählt."""
+        return loop.raw_result(self.rpc("tools/call", {"name": name, "arguments": args}, board_read=True))
 
     def read(self, uri):
         """resources/read als die Person -- das Gateway liefert nur Freigegebenes."""
@@ -1034,6 +1042,10 @@ STATIC = {"md/markdown.js": "application/javascript; charset=utf-8",
           "doc/worker.js": "application/javascript; charset=utf-8",
           "doc/pdf.min.mjs": "application/javascript; charset=utf-8",
           "doc/pdf.worker.min.mjs": "application/javascript; charset=utf-8",
+          # 0.50.0 (RFC-0165): die Seite /ansehen
+          "look/look.js": "application/javascript; charset=utf-8",
+          "look/lay.js": "application/javascript; charset=utf-8",
+          "look/look.css": "text/css; charset=utf-8",
           # 0.17.0: Symbol im Reiter und auf dem Homescreen (iOS braucht PNG ohne Transparenz)
           "favicon.svg": "image/svg+xml", "icon-180.png": "image/png",
           "icon-192.png": "image/png", "icon-512.png": "image/png"}
@@ -1052,6 +1064,11 @@ def page_html():
 SCAN_CSP = "default-src 'none'; script-src 'self' 'wasm-unsafe-eval'; connect-src 'self'"
 # 0.42.0: Der PDF-Leser öffnet fremde Dateien. Er darf rechnen, aber mit niemandem reden.
 DOC_CSP = "default-src 'none'; script-src 'self'"
+# 0.50.0 (RFC-0165 §5): die Kameraseite lädt nur von hier, spricht nur mit hier und lässt sich nicht einrahmen
+LOOK_CSP = ("default-src 'none'; script-src 'self'; worker-src 'self'; style-src 'self'; img-src 'self'; "
+            "connect-src 'self'; base-uri 'none'; form-action 'none'; frame-ancestors 'none'")
+SEEN = board.Memory(600)            # (Person, Code) -> Fund; gilt nur, solange das Gateway ihn bestätigt
+READER = board.Memory(30)           # (Person, Assistent) -> (Assistent, Werkzeuge)
 WORKER_CSP = {"scan/worker.js": SCAN_CSP, "doc/worker.js": DOC_CSP}
 
 
@@ -1192,6 +1209,18 @@ def setup_report(person, assertion, a):
             add("bind", not bad, "Werte des Ortes in Werkzeugen", " ".join(bad[:8]),
                 "Im Assistenten unter „Werte des Ortes in Werkzeugen“ oder an der Karte berichtigen; "
                 "bis dahin bietet der Chat diese Werkzeuge an solchen Orten nicht an." if bad else "")
+        if a.get("board") and a.get("view"):
+            # 0.50.0 (RFC-0165): kann die Tafel an jeder Karte lesen?
+            try:
+                tools = McpWay(person, assertion, a).tools()
+                bad = [board.arguments(a, place.keep({"card": {**c, "values": [
+                    {"key": x, "title": k["keys"][x]["title"], "value": v} for x, v in c["values"].items()]}, "kind": k}), tools)[1]
+                    for k in kinds for c in k["cards"] if c["state"] == "active"]
+            except Stop as exc:
+                bad = [exc.text]
+            bad = list(dict.fromkeys(x for x in bad if x))
+            add("board", not bad, "Tafel an der Maschine", " ".join(bad[:5]),
+                "Im Assistenten das Feld board oder an der Karte den Wert berichtigen." if bad else "")
     # 0.16.0 (RFC-0104 §4): welcher Weg zum Modell, und was ihm fehlt.
     if not model_ready():
         add("destination", False, "Ein Modell ist angebunden",
@@ -1488,6 +1517,7 @@ def public(a, origin, who):
     manage = (origin == "chat" and store.can_manage(a, who)) or (origin == "gateway" and a.get("manage") is True)
     return dict({k: a.get(k) for k in PUBLIC + ("views",)}, origin=origin, manage=manage,
                 panel=bool(a.get("panel") and a.get("view")),      # 0.39.0 (RFC-0160)
+                board=bool(a.get("board") and a.get("view")),      # 0.50.0 (RFC-0165)
                 inputs={k: may_input(a, k) for k in ("codes",) + images.KINDS + (documents.KIND,)},   # 0.40.0 (RFC-0102): was gilt
                 place=place.hint(a),                               # 0.45.0 (RFC-0164)
                 rev=a.get("rev"), state=a.get("state") or "active")
@@ -1562,6 +1592,9 @@ def gw_ws(method, path, assertion, body=None):
             return exc.code, {}
     except (OSError, ValueError):
         return 0, {}
+
+
+UNKNOWN_CODE = "Diesen Code kennt der Chat nicht, oder er gilt gerade nicht für dich."
 
 
 def gw_cards(method, path, assertion, body=None):
@@ -2141,6 +2174,13 @@ class Handler(OriginGuard, BaseHTTPRequestHandler):
         person = self.person()
         if not person:
             return self.json(401, {"error": "Keine angemeldete Person."})
+        if path == "/ansehen":
+            with open(os.path.join(STATIC_DIR, "look", "ansehen.html"), encoding="utf-8") as f:
+                page = f.read().replace("__NAME__", html_escape(self.person_name()))
+            return self.send(200, "text/html; charset=utf-8", page,
+                             [("Content-Security-Policy", LOOK_CSP), ("Referrer-Policy", "no-referrer"),
+                              ("X-Content-Type-Options", "nosniff"),
+                              ("Permissions-Policy", "camera=(self), microphone=(), geolocation=()")])
         who = self.who()
         home = Home(self.headers.get(ASSERTION, "").strip())
         mi = re.match(r"^/api/conv/([a-z0-9]{12})/image/([0-9a-f]{64})$", path)
@@ -2475,13 +2515,67 @@ class Handler(OriginGuard, BaseHTTPRequestHandler):
         """(Treffer, None) oder (None, (Status, Antwort))."""
         code = str(body.get("card") or "").strip().upper()
         if not place.CODE.match(code):
-            return None, (404, {"error": "Diesen Code kennt der Chat nicht, oder er gilt gerade nicht für dich."})
+            return None, (404, {"error": UNKNOWN_CODE})
         st, doc = gw_cards("POST", "/_scan", assertion, {"code": code, "count": count})
         if st == 200:
             return doc, None
         return None, (st if st in (404, 429) else 502,
                       {"error": doc.get("error") if st in (404, 429) and doc.get("error") else
                        "Das MCP-Gateway kann den Code gerade nicht nachschlagen."})
+
+    def board_find(self, body, who, assertion):
+        """0.50.0 (RFC-0165 §4): ein Etikett nachschlagen, einmal je geöffneter Seite."""
+        hit, bad = self.place_scan(body, assertion, body.get("seen") is not True)
+        if bad:
+            return self.json(*bad)
+        home = Home(assertion)
+        mine = [a for a in (home.find(x["id"], who)[0] for x in hit["assistants"]) if a]
+        if not mine:                    # klingt wie ein unbekannter Code
+            return self.json(404, {"error": UNKNOWN_CODE})
+        SEEN.put((who.uid, str(body.get("card") or "").strip().upper()), hit)
+        return self.json(200, {"title": hit["card"]["title"], "boards": [
+            {"id": a["id"], "title": a["title"], "refresh_s": board.refresh(a)}
+            for a in mine if a.get("board") and a.get("view") and not store.problems(clean(a))]})
+
+    def board_read(self, body, person, who, assertion):
+        """Die Werte einer Tafel. Aus der Anfrage zählen nur Code und Assistent, sonst nichts."""
+        code, aid = str(body.get("card") or "").strip().upper(), str(body.get("assistant") or "")[:48]
+        key, over = (who.uid, code), (404, {"error": UNKNOWN_CODE, "ended": True})
+        hit = SEEN.get(key)
+        if hit:                         # gilt die Karte noch, mit diesem Code und dieser Fassung?
+            st, doc = gw_cards("POST", "/_check", assertion, {"id": hit["card"]["id"], "assistant": aid, "code": code})
+            if st != 200:
+                return self.json(502, {"error": place.UNSURE.replace("dieses Gesprächs ", "")})
+            if doc.get("ok") is not True:
+                SEEN.drop(key)
+                return self.json(*over)
+            if doc.get("rev", hit["card"]["rev"]) != hit["card"]["rev"]:
+                hit = None
+        if not hit:
+            hit, bad = self.place_scan(body, assertion, False)
+            if bad:
+                return self.json(*(over if bad[0] == 404 else bad))
+            SEEN.put(key, hit)
+        if aid not in [x["id"] for x in hit["assistants"]]:
+            return self.json(*over)
+        try:
+            known = READER.get((who.uid, aid))
+            if not known:
+                a = self.assistant_for({"assistant": aid}, who)
+                if isinstance(a, str) or not a.get("board") or not a.get("view"):
+                    return self.json(*over)
+                known = READER.put((who.uid, aid), (a, McpWay(person, assertion, a).tools()))
+            a, tools = known
+            args, why = board.arguments(a, place.keep(hit), tools)
+            if why:
+                return self.json(409, {"error": why})
+            result = McpWay(person, assertion, a).look(a["board"]["tool"], args)
+        except Stop as exc:
+            return self.json(502, {"error": loop._plain(exc.text, 200)})
+        if result.get("isError"):
+            text = next((c.get("text") for c in result.get("content") or [] if isinstance(c, dict) and c.get("type") == "text"), "")
+            return self.json(502, {"error": loop._plain(text or "Das Werkzeug meldet einen Fehler.", 200)})
+        return self.json(200, {"values": board.values(a, result)})
 
     def cards_post(self, path, body, assertion):
         """Pflege der Kontextkarten: durchgereicht, das Gateway entscheidet, wer darf."""
@@ -2661,10 +2755,15 @@ class Handler(OriginGuard, BaseHTTPRequestHandler):
                 return self.json(409, {"error": "Dieser Code gehört nicht zu diesem Assistenten."})
             return self.json(200, panel_view(person, assertion, a, None, str(body.get("light") or DEFAULT_LIGHT),
                                              card=place.keep(hit)))
+        if path == "/api/board/find":
+            return self.board_find(body, who, assertion)
+        if path == "/api/board/read":
+            return self.board_read(body, person, who, assertion)
         if path == "/api/place":
             # 0.45.0 (RFC-0164 §3): ein Etikett nachschlagen -- was sich damit öffnen lässt, und das
             # letzte eigene Gespräch an diesem Ort
-            hit, bad = self.place_scan(body, assertion, True)
+            # 0.50.0: von der Kameraseite kommt ein Etikett, dessen Scan schon zählte
+            hit, bad = self.place_scan(body, assertion, body.get("seen") is not True)
             if bad:
                 return self.json(*bad)
             home = Home(assertion)

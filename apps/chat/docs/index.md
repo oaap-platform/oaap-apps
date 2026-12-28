@@ -35,6 +35,8 @@ Auf dem Telefon ist die Leiste eine Schublade (☰).
   *Ablehnen* – jedes Mal.
 - **Codes statt Tippen.** Ist es beim Assistenten erlaubt, scannst Du QR- und
   Strichcodes mit der Kamera ([Codes, Bilder, Fotos und Dokumente](eingaben.md)).
+- **Hinsehen statt fragen.** Hängt an einer Maschine ein Etikett, zeigt die
+  Kamera daneben, wie es dort gerade aussieht ([An der Maschine ansehen](ansehen.md)).
 - **Bild statt Beschreibung.** Ist es erlaubt und versteht das Modell Bilder,
   schickst Du ein Bild oder Foto mit.
 - **Dokument statt Abtippen.** Ist es erlaubt, fragst Du zu einer PDF- oder
@@ -51,6 +53,7 @@ Auf dem Telefon ist die Leiste eine Schublade (☰).
 
 - [Gespräche führen](gespraeche.md)
 - [Mit Kacheln und Formularen arbeiten](bedienfeld.md)
+- [An der Maschine ansehen](ansehen.md)
 - [Assistenten wählen und pflegen](assistenten.md)
 - [Ampel, Sterne und „Nicht zufrieden“](ampel-und-rueckmeldung.md)
 - [Deine Vorgänge im Chat](vorgaenge.md)

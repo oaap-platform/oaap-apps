@@ -1,7 +1,7 @@
 {
  "recipe": "oaap.tenant-recipe/1",
  "id": "halle-maschinenkarten",
- "version": "1.0.0",
+ "version": "1.1.0",
  "title": "Workshop-Halle: Assistent an der Maschine",
  "description": "Legt zu einer eingerichteten Workshop-Halle den Assistenten „An der Maschine“ an (RFC-0164). Er spricht erst, wenn jemand den Code an einer Maschine gescannt hat, und bedient nur diese Maschine. Die sechs Häkchen erlauben ihm je ein Werkzeug; ohne sie kann er nur zusehen. Danach fehlen noch die Karten: Datei auf der Seite Räume der Workshop-Halle herunterladen, im MCP-Gateway unter Kontextkarten einspielen, Etiketten drucken.",
  "needs": {
@@ -12,12 +12,12 @@
   "tools": {
    "app": "mcp-gateway",
    "label": "Werkzeuge (MCP-Gateway)",
-   "min_version": "0.64.0"
+   "min_version": "0.65.0"
   },
   "chat": {
    "app": "chat",
    "label": "Chat",
-   "min_version": "0.46.0"
+   "min_version": "0.50.0"
   }
  },
  "params": {
@@ -142,6 +142,37 @@
         "maschine": "maschine"
        }
       }
+     },
+     "board": {
+      "tool": "an_maschine_ansehen",
+      "refresh_s": 2,
+      "fields": [
+       {
+        "key": "zustand",
+        "label": "Zustand"
+       },
+       {
+        "key": "hinweis",
+        "label": "Anzeige"
+       },
+       {
+        "key": "auftrag",
+        "label": "Auftrag"
+       },
+       {
+        "key": "material",
+        "label": "Material"
+       },
+       {
+        "key": "fortschritt",
+        "label": "Gemeldet"
+       },
+       {
+        "key": "gefertigt_noch_nicht_gemeldet",
+        "label": "Noch nicht gemeldet",
+        "unit": "Stück"
+       }
+      ]
      },
      "panel": {
       "groups": [

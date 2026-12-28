@@ -42,7 +42,7 @@ KEY = re.compile(r"^[a-z][a-z0-9_]{0,31}$")
 ALPHABET = "23456789ABCDEFGHJKMNPQRSTUVWXYZ"      # ohne 0 O 1 I L
 CODE = re.compile("^[" + ALPHABET + "]{10}$")
 KIND_FIELDS = {"id", "title", "instruction", "greeting", "keys", "assistants", "rescan_hours"}
-CARD_FIELDS = {"id", "kind", "title", "values"}
+CARD_FIELDS = {"id", "kind", "title", "values", "icon", "color"}      # icon, color 0.65.0: fürs Druckblatt
 MAX_KEYS, MAX_VALUE, MAX_ASSISTANTS, MAX_CARDS = 12, 200, 10, 2000
 UNKNOWN = "Diesen Code kennt der Chat nicht, oder er gilt gerade nicht für dich."
 _LOCK = threading.RLock()
@@ -112,6 +112,9 @@ def check_card(d, kind):
         errs.append("id: Kleinbuchstaben, Ziffern, Bindestrich, höchstens 48 Zeichen.")
     if not _line(d.get("title"), 80):
         errs.append("title: eine Zeile mit 1 bis 80 Zeichen.")
+    for f, have in (("icon", arules.PANEL_ICONS), ("color", arules.PANEL_COLORS)):
+        if f in d and d[f] not in have:
+            errs.append(f"{f}: eines von " + ", ".join(have) + ".")
     values = d.get("values")
     if not isinstance(values, dict):
         return errs + ["values: {Schlüssel: Wert}."]
@@ -325,11 +328,14 @@ def scan(db, code, who, assistant_row, count=True):
             "assistants": opens}
 
 
-def still(db, cid, aid, who, assistant_row):
-    """Gilt die Karte noch, für diese Person und diesen Assistenten?"""
+def still(db, cid, aid, who, assistant_row, code=None):
+    """Die Fassung der Karte, solange sie für diese Person und diesen Assistenten gilt, sonst 0.
+    0.65.0 (RFC-0165): mit `code` nur, wenn das noch ihr Code ist."""
     r = living(db, "card", cid)
     k = _live(db, r)
-    return bool(k) and any(a["id"] == aid for a in _opens(db, k["doc"], who, assistant_row))
+    ok = bool(k) and (code is None or code == r["code"]) \
+        and any(a["id"] == aid for a in _opens(db, k["doc"], who, assistant_row))
+    return r["rev"] if ok else 0
 
 
 class Pace:

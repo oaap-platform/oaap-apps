@@ -12,6 +12,8 @@ import tempfile
 import time
 from urllib.parse import quote, urlencode
 
+import werkzeuge
+
 H = os.path.dirname(os.path.abspath(__file__))
 TEILE = ["regeln", "fahrzeuge", "raeume"]
 TEIL = sys.argv[2] if len(sys.argv) > 2 else ""
@@ -197,6 +199,12 @@ def pruefe(modus):
     ok("Kartendatei nur für die Leitung", K[0] == 200 and ruf("GET", "/maschinenkarten.json", person="anna")[0] == 403 and "maschinenkarten.json" in ruf("GET", "/leitung", person="lea", rollen="keyuser")[1])
     ok("sechs Karten mit ihrer Nummer", [(c["title"], c["values"]) for c in k["cards"]] == [(f"Maschine {n}", {"maschine": str(n)}) for n in range(1, 7)])
     ein = json.load(open(os.path.join(H, "setup", "halle-maschinenkarten.json"), encoding="utf-8"))
+    tafel = next(i for i in ein["steps"][0]["items"] if i["kind"] == "assistant")["board"]
+    for ma in (1, 2):
+        sicht = tu("anna", tafel["tool"], maschine=ma)[1]
+        ok(f"Tafel (RFC-0165) an Maschine {ma}: jeder Wert steht in der Antwort und ist flach", all(x["key"] in sicht and not isinstance(sicht[x["key"]], (dict, list)) for x in tafel["fields"])
+           and sicht["zustand"] in [w[0] for w in werkzeuge.WORTE.values()] + ["wartet"], sicht)
+    ok("jede Maschine hat auf dem Blatt ihre eigene Farbe", len({c["color"] for c in json.loads(K[1])["cards"]}) == 6)
     ein = {i["kind"]: i for i in ein["steps"][0]["items"]}
     a = ein["assistant"]
     ok("Assistent, Karten und Werkzeuge passen zusammen", a["context"]["required"] is True and a["context"]["kinds"] == [k["kinds"][0]["id"]] and k["kinds"][0]["assistants"] == [a["id"]]

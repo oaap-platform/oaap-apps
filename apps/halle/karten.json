@@ -25,7 +25,9 @@
    "title": "Maschine 1",
    "values": {
     "maschine": "1"
-   }
+   },
+   "icon": "tool",
+   "color": "blue"
   },
   {
    "id": "halle-maschine-2",
@@ -33,7 +35,9 @@
    "title": "Maschine 2",
    "values": {
     "maschine": "2"
-   }
+   },
+   "icon": "tool",
+   "color": "green"
   },
   {
    "id": "halle-maschine-3",
@@ -41,7 +45,9 @@
    "title": "Maschine 3",
    "values": {
     "maschine": "3"
-   }
+   },
+   "icon": "tool",
+   "color": "amber"
   },
   {
    "id": "halle-maschine-4",
@@ -49,7 +55,9 @@
    "title": "Maschine 4",
    "values": {
     "maschine": "4"
-   }
+   },
+   "icon": "tool",
+   "color": "red"
   },
   {
    "id": "halle-maschine-5",
@@ -57,7 +65,9 @@
    "title": "Maschine 5",
    "values": {
     "maschine": "5"
-   }
+   },
+   "icon": "tool",
+   "color": "purple"
   },
   {
    "id": "halle-maschine-6",
@@ -65,7 +75,9 @@
    "title": "Maschine 6",
    "values": {
     "maschine": "6"
-   }
+   },
+   "icon": "tool",
+   "color": "teal"
   }
  ]
 }

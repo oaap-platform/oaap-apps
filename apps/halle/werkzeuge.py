@@ -80,6 +80,15 @@ def boden(bild, bereich):
             **({"hinweis": "Nachbarfelder teilen sich eine Kante. Ein Umriss erscheint darum auch bei den Feldern daneben."} if teil else {})}
 
 
+WORTE = {"frei": ("frei", ""), "ruesten": ("rüstet", "warn"), "bereit": ("gerüstet", "warn"), "produktion": ("Produktion", "ok"), "fertig": ("fertig", "info"), "stoerung": ("Störung", "err")}
+
+
+def tafelsicht(m):
+    """0.11.0 (RFC-0165): fertige Worte für die Tafel neben der Maschine; der Chat rechnet und deutet nichts."""
+    return {"zustand": "wartet" if m.get("wartet") else WORTE.get(m["status"], (m["status"],))[0],
+            "fortschritt": f'{m["ist"]} von {m["soll"]}' if m["auftrag"] else None}
+
+
 def maschinensicht(m, eigene):
     return {"maschine": m["nr"], "eigene": m["nr"] == eigene, "status": m["status"], "hinweis": m["text"], "auftrag": m["auftrag"],
             "material": m["material"], "soll": m["soll"], "gemeldet": m["ist"], "hoechstmenge_je_vorgang": m["hoechst"],
@@ -316,7 +325,7 @@ def bauen(version, halle, raeume, logbuch):
         s = a.get("sekunden")
         h = halle(rid)
         m = h.warte(n, min(s, 20), ("ruesten", "produktion")) if isinstance(s, int) and s > 0 else h.maschine(n)
-        aus = {"eigenes_team": t or None, "eigene_maschine": t or None, "bedienen": n == t, "noch_beschaeftigt": m["status"] in ("ruesten", "produktion"), **maschinensicht(m, t)}
+        aus = {"eigenes_team": t or None, "eigene_maschine": t or None, "bedienen": n == t, "noch_beschaeftigt": m["status"] in ("ruesten", "produktion"), **maschinensicht(m, t), **tafelsicht(m)}
         if m.get("lager"):
             aus["lieferung_offen"] = [ART[x] for x in m["bestellt"]] or "nichts, alles Bestellte ist erledigt"
         return aus

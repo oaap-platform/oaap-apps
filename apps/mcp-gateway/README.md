@@ -1,5 +1,10 @@
 # MCP-Gateway
 
+**0.65.0 (RFC-0165 Stufe 1, CS 1359):** Ein Assistent darf eine Tafel tragen (`board`): ein lesendes Werkzeug, dessen Pflichtangaben alle von der
+Karte kommen. Abfragen einer Tafel (`X-OAAP-Board: yes`, nur aus einem Chat der Plattform) zählt das Gateway je Tag, Zugang, Sicht und Werkzeug, ohne
+Person; Fehler behalten eine Zeile je Minute. Je Sicht umstellbar („Abfragen einer Tafel“, `view set --boards count|person`). Karten dürfen Symbol
+und Farbe tragen. Eine neue Tabelle, eine neue Spalte. Zuerst dieses Gateway aktualisieren, dann den Chat ab 0.50.0.
+
 **0.64.0 (RFC-0164, erster Fall, CS 1343):** Die Einrichtungstür nimmt am Assistenten das Feld `context` an. So kann eine App einen Assistenten
 mitbringen, der erst nach einem Scan spricht. Kartenarten und Karten legt weiter ein Mensch an.
 

@@ -186,6 +186,25 @@ check("eine fremde Art übernimmt niemand", isinstance(save([dict(KIND, id="eige
 books.assistant_set_state(db, "annas", "deleted", "t")
 check("kein Assistent mehr da: dann der tenant_admin", {k["id"] for k in K.listing(db, carl, row)} == {"platz", "eigen"}
       and K.listing(db, anna, row) == [])
+print("-- die Tafel (RFC-0165 Stufe 1)")
+OK = dict(base, view="v", context={"kinds": ["platz"], "bind": {"ansehen": {"ort": "nr"}}},
+          board={"tool": "ansehen", "fields": [{"key": "zustand", "label": "Zustand"}, {"key": "n", "label": "Menge", "unit": "Stück"}], "refresh_s": 2})
+check("eine richtige Tafel geht, auch ohne Takt", A.check(OK) == [] and A.check(dict(OK, board={k: OK["board"][k] for k in ("tool", "fields")})) == [], A.check(OK))
+FL = OK["board"]["fields"]
+for bad in ({}, None, [], dict(OK["board"], tool="anderes"), dict(OK["board"], tool=["x"]), dict(OK["board"], args={"ort": "1"}),
+            dict(OK["board"], refresh_s=1), dict(OK["board"], refresh_s=61), dict(OK["board"], refresh_s=True), dict(OK["board"], fields=[]),
+            dict(OK["board"], fields=FL + FL), dict(OK["board"], fields=[{"key": f"k{i}", "label": "x"} for i in range(7)]),
+            dict(OK["board"], fields=[{"key": "a.b", "label": "x"}]), dict(OK["board"], fields=[{"key": "a", "label": ""}]),
+            dict(OK["board"], fields=[{"key": "a", "label": "x", "warn": 5}]), dict(OK["board"], fields=[{"key": "a", "label": "x", "unit": "x" * 13}])):
+    check(f"Tafel abgelehnt: {str(bad)[:70]}", A.check(dict(OK, board=bad)) != [])
+check("ohne Sicht oder ohne bind: abgelehnt", A.check({k: v for k, v in OK.items() if k != "view"}) != [] and A.check(dict(OK, context={"kinds": ["platz"]})) != []
+      and A.check({k: v for k, v in OK.items() if k != "context"}) != [])
+save([], [dict(CARD, icon="gear", color="teal")])
+r1 = K.row(db, "card", "p-1000")
+check("Karte mit Symbol und Farbe, andere als die der Liste nicht", r1["doc"]["icon"] == "gear" and isinstance(save([], [dict(CARD, icon="bombe")]), K.Refused)
+      and isinstance(save([], [dict(CARD, color="#fff")]), K.Refused))
+check("gilt noch: mit der Fassung, und nur mit dem heutigen Code", K.still(db, "p-1000", "stoerung", anna, row, r1["code"]) == r1["rev"]
+      and not K.still(db, "p-1000", "stoerung", anna, row, "2222222222") and not K.still(db, "p-1000", "stoerung", anna, row, ""))
 p = K.Pace(3, 60)
 check("Tempo: drei, dann Schluss, je Person", [p.ok("a") for _ in range(4)] == [True, True, True, False] and p.ok("b"))
 

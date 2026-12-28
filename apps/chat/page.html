@@ -298,7 +298,13 @@ form.send textarea{flex:1;resize:none;max-height:12rem;line-height:1.4}
   body.labels #labels{display:grid;grid-template-columns:1fr 1fr;gap:6mm}
   .label{display:flex;gap:4mm;align-items:center;border:1px solid #999;padding:4mm;break-inside:avoid;color:#000}
   .label img{width:34mm;height:34mm;flex:none} .label div{display:flex;flex-direction:column;gap:1mm;min-width:0;overflow-wrap:anywhere} .label b{font-size:14pt}
+  body.labels #labels.big{display:block;page:gross}
+  .big .label{box-sizing:border-box;width:210mm;height:148mm;border:0;border-top:12mm solid;border-bottom:1px dashed #999;padding:6mm 10mm;gap:6mm;-webkit-print-color-adjust:exact;print-color-adjust:exact}
+  .big .label:nth-child(2n){break-after:page} .big .label:last-child{break-after:auto}
+  .big .label>div{flex:1;gap:4mm} .big .label b{font-size:30pt;line-height:1.1} .big .label svg{width:30mm;height:30mm}
+  .big .label .no{align-self:flex-start;color:#fff;font:700 60pt/1 system-ui,sans-serif;padding:3mm 7mm;border-radius:4mm}
 }
+@page gross{size:A4 portrait;margin:0}
 .acard .start{display:flex;flex-wrap:wrap;gap:.35rem;align-items:center}
 .acard .start select{flex:1;min-width:8rem;font-size:.85rem;padding:.25rem .3rem}
 .acard .start label{display:inline-flex;gap:.25rem;align-items:center;font-size:.8rem;color:var(--muted)}
@@ -573,6 +579,7 @@ dialog input,dialog textarea,dialog select{width:100%}
     <button id="wsbtn" type="button">Arbeitsräume</button>
     <button id="readbtn" type="button" title="Hilfe und Wiki lesen – ohne KI">Hilfe &amp; Wiki</button>
     <button id="manage" type="button">Assistenten</button>
+    <button id="lookbtn" type="button" title="Kamera auf ein Etikett halten und sehen, wie es dort aussieht" hidden>An der Maschine ansehen</button>
     <button id="deskbtn" type="button" hidden>Vorgänge <span class="n" id="deskn"></span></button>
     <button id="casesbtn" type="button" hidden>Feedback <span class="n" id="casesn"></span></button>
     <button id="nset" type="button">Einstellungen</button>
@@ -605,7 +612,7 @@ dialog input,dialog textarea,dialog select{width:100%}
   <section class="view" id="chatview">
     <div id="log"></div>
     <div class="composer">
-      <div id="placebox" hidden><span id="placesay" role="status"></span><button type="button" class="primary" id="placescan">Scanne den Code an deinem Platz</button></div>
+      <div id="placebox" hidden><span id="placesay" role="status"></span><button type="button" class="primary" id="placescan">Scanne den Code an deinem Platz</button> <button type="button" class="hbtn" id="placelook" hidden>An der Maschine ansehen</button></div>
       <div id="cmds"></div>
       <div id="codechips" aria-live="polite"></div>
       <form id="f" class="send"><button type="button" class="scanbtn" id="scanbtn" hidden aria-label="Code scannen" title="Code scannen"><svg viewBox="0 0 24 24" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><path d="M4 8V4h4M16 4h4v4M20 16v4h-4M8 20H4v-4M8 8v8M12 8v8M16 8v8"/></svg></button>
@@ -621,6 +628,7 @@ dialog input,dialog textarea,dialog select{width:100%}
         <span class="wschip" id="wschip" hidden></span>
         <span class="wschip" id="placechip" hidden></span>
         <button type="button" class="hbtn" id="placebtn" hidden>Ort scannen</button>
+        <button type="button" class="hbtn" id="placeboard" hidden>Tafel zeigen</button>
         <label class="inl" id="wsprivl" hidden><input type="checkbox" id="wspriv"> ohne Protokoll</label>
         <span class="note">Jede Runde läuft als du. Was etwas ändert, läuft erst nach deiner Zustimmung &ndash; oder unter einer <a href="#" id="grantlink">Freigabe</a>.</span></div>
     </div>
@@ -2518,7 +2526,7 @@ function showCommands(){
   if (m.own.length) { box.appendChild(el("div", "grp", "Chat")); m.own.forEach(item); }
 }
 
-async function refreshState(){ const s = await api("GET", "api/state"); if (s.error && S) return; S = s; if (S.error) return; renderSide(); if (VIEW === "asst") renderAssistants();
+async function refreshState(){ const s = await api("GET", "api/state"); if (s.error && S) return; S = s; if (S.error) return; $("lookbtn").hidden = !S.assistants.some(a => a.board); renderSide(); if (VIEW === "asst") renderAssistants();
   else if (VIEW === "start") renderStart(); else if (VIEW === "kan") renderKanban(); else if (VIEW === "cal") renderCalendar(); }
 async function openConv(id){
   showView("chat");
@@ -3093,6 +3101,7 @@ function renderPlace(){
     : "Dieser Assistent braucht deinen Ort.";
   if (need) $("instbar").hidden = true;      // er läge über dem Knopf
   $("placebtn").hidden = !!C || !!c || !a || a.place !== "optional";
+  $("placelook").hidden = !a || !a.board; $("placeboard").hidden = !c || !a || !a.board;
   chip.textContent = ""; chip.hidden = !c;
   if (!c) return;
   chip.appendChild(document.createTextNode("Ort: " + placeText(c)));
@@ -3101,16 +3110,21 @@ function renderPlace(){
     x.onclick = () => { DRAFT_CARD = null; render(); loadPanel(true); }; chip.appendChild(x); }
 }
 $("placescan").onclick = $("placebtn").onclick = scanPlace;
-async function takeLabel(code){
+// 0.50.0 (RFC-0165): die Kameraseite. Der Code geht im Speicher des Reiters mit, nie in der Adresse.
+function openLook(code){ try { if (code) sessionStorage.setItem("look.place", code); else sessionStorage.removeItem("look.place"); } catch (e) {} location.href = "ansehen"; }
+$("placelook").onclick = $("lookbtn").onclick = () => openLook("");
+$("placeboard").onclick = () => openLook((placeNow() || {}).code || "");
+async function takeLabel(code, from){           // from: {assistant} von der Kameraseite, der Scan zählte dort schon
   if (busy) { toast("Warte kurz, bis die Antwort da ist, und scanne dann noch einmal."); return; }
-  const r = await api("POST", "api/place", {card: code});
+  const r = await api("POST", "api/place", {card: code, seen: !!from});
   if (r.error) { toast(r.error); return; }
   if (VIEW === "chat" && C && C.card && C.card.id === r.card.id) {      // derselbe Ort: der Scan gilt wieder
     const d = await api("POST", "api/conv/" + C.id + "/place", {card: code});
     if (d.error) toast(d.error); else { C = d; render(); loadPanel(true); toast("Ort bestätigt: " + r.card.title); }
     return;
   }
-  const mine = r.assistants.filter(x => assistant(x.id)), card = Object.assign({code}, r.card), a = current();
+  let mine = r.assistants.filter(x => assistant(x.id)); const card = Object.assign({code}, r.card), a = current();
+  if (from && mine.some(x => x.id === from.assistant)) mine = mine.filter(x => x.id === from.assistant);
   if (VIEW === "chat" && !C && a && mine.some(x => x.id === a.id)) { DRAFT_CARD = card; render(); loadPanel(true); if (!narrow()) $("t").focus(); return; }
   if (!mine.length) { toast("Mit diesem Code lässt sich hier kein Assistent öffnen."); return; }
   if (mine.length === 1 && !r.last) { startDraft(mine[0].id, null, card); return; }
@@ -3120,6 +3134,7 @@ async function takeLabel(code){
   const add = (text, cls, run) => { const b = el("button", cls, text); b.type = "button"; b.onclick = () => { $("placedlg").close(); run(); }; box.appendChild(b); };
   if (r.last) add("Weitermachen: " + r.last.title + " (" + when(r.last.updated) + ")", "primary", () => openConv(r.last.id));
   for (const x of mine) add("Neues Gespräch mit " + x.title, r.last ? "" : "primary", () => startDraft(x.id, null, card));
+  if (!from && mine.some(x => assistant(x.id).board)) add("Tafel zeigen", "", () => openLook(code));
   $("placedlg").showModal();
 }
 $("plclose").onclick = () => $("placedlg").close();
@@ -3153,7 +3168,8 @@ function kcList(){
     if (k.state === "inactive") h.appendChild(el("span", "badge", "abgeschaltet"));
     const t = el("div", "row"), live = k.cards.filter(c => c.state === "active");
     const pr = kcBtn("Etiketten drucken", () => printLabels(k, live)); pr.disabled = !live.length || k.state !== "active";
-    t.append(kcBtn("+ Karte", () => cardForm(k, null)), kcBtn("CSV einlesen …", () => { $("kccsv").value = ""; $("kccsv").onchange = ev => readCsv(k, ev.target.files[0]); $("kccsv").click(); }), pr,
+    const big = kcBtn("Große Etiketten drucken", () => printLabels(k, live, true)); big.disabled = pr.disabled;
+    t.append(kcBtn("+ Karte", () => cardForm(k, null)), kcBtn("CSV einlesen …", () => { $("kccsv").value = ""; $("kccsv").onchange = ev => readCsv(k, ev.target.files[0]); $("kccsv").click(); }), pr, big,
       kcBtn("Ändern", () => kindForm(k)));
     kcState(t, "kind", k, k.title); s.append(h, t);
     if (k.cards.length) {
@@ -3165,7 +3181,7 @@ function kcList(){
         for (const x of keys) r.appendChild(el("td", "", c.values[x] || ""));
         r.appendChild(el("td", "", String(c.scans)));
         const td = el("td"), a = el("div", "row"); a.append(kcBtn("Ändern", () => cardForm(k, c)));
-        if (c.state === "active" && k.state === "active") a.append(kcBtn("Etikett", () => printLabels(k, [c])));
+        if (c.state === "active" && k.state === "active") a.append(kcBtn("Etikett", () => printLabels(k, [c])), kcBtn("Großes Etikett", () => printLabels(k, [c], true)));
         a.append(kcBtn("Neuer Code", () => { if (confirm("Neuer Code für „" + c.title + "“? Das gedruckte Etikett gilt dann nicht mehr.")) kcPost("code", {id: c.id}, "Neuer Code. Drucke das Etikett neu."); }));
         kcState(a, "card", c, c.title); td.appendChild(a); r.appendChild(td); tb.appendChild(r);
       }
@@ -3219,8 +3235,13 @@ function cardForm(k, c){
     x.id = kcField(f, "Kennung (Kleinbuchstaben, Ziffern, Bindestrich)", "id", c && c.id, "input", 48); x.id.required = true; x.id.readOnly = !!c;
     x.title = kcField(f, "Titel, so steht er auf dem Etikett", "title", c && c.title, "input", 80); x.title.required = true;
     for (const [key, d] of Object.entries(k.keys)) { v[key] = kcField(f, d.title + (d.required ? " *" : ""), "v-" + key, c && c.values[key], "input", 200); v[key].required = !!d.required; }
+    for (const [n, w, list] of [["icon", "Symbol auf dem großen Etikett", Object.keys(LPICON).map(q => [q, q])], ["color", "Farbe auf dem großen Etikett", Object.entries(LPCOLORWORD)]]) {
+      x[n] = kcField(f, w, n, "", "select"); for (const [v2, t] of [["", "ohne"], ...list]) { const o = el("option", "", t); o.value = v2; x[n].appendChild(o); }
+      x[n].value = c && c[n] || "";
+    }
   }, () => {
     const d = {id: x.id.value.trim(), kind: k.id, title: x.title.value.trim(), values: {}};
+    if (x.icon.value) d.icon = x.icon.value; if (x.color.value) d.color = x.color.value;
     for (const key in v) if (v[key].value.trim()) d.values[key] = v[key].value.trim();
     kcPost("card", d, "„" + d.title + "“ gespeichert.");
   });
@@ -3271,12 +3292,13 @@ async function readCards(f){
   if (confirm(n + " einlesen?" + (same.length ? " Die Kartenart " + same.join(", ") + " gibt es schon, sie wird durch die Fassung der Datei ersetzt." : "") + " Karten mit gleicher Kennung werden geändert, ihre Etiketten gelten weiter."))
     kcPost("import", d, n + " eingelesen.");
 }
-async function printLabels(k, cards){
-  const box = $("labels"); box.textContent = ""; const wait = [];
+async function printLabels(k, cards, big){      // big, 0.50.0 (RFC-0165 §6): zwei je A4-Blatt, der Code 80 mm breit
+  const box = $("labels"); box.textContent = ""; const wait = []; box.classList.toggle("big", !!big);
   for (const c of cards) {
     const d = el("div", "label"), im = el("img"), t = el("div"); im.alt = "";
     wait.push(new Promise((ok, no) => { im.onload = ok; im.onerror = no; }));
     im.src = "api/qr?text=" + encodeURIComponent(location.origin + location.pathname + "?karte=" + c.code);
+    if (big) { bigLabel(d, im, t, k, c); box.appendChild(d); continue; }
     t.append(el("small", "", k.title), el("b", "", c.title));
     for (const key in k.keys) if (k.keys[key].show && c.values[key] && c.values[key] !== c.title) t.appendChild(el("span", "", k.keys[key].title + ": " + c.values[key]));
     t.appendChild(el("small", "", c.code)); d.append(im, t); box.appendChild(d);
@@ -3284,6 +3306,16 @@ async function printLabels(k, cards){
   try { await Promise.all(wait); } catch (e) { kcSay("Die Etiketten lassen sich gerade nicht zeichnen.", true); return; }
   document.body.classList.add("labels"); addEventListener("afterprint", () => document.body.classList.remove("labels"), {once: true});
   window.print();
+}
+function bigLabel(d, im, t, k, c){
+  // Das Bild trägt rundum vier Felder Rand: So wird der Code selbst 80 mm breit
+  im.addEventListener("load", () => { const s = im.naturalWidth / 8; im.style.width = im.style.height = 80 * s / (s - 8) + "mm"; });
+  const hex = LPCOLOR[c.color] || "#14202b", key = Object.keys(k.keys).find(x => k.keys[x].show && c.values[x]), n = key ? c.values[key] : "";
+  d.style.borderTopColor = hex; t.append(el("small", "", k.title));
+  if (c.icon && LPICON[c.icon]) { const p = lpIcon(c.icon, c.color); p.style.color = hex; t.appendChild(p); }
+  if (n && n.length <= 4) { const b = el("div", "no", n); b.style.background = hex; t.appendChild(b); }
+  t.append(el("b", "", c.title), el("small", "", "Kamera darauf halten: scannen oder „An der Maschine ansehen“"), el("small", "", c.code + " · Code 80 mm breit, mit 100 % drucken"));
+  d.append(im, t);
 }
 $("kcclose").onclick = () => $("cardsdlg").close();
 $("kcnew").onclick = () => { kcSay(""); kindForm(null); };
@@ -3449,7 +3481,7 @@ function pressResult(m, i){
 // ---- 0.39.0: der Editor. Was aus einer Kachel wird, sagt der Server (api/panel/check).
 let ED = null, ED_T = 0;
 const ASSTFIELDS = ["id", "title", "greeting", "system", "model", "view", "gateway", "visibility", "commands", "views", "support_queue",
-  "inputs", "context"];     // 0.46.0: ohne diese beiden nahm das Speichern des Bedienfelds dem Assistenten Eingaben und Ort
+  "inputs", "context", "board"];     // 0.46.0: ohne diese beiden nahm das Speichern des Bedienfelds dem Assistenten Eingaben und Ort
 async function openPanelEditor(aid){
   const a = await api("GET", "api/assistants/" + aid);
   if (a.error) { toast(a.error); return; }
@@ -3626,7 +3658,7 @@ async function loadViews(){
 F.elements.view.addEventListener("input", viewHint);
 F.elements.gateway.addEventListener("change", loadViews);
 function fill(a){
-  F.reset(); $("aerr").textContent = ""; FPANEL = a && a.panel || null; FINPUTS = a && a.inputs || null; FCONTEXT = null;
+  F.reset(); $("aerr").textContent = ""; FPANEL = a && a.panel || null; FINPUTS = a && a.inputs || null; FCONTEXT = null; FBOARD = a && a.board || null;
   F.elements.id.readOnly = !!a;
   $("dtitle").textContent = a ? "Assistent ändern" : "Neuer Assistent";
   loadModels(a ? a.model : "");
@@ -3643,6 +3675,7 @@ function fill(a){
 }
 let FINPUTS = null;     // 0.40.0: Schalter, die dieses Formular noch nicht zeigt, bleiben, wie sie sind
 let FCONTEXT = null;    // 0.45.0: ebenso für den Ort
+let FBOARD = null;      // 0.50.0 (RFC-0165): ebenso für die Tafel
 let FPANEL = null;      // 0.39.0: das Formular pflegt das Bedienfeld nicht, darf es aber nicht verlieren
 let READY = {};
 async function loadReadiness(){
@@ -3701,7 +3734,7 @@ function asstCard(a){
                      a.rev ? "Fassung " + a.rev : "", a.state === "inactive" ? "deaktiviert" : "",
                      a.tools_gone === "all" ? "Werkzeuge gibt es nicht mehr" :
                        a.tools_gone === "some" ? "ein Teil der Werkzeuge fehlt" : "",
-                     a.views ? "Ansichten" : "", a.commands ? "/Befehle" : "", a.panel ? "Bedienfeld" : "", a.place === "required" ? "nur mit Ort" : a.place ? "mit Ort" : "", a.inputs && a.inputs.codes ? "Codes" : "", a.inputs && a.inputs.images ? "Bilder" : "", a.inputs && a.inputs.photos ? "Fotos" : "", a.inputs && a.inputs.documents ? "Dokumente" : ""])
+                     a.views ? "Ansichten" : "", a.commands ? "/Befehle" : "", a.panel ? "Bedienfeld" : "", a.board ? "Tafel" : "", a.place === "required" ? "nur mit Ort" : a.place ? "mit Ort" : "", a.inputs && a.inputs.codes ? "Codes" : "", a.inputs && a.inputs.images ? "Bilder" : "", a.inputs && a.inputs.photos ? "Fotos" : "", a.inputs && a.inputs.documents ? "Dokumente" : ""])
       if (t) tags.appendChild(el("span", "badge", t));
     card.appendChild(tags);
     const g = (a.greeting || "").replace(/[*_`#>\[\]]/g, "");
@@ -3738,7 +3771,7 @@ F.onsubmit = async ev => {
              model: F.elements.model.value.trim(), visibility: v,
              owner: "-", commands: F.elements.commands.checked, views: F.elements.views.checked};
   // 0.18.0 (RFC-0116 D9): ohne Sicht spricht der Assistent ohne Werkzeuge
-  if (F.elements.view.value.trim()) { a.view = F.elements.view.value.trim(); if (FPANEL) a.panel = FPANEL; }
+  if (F.elements.view.value.trim()) { a.view = F.elements.view.value.trim(); if (FPANEL) a.panel = FPANEL; if (FBOARD) a.board = FBOARD; }
   else { a.commands = false; a.views = false; }
   // 0.40.0: nur mitschicken, wenn es etwas sagt -- ein MCP-Gateway vor 0.60 kennt das Feld nicht
   const inp = {}; for (const k of ["codes", "images", "photos", "documents"]) inp[k] = F.elements["in_" + k].checked;
@@ -4713,6 +4746,10 @@ function maybeInstallBar(){
   else if (WANT && assistant(WANT)) startDraft(WANT);
   else showView("start");   // 0.27.0: die Startseite statt des letzten Gesprächs
   if (LABEL) takeLabel(LABEL);
+  else try {                                    // 0.50.0: „Assistent fragen“ auf der Kameraseite
+    const p = JSON.parse(sessionStorage.getItem("chat.place") || "null"); sessionStorage.removeItem("chat.place");
+    if (p && labelOf("?karte=" + p.code)) takeLabel(p.code, {assistant: p.assistant || ""});
+  } catch (e) {}
   if (WANT && !assistant(WANT)) toast("Der Assistent „" + WANT + "“ ist hier nicht freigegeben. Bitte selbst einen wählen.", 7000);
   // Fehlt dem Chat ein Teil, zeigt er gleich, welches -- statt erst beim ersten Senden.
   if ((!S.client || !S.model) && (C || S.assistants.length)) checkSetup(C ? C.assistant : S.assistants[0].id);

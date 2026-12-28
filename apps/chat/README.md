@@ -690,3 +690,9 @@ kein WebRTC mehr und nichts, was ein frisches Fenster mitbringt: keine `<iframe>
 `document.write`, keine `javascript:`-Adresse. `static/sandbox.html` nimmt sie aus dem Text und sperrt sie für Skripte
 (Trusted Types). Ein Browser ohne Trusted Types zeigt statt der Ansicht einen Satz. Wer Ansichten baut: alles in eine
 Datei, Stil als `<style>`.
+
+**0.50.0 (RFC-0165 Stufe 1, CS 1359):** An der Maschine ansehen. `/ansehen` (`static/look/`) liest Etiketten mit der Kamera auf dem Gerät und
+stellt daneben die Werte aus dem Feld `board` des Assistenten. Zwei Wege zum Server: `api/board/find` (ein Etikett nachschlagen, ein Scan) und
+`api/board/read` (Werte). Aus der Anfrage zählen nur Code und Assistent; Werkzeug und Angaben stehen beim Server (`board.py`). Das Werkzeug muss lesen,
+der Aufruf trägt `X-OAAP-Board` und läuft als die Person. Dazu große Etiketten (Code 80 mm) und Symbol und Farbe an der Karte. Braucht das MCP-Gateway
+ab 0.65.0, also zuerst das Gateway heben. Prüfen: `test_place.py`, `node test_look.mjs`, `node test_ansehen.mjs` (Chrome mit künstlicher Kamera).

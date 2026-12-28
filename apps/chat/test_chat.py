@@ -1920,7 +1920,7 @@ _f = urllib.request.urlopen(urllib.request.Request(BASE + "/static/scan/worker.j
 _p = urllib.request.urlopen(urllib.request.Request(BASE + "/", headers={"X-OAAP-User-Id": "id-anna"}))
 check("0.40.0: nur der Worker darf WebAssembly, die Chatseite nicht", "'wasm-unsafe-eval'" in _f.headers["Content-Security-Policy"]
       and "wasm" not in _p.headers["Content-Security-Policy"], (dict(_f.headers), dict(_p.headers)))
-check("0.40.0: der Leser liegt bei und lädt nichts von außen", "locateFile" in _f.read().decode()
+check("0.40.0: der Leser liegt bei und lädt nichts von außen", "wasmBinary" in _f.read().decode()
       and urllib.request.urlopen(BASE + "/static/scan/zxing_reader.wasm").read(4) == b"\0asm", None)
 print("\n-- 0.41.0 RFC-0102 Stufe 2: Bilder in einer Nachricht")
 import base64

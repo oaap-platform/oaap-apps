@@ -126,6 +126,15 @@ CREATE TABLE IF NOT EXISTS assistant_cases (
   at          TEXT NOT NULL,
   UNIQUE (assistant, slot)
 );
+-- 0.65 (RFC-0165 §4.1): Abfragen einer Tafel, je Tag gezählt. Nie eine Person, nie eine Uhrzeit.
+CREATE TABLE IF NOT EXISTS board_reads (
+  day     TEXT NOT NULL,
+  key_id  TEXT NOT NULL,
+  view    TEXT NOT NULL,
+  tool    TEXT NOT NULL,
+  count   INTEGER NOT NULL DEFAULT 0,
+  PRIMARY KEY (day, key_id, view, tool)
+);
 CREATE TABLE IF NOT EXISTS protocol (
   day     TEXT NOT NULL,
   key_id  TEXT NOT NULL,
@@ -364,6 +373,9 @@ ADDED_COLUMNS = tuple(("usage", col, decl) for col, decl in context.USAGE_COLUMN
     # 0.39 (RFC-0105 §7.1): der Freigabeschlüssel einer Sicht mit approval='signed',
     # versiegelt im Tresor ('' = keiner). Mit ihm prüft das Gateway Freigaben selbst.
     ("views", "approval_key", "TEXT NOT NULL DEFAULT ''"),
+    # 0.65 (RFC-0165 §4.1): '' = Abfragen einer Tafel zählen ohne Person, 'person' = jede
+    # hat ihre Messzeile wie ein anderer Aufruf.
+    ("views", "boards", "TEXT NOT NULL DEFAULT ''"),
 )
 DOORS = ("gateway", "platform", "destination", "server")
 # Zugänge einer Sicht: Schlüssel, Anmeldung am Anmeldedienst (Verfahren X/I) und
@@ -626,9 +638,10 @@ def key_views(row):
 
 
 def calls_used(db, key_id):
-    """Was gegen das Budget zählt: Aufrufe, die zum Server gingen."""
+    """Was gegen das Budget zählt: Aufrufe, die zum Server gingen, auch die einer Tafel (0.65)."""
     return db.execute("SELECT COUNT(*) AS n FROM usage WHERE key_id=? AND outcome IN "
-                      "('ok','tool_error','upstream_error')", (key_id,)).fetchone()["n"]
+                      "('ok','tool_error','upstream_error')", (key_id,)).fetchone()["n"] \
+        + db.execute("SELECT COALESCE(SUM(count),0) AS n FROM board_reads WHERE key_id=?", (key_id,)).fetchone()["n"]
 
 
 # ------------------------------------------------------------------ Server
@@ -1402,6 +1415,24 @@ def set_view_approval(db, actor, name, approval, sealed_key=None):
     db.commit()
 
 
+BOARDS = ("", "person")
+
+
+def set_view_boards(db, actor, name, boards):
+    """0.65 (RFC-0165 §4.1): wie die Abfragen einer Tafel in dieser Sicht gemessen werden."""
+    boards = "" if boards in ("", "count") else boards
+    if boards not in BOARDS:
+        raise ValueError("Tafeln: count oder person.")
+    v = view_row(db, name)
+    if not v:
+        raise ValueError(f"Die Sicht {name} gibt es nicht.")
+    if v["boards"] == boards:
+        return
+    db.execute("UPDATE views SET boards=?, updated=? WHERE name=?", (boards, now(), name))
+    log(db, actor, "view.boards", name, boards or "count")
+    db.commit()
+
+
 def use_approval(db, jti, view, tool, by):
     """0.39: eine unterschriebene Freigabe verbrauchen. False, wenn sie schon benutzt ist."""
     try:
@@ -1794,6 +1825,18 @@ def count_protocol(db, key_id, view, method):
                "ON CONFLICT(day,key_id,view,method) DO UPDATE SET count=count+1",
                (now()[:10], key_id, view, method))
     db.commit()
+
+
+def count_board(db, key_id, view, tool):
+    """0.65 (RFC-0165 §4.1): eine Abfrage einer Tafel -- eine Zahl, niemandes Name."""
+    db.execute("INSERT INTO board_reads (day,key_id,view,tool,count) VALUES (?,?,?,?,1) "
+               "ON CONFLICT(day,key_id,view,tool) DO UPDATE SET count=count+1", (now()[:10], key_id, view, tool))
+    db.commit()
+
+
+def board_total(db, view, days=30):
+    return db.execute("SELECT COALESCE(SUM(count),0) AS n FROM board_reads WHERE view=? AND day >= date('now', ?)",
+                      (view, f"-{days} days")).fetchone()["n"]
 
 
 def recent(db, key_id=None, limit=50):

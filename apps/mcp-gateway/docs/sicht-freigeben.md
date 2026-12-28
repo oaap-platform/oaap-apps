@@ -30,6 +30,13 @@ Eintrag ein eigener Name, eine eigene Beschreibung, **feste Argumente**
 (erlaubte Werte oder ein Muster wie `Z*`) setzen. Ein begrenztes Argument
 ist Pflicht: Ein Aufruf ohne es wird abgelehnt.
 
+## Abfragen einer Tafel
+
+Liest jemand Werte über die Seite „An der Maschine ansehen“ im Chat, geschieht das alle paar Sekunden. Darum zählt das Gateway diese Abfragen nur,
+je Tag, Zugangsprofil und Werkzeug, **ohne Namen**. Auf der Seite der Sicht lässt sich unter **Abfragen einer Tafel** auf Aufzeichnung mit Person
+umstellen. Damit entsteht ein Verlauf, wer wann wo hingesehen hat: Kläre das vorher mit den Beschäftigten und, wo es einen gibt, mit dem Betriebsrat.
+Schreibende Werkzeuge lehnt das Gateway für eine Tafel ab.
+
 ## Wenn ein Server seinen Text ändert
 
 Meldet ein Server für ein freigegebenes Werkzeug einen anderen Text, ist es

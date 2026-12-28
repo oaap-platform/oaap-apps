@@ -17,6 +17,7 @@ import assistants as arules  # noqa: E402
 import books  # noqa: E402
 import cards  # noqa: E402
 import place  # noqa: E402
+import re as re_look  # noqa: E402
 
 GDB = books.connect(os.path.join(DATA, "gw.db"))                                  # noqa: F821
 SCANS, OFF = [], {"on": False}
@@ -51,8 +52,14 @@ def _p(self):
         hit = cards.scan(GDB, b["code"], w, books.assistant_row, b.get("count") is not False)
         return self.reply(200 if hit else 404, hit or {"error": cards.UNKNOWN})
     if verb == "_check":
-        return self.reply(200, {"ok": cards.still(GDB, b["id"], b["assistant"], w, books.assistant_row)})
+        rev = cards.still(GDB, b["id"], b["assistant"], w, books.assistant_row, b.get("code"))
+        return self.reply(200, {"ok": bool(rev), "rev": rev})
     try:
+        if verb == "_code":
+            return self.reply(200, {"id": b["id"], "code": cards.renew_code(GDB, b["id"], w, w.uid, books.assistant_row)})
+        if verb == "_state":
+            cards.set_state(GDB, b["type"], b["id"], b["state"], w, w.uid, books.assistant_row)
+            return self.reply(200, {"id": b["id"], "state": b["state"]})
         ks, cs = ([b], []) if verb == "_kind" else ([], [b]) if verb == "_card" else (b.get("kinds") or [], b.get("cards") or [])
         return self.reply(200, {"saved": len(cards.save(GDB, ks, cs, w, w.uid, books.assistant_row))})
     except cards.Refused as e:
@@ -306,10 +313,104 @@ r = req("POST", "/api/panel/check", {"view": "kp-i", "context": FEST["context"],
     {"id": "neu", "tool": "melden", "label": "M", "preset": {"platz": "1"}}]}]}})[1]
 check("… und sagt, wenn eine Kachel dagegen spricht", "kommt schon vom Ort" in str(r["errors"]) and r["groups"] == [], r)
 page = open(os.path.join(HERE, "page.html"), encoding="utf-8").read()
-check("der Bedienfeld-Editor speichert Eingaben und Ort mit", '"inputs", "context"]' in page.split("const ASSTFIELDS")[1][:300])
+check("der Bedienfeld-Editor speichert Eingaben und Ort mit", '"inputs", "context", "board"]' in page.split("const ASSTFIELDS")[1][:300])
 teil = page.split("async function printLabels")[0].split("function cardFile")[1]
 check("0.47.0: Kartendatei einlesen fragt vorher und nennt, was ersetzt wird", 'id="kcimp"' in page and 'id="kcjson"' in page
       and teil.index("confirm(") < teil.index('kcPost("import"') and "ersetzt" in teil)
+
+print("-- 0.50.0: die Tafel (RFC-0165 Stufe 1)")
+MARKS, SAGT = [], {"doc": {"zustand": "Störung", "n": 12, "ok": True, "tief": {"a": 1}, "lang": "x" * 200, "bidi": "a\u202eb\nc", "quote": 1.5}, "err": ""}
+_p3, _r3 = Fake.do_POST, Fake.reply                                                # noqa: F821
+
+
+def _p4(self):
+    self.mark = self.headers.get("X-OAAP-Board", "")
+    return _p3(self)
+
+
+def _r4(self, status, doc=None, *a, **kw):
+    if isinstance(doc, dict) and "Ergebnis lesen" in str((doc.get("result") or {}).get("content") if isinstance(doc.get("result"), dict) else ""):
+        MARKS.append(self.mark)
+        if os.environ.get("CHAT_TEST_KEEP"):
+            SAGT["doc"]["n"] += 1                                                   # noqa: F821
+        doc["result"] = {"content": [{"type": "text", "text": SAGT["err"]}], "isError": True} if SAGT["err"] else {
+            "content": [{"type": "text", "text": json.dumps(SAGT["doc"])}]}         # noqa: F821
+    return _r3(self, status, doc, *a, **kw)
+
+
+Fake.do_POST, Fake.reply = _p4, _r4                                                # noqa: F821
+FELDER = [{"key": k, "label": k.title()} for k in ("zustand", "n", "ok", "tief", "lang", "bidi")]
+TAFEL = dict(FEST, id="tafel", title="Tafel", board={"tool": "lesen", "fields": FELDER, "refresh_s": 2})
+TAFEL["board"]["fields"][1]["unit"] = "Stück"
+assert not arules.problems(TAFEL), arules.problems(TAFEL)
+for i, extra in (("tafel", {}), ("schreibt", {"board": dict(TAFEL["board"], tool="melden")}), ("fehlt", {"board": dict(TAFEL["board"], tool="weg"), "context": dict(CTX, bind={"weg": {"platz": "nr"}})})):
+    books.assistant_write(GDB, dict(TAFEL, id=i, title=i.title(), **extra), "t")
+req("POST", "/api/cards/kind", dict(KIND, assistants=["ort", "kann", "fest", "lose", "tafel", "schreibt", "fehlt"]), **P)     # noqa: F821
+if os.environ.get("CHAT_TEST_KEEP"):         # für test_ansehen.mjs: Server stehen lassen, Zeilen auf der Eingabe
+    import qr  # noqa: E402
+    art = lambda *a: req("POST", "/api/cards/kind", dict(KIND, assistants=["ort", *a]), **P)     # noqa: E731,F821
+    art("tafel")
+    print("BEREIT " + json.dumps({"base": BASE, "codes": {n: [[int(v) for v in z] for z in qr.encode(t)] for n, t in (     # noqa: F821
+        ("k1", "https://chat.example/chat/?karte=" + K1), ("k2", "https://chat.example/chat/?karte=" + K2),
+        ("fremd", "https://fremd.example/gewinn?id=1"), ("weg", "https://chat.example/chat/?karte=2222222222"))}, "k1": K1}), flush=True)
+    for zeile in sys.stdin:                                                         # noqa: F821
+        z = zeile.strip()
+        if z in ("aus", "an"):
+            OFF["on"] = z == "aus"
+        elif z in ("zwei", "eine"):
+            books.assistant_write(GDB, dict(TAFEL, id="fest", title="Zweite", board=dict(TAFEL["board"], fields=FELDER[:1])), "t")
+            art(*(("tafel", "fest") if z == "zwei" else ("tafel",)))
+        elif z == "ende":
+            break
+        print("ok " + z + " " + str(len(SCANS)), flush=True)
+    os._exit(0)
+B = lambda **k: req("POST", "/api/board/read", dict({"card": K1, "assistant": "tafel"}, **k))      # noqa: E731,F821
+convs, scans, turns = len(app.list_convs("id-anna")), len(SCANS), len(MODEL)        # noqa: F821
+st, r = req("POST", "/api/board/find", {"card": K1})                                # noqa: F821
+check("Etikett nachschlagen: Titel und die Assistenten mit Tafel", st == 200 and r["title"] == "Platz 1000"
+      and {"id": "tafel", "title": "Tafel", "refresh_s": 2} in r["boards"] and "ort" not in str(r["boards"]) and "lesen" not in str(r), r)
+st, r = B()
+v = {x["label"]: x for x in r.get("values", [])}
+check("Werte als reiner Text, in der Reihenfolge des Assistenten", st == 200 and [x["label"] for x in r["values"]] == [f["label"] for f in FELDER]
+      and v["Zustand"]["value"] == "Störung" and v["N"] == {"label": "N", "value": "12", "unit": "Stück"} and v["Ok"]["value"] == "ja" and v["Tief"]["value"] == "–"
+      and len(v["Lang"]["value"]) == 80 and v["Bidi"]["value"] == "a b c", r)
+check("gelesen mit dem Wert der Karte, mit Marke, als Anna", DOOR[-1][0] == "lesen" and DOOR[-1][3] == {"platz": "1000"} and "anna" in DOOR[-1][1] and MARKS == ["yes"], (DOOR[-1], MARKS))     # noqa: F821
+B(tool="melden", arguments={"platz": "2000"}, board={"tool": "melden"}, context={})
+check("Werkzeug und Angaben aus der Anfrage ändern nichts", DOOR[-1][0] == "lesen" and DOOR[-1][3] == {"platz": "1000"}, DOOR[-1])       # noqa: F821
+for _ in range(35):
+    st, r = B()
+check("35 Abfragen: ein Scan, kein Gespräch, keine Frage an das Modell", st == 200 and [x.get("count") for x in SCANS[scans:]] == [True]
+      and len(app.list_convs("id-anna")) == convs and len(MODEL) == turns, (st, r, SCANS[scans:]))    # noqa: F821
+n = len(DOOR)                                                                      # noqa: F821
+check("eine Tafel mit schreibendem oder fehlendem Werkzeug liest nichts", B(assistant="schreibt")[0] == 409 and B(assistant="fehlt")[0] == 409 and len(DOOR) == n)      # noqa: F821
+check("Assistent ohne Tafel, fremder und Unsinn: 404", B(assistant="ort")[0] == B(assistant="projekte")[0] == B(assistant="../x")[0] == B(card="2222222222")[0] == B(card=7)[0] == 404 and len(DOOR) == n)   # noqa: F821
+SAGT["err"] = "Maschine 9 gibt es\u202e nicht."
+st, r = B()
+check("ein Fehler des Werkzeugs kommt als Satz, nicht als Wert", st == 502 and r["error"] == "Maschine 9 gibt es nicht." and "values" not in r, (st, r))
+SAGT["err"] = ""
+OFF["on"] = True
+check("Gateway weg: 502, keine alten Werte", B()[0] == 502)
+OFF["on"] = False
+req("POST", "/api/cards/card", {"id": "p1", "kind": "platz", "title": "Platz 1000", "values": {"nr": "1111"}}, **P)       # noqa: F821
+check("geänderter Wert der Karte: gilt ab der nächsten Abfrage", B()[0] == 200 and DOOR[-1][3] == {"platz": "1111"}, DOOR[-1])       # noqa: F821
+neu = req("POST", "/api/cards/code", {"id": "p1"}, **P)[1]["code"]                  # noqa: F821
+check("neuer Code: der alte endet bei der nächsten Abfrage", B()[0] == 404 and B(card=neu)[0] == 200)
+req("POST", "/api/cards/state", {"type": "card", "id": "p1", "state": "inactive"}, **P)      # noqa: F821
+st, r = B(card=neu)
+check("abgeschaltete Karte: die Tafel endet, wie unbekannt", st == 404 and r["error"] == req("POST", "/api/board/find", {"card": "2222222222"})[1]["error"], (st, r))    # noqa: F821
+s0 = len(SCANS)
+req("POST", "/api/place", {"card": K2, "seen": True})                               # noqa: F821
+check("„Assistent fragen“ zählt keinen zweiten Scan", [x["count"] for x in SCANS[s0:]] == [False], SCANS[s0:])
+su = req("GET", "/api/setup?assistant=schreibt", **P)[1]                          # noqa: F821
+b = next((x for x in su.get("items", []) if x["key"] == "board"), None)
+check("die Prüfung der Einrichtung meldet es", b and not b["ok"] and "nur lesen" in b["detail"], b or su)
+_a = urllib.request.urlopen(urllib.request.Request(BASE + "/ansehen", headers={"X-OAAP-User-Id": "id-anna", "X-OAAP-Display-Name": "Anna%20%3Cb%3E"}))    # noqa: F821
+_t, _c = _a.read().decode(), _a.headers["Content-Security-Policy"]
+check("die Kameraseite: eigene Regeln, kein Rahmen, kein fremder Inhalt, der Name als Text", "default-src 'none'" in _c and "frame-ancestors 'none'" in _c and "unsafe" not in _c
+      and "http" not in _c and "Anna &lt;b&gt;" in _t and "<script>" not in _t and _a.headers["Referrer-Policy"] == "no-referrer", (_c, dict(_a.headers)))
+js = open(os.path.join(HERE, "static", "look", "look.js"), encoding="utf-8").read()
+check("die Seite kennt nur zwei Wege zum Server und verpackt kein Bild", sorted(set(re_look.findall(r'post\("([^"]+)"', js))) == ["api/board/find", "api/board/read"]
+      and js.count("fetch(") == 1 and not any(w in js for w in ("toBlob", "toDataURL", "sendBeacon", "XMLHttpRequest", "WebSocket", "location.search")), None)
 
 srv.shutdown()                                                                     # noqa: F821
 fake.shutdown()                                                                    # noqa: F821

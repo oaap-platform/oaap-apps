@@ -70,7 +70,7 @@ from gwcore import report as greport
 from gwcore.vault import Vault, VaultError
 from authz_client import Authz
 
-VERSION = "0.64.0"
+VERSION = "0.65.0"
 PORT = 8000
 
 DATA_DIR = os.environ.get("MCPGW_DATA_DIR", "/data")
@@ -129,6 +129,9 @@ ASSISTANT_REV_RE = re.compile(r"^([a-z0-9][a-z0-9-]{0,47})(?:@([1-9][0-9]{0,8}))
 CONFIRMED_HEADER = "X-OAAP-Confirmed"
 # 0.50 (Chat-Freigaben): woher die Zustimmung einer Person kam -- Klick oder Freigabe mit Reichweite
 CONSENT_HEADER = "X-OAAP-Consent"
+# 0.65.0 (RFC-0165 §4.1): der Chat liest für eine Tafel -- gezählt ohne Person
+BOARD_HEADER = "X-OAAP-Board"
+BOARD_FAULTS = cards.Pace(1)            # je Person, Sicht und Werkzeug eine Fehlerzeile in der Minute
 CONSENT_WORDS = {"click": "Person: Klick", "form": "Person: Formular",   # form: 0.59.0 (RFC-0160 §4)
                  "grant:conversation": "Person: Freigabe (Gespräch)",
                  "grant:assistant": "Person: Freigabe (Assistent)",
@@ -1788,6 +1791,7 @@ REASON_SENTENCES = {
                                "Text bestätigt.", HINT_GATEWAY),
     ("refused", "gone"): ("Die App hinter diesem Eintrag wurde entfernt; den Eintrag gibt es "
                           "nicht mehr.", HINT_TENANT),
+    ("refused", "board"): ("Der Eintrag ändert etwas; eine Tafel liest nur.", HINT_GATEWAY),
     ("refused", "effect"): ("Der Eintrag liegt über der Wirkungsklasse, die dein Zugang oder die "
                             "Sicht erlaubt.", HINT_GATEWAY),
     ("refused", "untrusted"): ("Der Eintrag schreibt; die Sicht enthält Webinhalt und liefert "
@@ -3074,6 +3078,7 @@ def untrusted_hint(view):
     return f'<div class="{cls}">' + "".join(f"<p>{esc(x)}</p>" for x in lines) + "</div>"
 
 
+BOARDS_WORDS = {"": "nur zählen, ohne Person", "person": "jede protokollieren, mit Person"}
 APPROVAL_WORDS = {"": "ohne Freigabe", "required": "mit Freigabe (Kopfzeilen)",
                   "signed": "nur mit unterschriebener Freigabe"}
 
@@ -3145,7 +3150,8 @@ Server das Modell des Clients benutzen und ihm Daten schicken.</p>
 <div><label>Höchste Wirkungsklasse der Sicht</label><select name="max_effect">{options(books.EFFECTS, v["max_effect"], books.EFFECT_WORDS)}</select></div>
 <div><label>Zugänge</label><select name="ways">{options(books.WAYS, v["ways"], books.WAY_WORDS)}</select></div>
 {req_inputs}<div><label>Schreiben mit Schlüssel</label><select name="approval">{options(books.APPROVAL, v["approval"], APPROVAL_WORDS)}</select></div>
-<div><label>Freigabeschlüssel{" (hinterlegt)" if v["approval_key"] else ""}</label><input type="password" name="approval_key" autocomplete="off" placeholder="oaap-fk-… aus der App Vorgänge"></div><div><button class="quiet">Setzen</button></div></form></div>
+<div><label>Freigabeschlüssel{" (hinterlegt)" if v["approval_key"] else ""}</label><input type="password" name="approval_key" autocomplete="off" placeholder="oaap-fk-… aus der App Vorgänge"></div>
+<div><label>Abfragen einer Tafel ({books.board_total(DB, name)} in 30 Tagen)</label><select name="boards">{options(books.BOARDS, v["boards"], BOARDS_WORDS)}</select></div><div><button class="quiet">Setzen</button></div></form></div>
 {"".join(compare)}
 <div class="card"><h2>Freigegebene Einträge</h2><p class="hint">Neue Einträge kommen über den Katalog eines
 Servers in die Sicht. Clients sehen nur den hier festgehaltenen Text, unter dem Namen der Sicht. Ein festes
@@ -3366,7 +3372,23 @@ def assistant_view_problem(a):
     view = a.get("view") if isinstance(a, dict) else None
     if isinstance(view, str) and not books.view_row(DB, view):
         return [f"view: die Sicht {view} gibt es in diesem Gateway nicht."]
-    return []
+    return board_problem(a) if isinstance(view, str) and a.get("board") and not arules.problems(a) else []
+
+
+def board_problem(a):
+    """0.65.0 (RFC-0165 §3): eine Tafel liest nur, und sie fragt nie."""
+    view, tool = a["view"], a["board"]["tool"]
+    item = books.item_row(DB, view, "tool", tool)
+    if not item:
+        return [f"board: das Werkzeug {tool} gibt es in der Sicht {view} nicht."]
+    if item["effect"] != "read":
+        return [f"board: {tool} ändert etwas. Eine Tafel darf nur lesen."]
+    schema = json.loads(item["approved_doc"]).get("inputSchema") or {}
+    need = [r for r in schema.get("required") or [] if r not in json.loads(item["fixed"] or "{}")]
+    if landscape.is_multi(DB, view):
+        need.append(landscape.SYSTEM_ARG)
+    left = [r for r in need if r not in a["context"]["bind"][tool]]
+    return [f"board: {tool} braucht auch {', '.join(left)}. Eine Tafel fragt nie; nenne es in context.bind."] if left else []
 
 
 class Refusal(Exception):
@@ -3797,7 +3819,8 @@ class Handler(OriginGuard, BodyGuard, BaseHTTPRequestHandler):
                 hit = cards.scan(DB, body.get("code"), who, find, body.get("count") is not False)
                 self.send_json(200 if hit else 404, hit or {"error": cards.UNKNOWN})
             elif rest == "_check":
-                self.send_json(200, {"ok": cards.still(DB, body.get("id"), body.get("assistant"), who, find)})
+                rev = cards.still(DB, body.get("id"), body.get("assistant"), who, find, body.get("code"))
+                self.send_json(200, {"ok": bool(rev), "rev": rev} if rev else {"ok": False})
             elif rest in ("_kind", "_card", "_import"):
                 if rest == "_import":
                     ks, cs = body.get("kinds", []), body.get("cards", [])
@@ -4350,6 +4373,9 @@ class Handler(OriginGuard, BodyGuard, BaseHTTPRequestHandler):
         state = {"down": 0, "outcome": "upstream_error", "reason": "", "sse": False,
                  "kind": CALLS[method], "name": "", "server": "", "source": "",
                  "status": 0, "door": "server"}
+        # 0.65.0 (RFC-0165 §4.1): gilt nur für eine Person aus einem Chat der Plattform
+        board = method == "tools/call" and (self.person or {}).get("procedure") == "A" \
+            and (self.headers.get(BOARD_HEADER) or "").strip().lower() == "yes"
 
         def done(outcome, reason="", status=0, door=None):
             # 0.15 (RFC-0095 D3): wer abgelehnt hat und mit welchem HTTP-Status.
@@ -4386,6 +4412,9 @@ class Handler(OriginGuard, BodyGuard, BaseHTTPRequestHandler):
                 kind, item, measured = self.resolve(vrow, key, method, params)
             except Refusal as exc:
                 state["kind"], state["name"] = exc.kind, exc.name
+                if board and vrow["boards"] != "person":       # gesperrt oder weg: eine Zeile je Minute genügt
+                    known = books.item_row(DB, vrow["name"], "tool", exc.name)
+                    state["board"] = bool(known) and known["effect"] == "read"
                 done("refused", exc.reason)
                 answer(rpc_error(msg_id, exc.code, exc.text))
                 return
@@ -4399,6 +4428,11 @@ class Handler(OriginGuard, BodyGuard, BaseHTTPRequestHandler):
                     land, ensure_ascii=False, indent=1)}], "structuredContent": land}))
                 return
             state.update(kind=kind, name=measured, server=item["server"], source=item["source"])
+            if board and item["effect"] != "read":
+                done("refused", "board", door="gateway")
+                answer(rpc_error(msg_id, -32003, f"Sicht {vrow['name']}: {measured} ändert etwas; eine Tafel liest nur."))
+                return
+            state["board"] = board and vrow["boards"] != "person"
             appr = vrow["approval"] if "approval" in vrow.keys() else ""
             if kind == "tool" and not self.person and item["effect"] != "read" and appr == "signed":
                 # 0.39 (RFC-0105 §7.1): das Gateway prüft die Freigabe selbst -- unterschrieben
@@ -4508,14 +4542,21 @@ class Handler(OriginGuard, BodyGuard, BaseHTTPRequestHandler):
                     sess.inflight.pop(inflight, None)
                 g.leave(probe, failed)
         finally:
-            books.record(DB, key, vrow["name"], state["kind"], state["name"], state["server"],
-                         state["source"], state["outcome"], state["reason"],
-                         (time.monotonic() - t0) * 1000, bytes_up, state["down"],
-                         person=self.person or ({"iss": "platform", "sub": state["agent_sub"]}
-                                                if state.get("agent_sub") else None),
-                         procedure=state.get("procedure", "T"),
-                         status=state["status"], door=state["door"], light=self.asked,
-                         system=state.get("system", ""), approved_by=state.get("approved_by", ""))
+            if state.get("board") and state["outcome"] == "ok":
+                books.count_board(DB, key["id"], vrow["name"], state["name"])
+            elif state.get("board") and not BOARD_FAULTS.ok((self.person["sub"], vrow["name"], state["name"])):
+                # die Fehlerzeile dieser Minute steht schon; was beim Server ankam, zählt trotzdem
+                if state["outcome"] in ("tool_error", "upstream_error"):
+                    books.count_board(DB, key["id"], vrow["name"], state["name"])
+            else:
+                books.record(DB, key, vrow["name"], state["kind"], state["name"], state["server"],
+                             state["source"], state["outcome"], state["reason"],
+                             (time.monotonic() - t0) * 1000, bytes_up, state["down"],
+                             person=self.person or ({"iss": "platform", "sub": state["agent_sub"]}
+                                                    if state.get("agent_sub") else None),
+                             procedure=state.get("procedure", "T"),
+                             status=state["status"], door=state["door"], light=self.asked,
+                             system=state.get("system", ""), approved_by=state.get("approved_by", ""))
             if state["sse"]:
                 self.close_connection = True
 
@@ -5142,6 +5183,8 @@ class Handler(OriginGuard, BodyGuard, BaseHTTPRequestHandler):
                         raise ValueError("Ein Freigabeschlüssel sieht so aus: oaap-fk-<64 Hex-Zeichen>.")
                     books.set_view_approval(DB, user, form.get("name", ""), form.get("approval", ""),
                                             VAULT.seal(MASTER, fk) if fk else None)
+                if "boards" in form:
+                    books.set_view_boards(DB, user, form.get("name", ""), form["boards"])   # 0.65.0 (RFC-0165)
                 notice, back = "Sicht gespeichert.", ("view", form.get("name", ""))
             elif path == "/view-delete":
                 books.delete_view(DB, user, form.get("name", ""))
@@ -5379,6 +5422,7 @@ SETUP_FIELDS = {
     "profile": {"group", "views", "ceiling", "max_effect", "stores"},   # stores 0.51.0 (RFC-0133 §3)
     "assistant": {"title", "view", "gateway", "model", "greeting", "visibility", "system",
                   "commands", "views", "support_queue", "panel", "inputs",   # panel 0.59.0 (RFC-0160), inputs 0.60.0 (RFC-0102)
+                  "board",      # 0.65.0 (RFC-0165)
                   "context"},   # 0.64.0 (RFC-0164): nur, was der Assistent verlangt; Kartenarten und Karten legt ein Mensch an
     "server": {"address", "auth", "light"},
     # 0.32 (RFC-0114): ein Zielsystem der Landschaft; `type` ist seine Art (sap, jira)
@@ -5395,18 +5439,19 @@ class SetupRefused(Exception):
     """Die App erlaubt es nicht; der Text sagt warum."""
 
 
-def setup_secret_field(value):
-    """Der Name eines Feldes, das ein Geheimnis tragen würde (auch verschachtelt), oder ''."""
+def setup_secret_field(value, board=False):
+    """Der Name eines Feldes, das ein Geheimnis tragen würde (auch verschachtelt), oder ''.
+    In der Tafel eines Assistenten nennt `key` ein Feld der Antwort (0.65.0, RFC-0165 §3)."""
     if isinstance(value, dict):
         for k, v in value.items():
-            if str(k).lower() in SETUP_SECRET_FIELDS:
+            if str(k).lower() in SETUP_SECRET_FIELDS and not (board and k == "key"):
                 return str(k)
-            hit = setup_secret_field(v)
+            hit = setup_secret_field(v, board or (k == "board" and value.get("kind") == "assistant"))
             if hit:
                 return hit
     elif isinstance(value, list):
         for v in value:
-            hit = setup_secret_field(v)
+            hit = setup_secret_field(v, board)
             if hit:
                 return hit
     return ""
@@ -5509,6 +5554,9 @@ def setup_revive(kind, sid, wish, by):
         DB.commit()
         return f"Zugangsprofil „{sid}“ zurückgeholt (die Einrichtung hatte es widerrufen)."
     if kind == "assistant":
+        errs = assistant_view_problem(wish)       # jetzt steht die Sicht, auch wenn dieser Lauf sie anlegte
+        if errs:
+            raise ValueError(" ".join(errs))
         rev = books.assistant_write(DB, wish, by)
         books.log(DB, by, "assistant.revive", sid, f"rev={rev}")
         DB.commit()
@@ -6052,6 +6100,9 @@ def setup_make(kind, sid, wish, by):
                     ceiling=wish["ceiling"], kind="profile", groups=wish["groups"])
         return f"Zugangsprofil „{sid}“ angelegt."     # ein Profil hat keinen benutzbaren Wert
     if kind == "assistant":
+        errs = assistant_view_problem(wish)       # jetzt steht die Sicht, auch wenn dieser Lauf sie anlegte
+        if errs:
+            raise ValueError(" ".join(errs))
         rev = books.assistant_write(DB, wish, by)
         books.log(DB, by, "assistant.save", sid, f"rev={rev}")
         DB.commit()
@@ -6412,7 +6463,7 @@ def cli(argv):
              "[--light green|yellow|red] [--credential-stdin ja] | server read <name> | server list\n"
              "        (bestehender Server: nur die genannten Felder ändern sich, etwa nur --light green)\n"
              "        app.py view set <name> [--max-effect read|write|execute] "
-             "[--elicitation pass|refuse] [--roots pass|refuse] [--sampling pass|refuse] [--ways key,signin,platform] [--approval required|signed|none] [--approval-key-stdin ja] | view list\n"
+             "[--elicitation pass|refuse] [--roots pass|refuse] [--sampling pass|refuse] [--ways key,signin,platform] [--approval required|signed|none] [--boards count|person] [--approval-key-stdin ja] | view list\n"
              "        app.py view add <sicht> <server> <name> [--kind tool|resource|template|prompt] "
              "[--as NAME] [--effect read|write|execute] [--lesend-bestaetigt ja] | view confirm <sicht> <name> [--kind K] [--effect E]\n"
              "        app.py view tailor <sicht> <name> [--kind K] [--rename N] [--description T] "
@@ -6625,7 +6676,8 @@ def cli(argv):
                 reqs = books.view_requests(v)
                 print(f'{v["name"]:20} bis={v["max_effect"]} ampel={books.view_light(DB, v["name"])} zugänge={v["ways"]} '
                       + " ".join(f"{r}={reqs[r]}" for r in books.REQUESTS)
-                      + (f" freigabe={v['approval']}" if v["approval"] else ""))
+                      + (f" freigabe={v['approval']}" if v["approval"] else "")
+                      + (f" tafeln={v['boards']}" if v["boards"] else ""))
                 for item in books.items(DB, v["name"]):
                     print(f'    {item["kind"]:8} {item["name"]:30} {item["server"]}:{item["source"]} '
                           f'{item["effect"]:8} {books.item_state(DB, item)}'
@@ -6651,6 +6703,8 @@ def cli(argv):
                 old = books.view_row(DB, pos[0])
                 books.set_view_approval(DB, "cli", pos[0], opts.get("approval", old["approval"] if old else ""),
                                         sealed)
+            if "boards" in opts:
+                books.set_view_boards(DB, "cli", pos[0], opts["boards"])
             print("gespeichert")
             return 0
         if area == "view" and action == "add" and len(pos) >= 3:

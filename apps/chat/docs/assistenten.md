@@ -77,6 +77,22 @@ danach. Fehlt das Feld oder der Wert, bietet der Chat das Werkzeug dort nicht an
 
 Das macht Aufrufe richtig, ist aber keine Sperre. Was eine Person darf, regeln die App und die Sicht im MCP-Gateway.
 
+## Eine Tafel an der Maschine
+
+Hat ein Assistent eine **Tafel**, zeigt [An der Maschine ansehen](ansehen.md) Werte neben dem Etikett, ohne die KI zu fragen. Die Tafel kommt mit
+der Einrichtung einer App (Feld `board`: ein lesendes Werkzeug, bis acht Felder seiner Antwort, Abstand der Abfragen). Ein Formular dafür gibt es
+noch nicht; beim Ändern des Assistenten bleibt sie erhalten. Das Werkzeug muss im MCP-Gateway als **lesend** eingestuft sein, sonst zeigt die Tafel
+nichts. „Einrichtung prüfen“ sagt, was fehlt.
+
+## Etiketten drucken
+
+Unter „Kontextkarten“ gibt es zwei Größen mit demselben Code:
+
+- **Etiketten drucken**: viele auf ein Blatt, lesbar aus etwa 50 cm.
+- **Große Etiketten drucken**: zwei je A4-Blatt, der Code 80 mm breit, dazu Symbol, Nummer und Farbe der Karte. Lesbar aus rund zwei Metern.
+
+Symbol und Farbe wählst du an der Karte. Drucke mit 100 %, ohne „An Seite anpassen“.
+
 ## Ein Bedienfeld pflegen
 
 Wer einen Assistenten pflegt, gibt ihm im Menü ⋯ seiner Karte unter
