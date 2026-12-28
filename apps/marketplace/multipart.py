@@ -9,7 +9,13 @@ Deshalb liest dieses Modul den Körper **im Fluss**: kleine Formularfelder
 in den Speicher, den Datei-Anteil direkt in eine temporäre Datei, und
 alles unter einer harten Obergrenze, die vor dem ersten Byte feststeht.
 
-Bewusst eng: genau das, was die Studio-Formulare senden (ein Dateifeld,
+Jeder Schritt liest entweder weiter oder bricht ab (CS 1357): Wer eine
+Marke sucht und nicht findet, holt mit `more()` mindestens ein Byte nach.
+Mit `fill()` allein, das einen vollen Puffer unverändert zurückgibt, drehte
+sich die Suche ewig. Vier Apps tragen dieselbe Kopie dieser Datei;
+`lib/test_multipart.py` vergleicht sie.
+
+Bewusst eng: genau das, was die Formulare senden (Dateifelder,
 ein paar Textfelder). Kein verschachteltes `multipart/mixed`, keine
 Kodierungen im Körper — beides schickt kein Browser-Formular.
 """
@@ -21,6 +27,8 @@ import tempfile
 # Ein Textfeld ist ein Textfeld. Was größer ist, ist ein Fehler oder ein
 # Angriff — in beiden Fällen ist Abbrechen die richtige Antwort.
 MAX_FIELD_BYTES = 1 << 20
+MAX_HEAD_BYTES = 1 << 14          # Kopfzeilen eines Teils: Feld- und Dateiname
+MAX_PARTS = 1000                  # Teile je Formular; jeder Dateiteil ist eine Datei
 CHUNK = 1 << 16
 
 BOUNDARY_RE = re.compile(rb'boundary="?([^";]+)"?', re.I)
@@ -41,6 +49,10 @@ class _Body:
         self.limit = limit
         self.read_total = 0
         self.buf = b""
+
+    def more(self):
+        """Den Puffer um mindestens ein Byte verlängern; am Ende bleibt er."""
+        return self.fill(len(self.buf) + 1)
 
     def fill(self, want):
         while len(self.buf) < want and self.remaining > 0:
@@ -106,35 +118,43 @@ def parse(stream, content_type, content_length, limit, tmpdir=None, repeat=False
     body = _Body(stream, content_length, limit)
     fields, files = {}, {}
 
+    path = None                    # die Datei des Teils, der gerade gelesen wird
     try:
         # Vorspann bis zur ersten Trennmarke
         while True:
-            buf = body.fill(len(sep) + 2)
+            buf = body.more()
             idx = buf.find(sep)
             if idx >= 0:
                 body.buf = buf[idx + len(sep):]
                 break
             if body.remaining <= 0:
                 raise MultipartError("Im Upload steht keine Trennmarke.")
-            body.buf = buf[-(len(sep) + 2):]
+            body.buf = buf[-len(sep):]
 
         needle = b"\r\n" + sep
+        parts = 0
         while True:
             head = body.fill(2)
             if head.startswith(b"--"):     # Schlussmarke
                 break
             if head.startswith(b"\r\n"):
                 body.buf = head[2:]
+            parts += 1
+            if parts > MAX_PARTS:
+                raise MultipartError(f"Ein Formular hat höchstens {MAX_PARTS} Teile.")
             # Kopfzeilen des Teils
+            buf = body.fill(4096)
             while True:
-                buf = body.fill(4096)
-                end = buf.find(b"\r\n\r\n")
+                end = buf.find(b"\r\n\r\n", 0, MAX_HEAD_BYTES)
                 if end >= 0:
                     raw, body.buf = buf[:end], buf[end + 4:]
                     break
                 if body.remaining <= 0:
                     raise MultipartError("Ein Formularteil bricht mitten in "
                                          "den Kopfzeilen ab.")
+                if len(buf) >= MAX_HEAD_BYTES:
+                    raise MultipartError("Die Kopfzeilen eines Formularteils sind zu lang.")
+                buf = body.more()
             name, filename = _headers(raw)
 
             out = None
@@ -178,13 +198,17 @@ def parse(stream, content_type, content_length, limit, tmpdir=None, repeat=False
                 if repeat:
                     files.setdefault(name, []).append(got)
                 else:
+                    cleanup({name: files[name]} if name in files else None)
                     files[name] = got
+                path = None
             elif repeat:
                 fields.setdefault(name, []).append(collected.decode("utf-8", "replace"))
             else:
                 fields[name] = collected.decode("utf-8", "replace")
     except Exception:
         cleanup(files)
+        if path is not None:       # abgebrochen, steht noch in keiner Liste
+            cleanup({"": {"path": path}})
         body.drain()
         raise
     body.drain()

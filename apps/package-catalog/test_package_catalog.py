@@ -75,7 +75,7 @@ def zip_bytes(entries, symlink=None):
     buf = io.BytesIO()
     with zipfile.ZipFile(buf, "w") as z:
         for n, d in entries.items():
-            z.writestr(n, d)
+            z.writestr(zipfile.ZipInfo(n), d)      # feste Zeit: dieselben Bytes bei jedem Bau
         if symlink:
             zi = zipfile.ZipInfo(symlink)
             zi.external_attr = (0o120777 << 16)

@@ -31,7 +31,7 @@ import upstream
 import zipinfo
 
 APP_NAME = "Paketkatalog"
-VERSION = "0.5.0"
+VERSION = "0.5.1"
 PORT = 8000
 DATA_DIR = os.environ.get("CATALOG_DATA_DIR", "/data")
 try:
