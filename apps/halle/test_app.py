@@ -174,9 +174,14 @@ def pruefe(modus):
     ok("ohne Team kein Knopf und kein Skript dafür", "zumchat" not in p and "context.json" not in p)
     a = [tu("eve", "team_beitreten", code="AAAAAA")[1] for _ in range(11)]
     ok("Codes raten endet nach zehn Versuchen, auch mit dem richtigen", "Zu viele" in a[10] and "Zu viele" not in a[9] and not tu("eve", "team_beitreten", code=codes["3"])[0])
+    def eil(rest, aufschlag):
+        y = {"nummer": 7, "soll": 75, "ist": 0, "hoechst": 25, "ruesten_euro": 192}
+        return werkzeuge.eilsicht({"nummer": 8, "soll": 90, "ist": 0, "hoechst": 30, "ruesten_euro": 160, "maschine": 0, "eil": {"bis": 0, "steht": rest * 1000, "aufschlag": aufschlag}}, {"nr": 1, "auftrag": 7, "ungemeldet": 0}, [y])["eilauftrag"]
+    faelle = [eil(*x) for x in ((250, 540), (150, 540), (150, 150), (60, 540))]
+    ok("Rat zum Vorziehen: unnötig, lohnt, lohnt nicht, zu spät", all(w in f["rat"] for w, f in zip(("nicht nötig", "lohnt sich um 348", "lohnt sich nicht", "kaum"), faelle)) and faelle[2]["vorziehen"]["wenn_ihr_unterbrecht"].endswith("= -42 € Nachteil"), faelle)
     # ---- MCP
     w = mcp(None, "tools/list")["result"]["tools"]
-    ok("Werkzeuge ohne Team-Parameter, Leitung fehlt", len(w) == 33 and not any({"team", "raum"} & set(t["inputSchema"]["properties"]) or "zurueck" in t["name"] for t in w), [t["name"] for t in w])
+    ok("Werkzeuge ohne Team-Parameter, Leitung fehlt", len(w) == 34 and not any({"team", "raum"} & set(t["inputSchema"]["properties"]) or "zurueck" in t["name"] for t in w), [t["name"] for t in w])
     ok("nur Lesendes nennt sich lesend", {t["name"] for t in w if t["annotations"]["readOnlyHint"]} == {"maschinen_status", "auftraege_lesen", "auftrag_lesen", "auf_maschine_warten", "boden_lesen", "gewicht_suchen", "rangliste_lesen", "logbuch_lesen", "lager_lesen", "fahrzeuge_status", "an_maschine_ansehen", "tauschangebote_lesen", "wetter_lesen"})
     # ---- an der Maschine (RFC-0164): die Nummer kommt vom Ort und gibt kein Recht
     am = [t for t in w if t["name"].startswith("an_maschine_")]
@@ -437,6 +442,28 @@ def runde():
     ok("In der Pause steht das Wetter", "still" in v["achtung"] and v["jetzt"]["noch_sekunden"] == tu("anna", "wetter_lesen")[1]["jetzt"]["noch_sekunden"], v)
     L("/pause", an=0)
     L("/freigeben", maschine=1)
+    # ---- Vorziehen und Eilaufträge (0.17.0)
+    ok("Anhalten und Einwerfen erst mit dem Schalter", "eingeschaltet" in tu("anna", "vorgang_anhalten")[1] and "Eilauftrag einwerfen" not in raumseiten() and "nur, wenn die Rangliste nach Gewinn" in L("/spiel", art="stueck", vorzug=1) and "Eilaufträge an" in L("/spiel", art="gewinn", vorzug=1))
+    L("/wuerfeln", anzahl=3)
+    s = L("/eilauftrag")
+    nr = int(re.search(r"Eilauftrag (\d+)", s).group(1))
+    ok("Leitung wirft einen ein, die Seite zeigt Frist und Aufschlag", "Eilauftrag einwerfen" in raumseiten() and 'name="vorzug" value="1" checked' in raumseiten() and re.search(r"eilt, noch \d:\d\d min, [\d.]+ € Aufschlag", raumseiten()), s)
+    x = tu("anna", "auftrag_lesen", auftrag=nr)[1]
+    e = x["eilauftrag"]
+    ok("Eilauftrag nennt Frist, Aufschlag und Rat", e["frist_noch_sekunden"] > 120 and e["gewinn_wenn_rechtzeitig_euro"] == x["gewinn_wenn_fertig_euro"] + e["aufschlag_wenn_rechtzeitig_euro"] and "reicht" in e["rat"] and "vorziehen" not in e, e)
+    alt = next(o for o in tu("anna", "auftraege_lesen", status="offen")[1] if o["auftrag"] != nr)
+    tu("anna", "maschine_ruesten", auftrag=alt["auftrag"])
+    while tu("anna", "auf_maschine_warten")[1]["noch_beschaeftigt"]:
+        pass
+    tu("anna", "maschine_starten")
+    time.sleep(2.5)
+    e = tu("anna", "auftrag_lesen", auftrag=nr)[1]["eilauftrag"]
+    v = e["vorziehen"]
+    ok("Vorziehen ist vorgerechnet", v["unterbricht_auftrag"] == alt["auftrag"] and (lambda a, r: v["wenn_ihr_unterbrecht"].startswith(f"kostet unnötig {r} €") if "nicht nötig" in e["rat"] else "vorziehen" not in e or f"= {a - r} € " in v["wenn_ihr_unterbrecht"])(e["aufschlag_wenn_rechtzeitig_euro"], alt["ruesten_sekunden"] * 8) and any(w in e["rat"] for w in ("nicht nötig", "lohnt sich", "kaum")), e)
+    g, x = tu("anna", "vorgang_anhalten")
+    m = tu("anna", "maschinen_status")[1]["maschinen"][0]
+    ok("Anhalten im Chat, Gefertigtes wird gemeldet", g and x["gefertigt"] == m["gefertigt_noch_nicht_gemeldet"] > 0 and m["status"] == "fertig" and tu("anna", "menge_melden", auftrag=alt["auftrag"], menge=x["gefertigt"])[0], (x, m))
+    L("/freigeben", maschine=1)
     ok("zurück auf Stück", "Rangliste nach Stück, Tauschen aus" in L("/spiel", art="stueck") and "gewinn_euro" not in json.dumps(tu("ben", "rangliste_lesen")[1]))
     L("/auftrag_freigeben", auftrag=n)
     ok("Boden leeren", "Boden und Gewichte geleert" in L("/boden_leeren") and tu("anna", "boden_lesen")[1]["gewichte_kg"] == {})
@@ -477,7 +504,7 @@ def rest(modus, codes):
     ok("Logbuch je Team", l and {z["team"] for z in l} == {4} and any(z["ergebnis"] == "abgelehnt" for z in l), l)
     ok("Logbuch nennt keine Personen", "Carl" not in json.dumps(l) and "carl" not in json.dumps(l))
     # ---- Leitung
-    for p in ("raum_oeffnen", "raum_aendern", "raum_loeschen", "anzeige_neu", "codes", "zuordnen", "blase", "vorfuehrung", "zuruecksetzen", "stoerung", "wuerfeln", "pause", "freigeben", "auftrag_freigeben", "boden_leeren", "spiel"):
+    for p in ("raum_oeffnen", "raum_aendern", "raum_loeschen", "anzeige_neu", "codes", "zuordnen", "blase", "vorfuehrung", "zuruecksetzen", "stoerung", "wuerfeln", "pause", "freigeben", "auftrag_freigeben", "boden_leeren", "spiel", "eilauftrag"):
         if form("/" + p, "carl")[0] != 403:
             ok("Leitung nur für die Leitung: " + p, False)
     ok("fremde Herkunft abgelehnt", form("/zuruecksetzen", "lea", "admin", {"Origin": "https://boese.example"})[0] == 403)

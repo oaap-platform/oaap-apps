@@ -28,7 +28,8 @@ Jede Karte beschreibt den Auftrag in fünf Kategorien, mit ein bis fünf Sternen
 
 Was gerade nicht zählt, steht grau und ohne Zahl.
 
-Viele Sterne und ein großes Feld im Bild heißen „viel davon“, nicht „besser“. Ein gelbes Schild wie **eilt** ist der Hinweis des Auftrags.
+Viele Sterne und ein großes Feld im Bild heißen „viel davon“, nicht „besser“. Ein gelbes Schild wie **eilt** ist der Hinweis des Auftrags. Mit einer Uhr
+davor ist es ein Eilauftrag mit Restzeit und Aufschlag, siehe [Vorziehen und Eilaufträge](vorziehen.md).
 
 ## Angefangene Aufträge
 

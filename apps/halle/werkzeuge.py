@@ -168,6 +168,40 @@ def fahrpreise(f, m, rang):
             "regel": "Bezahlt das Team bei der Ankunft, voll oder halb leer gleich viel. Der Gewinn bei den Aufträgen ist ohne Fahrten gerechnet."}
 
 
+GRIFF = 15      # Sekunden, die ein Team je Vorgang für Starten und Melden im Chat braucht (gemessen: 10 bis 15)
+
+
+def eilsicht(x, m=None, alle=()):
+    """0.17.0: Frist und Aufschlag eines Eilauftrags, dazu die Rechnung, ob Vorziehen lohnt. m: die eigene Maschine, alle: alle Aufträge."""
+    if not (e := x.get("eil")):
+        return {"eilauftrag": "Frist verpasst, es gilt der normale Umsatz"} if x.get("eil_verpasst") else {"eilauftrag": f'rechtzeitig fertig, {x["aufschlag_bekommen"]} € Aufschlag sind im Umsatz enthalten'} if x.get("aufschlag_bekommen") else {}
+    rest = int((e["steht"] if e["steht"] is not None else max(0, e["bis"] - time.time() * 1000)) / 1000)
+    aus = {"frist_noch_sekunden": rest, "aufschlag_wenn_rechtzeitig_euro": e["aufschlag"], "regel": "Rechtzeitig heißt: die letzte Menge ist vor Ablauf der Frist gemeldet. Danach gilt der normale Umsatz, keine Strafe."}
+    if "gewinn_wenn_fertig_euro" in (a := aussicht(x)):
+        aus["gewinn_wenn_rechtzeitig_euro"] = a["gewinn_wenn_fertig_euro"] + e["aufschlag"]
+    if not m or x["maschine"] not in (0, m["nr"]):
+        return {"eilauftrag": aus}
+    def dauer(y, ruesten):
+        stueck = max(0, y["soll"] - y["ist"] - (m["ungemeldet"] if y["nummer"] == m["auftrag"] else 0))
+        return (y["ruesten_euro"] // 8 if ruesten else 0) + -(-stueck // 2) + GRIFF * max(1, -(-stueck // y["hoechst"]))
+    drauf = m["auftrag"] == x["nummer"]
+    noch = dauer(x, not drauf)
+    aus["braucht_noch_etwa_sekunden"] = noch
+    alt = next((y for y in alle if y["nummer"] == m["auftrag"]), None) if not drauf else None
+    if noch > rest:
+        aus["rat"] = "Die Frist ist kaum noch zu schaffen. Ohne Aufschlag eilt der Auftrag nicht."
+    elif alt:
+        zuerst, bleibt = dauer(alt, False), e["aufschlag"] - alt["ruesten_euro"]
+        aus["vorziehen"] = {"unterbricht_auftrag": alt["nummer"], "wenn_ihr_unterbrecht": f'{e["aufschlag"]} € Aufschlag − {alt["ruesten_euro"]} € neues Rüsten für Auftrag {alt["nummer"]} = {bleibt} € ' + ("Vorteil" if bleibt > 0 else "Nachteil") if zuerst + noch > rest else f'kostet unnötig {alt["ruesten_euro"]} € neues Rüsten für Auftrag {alt["nummer"]}', "erst_fertigmachen_dauert_etwa_sekunden": zuerst}
+        aus["rat"] = (f'Unterbrechen ist nicht nötig: Auftrag {alt["nummer"]} erst fertigmachen, dann reicht die Zeit noch. Solange der Eilauftrag offen liegt, kann ihn aber auch ein anderes Team nehmen.' if zuerst + noch <= rest else
+                      f'Vorziehen lohnt sich um {bleibt} €: Erst Auftrag {alt["nummer"]} fertigzumachen dauert zu lange.' if bleibt > 0 else
+                      f'Vorziehen lohnt sich nicht: Das neue Rüsten für Auftrag {alt["nummer"]} kostet {-bleibt} € mehr, als der Aufschlag bringt.')
+    else:
+        aus["rat"] = "Die Zeit reicht, wenn ihr jetzt anfangt." if not drauf else "Die Zeit reicht, wenn ihr dranbleibt."
+    aus["rechnung"] = f"Zeiten sind geschätzt, mit {GRIFF} Sekunden je Vorgang für den Chat und ohne Warten auf Fahrzeuge."
+    return {"eilauftrag": aus}
+
+
 def nach_gewinn(halle_):
     """halle_: der Stand zustand/halle; ältere Flows kennen das Feld nicht."""
     return halle_.get("spiel") == "gewinn"
@@ -254,21 +288,25 @@ def bauen(version, halle, raeume, logbuch):
     @liest("auftraege_lesen", "Aufträge ansehen", "Liste der Fertigungsaufträge mit Material, Sollmenge, gemeldeter Menge, Höchstmenge je Vorgang, Status und Hinweis.",
            {"status": {**TEXT, "title": "Status", "enum": ["offen", "in Arbeit", "erledigt"], "description": "nur Aufträge mit diesem Status"}})
     def _(a, who):
-        return [auftragssicht(x) for x in halle(platz(who)[0]).lies("auftraege") if not a.get("status") or x["status"] == a["status"]]
+        rid, t = platz(who)
+        alle, m = halle(rid).lies("auftraege"), halle(rid).maschine(t) if t else None
+        return [auftragssicht(x, m, alle) for x in alle if not a.get("status") or x["status"] == a["status"]]
 
     @liest("auftrag_lesen", "Einen Auftrag lesen", "Ein Fertigungsauftrag mit Restmenge und der Zahl der Vorgänge, die noch nötig sind.",
            {"auftrag": {**ZAHL, "title": "Auftrag", "description": "Auftragsnummer, zum Beispiel 1000"}}, ["auftrag"])
     def _(a, who):
-        for x in halle(platz(who)[0]).lies("auftraege"):
+        rid, t = platz(who)
+        alle = halle(rid).lies("auftraege")
+        for x in alle:
             if str(x["nummer"]) == str(a.get("auftrag")):
-                return auftragssicht(x)
+                return auftragssicht(x, halle(rid).maschine(t) if t else None, alle)
         raise Refused(f"Auftrag {str(a.get('auftrag'))[:12]} gibt es nicht. Mit auftraege_lesen nachsehen.")
 
-    def auftragssicht(x):
+    def auftragssicht(x, m=None, alle=()):
         rest = max(0, x["soll"] - x["ist"])
         return {"auftrag": x["nummer"], "material": x["material"], "soll": x["soll"], "gemeldet": x["ist"], "rest": rest,
                 "hoechstmenge_je_vorgang": x["hoechst"], "vorgaenge_noch": -(-rest // x["hoechst"]), "status": x["status"],
-                "maschine": x["maschine"] or None, "hinweis": x["hinweis"], **kartensicht(x)}
+                "maschine": x["maschine"] or None, "hinweis": x["hinweis"], **kartensicht(x), **eilsicht(x, m, alle)}
 
     @aendert("maschine_ruesten", "Maschine rüsten", "Bereitet die eigene Maschine auf einen Auftrag vor. Das dauert einige Sekunden; danach ist sie bereit zum Start.",
              {"auftrag": {**ZAHL, "title": "Auftrag", "description": "Auftragsnummer"}}, ["auftrag"])
@@ -278,6 +316,10 @@ def bauen(version, halle, raeume, logbuch):
     @aendert("maschine_starten", "Fertigung starten", "Startet einen Vorgang auf der eigenen, gerüsteten Maschine. Gefertigt wird höchstens die Höchstmenge des Auftrags. Die Antwort nennt Menge und Dauer.")
     def _(a, who):
         return tu(who, "maschine/{t}", "starten", {})
+
+    @aendert("vorgang_anhalten", "Vorgang anhalten", "Hält den laufenden Vorgang der eigenen Maschine an. Schon gefertigte Stück bleiben und müssen gemeldet werden; danach kann die Maschine umrüsten oder ohne neues Rüsten weiterfertigen. Ob sich Vorziehen lohnt, steht bei auftrag_lesen. Nur auf ausdrücklichen Wunsch der Person.")
+    def _(a, who):
+        return tu(who, "maschine/{t}", "anhalten", {})
 
     @liest("auf_maschine_warten", "Auf die Maschine warten", "Wartet, bis die eigene Maschine fertig gerüstet oder gefertigt hat, höchstens 20 Sekunden. Ist sie dann noch beschäftigt, noch einmal aufrufen. Ändert nichts.",
            {"sekunden": {**ZAHL, "title": "Sekunden", "minimum": 1, "maximum": 20, "description": "höchstens so lange, sonst 20"}})

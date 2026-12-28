@@ -9,7 +9,7 @@
         <div class="menge"><span>{{ m.auftrag ? m.material + ' · ' + m.ist + ' von ' + m.soll : '–' }}</span><span v-if="m.ungemeldet">+{{ m.ungemeldet }} gefertigt</span></div></div></div></div></section>
     <section class="mitte">
       <div class="tafel auftraege"><h2 class="paar"><span>Offene Aufträge</span><span v-if="offene.length > 6" class="stapel">+{{ offene.length - 6 }} weitere im Stapel</span></h2><p v-if="!offene.length" class="leer">Alle Aufträge sind vergeben.</p>
-        <div class="karten"><div v-for="a in offene.slice(0, 6)" :key="a.nummer" class="karte"><div class="kk"><b>{{ a.nummer }}</b><span v-if="a.hinweis" class="eilt">{{ a.hinweis }}</span><span>{{ a.material }}</span></div>
+        <div class="karten"><div v-for="a in offene.slice(0, 6)" :key="a.nummer" :class="['karte', { eilig: a.eil }]"><div class="kk"><b>{{ a.nummer }}</b><span v-if="a.eil" class="eilt">⏱ {{ frist(a.eil) }} · +{{ euro(a.eil.aufschlag) }}</span><span v-else-if="a.hinweis" class="eilt">{{ a.hinweis }}</span><span>{{ a.material }}</span></div>
           <div class="km"><div class="kl"><svg viewBox="-50 -50 100 100" class="polar"><circle r="48" class="rund"/><path v-for="(k, i) in a.karte" :key="k.art" :d="stueck(i, k.sterne)" :class="k.zaehlt ? 'a-' + k.art : 'a-grau'"/></svg><span><b>{{ a.soll }}</b> Stück</span><span class="klein">{{ a.ist ? a.ist + ' gemeldet' : 'höchstens ' + a.hoechst }}</span></div>
             <div class="kr"><div v-for="k in a.karte" :key="k.art" :class="['kz', k.zaehlt ? 'a-' + k.art : 'a-grau']"><span>{{ k.name }}</span><span class="st"><b>{{ '★'.repeat(k.sterne) }}</b>{{ '★'.repeat(5 - k.sterne) }}</span><span class="wert">{{ k.wert || '–' }}</span></div></div></div></div></div></div>
       <svg viewBox="-1 -1 21.3 21.3" class="boden"><rect x="0" y="0" width="20" height="20" fill="#11161c"/>
@@ -53,7 +53,7 @@ export default {
     geld () { return this.d.spiel === 'gewinn' },
     bmax () { return Math.max(1, (this.d.angebote.length ? 2 : 5) - (this.wetter ? 3 : 0)) },   // Angebote und Bestellungen teilen sich die Legende
     teams () { return this.d.teams || 6 },
-    offene () { return this.d.auftraege.filter(a => a.status === 'offen') },
+    offene () { return this.d.auftraege.filter(a => a.status === 'offen').sort((a, b) => !!b.eil - !!a.eil) },   // der Eilauftrag liegt vorn
     arten () { return (this.d.auftraege[0] || { karte: [] }).karte },
     gewichte () { return Object.entries(this.d.kg).map(([n, kg]) => ({ n, kg, x: n.charCodeAt(0) - 65, y: Number(n.slice(1)) - 1 })) },
     fz () { return this.d.fahrzeuge || { grad: 0, tempo: 2, zonen: [], fahrzeuge: [], bestellungen: [] } }, grad () { return this.fz.grad },
@@ -79,10 +79,11 @@ export default {
     minis (m) { // zuerst der Auftrag auf der Maschine, dann die unterbrochenen
       const z = m.wartet ? ['gelb', 'wartet'] : { ruesten: ['gelb', '⚙ rüstet'], bereit: ['gelb', 'gerüstet'], produktion: ['gruen', '▶ läuft'], fertig: ['blau', '✔ melden'], stoerung: ['rot', '⚠ Störung'] }[m.status] || ['pause', '']
       return this.d.auftraege.filter(a => a.maschine === m.nr).sort((a, b) => (b.nummer === m.auftrag) - (a.nummer === m.auftrag) || a.nummer - b.nummer)
-        .map(a => a.nummer === m.auftrag ? { ...a, z: z[0], wort: z[1] } : { ...a, z: 'pause', wort: (o => o ? '⇄ T' + o.an : 'Pause')(this.d.angebote.find(o => o.auftrag === a.nummer)) }) },
+        .map(a => a.nummer === m.auftrag ? { ...a, z: z[0], wort: a.eil ? '⏱ ' + this.frist(a.eil) : z[1] } : { ...a, z: 'pause', wort: (o => o ? '⇄ T' + o.an : a.eil ? '⏱ ' + this.frist(a.eil) : 'Pause')(this.d.angebote.find(o => o.auftrag === a.nummer)) }) },
     ort (n) { return { x: n.charCodeAt(0) - 65, y: Number(n.slice(1)) - 1 } },
     melde () { if (this.code) this.send({ anzeige: this.code }) },
     leer () { return { maschinen: [], auftraege: [], angebote: [], log: [], kg: {}, punkte: [], fertig: [] } },
+    frist (e) { const s = Math.max(0, Math.ceil((e.steht ?? e.bis - this.nun - this.versatz) / 1000)); return Math.floor(s / 60) + ':' + String(s % 60).padStart(2, '0') },
     anteil (a, b) { return (b ? Math.min(100, 100 * a / b) : 0) + '%' },
     euro (n) { return n.toLocaleString('de-DE').replace('-', '−') + ' €' },
     uhr (t) { return new Date(t).toLocaleTimeString('de-DE') },
@@ -127,7 +128,7 @@ html { overflow: hidden !important } .halle svg text { letter-spacing: 0 }
 .halle .mini:not(.z-pause) .polar { flex-basis: 5vh; width: 5vh } .halle .mini:not(.z-pause) span { font-size: 1.15vh } .halle .strich { display: block; height: .6vh; margin: .15vh 0; background: #37474f; border-radius: .4vh; overflow: hidden } .halle .strich u { display: block; height: 100%; background: #81c784 }
 .halle .auftraege { display: flex; flex-direction: column } .halle .stapel { font-size: 1.5vh; font-weight: 400 } .halle .karten { flex: 1; min-height: 0; display: grid; grid-template: repeat(3, minmax(0, 1fr)) / repeat(2, minmax(0, 1fr)); gap: .8vh }
 .halle .karte { background: #22303b; border: .2vh solid #546e7a; border-radius: 1vh; padding: .5vh .9vh; min-height: 0; overflow: hidden; display: flex; flex-direction: column } .halle .kk { display: flex; justify-content: space-between; align-items: center; gap: .8vh; font-size: 1.65vh; line-height: 1.2; white-space: nowrap } .halle .kk b { font-size: 1.8vh } .halle .eilt { margin-right: auto; padding: 0 .6vh; border-radius: .5vh; background: #fdd835; color: #102027; font-size: 1.2vh; font-weight: 700 }
-.halle .km { flex: 1; min-height: 0; display: flex; gap: .8vh } .halle .kl { flex: 0 0 8vh; display: flex; flex-direction: column; align-items: center; justify-content: center; font-size: 1.4vh; line-height: 1.25; white-space: nowrap } .halle .kl .polar { width: 7.6vh; height: 7.6vh } .halle .kl .klein { font-size: 1.2vh }
+.halle .eilig { border-color: #fdd835 } .halle .km { flex: 1; min-height: 0; display: flex; gap: .8vh } .halle .kl { flex: 0 0 8vh; display: flex; flex-direction: column; align-items: center; justify-content: center; font-size: 1.4vh; line-height: 1.25; white-space: nowrap } .halle .kl .polar { width: 7.6vh; height: 7.6vh } .halle .kl .klein { font-size: 1.2vh }
 .halle .kr { flex: 1; min-width: 0; display: flex; flex-direction: column; justify-content: space-evenly } .halle .kz { display: grid; grid-template-columns: 8vh 6vh minmax(0, 1fr); font-size: 1.4vh; line-height: 1.25; align-items: center } .halle .st { font-size: 1.25vh; white-space: nowrap; color: #3a4853 } .halle .st b { font-weight: 400; color: var(--f) } .halle .wert { font-size: 1.3vh; text-align: right; white-space: nowrap }
 .halle .a-umsatz { --f: #5ee0b0 } .halle .a-ruesten { --f: #b39ddb } .halle .a-komplex { --f: #4fc3f7 } .halle .a-dauer { --f: #f48fb1 } .halle .a-energie { --f: #ffb74d } .halle .a-grau { --f: #5a6a76; color: #90a4ae } .halle .polar path { fill: var(--f); stroke: #0f151b; stroke-width: 2 } .halle .polar .rund { fill: #0f151b; stroke: #37474f }
 .halle .feld { display: inline-block; width: 1.4vh; height: 1.4vh; border-radius: .3vh; margin-right: .7vh; vertical-align: -.2vh; background: var(--f) } .halle .legende .punkt:not(:first-child) { margin-left: .4vh } .halle .angebot { color: #ffe082 } .halle .minus { color: #ff9e99 } .halle .legende .punkt { margin-right: .4vh }

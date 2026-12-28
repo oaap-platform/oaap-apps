@@ -32,6 +32,8 @@ Für die Rollen `keyuser` und `admin`. Die App zeigt dann oben **Räume**. In ei
 - **Strom und Sonne** im selben Feld macht das Wetter zum Strompreis, siehe [Strom und Sonne](strom-und-sonne.md). Das geht nur mit Gewinn. Schalte es
   erst dazu, wenn die Teams den Gewinn verstanden haben.
 - **Fahrten kosten** im selben Feld macht Bestellungen kostenpflichtig, siehe [Fahrten kosten](fahrten-kosten.md). Es wirkt nur mit Gewinn und ab Schwierigkeit 2.
+- **Vorziehen und Eilaufträge** im selben Feld bringt etwa alle drei Minuten einen Eilauftrag mit Frist, siehe [Vorziehen und Eilaufträge](vorziehen.md).
+  Der erste kommt gut eine Minute, nachdem das erste Team etwas getan hat. Unter **Eingreifen** wirfst Du mit **Eilauftrag einwerfen** selbst einen ein.
 - **Fahrzeuge:** Schwierigkeit und Tempo ändern. Lager und Bestellungen beginnen dann von vorn, Punkte bleiben.
 - **Zone sperren**, zum Beispiel `H8:K12`. Fahrzeuge fahren außen herum.
 

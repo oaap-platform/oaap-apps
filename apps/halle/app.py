@@ -23,7 +23,7 @@ import werkzeuge
 from halle import Halle
 from raeume import HOECHSTENS, VORGABE, Raeume, einstellungen
 
-VERSION, NAME = "0.16.0", "Workshop-Halle"
+VERSION, NAME = "0.17.0", "Workshop-Halle"
 NUMMERN = range(1, 7)
 DATEN = os.environ.get("HALLE_DATEN", "/data")
 LEITUNG = {"admin", "tenant_admin", "keyuser"}
@@ -94,6 +94,7 @@ AUFGABEN = ["Färbe E15 rot.", "Markiere einen grünen Laufweg von A1 nach K15 u
 
 
 FAHRGELD = ["Lohnt sich jetzt eine Fahrt, oder warten wir, bis sie voll wird?"]
+EILIG = ["Gibt es einen Eilauftrag? Lohnt es sich, ihn vorzuziehen?", "Halt unseren laufenden Vorgang an und melde, was fertig ist."]
 SONNE = ["Wie wird das Wetter? Lohnt es sich, mit dem nächsten Vorgang zu warten?"]
 TAUSCH = ["Gibt es Tauschangebote für uns? Lohnt sich eines?", "Biete Team 2 unseren angefangenen Auftrag {nr} zum Tausch an."]
 FAHRT = "Halte unsere Lager in Ordnung: Bestell rechtzeitig Material und lass Fertigteile abholen, am besten beides zusammen."
@@ -151,7 +152,7 @@ def seite(who, leitung, code=""):
     chat = f'<p id="zumchat" data-assistent="{esc(ASSISTENT)}" hidden><a class="oaap-btn primary" style="display:inline-flex;align-items:center" href="#">Zum Chat</a></p>' if t else ""
     b = af.card("Mein Team", wo + chat + knopf("beitreten", "Team wechseln" if t else "Beitreten", feld))
     offen = next((x["nummer"] for x in stand(rid, "auftraege", []) if x["status"] == "offen"), 1000)
-    b += af.card("Das können Sie im Chat sagen", "<ul>" + "".join(f"<li>{esc(a.format(nr=offen))}</li>" for a in AUFGABEN + ([FAHRT] if stand(rid, "fahrzeuge", {}).get("grad", 0) > 1 else []) + (TAUSCH if stand(rid, "halle", {}).get("tausch") else []) + (SONNE if stand(rid, "halle", {}).get("sonne") else []) + (FAHRGELD if stand(rid, "fahrzeuge", {}).get("preise") else [])) + "</ul>")
+    b += af.card("Das können Sie im Chat sagen", "<ul>" + "".join(f"<li>{esc(a.format(nr=offen))}</li>" for a in AUFGABEN + ([FAHRT] if stand(rid, "fahrzeuge", {}).get("grad", 0) > 1 else []) + (TAUSCH if stand(rid, "halle", {}).get("tausch") else []) + (SONNE if stand(rid, "halle", {}).get("sonne") else []) + (EILIG if stand(rid, "halle", {}).get("vorzug") else []) + (FAHRGELD if stand(rid, "fahrzeuge", {}).get("preise") else [])) + "</ul>")
     if rid:
         b += af.card("Rangliste", rangtabelle(rid, r["teams"], t))
     return zeige(who, NAME, b, leitung, "./", rid=rid, skript=CHATSKRIPT if t else "")
@@ -205,11 +206,16 @@ def fahrzeugblock(rid):
     return b or f"<p>{werkzeuge.BETRIEB[0]}</p>"
 
 
+def eilhinweis(x):
+    e = werkzeuge.eilsicht(x).get("eilauftrag")
+    return "" if not e else ", " + e if isinstance(e, str) and x["hinweis"] else e if isinstance(e, str) else f', noch {e["frist_noch_sekunden"] // 60}:{e["frist_noch_sekunden"] % 60:02d} min, {euro(e["aufschlag_wenn_rechtzeitig_euro"])} Aufschlag'
+
+
 def auftragsblock(rid):
     p = stand(rid, "halle", {})
     g = werkzeuge.nach_gewinn(p)
     b = "<h3>Aufträge</h3>" + af.table(af_th("Auftrag", "Material", "Gemeldet", "Höchstens je Vorgang", "Status", "Maschine", *(["Umsatz", "Kosten"] if g else []), "Hinweis"), [
-        f'<tr><td>{x["nummer"]}</td><td>{esc(x["material"])}</td><td>{x["ist"]} von {x["soll"]}</td><td>{x["hoechst"]}</td><td>{"unterbrochen" if x.get("unterbrochen") else esc(x["status"])}</td><td>{x["maschine"] or "–"}</td>{"<td>" + euro(x["umsatz"]) + "</td><td>" + euro(x["kosten"]) + "</td>" if g and "umsatz" in x else ""}<td>{esc(x["hinweis"])}</td></tr>' for x in stand(rid, "auftraege", [])], "Unbekannt.")
+        f'<tr><td>{x["nummer"]}</td><td>{esc(x["material"])}</td><td>{x["ist"]} von {x["soll"]}</td><td>{x["hoechst"]}</td><td>{"unterbrochen" if x.get("unterbrochen") else esc(x["status"])}</td><td>{x["maschine"] or "–"}</td>{"<td>" + euro(x["umsatz"]) + "</td><td>" + euro(x["kosten"]) + "</td>" if g and "umsatz" in x else ""}<td>{esc(x["hinweis"])}{eilhinweis(x)}</td></tr>' for x in stand(rid, "auftraege", [])], "Unbekannt.")
     if p.get("tausch"):
         b += "<h3>Tauschangebote</h3>" + af.table(af_th("Angebot", "Von Team", "An Team", "Auftrag", "Gegen Auftrag"), [
             f'<tr><td>{o["nr"]}</td><td>{o["von"]}</td><td>{o["an"]}</td><td>{o["auftrag"]}</td><td>{o["gegen"] or "–"}</td></tr>' for o in stand(rid, "angebote", [])], "Gerade keine.")
@@ -287,12 +293,13 @@ def reiter_runde(rid, r, p, k):
                  + (k("pause", "Weiter geht es", verdeckt("an", 0)) if p.get("pause") else k("pause", "Pause: Halle anhalten", verdeckt("an", 1)))
                  + "<p>In der Pause werden Befehle der Teams abgelehnt; laufende Vorgänge laufen zu Ende. Eine neue Runde beendet die Vorführung, eine Pause bleibt.</p>")
     art = "gewinn-tausch" if p.get("tausch") else "gewinn" if werkzeuge.nach_gewinn(p) else "stueck"
-    b += af.card("Spielregeln", k("spiel", "Übernehmen", '<label>Rangliste zählt <select name="art">' + "".join(f'<option value="{w}"{" selected" if w == art else ""}>{t}</option>' for w, t in SPIELE.items()) + f'</select></label> <label><input type="checkbox" name="sonne" value="1"{" checked" if p.get("sonne") else ""}> Strom und Sonne (nur mit Gewinn)</label> <label><input type="checkbox" name="fahrgeld" value="1"{" checked" if p.get("fahrgeld") else ""}> Fahrten kosten (nur mit Gewinn)</label> ')
+    b += af.card("Spielregeln", k("spiel", "Übernehmen", '<label>Rangliste zählt <select name="art">' + "".join(f'<option value="{w}"{" selected" if w == art else ""}>{t}</option>' for w, t in SPIELE.items()) + f'</select></label> <label><input type="checkbox" name="sonne" value="1"{" checked" if p.get("sonne") else ""}> Strom und Sonne (nur mit Gewinn)</label> <label><input type="checkbox" name="fahrgeld" value="1"{" checked" if p.get("fahrgeld") else ""}> Fahrten kosten (nur mit Gewinn)</label> <label><input type="checkbox" name="vorzug" value="1"{" checked" if p.get("vorzug") else ""}> Vorziehen und Eilaufträge (nur mit Gewinn)</label> ')
                  + "<p>Gewinn ist der Umsatz fertiger Aufträge minus Kosten für Rüsten und Fertigen. Gebucht wird immer; Rüstzeiten wie auf den Karten gelten nur mit Gewinn. Am besten vor einer neuen Runde umstellen.</p>"
                  + "<p>Mit „Strom und Sonne“ kostet jeder Vorgang Strom: bei Sonne wenig, bei Wolken viel. Die Hallenanzeige zeigt Wetter und Vorhersage, alle 90 Sekunden wechselt der Abschnitt.</p>"
-                 + "<p>Mit „Fahrten kosten“ zahlt ein Team 20 € je Fahrt, 25 € für Bringen und Abholen zusammen und das Dreifache für eine Eilfahrt. Das wirkt nur, wenn die Fahrzeuge auf Bestellung fahren.</p>")
+                 + "<p>Mit „Fahrten kosten“ zahlt ein Team 20 € je Fahrt, 25 € für Bringen und Abholen zusammen und das Dreifache für eine Eilfahrt. Das wirkt nur, wenn die Fahrzeuge auf Bestellung fahren.</p>"
+                 + "<p>Mit „Vorziehen und Eilaufträge“ können Teams einen laufenden Vorgang anhalten. Etwa alle drei Minuten kommt ein Eilauftrag mit Frist; wer ihn rechtzeitig fertigstellt, bekommt 50 % mehr Umsatz. Das beginnt, sobald ein Team arbeitet.</p>")
     liegt = [x for x in stand(rid, "auftraege", []) if x.get("unterbrochen")]
-    return b + af.card("Eingreifen", k("stoerung", "Störung auslösen", maschine("zufällig, was arbeitet") + '<label>Text <input name="text" maxlength="60" placeholder="leer: zufällig"></label> ')
+    return b + af.card("Eingreifen", (k("eilauftrag", "Eilauftrag einwerfen", "") if p.get("vorzug") else "") + k("stoerung", "Störung auslösen", maschine("zufällig, was arbeitet") + '<label>Text <input name="text" maxlength="60" placeholder="leer: zufällig"></label> ')
                        + k("freigeben", "Maschine freigeben", maschine(), "Der Auftrag dieser Maschine wird wieder offen, nicht gemeldete Stück verfallen. Freigeben?")
                        + (k("auftrag_freigeben", "Auftrag freigeben", '<label>Angefangener Auftrag <select name="auftrag">' + "".join(
                            f'<option value="{x["nummer"]}">{x["nummer"]} an Maschine {x["maschine"]}, {x["ist"]} von {x["soll"]}</option>' for x in liegt) + "</select></label> ",
@@ -397,7 +404,7 @@ def handeln(pfad, w, who, leitung):
     aktion, werte = {"/vorfuehrung": ("vorfuehrung", {"an": w.get("an") == "1"}), "/zuruecksetzen": ("zuruecksetzen", {}),
                      "/stoerung": ("stoerung", {"maschine": zahl("maschine"), "text": w.get("text", "")[:60]}), "/pause": ("pause", {"an": w.get("an") == "1"}),
                      "/wuerfeln": ("wuerfeln", {"anzahl": int(w["anzahl"]) if re.fullmatch(r"\d{1,2}", w.get("anzahl", "")) else 0, "dazu": w.get("dazu") == "1"}),
-                     "/freigeben": ("freigeben", {"maschine": zahl("maschine")}), "/auftrag_freigeben": ("auftrag_freigeben", {"auftrag": int(w["auftrag"]) if re.fullmatch(r"[0-9]{1,6}", w.get("auftrag", "")) else 0}), "/boden_leeren": ("boden_leeren", {}), "/spiel": ("spiel", {"rangliste": w.get("art", "").split("-")[0], "tausch": w.get("art") == "gewinn-tausch", "sonne": w.get("sonne") == "1", "fahrgeld": w.get("fahrgeld") == "1"}),
+                     "/freigeben": ("freigeben", {"maschine": zahl("maschine")}), "/auftrag_freigeben": ("auftrag_freigeben", {"auftrag": int(w["auftrag"]) if re.fullmatch(r"[0-9]{1,6}", w.get("auftrag", "")) else 0}), "/boden_leeren": ("boden_leeren", {}), "/spiel": ("spiel", {"rangliste": w.get("art", "").split("-")[0], "tausch": w.get("art") == "gewinn-tausch", "sonne": w.get("sonne") == "1", "fahrgeld": w.get("fahrgeld") == "1", "vorzug": w.get("vorzug") == "1"}), "/eilauftrag": ("eilauftrag", {}),
                      "/fahrzeuge": ("fahrzeuge", {"grad": int(w["grad"][0]), "tempo": zahl("tempo"), **({"anzahl": int(w["grad"][2])} if w["grad"][0] == "3" else {})} if re.fullmatch(r"\d-\d", w.get("grad", "")) else {}),
                      "/fahrzeug": ("fahrzeug", {"nr": zahl("nr"), "an": w.get("an") == "1"}), "/zone": ("zone", {"bereich": w.get("bereich", "")[:100], "an": w.get("an") == "1"})}[pfad]
     return halle(rid).befehl("leitung", 0, aktion, werte)["ergebnis"], hier
@@ -405,7 +412,7 @@ def handeln(pfad, w, who, leitung):
 
 class Handler(OriginGuard, BodyGuard, BaseHTTPRequestHandler):
     server_version, protocol_version = "halle", "HTTP/1.1"
-    WEGE = {"/fahrzeuge", "/fahrzeug", "/zone", "/raum_oeffnen", "/raum_aendern", "/raum_loeschen", "/anzeige_neu", "/beitreten", "/codes", "/zuordnen", "/blase", "/vorfuehrung", "/zuruecksetzen", "/stoerung", "/pause", "/wuerfeln", "/freigeben", "/auftrag_freigeben", "/boden_leeren", "/spiel"}
+    WEGE = {"/eilauftrag", "/fahrzeuge", "/fahrzeug", "/zone", "/raum_oeffnen", "/raum_aendern", "/raum_loeschen", "/anzeige_neu", "/beitreten", "/codes", "/zuordnen", "/blase", "/vorfuehrung", "/zuruecksetzen", "/stoerung", "/pause", "/wuerfeln", "/freigeben", "/auftrag_freigeben", "/boden_leeren", "/spiel"}
 
     def log_message(self, *a):      # kein Zugriffslog mit Personen
         pass

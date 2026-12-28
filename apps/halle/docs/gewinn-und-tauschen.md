@@ -10,6 +10,7 @@ Gewinn ist der Umsatz fertiger Aufträge minus Kosten.
 | Was | Wann es zählt | Betrag |
 |---|---|---|
 | **Umsatz** | erst, wenn der Auftrag fertig ist | steht auf der Karte |
+| **Aufschlag** | wenn ein Eilauftrag rechtzeitig fertig ist | nur mit [Vorziehen und Eilaufträgen](vorziehen.md) |
 | **Rüsten** | sofort | 8 € je Sekunde, die Sekunden stehen auf der Karte |
 | **Fertigen** | wenn ein Vorgang fertig ist | 1 € je Stück |
 | **Strom** | wenn ein Vorgang fertig ist | nur mit [Strom und Sonne](strom-und-sonne.md) |
