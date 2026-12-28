@@ -319,7 +319,26 @@ class Worker:
                 continue   # ein Mensch war schneller, während das Modell an einer anderen saß
             if first:
                 first["to"] = [a for a in (first.get("to_addrs") or "").split(", ") if a]
-                print(f"einsortiert {conv['id']}: {self.sort_one(conv, first)}", flush=True)
+                try:
+                    done = self.sort_one(conv, first)
+                except (OSError, sqlite3.OperationalError):
+                    raise           # Platte, nicht diese Mail
+                except Exception as e:  # noqa: BLE001 -- eine Mail hält nie das Einsortieren an
+                    done = self.sort_missed(conv, type(e).__name__, "Die Antwort des Modells war {n}-mal nicht "
+                                                                    "verwertbar ({why}).")
+                print(f"einsortiert {conv['id']}: {done}", flush=True)
+
+    def sort_missed(self, conv, why, hint):
+        """Ein Fehlversuch zählt; nach MAX_SORT_TRIES entscheidet ein Mensch."""
+        self.store.sort_failed(conv["id"], f"Einsortieren fehlgeschlagen: {why}")
+        if conv["sort_tries"] + 1 >= self.MAX_SORT_TRIES:
+            with self.lock:
+                if self.store.conversation(conv["id"])["sort_state"]:
+                    return "inzwischen von Hand sortiert"
+                self.store.add_sorting(conv["id"], [sorting.OTHER], 0.0, "", "agent",
+                                       model=self.agent.model if self.agent else "",
+                                       hint=hint.format(n=self.MAX_SORT_TRIES, why=why), state="wartet")
+        return f"nicht einsortiert: {why}"
 
     def sort_one(self, conv, m):
         """Der Modellaufruf hält keine Sperre: sortiert ein Mensch inzwischen, gilt der Mensch."""
@@ -336,12 +355,7 @@ class Worker:
         try:
             cats, conf, reason, hint = self.agent.sort(m, self.cfg.categories)
         except sorting.Unreachable as e:
-            self.store.sort_failed(cid, f"Einsortieren fehlgeschlagen: {e}")
-            if conv["sort_tries"] + 1 >= self.MAX_SORT_TRIES:
-                self.store.add_sorting(cid, [sorting.OTHER], 0.0, "", "agent", model=self.agent.model,
-                                       hint=f"Das Modell war {self.MAX_SORT_TRIES}-mal nicht erreichbar ({e}).",
-                                       state="wartet")
-            return f"Modell nicht erreichbar: {e}"
+            return self.sort_missed(conv, str(e), "Das Modell war {n}-mal nicht erreichbar ({why}).")
         who, why = sorting.decide(cats, conf, self.cfg.threshold)
         state = "agent" if who == "agent" else "wartet"
         with self.lock:
@@ -373,15 +387,20 @@ class Worker:
         with self.busy:
             if not self.cases.configured():
                 return
-            for conv in self.store.select("number<>'' AND child_state='' AND sort_state IN ('regel','agent','mensch')"):
-                self.start_children(conv)
-            for conv in self.store.select("number<>'' AND id IN (SELECT conv_id FROM questions WHERE state='weiter')"):
-                self.forward(conv)
-            for conv in self.store.select("done=0 AND id IN (SELECT conv_id FROM children WHERE number<>'')"):
-                self.poll(conv)
-            self.remind()
-            for conv in self.store.select("draft_due<>''"):
-                self.make_draft(conv)
+            failed = []
+            for step, where in (
+                    (self.start_children, "number<>'' AND child_state='' AND sort_state IN ('regel','agent','mensch')"),
+                    (self.forward, "number<>'' AND id IN (SELECT conv_id FROM questions WHERE state='weiter')"),
+                    (self.poll, "done=0 AND id IN (SELECT conv_id FROM children WHERE number<>'')"),
+                    (lambda _c: self.remind(), None),
+                    (self.make_draft, "draft_due<>''")):
+                for conv in self.store.select(where) if where else [None]:
+                    try:
+                        step(conv)
+                    except Exception as e:  # noqa: BLE001 -- eine Konversation hält die anderen nicht an
+                        failed.append(e)
+            if failed:
+                raise failed[0]     # die Seite „Postfach“ nennt ihn
 
     def overdue_at(self, conv, msgs=None):
         """Wann die Zusage an den Absender ablief oder abläuft; None, wenn niemand auf uns wartet."""

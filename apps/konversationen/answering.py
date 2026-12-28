@@ -16,12 +16,21 @@ TEXT_LIMIT = 6000
 DRAFT_LIMIT = 6000
 
 
+def loads(text):
+    """JSON aus fremder Hand; was nicht geht, ist immer ein ValueError. Halbe Ersatzzeichen
+    (`\\ud83d` allein) werden zu „?“: an ihnen scheiterte das Speichern (CS 1363)."""
+    try:
+        return json.loads(json.dumps(json.loads(text), ensure_ascii=False).encode("utf-8", "replace"))
+    except RecursionError:
+        raise ValueError("zu tief verschachtelt") from None
+
+
 def _obj(content):
     """Das JSON-Objekt aus der Antwort des Modells oder None."""
     content = re.sub(r"<think>.*?</think>", "", content or "", flags=re.S)
     hit = re.search(r"\{.*\}", content, flags=re.S)
     try:
-        d = json.loads(hit.group(0)) if hit else None
+        d = loads(hit.group(0)) if hit else None
     except ValueError:
         return None
     return d if isinstance(d, dict) else None

@@ -180,7 +180,7 @@ Die OAAP-Angaben stehen im Namensraum `xmlns:oaap="urn:oaap:bpmn:1"`.
 | Aufgabe | `oaap:writes`, `oaap:requires` | Felder des Formulars, Pflichtfelder (Namen mit Leerzeichen getrennt) |
 | Start | `oaap:public="true"` mit `oaap:writes`, `oaap:requires` | Startformular für Webseiten (Baustein „Prozessformular“ im Webbaukasten) |
 | Aufgabe | `oaap:prompt` | Hinweis für die Bearbeitenden |
-| Aufgabe | `oaap:deadline` | Frist als ISO-Dauer, z. B. `P2D`; überschritten wird sie gemeldet |
+| Aufgabe | `oaap:deadline` | Frist als ISO-Dauer, z. B. `P2D`; überschritten wird sie gemeldet. Jede Dauer im Modell reicht höchstens zehn Jahre |
 | Prozess | `oaap:statusEvery`, `oaap:statusText` | Statusnotiz an die meldende Person, z. B. alle `P7D`; `{schritt}` im Text |
 | Entscheidung (exklusives Gateway) | `oaap:question` | die Frage an die Leitung |
 | Entscheidung | `oaap:rule` | z. B. `betrag > 5000 and land = "DE"`; wahr führt zum Ausgang `ja`, falsch zu `nein` |

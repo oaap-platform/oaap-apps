@@ -11,10 +11,13 @@
   und die Antwort ist nur ein JSON mit Kategorien, Konfidenz und Grund. Das Modell
   hat keine Werkzeuge; was es schreibt, ändert nichts außer dieser Wahl.
 """
+import http.client
 import json
 import re
 import urllib.error
 import urllib.request
+
+import answering
 
 OTHER = "Sonstiges"
 TEXT_LIMIT = 6000
@@ -138,7 +141,7 @@ def parse_answer(content, categories):
     content = re.sub(r"<think>.*?</think>", "", content or "", flags=re.S)
     hit = re.search(r"\{.*\}", content, flags=re.S)
     try:
-        d = json.loads(hit.group(0)) if hit else None
+        d = answering.loads(hit.group(0)) if hit else None
     except ValueError:
         d = None
     if not isinstance(d, dict):
@@ -170,13 +173,13 @@ def http_post(url, body, headers, timeout):
                                  headers={"Content-Type": "application/json", **headers})
     try:
         with urllib.request.urlopen(req, timeout=timeout) as r:
-            return r.status, json.loads(r.read() or b"{}")
+            return r.status, answering.loads(r.read() or b"{}")
     except urllib.error.HTTPError as e:
         try:
-            return e.code, json.loads(e.read() or b"{}")
+            return e.code, answering.loads(e.read() or b"{}")
         except ValueError:
             return e.code, {}
-    except (urllib.error.URLError, OSError, ValueError) as e:
+    except (urllib.error.URLError, http.client.HTTPException, OSError, ValueError) as e:
         raise Unreachable(f"KI-Gateway nicht erreichbar ({type(e).__name__})") from None
 
 

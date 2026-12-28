@@ -259,6 +259,23 @@ def check_fields(subkind, fields):
     return subkind, fields
 
 
+def read_answer(raw):
+    """JSON aus fremder Hand als Objekt; was nicht geht, ist immer ein ValueError mit einem Satz.
+    Halbe Ersatzzeichen werden zu „?“: an ihnen scheiterte das Speichern (CS 1363)."""
+    try:
+        doc = json.loads(json.dumps(json.loads(raw or b"{}"), ensure_ascii=False).encode("utf-8", "replace"))
+    except (ValueError, RecursionError):
+        raise ValueError("Antwort ist kein JSON") from None
+    if not isinstance(doc, dict):
+        raise ValueError("Antwort ist kein JSON-Objekt")
+    return doc
+
+
+def _next_run(nxt, every, now):
+    """Der erste Lauf nach `now`, ohne die verpassten einzeln abzuzählen."""
+    return nxt if nxt > now else nxt + (int(now - nxt) // every + 1) * every
+
+
 def _service_call(url, doc, timeout=SERVICE_TIMEOUT):
     """0.31.0 (§6.5): POST JSON an die Destination; die Antwort ist ein JSON-Objekt.
     -> (True, Objekt) oder (False, Fehler in einem Satz). Den Schlüssel ergänzt die Plattform."""
@@ -276,12 +293,9 @@ def _service_call(url, doc, timeout=SERVICE_TIMEOUT):
     if len(raw) > SERVICE_ANSWER_MAX:
         return False, f"Antwort größer als {SERVICE_ANSWER_MAX // 1024} KB"
     try:
-        ans = json.loads(raw.decode("utf-8") or "{}")
-    except (UnicodeDecodeError, ValueError):
-        return False, "Antwort ist kein JSON"
-    if not isinstance(ans, dict):
-        return False, "Antwort ist kein JSON-Objekt"
-    return True, ans
+        return True, read_answer(raw)
+    except ValueError as e:
+        return False, str(e)
 
 
 class Store:
@@ -2480,6 +2494,8 @@ class Store:
                 # 0.31.0: ein Übergang, der scheitert (z. B. ein aufgerufener Prozess fehlt), rollt
                 # nur diesen Vorgang zurück; im nächsten Takt wieder
                 did.append((r["number"], f"refused {e}"))
+            except Exception as e:          # ein Vorgang hält die anderen nicht an (CS 1363)
+                did.append((r["number"], f"failed {type(e).__name__}: {e}"))
         did += self._services_tick(now)
         did += self._starts_tick(now)
         with self.lock, self.db:
@@ -2811,7 +2827,14 @@ class Store:
                 ok, ans = False, f"die Destination „{s.get('destination', '')}“ ist dieser Instanz nicht zugeordnet"
             else:
                 ok, ans = self.service_call(url.rstrip("/") + s.get("path", "/"), doc)
-            did.append((j["number"], self._service_result(j, ok, ans, now)))
+            try:
+                try:
+                    what = self._service_result(j, ok, ans, now)
+                except Exception as e:      # zählt als Fehlversuch, sonst käme er jede Minute wieder
+                    what = self._service_result(j, False, f"Antwort nicht verwertbar ({type(e).__name__})", now)
+            except Exception as e:          # ein Vorgang hält die anderen nicht an (CS 1363)
+                what = f"service error {type(e).__name__}: {e}"
+            did.append((j["number"], what))
         return did
 
     def _service_result(self, j, ok, ans, now):
@@ -2900,8 +2923,7 @@ class Store:
         every = int(s.get("every") or 0)
         nxt = _epoch(s["first"]) if s.get("first") else now + every
         if every:
-            while nxt <= now:
-                nxt += every
+            nxt = _next_run(nxt, every, now)
         elif nxt <= now:
             self.db.execute("DELETE FROM process_starts WHERE key=?", (key,))
             return
@@ -2924,9 +2946,7 @@ class Store:
             due = [dict(r) for r in self.db.execute("SELECT * FROM process_starts WHERE next <= ?", (iso,))]
             for r in due:
                 if r["every"]:
-                    nxt = _epoch(r["next"])
-                    while nxt <= now:
-                        nxt += r["every"]
+                    nxt = _next_run(_epoch(r["next"]), r["every"], now)
                     self.db.execute("UPDATE process_starts SET next=?, runs=runs+1, last=? WHERE key=?",
                                     (_iso(nxt), iso, r["key"]))
                 else:
@@ -2946,6 +2966,8 @@ class Store:
                 did.append((made["number"], f"started {r['key']}"))
             except Refused as e:
                 did.append(("", f"start refused {r['key']}: {e}"))
+            except Exception as e:
+                did.append(("", f"start failed {r['key']}: {type(e).__name__}: {e}"))
         return did
 
     def set_resubmit(self, c, date, note, actor, actor_name):

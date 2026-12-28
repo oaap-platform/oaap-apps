@@ -70,7 +70,10 @@ EVENT_DEFS = {
 BPMNDI = "http://www.omg.org/spec/BPMN/20100524/DI"
 DC = "http://www.omg.org/spec/DD/20100524/DC"
 DI = "http://www.omg.org/spec/DD/20100524/DI"
-ISO_DURATION = re.compile(r"^P(?!$)(\d+Y)?(\d+M)?(\d+W)?(\d+D)?(T(?=\d)(\d+H)?(\d+M)?(\d+S)?)?$")
+ISO_DURATION = re.compile(r"^P(?!$)(\d+Y)?(\d+M)?(\d+W)?(\d+D)?(T(?=\d)(\d+H)?(\d+M)?(\d+S)?)?$", re.A)
+# Ab dem Jahr 10000 gilt eine Frist als abgelaufen (Zeiten vergleichen sich als Text), noch weiter
+# weg kann der Kalender nicht rechnen (CS 1363)
+DURATION_MAX = 10 * 366 * 86400
 RULE_TOKEN = re.compile(
     r'\s*(?:(?P<num>-?\d+(?:\.\d+)?)|(?P<str>"[^"]*")|(?P<op>>=|<=|!=|=|>|<)'
     r'|(?P<word>[a-z][a-z0-9_]*)|(?P<paren>[()]))')
@@ -331,8 +334,8 @@ def parse(data):
             elif d == "timerEventDefinition":
                 dur = el.find(f".//{{{BPMN}}}timeDuration")
                 s["timer"] = (dur.text or "").strip() if dur is not None else ""
-                if not ISO_DURATION.match(s["timer"]):
-                    bad.append(f"{eid}: Zeitgeber ist keine ISO-Dauer (z. B. P2D)")
+                if not good_duration(s["timer"]):
+                    bad.append(f"{eid}: Zeitgeber ist keine ISO-Dauer bis zehn Jahre (z. B. P2D)")
             if t == "boundaryEvent":
                 s["on"] = el.get("attachedToRef") or ""
                 s["interrupting"] = el.get("cancelActivity", "true") == "true"
@@ -363,8 +366,8 @@ def parse(data):
             s["unit_field"] = a.get("unitField", "")
             s["prompt"] = a.get("prompt", "")[:2000]
             s["deadline"] = a.get("deadline", "")
-            if s["deadline"] and not ISO_DURATION.match(s["deadline"]):
-                bad.append(f"{eid}: Frist {s['deadline']!r} ist keine ISO-Dauer (z. B. P2D)")
+            if s["deadline"] and not good_duration(s["deadline"]):
+                bad.append(f"{eid}: Frist {s['deadline'][:40]!r} ist keine ISO-Dauer bis zehn Jahre (z. B. P2D)")
             for k in ("writes", "requires"):
                 for n in s[k]:
                     if n not in names:
@@ -418,8 +421,8 @@ def parse(data):
     # Stufe 4 (§6.3): die regelmäßige Statusnotiz an die meldende Person
     pa = _oaap(proc)
     status_every = pa.get("statusEvery", "")
-    if status_every and not ISO_DURATION.match(status_every):
-        bad.append(f"oaap:statusEvery {status_every!r} ist keine ISO-Dauer (z. B. P7D)")
+    if status_every and not good_duration(status_every):
+        bad.append(f"oaap:statusEvery {status_every[:40]!r} ist keine ISO-Dauer bis zehn Jahre (z. B. P7D)")
     elif status_every and seconds(status_every) < 3600:
         bad.append("oaap:statusEvery: höchstens eine Notiz je Stunde (mindestens PT1H)")
     bad += _graph(steps, flows)
@@ -499,8 +502,8 @@ def _start_timer(el, s):
         if len(parts) not in (2, 3) or parts[0] != "R":
             return ["timeCycle als R/PT24H oder R/2026-12-15T07:00:00Z/P1D (ohne Zahl der Wiederholungen)"]
         dur = parts[-1]
-        if not ISO_DURATION.match(dur):
-            return [f"timeCycle: {dur!r} ist keine ISO-Dauer"]
+        if not good_duration(dur):
+            return [f"timeCycle: {dur[:40]!r} ist keine ISO-Dauer bis zehn Jahre"]
         if len(parts) == 3:
             if not ISO_TIME.match(parts[1]):
                 return [f"timeCycle: Beginn {parts[1]!r} als 2026-12-15T07:00:00Z (UTC)"]
@@ -639,13 +642,23 @@ def step_label(model, sid):
 
 # ------------------------------------------------------------ Stufe 4 (0.30.0)
 
+def good_duration(iso):
+    return bool(ISO_DURATION.match(iso or "")) and _seconds(iso) <= DURATION_MAX
+
+
 def seconds(iso):
-    """Eine ISO-Dauer in Sekunden; ein Monat zählt 30, ein Jahr 365 Tage."""
+    """Eine ISO-Dauer in Sekunden, höchstens zehn Jahre (ein Modell von vor 0.45.2 kann mehr sagen)."""
+    return min(_seconds(iso), DURATION_MAX)
+
+
+def _seconds(iso):
+    """Ein Monat zählt 30, ein Jahr 365 Tage."""
     m = ISO_DURATION.match(iso or "")
     if not m:
         raise ValueError(f"keine ISO-Dauer: {iso!r}")
     g = m.groups()
-    y, mo, w, d, h, mi, s = (int(x[:-1]) if x else 0 for x in g[:4] + g[5:])
+    # zwölf Ziffern reichen in jeder Einheit weit über DURATION_MAX; mehr rechnet niemand aus
+    y, mo, w, d, h, mi, s = (int(x[:-1].lstrip("0")[:12] or 0) if x else 0 for x in g[:4] + g[5:])
     return ((((y * 365 + mo * 30 + w * 7 + d) * 24 + h) * 60 + mi) * 60) + s
 
 

@@ -9,6 +9,7 @@ MOVE und UIDPLUS sind da, und der Server legt beim Senden KEINE Kopie unter
 „Gesendet“ ab -- deshalb `append_sent`.
 """
 import hashlib
+import http.client
 import imaplib
 import json
 import re
@@ -255,7 +256,7 @@ class Cases:
             except ValueError:
                 body = {}
             return e.code, body
-        except (urllib.error.URLError, OSError, ValueError) as e:
+        except (urllib.error.URLError, http.client.HTTPException, OSError, ValueError) as e:
             # nicht erreichbar (Neustart, Aktualisierung): wie eine Absage, später noch einmal
             return 0, {"error": f"Vorgänge nicht erreichbar ({type(e).__name__})"}
 

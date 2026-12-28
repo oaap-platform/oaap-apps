@@ -33,6 +33,9 @@ lässt jede angemeldete Person durch, `Handler.enter` fragt je Anfrage mit `op: 
 den Vorgängen darf (`read`, `work`, `triage`, `close`); ohne Antwort von Vorgänge kommt nur die
 Administration herein (503). Eine fremde Konversation sieht aus wie eine unbekannte (404).
 
+Seit 0.6.3 (CS 1363) hält eine unbrauchbare Modellantwort nur ihre eigene Mail auf: halbe Zeichen
+werden zu „?“, jeder andere Fehler zählt als Versuch, nach dreien entscheidet ein Mensch.
+
 Seit 0.6.2 (CS 1299) ordnet die Vorgangsnummer im Betreff eine Mail nur dann zu, wenn die Adresse
 in dieser Konversation schon schrieb; die Nummern sind fortlaufend und kein Ausweis. Sonst entsteht
 ein eigener Vorgang mit Hinweis. Wer im Mailfaden antwortet, wird wie bisher erkannt, auch von

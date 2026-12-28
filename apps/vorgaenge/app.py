@@ -49,6 +49,7 @@ unter /data, Logs nach stdout, nur Standardbibliothek.
 import base64
 import hashlib
 import html
+import http.client
 import json
 import os
 import sys
@@ -77,9 +78,9 @@ import runde
 import tafel_web
 from store import (ACCEPT_DAYS, BUTTON_KINDS, DEFAULT_QUEUE, ENDED, KIND_LABEL, KINDS, MANUAL_EXCLUDED,
                    MARK_LABEL, NEXT, OPEN, QUEUE_ID, RETENTION_MONTHS, REVIEW_REASON, REVIEW_RESULT,
-                   STATUS_LABEL, SUBSTATUS, TASKS_MAX, Refused, Store, canonical)
+                   STATUS_LABEL, SUBSTATUS, TASKS_MAX, Refused, Store, canonical, read_answer)
 
-VERSION = "0.45.1"
+VERSION = "0.45.2"
 APP_ID = "vorgaenge"
 PORT = 8000
 DATA_DIR = os.environ.get("VORGAENGE_DATA_DIR", "/data")
@@ -160,6 +161,17 @@ class _NoRedirect(urllib.request.HTTPRedirectHandler):
 _OPENER = urllib.request.build_opener(_NoRedirect)
 
 
+PEER_ANSWER_MAX = 1 << 20
+
+
+def error_of(e):
+    """Der Satz aus einer Fehlerantwort; "" wenn sie nichts Lesbares sagt."""
+    try:
+        return str(read_answer(e.read(PEER_ANSWER_MAX)).get("error", ""))[:300]
+    except (OSError, http.client.HTTPException, ValueError):
+        return ""
+
+
 def send_doc(url, key, raw):
     """(ok, Fehlertext). Umleitungen folgt sie nicht. ok nur bei einer JSON-Antwort mit ok: true --
     eine Umleitung zur Anmeldeseite ist auch ein 200, aber kein Empfang."""
@@ -169,19 +181,16 @@ def send_doc(url, key, raw):
                  "Accept": "application/json"})
     try:
         with _OPENER.open(req, timeout=15) as r:
-            d = json.loads(r.read() or b"{}")
+            d = read_answer(r.read(PEER_ANSWER_MAX))
             ok = r.status in (200, 201) and d.get("ok") is True
             return ok, ("" if ok else "Antwort ohne ok")
     except urllib.error.HTTPError as e:
         if 300 <= e.code < 400:
             return False, f"HTTP {e.code}: die Adresse leitet um; bitte die endgültige Adresse des Partners eintragen"
-        try:
-            detail = json.loads(e.read() or b"{}").get("error", "")
-        except ValueError:
-            detail = ""
+        detail = error_of(e)
         return False, f"HTTP {e.code} {detail}".strip()
-    except (OSError, ValueError) as e:
-        return False, str(e)
+    except (OSError, http.client.HTTPException, ValueError) as e:
+        return False, str(e) or type(e).__name__
 
 
 def flush_outbox(store):
@@ -190,7 +199,10 @@ def flush_outbox(store):
         if not p or not p["active"] or not p["url"] or not p["out_key"]:
             store.outbox_result(row["seq"], False, "Partner nicht zum Senden eingerichtet")
             continue
-        ok, err = send_doc(p["url"], p["out_key"], row["doc"])
+        try:
+            ok, err = send_doc(p["url"], p["out_key"], row["doc"])
+        except Exception as e:      # ein Partner hält die anderen nicht an (CS 1363)
+            ok, err = False, f"Antwort nicht verwertbar ({type(e).__name__})"
         store.outbox_result(row["seq"], ok, err)
         print(f"Übergabe {row['handover_id'][:8]} an {p['id']}: "
               f"{'quittiert' if ok else 'nicht angekommen: ' + err}", flush=True)
@@ -215,20 +227,20 @@ def publish_event(raw):
         with _OPENER.open(req, timeout=15) as r:
             return ("sent", "") if r.status == 202 else ("retry", f"HTTP {r.status}")
     except urllib.error.HTTPError as e:
-        try:
-            detail = json.loads(e.read() or b"{}").get("error", "")
-        except ValueError:
-            detail = ""
+        detail = error_of(e)
         final = 400 <= e.code < 500 and e.code != 429
         return ("refused" if final else "retry"), f"HTTP {e.code} {detail}".strip()
-    except (OSError, ValueError) as e:
-        return "retry", str(e)
+    except (OSError, http.client.HTTPException, ValueError) as e:
+        return "retry", str(e) or type(e).__name__
 
 
 def flush_events(store, send=None):
     send = send or publish_event
     for row in store.event_outbox_due():
-        outcome, err = send(row["doc"])
+        try:
+            outcome, err = send(row["doc"])
+        except Exception as e:
+            outcome, err = "retry", f"Antwort nicht verwertbar ({type(e).__name__})"
         store.event_outbox_result(row["seq"], outcome, err)
         if outcome != "sent":
             print(f"Ereignis {row['seq']} an {row['addressee']}: {outcome} {err}", flush=True)
