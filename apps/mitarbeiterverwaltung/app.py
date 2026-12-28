@@ -31,7 +31,7 @@ import twin
 
 APP_NAME = "Mitarbeiterverwaltung"
 APP_ID = "mitarbeiterverwaltung"
-VERSION = "0.3.4"
+VERSION = "0.3.5"
 PORT = 8000
 
 DATA_DIR = os.environ.get("MITARBEITERVERWALTUNG_DATA_DIR", "/data")

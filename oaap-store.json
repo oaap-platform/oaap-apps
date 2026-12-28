@@ -827,7 +827,7 @@
       "id": "partnerverwaltung",
       "name": "Partnerverwaltung",
       "type": "native",
-      "version": "0.3.4",
+      "version": "0.3.5",
       "released": "2026-12-22",
       "package": {
         "git": "https://github.com/oaap-platform/oaap-apps",
@@ -870,7 +870,7 @@
       "id": "mitarbeiterverwaltung",
       "name": "Mitarbeiterverwaltung",
       "type": "native",
-      "version": "0.3.4",
+      "version": "0.3.5",
       "released": "2026-12-22",
       "package": {
         "git": "https://github.com/oaap-platform/oaap-apps",
@@ -912,7 +912,7 @@
       "id": "projekt",
       "name": "Projekte",
       "type": "native",
-      "version": "0.3.4",
+      "version": "0.3.5",
       "released": "2026-12-22",
       "package": {
         "git": "https://github.com/oaap-platform/oaap-apps",
@@ -953,7 +953,7 @@
       "id": "raci",
       "name": "Zuständigkeiten (RACI)",
       "type": "native",
-      "version": "0.3.4",
+      "version": "0.3.5",
       "released": "2026-12-22",
       "package": {
         "git": "https://github.com/oaap-platform/oaap-apps",
@@ -995,7 +995,7 @@
       "id": "vorgaenge",
       "name": "Vorgänge",
       "type": "native",
-      "version": "0.45.2",
+      "version": "0.45.3",
       "released": "2026-12-28",
       "package": {
         "git": "https://github.com/oaap-platform/oaap-apps",

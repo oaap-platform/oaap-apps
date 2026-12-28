@@ -53,21 +53,21 @@ class Stub(BaseHTTPRequestHandler):
     def do_GET(self):
         LAST["method"] = "GET"
         LAST["path"] = self.path
-        if self.path.endswith("customer"):
-            self._reply(200, {"id": "urn:oaap:obj:c1", "type": "Firma",
+        if self.path.endswith("91ec1f93-2475-3048-c009-6d036a694f86"):
+            self._reply(200, {"id": "urn:oaap:obj:a9f7e979-65d6-cf79-9a52-9102a973b8b9", "type": "Firma",
                               "title": "Mueller GmbH", "owner": "app:partnerverwaltung",
                               "groups": {"raci.assignments": {
                                   "origin": "app:raci", "attributes": {},
-                                  "relations": [{"key": "responsible", "target": "urn:oaap:obj:p1",
+                                  "relations": [{"key": "responsible", "target": "urn:oaap:obj:ec6ef230-f182-8039-ee79-4566b9c58adc",
                                                 "valid_from": None, "valid_to": None}],
                                   "activities": []}}})
             return
-        if self.path.endswith("p1"):
-            self._reply(200, {"id": "urn:oaap:obj:p1", "type": "Kontaktperson", "title": "Anna",
+        if self.path.endswith("ec6ef230-f182-8039-ee79-4566b9c58adc"):
+            self._reply(200, {"id": "urn:oaap:obj:ec6ef230-f182-8039-ee79-4566b9c58adc", "type": "Kontaktperson", "title": "Anna",
                               "owner": "app:partnerverwaltung", "groups": {}})
             return
-        if self.path.endswith("wrongtype"):
-            self._reply(200, {"id": "urn:oaap:obj:x", "type": "Kontaktperson", "title": "Anna",
+        if self.path.endswith("a52694cf-aff8-d931-f96e-b5bf7b702edd"):
+            self._reply(200, {"id": "urn:oaap:obj:9dd4e461-268c-8034-f5c8-564e155c67a6", "type": "Kontaktperson", "title": "Anna",
                               "owner": "app:partnerverwaltung", "groups": {}})
             return
         self._reply(404, "no such object")
@@ -95,7 +95,7 @@ import twin  # noqa: E402
 import app as m  # noqa: E402
 
 print("=== render_customer: reads the Firma, resolves 'responsible' via a second GET ===")
-html = m.render_customer("customer")
+html = m.render_customer("91ec1f93-2475-3048-c009-6d036a694f86")
 ok("shows the customer's OWN title, read fresh, not cached",
    "Mueller GmbH" in html)
 ok("resolves the responsible relation's target to the PERSON's title, "
@@ -106,18 +106,18 @@ ok("the assignment is labelled in German, without the raw group key (RFC-0118)",
 
 print("\n=== render_customer: wrong type and missing object are handled, not raised ===")
 ok("a Kontaktperson id where a Firma was expected is refused with a plain reason",
-   "keine Firma" in m.render_customer("wrongtype")
-   or "ist ein Kontaktperson" in m.render_customer("wrongtype"))
+   "keine Firma" in m.render_customer("a52694cf-aff8-d931-f96e-b5bf7b702edd")
+   or "ist ein Kontaktperson" in m.render_customer("a52694cf-aff8-d931-f96e-b5bf7b702edd"))
 ok("a 404 renders a plain 'no such object' card instead of crashing the page",
-   "Kein Kunde" in m.render_customer("gone"))
+   "Kein Kunde" in m.render_customer("50c1f58b-e7f5-e47e-0f53-d64c094783c2"))
 
 print("\n=== app.py never writes anywhere but its own group ===")
-m.render_customer("customer")  # warms nothing -- render is read-only, checked next
+m.render_customer("91ec1f93-2475-3048-c009-6d036a694f86")  # warms nothing -- render is read-only, checked next
 ok("render_customer() issued no PUT at all (pure read)",
    LAST.get("method") == "GET")
 import twin as _t
-_t.write_group("customer", m.ASSIGNMENT_GROUP, relations=[
-    {"key": "responsible", "target": "urn:oaap:obj:p1"}])
+_t.write_group("91ec1f93-2475-3048-c009-6d036a694f86", m.ASSIGNMENT_GROUP, relations=[
+    {"key": "responsible", "target": "urn:oaap:obj:ec6ef230-f182-8039-ee79-4566b9c58adc"}])
 ok("the only group this app's write path ever names is raci.assignments",
    LAST["path"].endswith("/groups/" + m.ASSIGNMENT_GROUP))
 ok("ASSIGNMENT_GROUP is RACI's own reserved constant, not a literal "

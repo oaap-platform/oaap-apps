@@ -32,7 +32,7 @@ import twin
 
 APP_NAME = "Zuständigkeiten (RACI)"
 APP_ID = "raci"
-VERSION = "0.3.4"
+VERSION = "0.3.5"
 PORT = 8000
 
 ASSIGNMENT_GROUP = "raci.assignments"

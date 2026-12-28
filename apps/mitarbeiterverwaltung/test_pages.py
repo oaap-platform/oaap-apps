@@ -13,6 +13,7 @@ import threading
 import urllib.error
 import urllib.parse
 import urllib.request
+import uuid
 from http.server import BaseHTTPRequestHandler, HTTPServer, ThreadingHTTPServer
 
 HERE = os.path.dirname(os.path.abspath(__file__))
@@ -32,7 +33,8 @@ def ok(label, cond, detail=""):
 
 
 def urn(n):
-    return f"urn:oaap:obj:{n}"
+    """Eine Kennung, wie der Zwilling sie vergibt (der Client nimmt keine andere, CS 1374)."""
+    return f"urn:oaap:obj:{uuid.uuid5(uuid.NAMESPACE_OID, n)}"
 
 
 OBJECTS = {}

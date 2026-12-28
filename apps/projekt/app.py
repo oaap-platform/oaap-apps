@@ -35,7 +35,7 @@ import twin
 
 APP_NAME = "Projekte"
 APP_ID = "projekt"
-VERSION = "0.3.4"
+VERSION = "0.3.5"
 PORT = 8000
 
 DATA_DIR = os.environ.get("PROJEKT_DATA_DIR", "/data")
@@ -392,7 +392,8 @@ class Handler(OriginGuard, BodyGuard, BaseHTTPRequestHandler):
                 self.send_html(200, render("Nicht lesbar", af.back("./") + af.msg(
                     f"Dieses Projekt ist nicht lesbar ({exc.status or 'keine Verbindung'}).", error=True)))
                 return
-            if obj is None:
+            # Die App sieht auch Firmen; ihre Felder gehören nicht auf diese Seite (CS 1374).
+            if obj is None or obj.get("type") != PROJEKT_TYPE:
                 self.send_html(404, render("Nicht gefunden", af.back("./") + af.msg(
                     "Kein Projekt mit dieser Kennung.", error=True)))
                 return

@@ -14,6 +14,7 @@ import threading
 import urllib.error
 import urllib.parse
 import urllib.request
+import uuid
 from http.server import BaseHTTPRequestHandler, HTTPServer, ThreadingHTTPServer
 
 HERE = os.path.dirname(os.path.abspath(__file__))
@@ -33,7 +34,8 @@ def ok(label, cond, detail=""):
 
 
 def urn(n):
-    return f"urn:oaap:obj:{n}"
+    """Eine Kennung, wie der Zwilling sie vergibt (der Client nimmt keine andere, CS 1374)."""
+    return f"urn:oaap:obj:{uuid.uuid5(uuid.NAMESPACE_OID, n)}"
 
 
 OBJECTS = {}
@@ -204,6 +206,10 @@ st, _b, h = post("/link", {"person_id": urn("p2"), "customer_id": urn("f01"), "v
 ok("Verknüpfen leitet weiter", st == 303, st)
 ok("...und schreibt isContactOf in crm.contact", LAST["put"][0].endswith("/groups/crm.contact")
    and LAST["put"][1]["relations"][0]["target"] == urn("f01"))
+for bad in ("0044-03-15 BC", "12026-01-01", "20260101", "morgen"):
+    LAST.pop("put", None)
+    st, b, _h = post("/link", {"person_id": urn("p2"), "customer_id": urn("f01"), "valid_from": bad})
+    ok(f"„Gültig ab“ {bad}: Hinweis, nichts geschrieben", st == 200 and "ist ein Datum" in b and "put" not in LAST)
 st, _b, h = post("/create/firma", {"title": "Neue AG", "Location": "Bremen"})
 ok("Firma anlegen leitet auf die Objektseite", st == 303 and "/object?id=" in h.get("Location", ""))
 st, b, _h = post("/create/firma", {"title": ""})

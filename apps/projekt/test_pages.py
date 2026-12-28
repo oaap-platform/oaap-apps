@@ -14,6 +14,7 @@ import threading
 import urllib.error
 import urllib.parse
 import urllib.request
+import uuid
 from http.server import BaseHTTPRequestHandler, HTTPServer, ThreadingHTTPServer
 
 HERE = os.path.dirname(os.path.abspath(__file__))
@@ -33,7 +34,8 @@ def ok(label, cond, detail=""):
 
 
 def urn(n):
-    return f"urn:oaap:obj:{n}"
+    """Eine Kennung, wie der Zwilling sie vergibt (der Client nimmt keine andere, CS 1374)."""
+    return f"urn:oaap:obj:{uuid.uuid5(uuid.NAMESPACE_OID, n)}"
 
 
 OBJECTS = {}
@@ -156,7 +158,7 @@ ok("Kundennamen aus /twin/objects?type=Firma, kein N+1",
    and not any(c.startswith("/twin/objects/") for c in CALLS))
 ok("alle 52 Projekte, auch die der Partnerverwaltung", "1–50 von 52 Projekte" in html
    and "Partnerverwaltung" in html)
-ok("Kunde beim Namen, keine Kennung in der Liste", "Müller GmbH" in html and "urn:oaap:obj:f1<" not in html)
+ok("Kunde beim Namen, keine Kennung in der Liste", "Müller GmbH" in html and urn("f1") + "<" not in html)
 ok("Status als Badge", 'class="oaap-badge info">laufend' in html)
 st, h2 = get("/?von=" + urllib.parse.quote("app:partnerverwaltung"))
 ok("Filter „Angelegt von“", "13 Projekte" in h2, h2[h2.find("countline"):][:60])
@@ -174,6 +176,8 @@ ok("Anlegen leitet weiter", st == 303 and "/object?id=" in h.get("Location", "")
 ok("...mit forCustomer auf die gewählte Firma", LAST["post"][1]["group"]["relations"][0]["target"] == urn("f1"))
 st, b, _h = post("/create", {"title": ""})
 ok("ohne Titel: Hinweis, Auswahl bleibt", st == 200 and "Ohne Titel" in b and "<select" in b)
+st, firma = get("/object?id=" + urllib.parse.quote(urn("f1")))
+ok("eine Firma ist hier kein Projekt: 404, ohne ihre Felder", st == 404 and "Müller GmbH" not in firma)
 st, obj = get("/object?id=" + urllib.parse.quote(urn("pr00")))
 ok("Objektseite: Kunde beim Namen, angelegt von", st == 200 and "Schulz KG" in obj and "Partnerverwaltung" in obj)
 ok("Kennung einmal, kopierbar", obj.count(urn("pr00") + "<") == 1 and "Kopieren" in obj)

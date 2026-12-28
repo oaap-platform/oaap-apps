@@ -98,10 +98,10 @@ DATA_DIR = tempfile.mkdtemp(prefix="oaap-mitarbeiterverwaltung-test-")
 os.environ["MITARBEITERVERWALTUNG_DATA_DIR"] = DATA_DIR
 import app as m  # noqa: E402
 
-m.remember("urn:oaap:obj:m1", "Mitarbeiter")
-m.remember("urn:oaap:obj:m1", "Mitarbeiter")  # doppelt -- muss harmlos sein
+m.remember("urn:oaap:obj:ae7be26c-daa7-42ca-1480-68d5ac90eaca", "Mitarbeiter")
+m.remember("urn:oaap:obj:ae7be26c-daa7-42ca-1480-68d5ac90eaca", "Mitarbeiter")  # doppelt -- muss harmlos sein
 ok("Mitarbeiter index has exactly one entry despite the duplicate remember()",
-   m.known("Mitarbeiter") == ["urn:oaap:obj:m1"])
+   m.known("Mitarbeiter") == ["urn:oaap:obj:ae7be26c-daa7-42ca-1480-68d5ac90eaca"])
 ok("an unknown type has an empty index, not an error", m.known("Nonexistent") == [])
 
 with open(m.INDEX_PATH, encoding="utf-8") as fh:

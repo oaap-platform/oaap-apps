@@ -69,10 +69,10 @@ class Stub(BaseHTTPRequestHandler):
         LAST["method"] = "GET"
         LAST["path"] = self.path
         LAST["auth"] = self.headers.get("Authorization")
-        if self.path.endswith("nope"):
+        if self.path.endswith("4101bef8-794f-ed98-6e95-dfb54850c68b"):
             self._reply(404, "no such object")
             return
-        if self.path.endswith("verboten"):
+        if self.path.endswith("688f1228-131a-30ce-44d6-e36fa5917a41"):
             self._reply(403, "'x' neither contributes nor consumes 'Customer'")
             return
         self._reply(200, {"id": "urn:oaap:obj:22222222-2222-2222-2222-222222222222",
@@ -118,7 +118,7 @@ ok("returns the parsed {'id': ...} the service sent back",
 
 print("\n=== create_object: relations carry their OWN valid_from, not the group's ===")
 twin.create_object("Person", "Anna", "crm.contact",
-                   relations=[{"key": "isContactOf", "target": "urn:oaap:obj:2",
+                   relations=[{"key": "isContactOf", "target": "urn:oaap:obj:c81e728d-9d4c-2f63-6f06-7f89cc14862c",
                                "valid_from": "2019-01-01"}])
 ok("the relation entry itself carries valid_from",
    LAST["body"]["group"]["relations"][0]["valid_from"] == "2019-01-01")
@@ -130,9 +130,9 @@ obj = twin.get_object("urn:oaap:obj:22222222-2222-2222-2222-222222222222")
 ok("GET returns the parsed object header+groups",
    obj["title"] == "Mueller GmbH" and "crm.core" in obj["groups"])
 ok("a 404 becomes None -- a stale/mistyped id pasted into a form is routine",
-   twin.get_object("nope") is None)
+   twin.get_object("4101bef8-794f-ed98-6e95-dfb54850c68b") is None)
 try:
-    twin.get_object("verboten")
+    twin.get_object("688f1228-131a-30ce-44d6-e36fa5917a41")
     ok("a 403 is raised, not swallowed like a 404", False)
 except twin.TwinError as exc:
     ok("a 403 is raised, not swallowed like a 404", exc.status == 403)
@@ -140,11 +140,11 @@ except twin.TwinError as exc:
        "neither contributes nor consumes" in exc.detail)
 
 print("\n=== write_group: PUT, and a 'nobody else writes there' refusal surfaces ===")
-twin.write_group("urn:oaap:obj:2", "raci.assignments",
-                 relations=[{"key": "responsible", "target": "urn:oaap:obj:3"}])
-ok("PUTs to the group path", LAST["path"] == "/twin/objects/urn:oaap:obj:2/groups/raci.assignments")
+twin.write_group("urn:oaap:obj:c81e728d-9d4c-2f63-6f06-7f89cc14862c", "raci.assignments",
+                 relations=[{"key": "responsible", "target": "urn:oaap:obj:eccbc87e-4b5c-e2fe-2830-8fd9f2a7baf3"}])
+ok("PUTs to the group path", LAST["path"] == "/twin/objects/urn:oaap:obj:c81e728d-9d4c-2f63-6f06-7f89cc14862c/groups/raci.assignments")
 try:
-    twin.write_group("urn:oaap:obj:2", "besetzt", attributes={"x": 1})
+    twin.write_group("urn:oaap:obj:c81e728d-9d4c-2f63-6f06-7f89cc14862c", "besetzt", attributes={"x": 1})
     ok("a foreign-origin group write is raised as TwinError(403)", False)
 except twin.TwinError as exc:
     ok("a foreign-origin group write is raised as TwinError(403)", exc.status == 403)
@@ -155,7 +155,7 @@ import importlib
 importlib.reload(twin)
 ok("configured() is false without a key", not twin.configured())
 try:
-    twin.get_object("anything")
+    twin.get_object("urn:oaap:obj:22222222-2222-2222-2222-222222222222")
     ok("an unconfigured client raises TwinError(0, ...) instead of guessing", False)
 except twin.TwinError as exc:
     ok("an unconfigured client raises TwinError(0, ...) instead of guessing", exc.status == 0)
@@ -169,13 +169,13 @@ DATA_DIR = tempfile.mkdtemp(prefix="oaap-partnerverwaltung-test-")
 os.environ["PARTNERVERWALTUNG_DATA_DIR"] = DATA_DIR
 import app as m  # noqa: E402
 
-m.remember("urn:oaap:obj:c1", "Customer")
-m.remember("urn:oaap:obj:c1", "Customer")  # doppelt -- muss harmlos sein
-m.remember("urn:oaap:obj:p1", "Person")
+m.remember("urn:oaap:obj:a9f7e979-65d6-cf79-9a52-9102a973b8b9", "Customer")
+m.remember("urn:oaap:obj:a9f7e979-65d6-cf79-9a52-9102a973b8b9", "Customer")  # doppelt -- muss harmlos sein
+m.remember("urn:oaap:obj:ec6ef230-f182-8039-ee79-4566b9c58adc", "Person")
 ok("Customer index has exactly one entry despite the duplicate remember()",
-   m.known("Customer") == ["urn:oaap:obj:c1"])
+   m.known("Customer") == ["urn:oaap:obj:a9f7e979-65d6-cf79-9a52-9102a973b8b9"])
 ok("Person index is separate from Customer's",
-   m.known("Person") == ["urn:oaap:obj:p1"])
+   m.known("Person") == ["urn:oaap:obj:ec6ef230-f182-8039-ee79-4566b9c58adc"])
 ok("an unknown type has an empty index, not an error", m.known("Nonexistent") == [])
 
 with open(m.INDEX_PATH, encoding="utf-8") as fh:

@@ -42,7 +42,7 @@ import twin
 
 APP_NAME = "Partnerverwaltung"
 APP_ID = "partnerverwaltung"
-VERSION = "0.3.4"
+VERSION = "0.3.5"
 PORT = 8000
 
 DATA_DIR = os.environ.get("PARTNERVERWALTUNG_DATA_DIR", "/data")
@@ -306,6 +306,13 @@ def page_neu(art, notice="", form=None):
 
 
 # ------------------------------------------------------- Objektseiten
+
+def is_day(text):
+    try:
+        return len(text) == 10 and bool(date.fromisoformat(text))
+    except ValueError:
+        return False
+
 
 def page_object(obj, notice=""):
     t = obj["type"]
@@ -666,6 +673,8 @@ class Handler(OriginGuard, BodyGuard, BaseHTTPRequestHandler):
                 valid_from = (form.get("valid_from") or "").strip() or None
                 if not (person_id and customer_id):
                     return self.back_to(person_id, "Bitte eine Firma wählen.")
+                if valid_from and not is_day(valid_from):
+                    return self.back_to(person_id, "„Gültig ab“ ist ein Datum, zum Beispiel 2026-01-31.")
                 twin.write_group(person_id, KONTAKT_GROUP, relations=[
                     {"key": "isContactOf", "target": customer_id, "valid_from": valid_from}])
                 self.redirect(f"/object?id={person_id}")

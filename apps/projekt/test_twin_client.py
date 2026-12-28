@@ -57,8 +57,8 @@ class Stub(BaseHTTPRequestHandler):
 
     def do_GET(self):
         LAST["path"] = self.path
-        if self.path.endswith("kunde"):
-            self._reply(200, {"id": "urn:oaap:obj:kunde", "type": "Firma",
+        if self.path.endswith("caba2e61-4868-881a-4979-ada66ba05db0"):
+            self._reply(200, {"id": "urn:oaap:obj:caba2e61-4868-881a-4979-ada66ba05db0", "type": "Firma",
                               "title": "Mueller GmbH", "owner": "app:partnerverwaltung",
                               "groups": {}})
             return
@@ -68,7 +68,7 @@ class Stub(BaseHTTPRequestHandler):
                           "groups": {"project.core": {
                               "origin": "app:projekt",
                               "attributes": {"Status": {"value": "geplant"}},
-                              "relations": [{"key": "forCustomer", "target": "urn:oaap:obj:kunde"}],
+                              "relations": [{"key": "forCustomer", "target": "urn:oaap:obj:caba2e61-4868-881a-4979-ada66ba05db0"}],
                               "activities": []}}})
 
 
@@ -83,12 +83,12 @@ import twin  # noqa: E402
 print("=== create_object: a Projekt, linked to a Firma by relation ===")
 result = twin.create_object("Projekt", "Website-Relaunch", "project.core",
                             attributes={"Status": "geplant"},
-                            relations=[{"key": "forCustomer", "target": "urn:oaap:obj:kunde"}])
+                            relations=[{"key": "forCustomer", "target": "urn:oaap:obj:caba2e61-4868-881a-4979-ada66ba05db0"}])
 ok("POSTs to /twin/objects", LAST["path"] == "/twin/objects")
 ok("body names the Projekt type and project.core group",
    LAST["body"]["type"] == "Projekt" and LAST["body"]["group"]["key"] == "project.core")
 ok("the forCustomer relation rides along in the same call",
-   LAST["body"]["group"]["relations"][0]["target"] == "urn:oaap:obj:kunde")
+   LAST["body"]["group"]["relations"][0]["target"] == "urn:oaap:obj:caba2e61-4868-881a-4979-ada66ba05db0")
 ok("returns the id the (stub) twin assigned",
    result["id"] == "urn:oaap:obj:44444444-4444-4444-4444-444444444444")
 
@@ -96,7 +96,7 @@ print("\n=== get_object: reads its own Projekt AND the referenced Firma ===")
 projekt = twin.get_object(result["id"])
 ok("title/type/owner round-trip", projekt["title"] == "Website-Relaunch"
    and projekt["type"] == "Projekt" and projekt["owner"] == "app:projekt")
-kunde = twin.get_object("urn:oaap:obj:kunde")
+kunde = twin.get_object("urn:oaap:obj:caba2e61-4868-881a-4979-ada66ba05db0")
 ok("the referenced Firma resolves to Partnerverwaltung's own object, "
    "read-only, never Projekt-App's",
    kunde["title"] == "Mueller GmbH" and kunde["owner"] == "app:partnerverwaltung")
@@ -106,10 +106,10 @@ DATA_DIR = tempfile.mkdtemp(prefix="oaap-projekt-test-")
 os.environ["PROJEKT_DATA_DIR"] = DATA_DIR
 import app as m  # noqa: E402
 
-m.remember("urn:oaap:obj:pr1")
-m.remember("urn:oaap:obj:pr1")  # doppelt -- muss harmlos sein
+m.remember("urn:oaap:obj:a6c85163-d954-c307-a1d5-52fb61054bb8")
+m.remember("urn:oaap:obj:a6c85163-d954-c307-a1d5-52fb61054bb8")  # doppelt -- muss harmlos sein
 ok("exactly one entry despite the duplicate remember()",
-   m.known() == ["urn:oaap:obj:pr1"])
+   m.known() == ["urn:oaap:obj:a6c85163-d954-c307-a1d5-52fb61054bb8"])
 with open(m.INDEX_PATH, encoding="utf-8") as fh:
     saved = [json.loads(line) for line in fh]
 ok("the index stores id+type ONLY -- no title, no attribute",

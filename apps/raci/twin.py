@@ -16,6 +16,7 @@ how the rest of this app tells that apart from a real outage.
 """
 import json
 import os
+import re
 import urllib.error
 import urllib.parse
 import urllib.request
@@ -32,6 +33,11 @@ PLATFORM_KEY = os.environ.get("OAAP_PLATFORM_KEY", "")
 # that the path, not the auth, was wrong).
 
 
+# An id often comes from a form. It becomes part of a path, so it is an id or
+# nothing: with '/' and '?' in it a write went to another app's group (CS 1374).
+OBJ_ID_RE = re.compile(r"(?:urn:oaap:obj:)?[0-9a-fA-F-]{36}")
+
+
 class TwinError(Exception):
     """status == 0 means the request never reached the twin at all
     (misconfigured or unreachable) -- distinct from a real HTTP status
@@ -41,6 +47,12 @@ class TwinError(Exception):
         super().__init__(f"{status}: {detail}")
         self.status = status
         self.detail = detail
+
+
+def _oid(obj_id):
+    if not isinstance(obj_id, str) or not OBJ_ID_RE.fullmatch(obj_id):
+        raise TwinError(404, "Dieses Objekt gibt es nicht.")
+    return obj_id
 
 
 def configured():
@@ -114,7 +126,7 @@ def get_object(obj_id):
     since a stale or mistyped id pasted into a form is routine, not
     exceptional."""
     try:
-        return _call("GET", f"/objects/{obj_id}")
+        return _call("GET", f"/objects/{_oid(obj_id)}")
     except TwinError as exc:
         if exc.status == 404:
             return None
@@ -138,4 +150,4 @@ def write_group(obj_id, group_key, attributes=None, relations=None,
         body["relations"] = relations
     if activities:
         body["activities"] = activities
-    _call("PUT", f"/objects/{obj_id}/groups/{group_key}", body)
+    _call("PUT", f"/objects/{_oid(obj_id)}/groups/{urllib.parse.quote(group_key, safe='')}", body)
