@@ -1,5 +1,5 @@
 // Wo die Tafel steht (static/look/lay.js). Aufruf: node test_look.mjs
-import {age, assetOf, follow, frame, labelOf, lay, pick} from "./static/look/lay.js";
+import {age, assetIn, assetOf, follow, inquire, frame, labelOf, lay, pick} from "./static/look/lay.js";
 let bad = 0; const check = (t, ok, x = "") => { if (!ok) bad++; console.log((ok ? "  PASS  " : "  FAIL  ") + t, ok ? "" : JSON.stringify(x)); };
 const S = {w: 1000, h: 600}, B = {w: 300, h: 200}, box = (l, t, r, b) => ({l, t, r, b});
 check("nur Etiketten dieses Chats", labelOf("https://x/?karte=ABCDEFGHJK") === "ABCDEFGHJK" && !labelOf("https://x/?karte=abc") && !labelOf("https://x/") && !labelOf(null));
@@ -11,6 +11,11 @@ check("ein Chat ohne Mandantennamen fragt niemanden", assetOf("https://b.example
 const says = go => async (u, o) => ({ok: true, json: async () => ({go}), u, o});
 check("führt hierher", await follow(E, CHAT, says("https://chat.kix.knoten.example/?karte=ABCDEFGHJK")) === "ABCDEFGHJK");
 check("führt woandershin, Unsinn, Absage, kein Netz", (await Promise.all([says("https://chat.bec.knoten.example/?karte=ABCDEFGHJK"), says(7), says("quatsch"), says("https://chat.kix.knoten.example/"), async () => ({ok: false}), async () => { throw 1; }].map(f => follow(E, CHAT, f)))).every(x => x === ""));
+const A = {title: "Sascha", kind: "Persona", plate: [["Rolle", "Techniker"], "x"], goes: [["Fragen", "https://personas.kix.knoten.example/c/s"], ["Böse", "javascript:alert(1)"], ["Alt", "http://x.example/"]], picture: "/a/1/bild?v=2"};
+const got = await inquire(E, CHAT, async () => ({ok: true, json: async () => ({asset: A})}));
+check("führt nicht hierher: das Asset selbst", got.card === "" && got.asset.title === "Sascha" && got.asset.plate.length === 1 && got.asset.picture === "https://assets.kix.knoten.example/a/1/bild?v=2", got);
+check("nur Webadressen werden Knöpfe", got.asset.goes.length === 1 && got.asset.goes[0][0] === "Fragen", got.asset.goes);
+check("Bild nur von dort, Unsinn gar nicht", assetIn({...A, picture: "https://boese.example/x"}, E, CHAT).picture === "" && [null, 7, {}, {title: 5}].every(x => assetIn(x, E, CHAT) === null) && assetIn({title: "x", plate: 3, goes: {}}, E, CHAT).goes.length === 0);
 check("rechts vom Etikett", lay(box(400, 100, 500, 200), B, S).x === 514);
 check("rechts kein Platz: links", lay(box(800, 100, 900, 200), B, S).x === 486);
 const hoch = {w: 380, h: 700};

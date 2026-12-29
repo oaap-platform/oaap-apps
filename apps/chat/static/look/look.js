@@ -1,7 +1,8 @@
 // 0.50.0 (RFC-0165 Stufe 1): die Kamera sieht ein Etikett, daneben steht, wie es dort gerade aussieht.
 // Kein Bild und keine Lage verlässt diese Seite. Zum Server geht nur der Code eines Etiketts dieses Chats.
 // 0.56.0 (RFC-0167): Ein Etikett aus Assets schlägt die Seite erst dort nach; danach gilt es wie eines von hier.
-import {age, assetOf, follow, frame, labelOf, lay, pick} from "./lay.js";
+// 0.57.0: Führt es nicht hierher, zeigt die Tafel das Asset selbst: Bild, Typenschild und seine Ziele.
+import {age, assetOf, inquire, frame, labelOf, lay, pick} from "./lay.js";
 const $ = i => document.getElementById(i), v = $("v"), now = () => performance.now() / 1000;
 const el = (tag, cls, text) => { const x = document.createElement(tag); if (cls) x.className = cls; if (text !== undefined) x.textContent = text; return x; };
 const IDLE = 600, GONE = 30, LEFT = 1.5, AGAIN = 60;      // Sekunden: ohne Berührung, alte Werte weg, Etikett aus dem Bild, unbekannten Code neu fragen
@@ -36,7 +37,8 @@ function read(image){
 async function look(code, counted){
   const L = {card: code, state: "wait", title: "", boards: [], aid: "", until: 0}; LABELS.set(code, L);
   if (code.includes("/")) {
-    L.card = await follow(code, location);
+    const got = await inquire(code, location); L.card = got.card;
+    if (!L.card && got.asset) { Object.assign(L, {state: "ok", title: got.asset.title, asset: got.asset}); if (held || !run) draw(); return; }
     if (!L.card) { Object.assign(L, {state: "unknown", until: now() + AGAIN}); if (held || !run) draw(); return; }
   }
   const r = await post("api/board/find", {card: L.card, seen: !!counted});
@@ -64,16 +66,29 @@ async function beat(){
   else Object.assign(me, {values: r.values, at: now(), bad: false, error: ""});
   if (B === me) draw();
 }
+// Nur einmal aufbauen: Ein Knopf, der unter dem Finger neu entsteht, lässt sich nicht tippen
+let built = null;
+function thing(body, a){
+  if (built === a && body.firstChild && body.firstChild.className === "asset") return;
+  const d = el("div", "asset"); built = a;
+  if (a.picture) { const i = el("img"); i.alt = ""; i.src = a.picture; i.onerror = () => i.remove(); d.appendChild(i); }
+  if (a.kind) d.appendChild(el("p", "small", a.kind));
+  if (a.plate.length) { const l = el("dl"); for (const [k, x] of a.plate) l.append(el("dt", "", k), el("dd", "", x)); d.appendChild(l); }
+  for (const [t, u] of a.goes) { const b = el("button", "primary", t); b.type = "button"; b.onclick = ev => { ev.stopPropagation(); location.href = u; }; d.appendChild(b); }
+  if (!a.goes.length) d.appendChild(el("p", "", "Hier ist kein Ziel eingetragen."));
+  body.replaceChildren(d);
+}
 function draw(){
   const b = $("board"), L = LABELS.get(shown), on = !!(shown && L && (held || now() - seen < LEFT)) && L.state !== "unknown" && L.state !== "wait";
   b.hidden = !on && !held; $("acts").hidden = !held; b.classList.toggle("held", held);
   if (b.hidden) return;
   if (!L || !on) { $("btitle").textContent = L && L.state === "wait" ? "Wird nachgeschlagen …" : "unbekannt"; $("bbody").textContent = L && L.state === "unknown" ? "Diesen Code kennt der Chat nicht, oder er gilt nicht für dich." : ""; $("bage").textContent = ""; $("ask").hidden = true; b.classList.remove("old"); return; }
-  $("ask").hidden = L.state !== "ok"; $("btitle").textContent = L.title || "Gerade nicht nachzuschlagen";
+  $("ask").hidden = L.state !== "ok" || !!L.asset; $("btitle").textContent = L.title || "Gerade nicht nachzuschlagen";
   const body = $("bbody"), t = B && B.at ? now() - B.at : 0; let text = "";
   if (B && B.bad && t > GONE) B.values = null;
   b.classList.toggle("old", !!(B && B.values && B.bad));
-  if (L.state === "later") body.textContent = L.error;
+  if (L.asset) thing(body, L.asset);
+  else if (L.state === "later") body.textContent = L.error;
   else if (!L.boards.length) body.textContent = "Zu diesem Ort gibt es keine Tafel.";
   else if (!L.aid) {
     if (body.firstChild && body.firstChild.className === "pick") return;
@@ -147,7 +162,7 @@ async function start(){
 function hold(){
   if (held || !shown) return;
   const c = $("still"); if (v.videoWidth) { c.width = v.videoWidth; c.height = v.videoHeight; c.getContext("2d").drawImage(v, 0, 0); c.hidden = false; }
-  off(); held = true; draw(); say("Festgehalten. Die Kamera ist aus, die Werte laufen weiter."); beat();
+  off(); held = true; draw(); say((LABELS.get(shown) || {}).asset ? "Festgehalten. Die Kamera ist aus." : "Festgehalten. Die Kamera ist aus, die Werte laufen weiter."); beat();
 }
 $("board").onclick = hold;
 $("board").onkeydown = ev => { if ((ev.key === "Enter" || ev.key === " ") && ev.target === $("board")) { ev.preventDefault(); hold(); } };

@@ -21,7 +21,11 @@ an einem Ort, führt dort **Tafel zeigen** zur selben Ansicht, ohne Kamera.
 Verlangt ein Assistent zuerst Deinen Ort, öffnet **Nur Werte ansehen** die
 Kamera, ohne ein Gespräch zu beginnen.
 
-Auch Etiketten aus der App **Assets** erkennt die Kamera, wenn ihr Ziel ein Ort in diesem Chat ist.
+Auch Etiketten aus der App **Assets** erkennt die Kamera. Führt eines zu einem Ort in diesem Chat, siehst Du dessen Werte. Führt es
+woandershin, etwa zu einer Persona, zeigt die Tafel Bild und Typenschild und je Ziel einen Knopf, zum Beispiel **Sascha fragen**.
+
+Eine Maschine oder Figur **in 3D auf dem Boden** zeigt nicht der Chat, sondern **Im Raum ansehen**: das Bodenetikett mit der
+Kamera des Telefons in Chrome öffnen.
 
 ## Was die Anzeige sagt
 
@@ -29,7 +33,7 @@ Auch Etiketten aus der App **Assets** erkennt die Kamera, wenn ihr Ziel ein Ort 
 |---|---|
 | „Stand gerade eben“ | der Wert ist frisch |
 | graue Werte | die letzte Abfrage ging schief, der Grund steht darunter; nach 30 Sekunden verschwinden die Werte |
-| „unbekannt“ am Rahmen | das Etikett gilt nicht, nicht mehr oder nicht für Dich, oder es führt nicht zu diesem Chat |
+| „unbekannt“ am Rahmen | das Etikett gilt nicht, nicht mehr oder nicht für Dich |
 | kein Rahmen | der Code gehört nicht zu diesem Chat |
 
 Eine Tafel informiert. Sie ist **keine Sicherheitseinrichtung**: Verlass Dich
@@ -48,7 +52,7 @@ an einer Anlage auf deren eigene Anzeigen und Schalter.
   Das gehört vorher mit den Beschäftigten und dem Betriebsrat besprochen.
 - **Nach zehn Minuten ohne Berührung** gehen Kamera und Tafel aus.
 
-- **Bei einem Etikett aus Assets** fragt der Browser zuerst dort nach, wohin es führt.
+- **Bei einem Etikett aus Assets** fragt der Browser zuerst dort nach, wohin es führt. Das zählt dort als Scan, ohne Namen.
 
 ## Wenn es nicht klappt
 

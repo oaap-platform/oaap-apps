@@ -15,8 +15,8 @@ Kamera des Telefons auf den Code halten und die Adresse antippen. Beim ersten Ma
 
 ## Im Raum ansehen
 
-Das geht mit einem **Bodenetikett** und mit **Chrome auf einem Android-Gerät**. Andere Geräte zeigen nur die Ziele; gibt es
-genau eines, öffnet es sich von selbst.
+Das geht mit einem **Bodenetikett** und mit **Chrome auf einem Android-Gerät**. Andere Browser, auch Firefox,
+sagen das und zeigen die Ziele. Auf Android steht dort **In Chrome öffnen**; klappt das nicht, hilft **Adresse kopieren**.
 
 1. Das Blatt flach auf den Boden legen und seinen Code mit der Kamera öffnen.
 2. **Im Raum ansehen** antippen und die Kamera erlauben.

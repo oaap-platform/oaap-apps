@@ -84,20 +84,20 @@ ROOM_SCRIPT = '<script type="module" src="/static/raum/ansehen.js"></script>'
 
 
 def floor_page(store, a, lb):
-    """Ein gescanntes Bodenetikett: „Im Raum ansehen“, wo der Browser es kann, und die Ziele. Kann er es nicht und gibt
-    es nur ein Ziel, geht die Seite von selbst weiter."""
+    """Ein gescanntes Bodenetikett: „Im Raum ansehen“, wo der Browser es kann, und die Ziele. Kann er es nicht, sagt die
+    Seite, womit es geht, und bietet auf Android Chrome an (0.3.0; vorher sprang sie weiter, und niemand erfuhr davon)."""
     goes = [(t, u) for t, u in a["actions"] if store.usable(u)]
     form = "maschine" if a["kind"].lower() == "maschine" else "bild" if a["picture"] else "schild"
     high = {"maschine": 0.5, "bild": 1.65 if a["kind"].lower() == "persona" else 1.0, "schild": 1.0}[form]
     data = {"code": lb["code"], "mm": lb["size"], "titel": a["title"], "schild": a["plate"], "form": form, "hoehe": high,
-            "bild": f"/a/{a['id']}/bild?v={a['picture']}" if form == "bild" else "", "verhaeltnis": a["ratio"] or 1,
-            "weiter": goes[0][1] if len(a["actions"]) == len(goes) == 1 else ""}
+            "bild": f"/a/{a['id']}/bild?v={a['picture']}" if form == "bild" else "", "verhaeltnis": a["ratio"] or 1}
     buttons = "".join(f'<button type="button" data-ziel="{esc(u)}">{esc(t)}</button>' for t, u in goes)
     return (f'<div class="a-one">{af.pagehead(a["title"])}<p class="a-note">{esc(a["kind"])}</p>'
             f'<div id="raum" data-asset="{esc(json.dumps(data, ensure_ascii=False))}"><div class="a-go">'
             '<button type="button" class="oaap-btn primary" id="arstart" hidden>Im Raum ansehen</button></div>'
             '<p class="a-note" id="arsay" hidden>Halte die Kamera danach auf das Blatt am Boden. Die Bilder bleiben auf diesem Gerät.</p>'
-            '<p class="a-note" id="arnein" hidden>„Im Raum ansehen“ geht mit Chrome auf einem Android-Gerät.</p><p id="are" role="status"></p></div>'
+            '<div id="arnein" hidden><p id="arweil"></p><div class="a-row" id="archrome" hidden><a class="oaap-btn" id="arlink" href="#">In Chrome öffnen</a>'
+            '<button type="button" id="arkopie">Adresse kopieren</button></div></div><p id="are" role="status"></p></div>'
             + card(a, store.usable) +
             '</div><div id="ar"><p id="arm" role="status">Gerät langsam bewegen, bis der Raum erkannt ist.</p><div id="arleiste">'
             '<input type="range" id="arsk" min="0.3" max="2" step="0.05" aria-label="Größe" hidden><span id="armeter" hidden></span>'

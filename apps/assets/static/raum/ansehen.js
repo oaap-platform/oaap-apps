@@ -66,6 +66,13 @@ $("arstart").onclick = async () => {
 const kann = await navigator.xr?.isSessionSupported("immersive-ar").catch(() => false) || false;
 const fertig = kann && D.form === "bild" ? zeichnung().catch(() => null) : Promise.resolve(null);
 if (kann) { await fertig; $("arstart").hidden = $("arsay").hidden = false; }
-else if (D.weiter) location.replace(D.weiter);      // kein Raum und nur ein Ziel: gleich dorthin, wie bei einem Wandetikett
-else $("arnein").hidden = false;
+else {                                              // kein Raum: sagen, womit es geht. Die Ziele stehen darunter
+  const android = /Android/.test(navigator.userAgent), chrome = navigator.userAgentData?.brands.some(b => b.brand === "Google Chrome"), adresse = location.origin + "/e/" + D.code;
+  $("arweil").textContent = !android ? "„Im Raum ansehen“ geht mit Chrome auf einem Android-Gerät."
+    : chrome ? "Dieses Gerät kann „Im Raum ansehen“ gerade nicht. Es braucht die „Google Play-Dienste für AR“ aus dem Play Store."
+    : "Dieser Browser kann „Im Raum ansehen“ nicht. Für die Raumansicht in Chrome öffnen:";
+  $("archrome").hidden = !android || chrome; $("arnein").hidden = false;
+  $("arlink").href = `intent://${location.host}/e/${D.code}#Intent;scheme=${location.protocol.slice(0, -1)};package=com.android.chrome;end`;
+  $("arkopie").onclick = async () => { try { await navigator.clipboard.writeText(adresse); $("are").textContent = "Adresse kopiert. In Chrome in die Adresszeile einfügen."; } catch { $("are").textContent = "Diese Adresse in Chrome eingeben: " + adresse; } };
+}
 document.documentElement.dataset.bereit = "1";

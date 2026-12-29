@@ -77,6 +77,13 @@ class Site:
         self.own = {n.split("://", 1)[1].lower() for n in own}
         last = own[-1].split("://", 1)[1].lower().partition(".")[2] if own else ""
         self.suffix = last if "." in last else ""
+        self.scheme = own[-1].split("://", 1)[0] if own else ""
+
+    def beside(self, origin):
+        """Eine andere App dieses Mandanten: <app>.<mandant>.<knoten>. Freigegebene fremde Namen gehören nicht dazu."""
+        scheme, _, host = origin.partition("://")
+        app = host[:-len(self.suffix) - 1] if self.suffix and host.endswith("." + self.suffix) else ""
+        return bool(re.fullmatch(r"[a-z0-9-]+", app)) and scheme == self.scheme
 
     def allowed(self, host, extra=()):
         if host in self.own or self.suffix and (host == self.suffix or host.endswith("." + self.suffix)

@@ -1,6 +1,6 @@
 # Assets
 
-Dinge und ihre Etiketten für Wand und Boden (RFC-0167, Stufen 1 und 2). Version 0.2.1.
+Dinge und ihre Etiketten für Wand und Boden (RFC-0167, Stufen 1 und 2). Version 0.3.0.
 
 | Datei | Zweck |
 |---|---|
@@ -16,11 +16,12 @@ Dinge und ihre Etiketten für Wand und Boden (RFC-0167, Stufen 1 und 2). Version
 - **Ziele** gehen nur zu Namen neben der App (letzter Eintrag in `OAAP_INSTANCE_NAMES`) und zu freigegebenen, geprüft beim
   Speichern und noch einmal beim Scannen.
 
-- **Bodenetikett:** Es öffnet immer die Seite, weil dort „Im Raum ansehen“ steht. Kann der Browser keinen Raum und gibt es nur ein Ziel, geht
-  die Seite von selbst weiter. Der Code gilt als Boden, seine Breite kommt aus dem Etikett. Art „Maschine“ zeigt eine Grundform mit dunklen
+- **Bodenetikett:** Es öffnet immer die Seite, weil dort „Im Raum ansehen“ steht. Kann der Browser keinen Raum, sagt
+  die Seite das und bietet auf Android „In Chrome öffnen“ an (`intent:`-Adresse) und „Adresse kopieren“. Der Code gilt als Boden, seine Breite kommt aus dem Etikett. Art „Maschine“ zeigt eine Grundform mit dunklen
   Lampen (der Zustand ist hier nicht bekannt), sonst steht das Bild als Aufsteller.
-- **`/e/<kennung>?ziel=1`** beantwortet einer anderen App des Mandanten, ob ein Etikett zu ihr führt (`Origin`). Nur dann nennt es die Adresse
-  und erlaubt ihrer Seite das Lesen. Der Chat erkennt damit diese Etiketten in seiner Kamera (ab 0.56.0).
+- **`/e/<kennung>?ziel=1`** beantwortet einer anderen App des Mandanten, ob ein Etikett zu ihr führt (`Origin`). Dann nennt es die Adresse,
+  sonst Titel, Art, Typenschild, Bild und Ziele, also was jeder Angemeldete auf der Seite des Assets sieht (ab 0.3.0). Lesen darf die Antwort nur eine
+  App desselben Mandanten; allen anderen klingt jede Absage gleich. Der Chat erkennt damit diese Etiketten in seiner Kamera (ab 0.56.0, die zweite Art ab 0.57.0).
 
 Nicht enthalten: Sascha spricht im Raum (zweite Hälfte von Stufe 2), verschiebbares Typenschild (Stufe 3), Zwilling (Stufe 4).
 

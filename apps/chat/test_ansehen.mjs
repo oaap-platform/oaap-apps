@@ -19,10 +19,15 @@ const AS = join(HERE, "..", "assets"), PY = process.platform === "win32" ? ["py"
 const assets = spawn(PY[0], [...PY[1], join(AS, "app.py")], {env: {...process.env, PORT: PA, ASSETS_DATA_DIR: lager, OAAP_INSTANCE_NAMES: `http://assets.kix.localhost:${PA},http://chat.kix.localhost:${PC}`}, stdio: ["ignore", "ignore", "inherit"]});
 const frage = async (path, form) => { const r = await fetch(`http://127.0.0.1:${PA}${path}`, {method: "POST", redirect: "manual", body: new URLSearchParams(form), headers: {"X-OAAP-User-Id": "k", "X-OAAP-User": "k", "X-OAAP-Roles": "keyuser"}}); return [r.headers.get("location"), await r.text()]; };
 for (let i = 0; i < 50; i++) { try { await fetch(`http://127.0.0.1:${PA}/healthz`); break; } catch { await nap(100); } }
-for (const [name, ziel] of [["a1", `http://chat.kix.localhost:${PC}/?karte=${D.k1}`], ["a2", `http://assets.kix.localhost:${PA}/`]]) {
-  const [wo] = await frage("/neu", {title: name, kind: "Maschine", at0: "Öffnen", au0: ziel}), [, blatt] = await frage("/blatt", {a: wo.split("/")[2].split("?")[0], s: "wand40"});
+for (const [name, ziel] of [["a1", `http://chat.kix.localhost:${PC}/?karte=${D.k1}`], ["a2", `http://assets.kix.localhost:${PA}/healthz`]]) {
+  const [wo] = await frage("/neu", name === "a1" ? {title: name, kind: "Maschine", at0: "Öffnen", au0: ziel} : {title: "Sascha", kind: "Persona", plate: "Rolle: Servicetechniker", at0: "Sascha fragen", au0: ziel}), [, blatt] = await frage("/blatt", {a: wo.split("/")[2].split("?")[0], s: "wand40"});
   const adresse = `HTTP://ASSETS.KIX.LOCALHOST:${PA}/E/` + blatt.match(/\b[2-9A-HJKMNP-Z]{10}\b/)[0];
-  D.codes[name] = JSON.parse(spawnSync(PY[0], [...PY[1], "-c", "import sys,json;sys.path.insert(0,sys.argv[1]);import etikett;print(json.dumps([[int(v) for v in z] for z in etikett.matrix(sys.argv[2])]))", AS, adresse], {encoding: "utf8"}).stdout);
+  if (name === "a2") await fetch(`http://127.0.0.1:${PA}/a/${wo.split("/")[2].split("?")[0]}/bild`, {method: "POST", body: `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 100 220"><rect x="30" y="60" width="40" height="150" fill="#c33"/><circle cx="50" cy="35" r="25" fill="#fc9"/></svg>`, headers: {"Content-Type": "image/svg+xml", "X-OAAP-User-Id": "k", "X-OAAP-User": "k", "X-OAAP-Roles": "keyuser"}});
+  D.codes[name] = matrix(adresse);
+}
+D.codes.a3 = matrix(`HTTP://ASSETS.KIX.LOCALHOST:${PA}/E/2222222222`);
+function matrix(adresse){
+  return JSON.parse(spawnSync(PY[0], [...PY[1], "-c", "import sys,json;sys.path.insert(0,sys.argv[1]);import etikett;print(json.dumps([[int(v) for v in z] for z in etikett.matrix(sys.argv[2])]))", AS, adresse], {encoding: "utf8"}).stdout);
 }
 // Standbild: jede Matrix mit Kantenlänge s an (x, y), rundum weiß
 function film(list){
@@ -43,7 +48,7 @@ async function browser(name, list, size, run, path = "/ansehen"){
     ws.addEventListener("message", e => { const m = JSON.parse(e.data); wait.get(m.id)?.(m);
       if (m.method === "Network.requestWillBeSent") sent.push(m.params.request);
       if (m.method === "Runtime.exceptionThrown") check(name + ": keine Ausnahme", false, m.params.exceptionDetails.exception?.description);
-      if (m.method === "Log.entryAdded" && m.params.entry.level === "error" && !(name === "assets" && /\/e\//.test(m.params.entry.text + m.params.entry.url)) && !/40[49]|50[23]/.test(m.params.entry.text)) check(name + ": kein Fehler in der Konsole", false, m.params.entry.text + " " + m.params.entry.url); });
+      if (m.method === "Log.entryAdded" && m.params.entry.level === "error" && !(name.startsWith("assets") && /\/e\//.test(m.params.entry.text + m.params.entry.url)) && !/40[49]|50[23]/.test(m.params.entry.text)) check(name + ": kein Fehler in der Konsole", false, m.params.entry.text + " " + m.params.entry.url); });
     const send = (method, params = {}) => new Promise(r => { wait.set(++id, r); ws.send(JSON.stringify({id, method, params})); });
     const js = async x => { const r = await send("Runtime.evaluate", {expression: x, awaitPromise: true, returnByValue: true}); if (r.result.exceptionDetails) throw new Error(name + ": " + r.result.exceptionDetails.exception?.description + " in " + x); return r.result.result.value; };
     const until = async (x, s = 15) => { for (let i = 0; i < s * 10; i++) { try { if (await js(x)) return true; } catch (e) { if (i > s * 9) throw e; } await nap(100); } return false; };
@@ -52,11 +57,11 @@ async function browser(name, list, size, run, path = "/ansehen"){
     const [w, h] = size.split(",").map(Number); await send("Emulation.setDeviceMetricsOverride", {width: w, height: h, deviceScaleFactor: 1, mobile: w < 600});
     const wer = {"X-OAAP-User-Id": path === "/" ? "id-carl" : "id-anna", "X-OAAP-User-Assertion": path === "/" ? "ZS-carl-9" : "ZS-anna-9", "X-OAAP-Roles": path === "/" ? "user,tenant_admin" : "user", "X-OAAP-Display-Name": "Anna%20Test"};
     // Zwischen zwei Apps kämen Zusatzköpfe des Browsers einer Vorfrage gleich; dort hängt sie der Prüfstand unterwegs an, wie die Plattform
-    if (name === "assets") { await send("Fetch.enable", {patterns: [{urlPattern: "*"}]});
+    if (name.startsWith("assets")) { await send("Fetch.enable", {patterns: [{urlPattern: "*"}]});
       ws.addEventListener("message", e => { const m = JSON.parse(e.data); if (m.method === "Fetch.requestPaused") send("Fetch.continueRequest", {requestId: m.params.requestId, headers: Object.entries({...m.params.request.headers, ...wer, "X-OAAP-User": "anna"}).map(([name, value]) => ({name, value}))}); });
     } else await send("Network.setExtraHTTPHeaders", {headers: wer});
     await send("Page.addScriptToEvaluateOnNewDocument", {source: "{const n=performance.now.bind(performance);window.VOR=0;performance.now=()=>n()+VOR*1000}"});
-    await send("Page.navigate", {url: (name === "assets" ? `http://chat.kix.localhost:${PC}` : D.base) + path});
+    await send("Page.navigate", {url: (name.startsWith("assets") ? `http://chat.kix.localhost:${PC}` : D.base) + path});
     if (path === "/ansehen") check(name + ": Seite bereit", await until("document.documentElement.dataset.ready==='1'"));
     await run({js, until, pic, send, sent, go: () => js("document.getElementById('go').click()")});
   } finally { p.kill(); await nap(400); try { rmSync(dir, {recursive: true, force: true}); } catch {} }
@@ -101,12 +106,19 @@ await Promise.all([
     await go(); check("unbekanntes Etikett: nur der Rahmen „unbekannt“", await until("document.querySelector('.mark')?.innerText.includes('unbekannt')") && await js("document.getElementById('board').hidden && document.querySelectorAll('.mark').length===1"));
     await nap(1500); check("… und kein Wert wird gelesen", posts(sent, "/api/board/read").length === 0 && posts(sent, "/api/board/find").length === 1);
   }),
-  browser("assets", [["a1", 200, 200, 240], ["a2", 800, 200, 240]], "1100,760", async ({js, until, sent, go, pic}) => {
+  browser("assets", [["a1", 200, 200, 240], ["a2", 600, 200, 200], ["a3", 950, 200, 200]], "1100,760", async ({js, until, sent, go, pic}) => {
     await go(); check("Etikett aus Assets: Tafel mit Werten", await until(T("bbody") + ".includes('Störung')"), await js("document.body.innerText")); check("… mit dem Titel der Karte", await js(T("btitle")) === "Platz 1000"); await pic("assets");
-    check("ein Etikett, das woandershin führt, bleibt unbekannt", await js("[...document.querySelectorAll('.mark')].map(m=>m.className+m.innerText).sort().join('|')").then(x => /no.*unbekannt/.test(x)), await js("document.body.innerText"));
-    await nap(1500); const f = sent.filter(r => r.url.includes("/e/")); check("je Etikett eine Frage an Assets, ohne Herkunftsseite", f.length === 2 && f.every(r => r.method === "GET" && r.url.endsWith("?ziel=1") && !r.headers.Referer), f.map(r => r.url));
+    check("daneben: das andere mit Namen, ein ungültiges unbekannt", await until("(t=>/Sascha/.test(t)&&/no[^|]*unbekannt/.test(t))([...document.querySelectorAll('.mark')].map(m=>m.className+m.innerText).join('|'))"), await js("document.body.innerText"));
+    await nap(1500); const f = sent.filter(r => r.url.includes("/e/")); check("je Etikett eine Frage an Assets, ohne Herkunftsseite", f.length === 3 && f.every(r => r.method === "GET" && r.url.endsWith("?ziel=1") && !r.headers.Referer), f.map(r => r.url));
     await js(click("board")); await js(click("ask")); check("„Assistent fragen“ geht auch von dort", await until("location.pathname==='/' && document.body.innerText.includes('Platz 1000')"));
     check("auch „Ort scannen“ versteht es", await js(`placeOf("HTTP://ASSETS.KIX.LOCALHOST:${PA}/E/2222222222")`) === "");
+  }),
+  browser("assets2", [["a2", 300, 180, 260]], "390,780", async ({js, until, sent, go, pic}) => {
+    await go(); check("Persona: Tafel mit Name, Typenschild und Knopf", await until(shown("board") + "&&" + T("btitle") + "==='Sascha'") && await js(T("bbody")).then(x => x.includes("Servicetechniker") && x.includes("Sascha fragen")), await js("document.body.innerText"));
+    check("… mit Bild aus Assets", await until("document.querySelector('.asset img')?.naturalWidth>0")); await js("window.KNOPF=document.querySelector('.asset button')"); await nap(1500); check("… der Knopf bleibt derselbe", await js("KNOPF.isConnected")); await pic("persona");
+    check("… ganz im Bild", await js("(()=>{const b=document.getElementById('board').getBoundingClientRect(),s=document.getElementById('stage').getBoundingClientRect();return b.left>=0&&b.right<=innerWidth&&b.top>=s.top&&b.bottom<=s.bottom})()"));
+    check("… der Chat selbst wird nichts gefragt", !sent.some(r => r.method === "POST")); await js(click("board")); check("festgehalten: Kamera aus, kein „Assistent fragen“", await js("!document.getElementById('v').srcObject && document.getElementById('ask').hidden && !document.getElementById('again').hidden")); await pic("persona-fest");
+    await js("document.querySelector('.asset button').click()"); check("„Sascha fragen“ führt zum Ziel", await until(`location.host==='assets.kix.localhost:${PA}'`), await js("location.href"));
   }),
   browser("nurfremd", [["fremd", 500, 200, 260]], "1100,760", async ({js, until, sent, go}) => {
     await go(); check("nur ein fremder Code: ein Satz, keine Anfrage", await until(T("say") + ".includes('kein Etikett')") && !sent.some(r => r.method === "POST") && await js("!document.querySelector('.mark')"));
