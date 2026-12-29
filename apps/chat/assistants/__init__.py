@@ -40,7 +40,9 @@ PANEL_ICONS = ("folder", "document", "code", "calendar", "tool", "person", "peop
                "chat", "mail", "book", "star", "flag", "home", "briefcase", "cart", "shield", "globe",
                "cloud", "gear", "rocket", "heart", "box", "play")
 PANEL_COLORS = ("blue", "green", "amber", "red", "purple", "pink", "teal", "slate")
-PANEL_GROUPS, PANEL_TILES, PANEL_LABEL, PANEL_SAY, PANEL_VALUES = 6, 24, 40, 200, 4000
+# 0.22 (RFC-0160 §2a): 12 Gruppen und 60 Kacheln statt 6 und 24, weil Gruppen sich einklappen lassen;
+# `closed` sagt nur, ob eine Gruppe anfangs zu ist. Danach entscheidet die Person.
+PANEL_GROUPS, PANEL_TILES, PANEL_LABEL, PANEL_SAY, PANEL_VALUES = 12, 60, 40, 200, 4000
 TILE_FIELDS = {"id", "tool", "label", "icon", "color", "fixed", "preset", "say", "choices"}
 TOOL = re.compile(r"^[A-Za-z0-9_.:-]{1,128}$")
 # 0.21 (RFC-0160 Stufe 3): die Suchhilfe eines Felds -- ein lesendes Werkzeug der Sicht, dessen Liste zur
@@ -125,7 +127,7 @@ def check_choices(t, at):
 def check_panel(p):
     """Das Bedienfeld (RFC-0160 §2). Ob ein Werkzeug in der Sicht liegt, sagt erst der Chat."""
     if not isinstance(p, dict) or set(p) - {"groups", "all_tools"}:
-        return ["panel: {groups: [{title, tiles}], all_tools: true oder false}."]
+        return ["panel: {groups: [{title, tiles, closed}], all_tools: true oder false}."]
     errs = []
     if "all_tools" in p and not isinstance(p["all_tools"], bool):
         errs.append("panel.all_tools: true oder false.")
@@ -134,10 +136,12 @@ def check_panel(p):
         return errs + [f"panel.groups: eine Liste mit höchstens {PANEL_GROUPS} Gruppen."]
     n, seen = 0, set()
     for i, g in enumerate(groups):
-        if not isinstance(g, dict) or set(g) - {"title", "tiles"} or not _text(g.get("title"), PANEL_LABEL) \
+        if not isinstance(g, dict) or set(g) - {"title", "tiles", "closed"} or not _text(g.get("title"), PANEL_LABEL) \
                 or not isinstance(g.get("tiles"), list):
             errs.append(f"panel: Gruppe {i + 1} ist {{title, tiles}}, der Titel mit 1 bis {PANEL_LABEL} Zeichen.")
             continue
+        if not isinstance(g.get("closed", False), bool):
+            errs.append(f"panel: Gruppe {i + 1}, closed: true oder false.")
         for k, t in enumerate(g["tiles"]):
             n += 1
             errs += check_tile(t, f"panel: Kachel {k + 1} in „{g['title']}“")

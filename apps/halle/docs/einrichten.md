@@ -49,8 +49,8 @@ Die Kacheln und Rechte zum Tauschen kamen mit 0.14.0. Ein Assistent, der schon d
 `tausch_annehmen` und `tausch_ablehnen` freigeben. Beim zweiten Weg fehlen nur die Kacheln, Sätze im Chat gehen.
 Genauso kam mit 0.15.0 das Werkzeug `wetter_lesen` für Strom und Sonne dazu, mit 0.16.0 `eilfahrt_bestellen` und mit 0.17.0 `vorgang_anhalten`. Die beiden letzten
 ändern etwas. Mit 0.18.0 kam `rundenuhr_lesen`, das nur liest. `leitung_lage` aus 0.19.0 braucht die Sicht `halle` nicht, es antwortet nur der Spielleitung.
-Mit 0.21.0 kamen `regeln_lesen`, das nur liest, und `regel_schalten`, das etwas ändert. **Rundenuhr**, **Tauschangebote** und **Alle Fahrzeuge** stehen seitdem im
-Bedienfeld unter „Alle Werkzeuge“, weil es höchstens 24 eigene Kacheln fasst.
+Mit 0.21.0 kamen `regeln_lesen`, das nur liest, und `regel_schalten`, das etwas ändert. Seit 0.23.0 hat das
+Bedienfeld 30 Kacheln in acht Gruppen; **Tauschen**, **Regeln** und **Rangliste, Uhr und Wetter** sind anfangs eingeklappt.
 
 ## Rückgängig
 

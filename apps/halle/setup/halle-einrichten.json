@@ -1,7 +1,7 @@
 {
  "recipe": "oaap.tenant-recipe/1",
  "id": "halle-einrichten",
- "version": "1.9.0",
+ "version": "1.10.0",
  "title": "Workshop-Halle einrichten",
  "description": "Kommt mit der App Workshop-Halle (RFC-0161). Installiert Node-RED, MCP-Gateway und Chat, falls sie fehlen, lässt Node-RED in den MQTT-Bereich der Halle, bringt den Flow mit Boden, Maschinen und Aufträgen als eigenen Reiter nach Node-RED und legt den Assistenten mit seinen Kacheln an. Der Flow enthält eigenen Programmcode; was er tut, steht in der Vorschau. Andere Reiter in Node-RED bleiben unberührt, von Hand Geändertes wird nie überschrieben. Die Häkchen „darf …“ erlauben dem Assistenten je eine Tätigkeit; ohne sie kann er nur zusehen. Für einen Workshop alle setzen. Ein Modell muss der Mandant selbst haben: im KI-Gateway für den Chat freigegeben oder am Chat als Destination ki zugeordnet. Voraussetzung: MQTT-Broker auf dem Knoten.",
  "needs": {
@@ -21,14 +21,14 @@
    "label": "Werkzeuge (MCP-Gateway)",
    "install": true,
    "name": "werkzeuge",
-   "min_version": "0.66.0"
+   "min_version": "0.67.0"
   },
   "chat": {
    "app": "chat",
    "label": "Chat",
    "install": true,
    "name": "chat",
-   "min_version": "0.51.0"
+   "min_version": "0.52.0"
   }
  },
  "params": {
@@ -341,6 +341,37 @@
         ]
        },
        {
+        "title": "Aufträge",
+        "tiles": [
+         {
+          "id": "offen",
+          "tool": "auftraege_lesen",
+          "label": "Offene Aufträge",
+          "icon": "document",
+          "color": "blue",
+          "fixed": {
+           "status": "offen"
+          },
+          "say": "Welche Aufträge sind offen?"
+         },
+         {
+          "id": "auftrag",
+          "tool": "auftrag_lesen",
+          "label": "Einen Auftrag ansehen",
+          "icon": "book",
+          "color": "blue",
+          "say": "Was ist mit Auftrag {auftrag}?",
+          "choices": {
+           "auftrag": {
+            "tool": "auftraege_lesen",
+            "value": "auftrag",
+            "label": "{auftrag} · {material} · noch {rest} Stück · {status}"
+           }
+          }
+         }
+        ]
+       },
+       {
         "title": "Fahrzeuge",
         "tiles": [
          {
@@ -374,72 +405,117 @@
           "icon": "chart",
           "color": "slate",
           "say": "Wie voll sind unsere Lager?"
-         }
-        ]
-       },
-       {
-        "title": "Regeln",
-        "tiles": [
+         },
          {
-          "id": "regeln",
-          "tool": "regeln_lesen",
-          "label": "Unsere Regeln",
-          "icon": "book",
+          "id": "alle-fahrzeuge",
+          "tool": "fahrzeuge_status",
+          "label": "Alle Fahrzeuge",
+          "icon": "chart",
           "color": "slate",
-          "say": "Welche Regeln laufen für uns, und was empfiehlt die Halle?"
-         },
-         {
-          "id": "regel-an",
-          "tool": "regel_schalten",
-          "label": "Regel einschalten",
-          "icon": "gear",
-          "color": "green",
-          "fixed": {
-           "an": true
-          },
-          "say": "Schalte für uns die Regel „{regel}“ ein."
-         },
-         {
-          "id": "regel-aus",
-          "tool": "regel_schalten",
-          "label": "Regel ausschalten",
-          "icon": "gear",
-          "color": "red",
-          "fixed": {
-           "an": false
-          },
-          "say": "Schalte für uns die Regel „{regel}“ aus."
+          "say": "Was machen die Fahrzeuge gerade?"
          }
         ]
        },
        {
-        "title": "Aufträge",
+        "title": "Boden",
         "tiles": [
          {
-          "id": "offen",
-          "tool": "auftraege_lesen",
-          "label": "Offene Aufträge",
-          "icon": "document",
-          "color": "blue",
-          "fixed": {
-           "status": "offen"
+          "id": "faerben",
+          "tool": "boden_faerben",
+          "label": "Boden färben",
+          "icon": "bulb",
+          "color": "teal",
+          "preset": {
+           "licht": "dauerhaft",
+           "form": "ganze Fläche"
           },
-          "say": "Welche Aufträge sind offen?"
+          "say": "Färbe {bereich} {farbe}."
          },
          {
-          "id": "auftrag",
-          "tool": "auftrag_lesen",
-          "label": "Einen Auftrag ansehen",
-          "icon": "book",
-          "color": "blue",
-          "say": "Was ist mit Auftrag {auftrag}?",
+          "id": "farbe-weg",
+          "tool": "farbe_loeschen",
+          "label": "Farbe löschen",
+          "icon": "bulb",
+          "color": "slate",
+          "say": "Lösche die Farbe in {bereich}."
+         },
+         {
+          "id": "sperren",
+          "tool": "flaeche_sperren",
+          "label": "Fläche sperren",
+          "icon": "shield",
+          "color": "red",
+          "say": "Sperre die Fläche {bereich}."
+         },
+         {
+          "id": "frei",
+          "tool": "flaeche_freigeben",
+          "label": "Fläche freigeben",
+          "icon": "home",
+          "color": "green",
+          "say": "Gib die Fläche {bereich} wieder frei.",
           "choices": {
-           "auftrag": {
-            "tool": "auftraege_lesen",
-            "value": "auftrag",
-            "label": "{auftrag} · {material} · noch {rest} Stück · {status}"
+           "bereich": {
+            "tool": "sperren_lesen",
+            "args": {
+             "nur_eigenes_team": true
+            },
+            "value": "bereich",
+            "label": "{bereich} · {felder} Felder"
            }
           }
+         }
+        ]
+       },
+       {
+        "title": "Rangliste, Uhr und Wetter",
+        "closed": true,
+        "tiles": [
+         {
+          "id": "rang",
+          "tool": "rangliste_lesen",
+          "label": "Rangliste",
+          "icon": "star",
+          "color": "purple",
+          "say": "Wer liegt vorn?"
+         },
+         {
+          "id": "uhr",
+          "tool": "rundenuhr_lesen",
+          "label": "Rundenuhr",
+          "icon": "calendar",
+          "color": "slate",
+          "say": "Wie lange dauert die Runde noch?"
+         },
+         {
+          "id": "wetter",
+          "tool": "wetter_lesen",
+          "label": "Wetter und Strompreis",
+          "icon": "cloud",
+          "color": "amber",
+          "say": "Wie ist das Wetter, und was kostet der Strom?"
+         },
+         {
+          "id": "blase",
+          "tool": "sprechblase_zeigen",
+          "label": "Sprechblase",
+          "icon": "chat",
+          "color": "pink",
+          "say": "Zeig an unserer Maschine: {text}"
+         }
+        ]
+       },
+       {
+        "title": "Tauschen",
+        "closed": true,
+        "tiles": [
+         {
+          "id": "angebote",
+          "tool": "tauschangebote_lesen",
+          "label": "Tauschangebote",
+          "icon": "people",
+          "color": "slate",
+          "say": "Welche Tauschangebote gibt es?"
          },
          {
           "id": "tauschen",
@@ -481,65 +557,57 @@
             "label": "Angebot {angebot} von Team {von_team} · {richtung}"
            }
           }
+         },
+         {
+          "id": "ablehnen",
+          "tool": "tausch_ablehnen",
+          "label": "Angebot ablehnen",
+          "icon": "box",
+          "color": "red",
+          "say": "Lehne Tauschangebot {angebot} ab.",
+          "choices": {
+           "angebot": {
+            "tool": "tauschangebote_lesen",
+            "value": "angebot",
+            "label": "Angebot {angebot} von Team {von_team} · {richtung}"
+           }
+          }
          }
         ]
        },
        {
-        "title": "Boden und Halle",
+        "title": "Regeln",
+        "closed": true,
         "tiles": [
          {
-          "id": "faerben",
-          "tool": "boden_faerben",
-          "label": "Boden färben",
-          "icon": "bulb",
-          "color": "teal",
-          "preset": {
-           "licht": "dauerhaft",
-           "form": "ganze Fläche"
-          },
-          "say": "Färbe {bereich} {farbe}."
+          "id": "regeln",
+          "tool": "regeln_lesen",
+          "label": "Unsere Regeln",
+          "icon": "book",
+          "color": "slate",
+          "say": "Welche Regeln laufen für uns, und was empfiehlt die Halle?"
          },
          {
-          "id": "sperren",
-          "tool": "flaeche_sperren",
-          "label": "Fläche sperren",
-          "icon": "shield",
-          "color": "red",
-          "say": "Sperre die Fläche {bereich}."
-         },
-         {
-          "id": "frei",
-          "tool": "flaeche_freigeben",
-          "label": "Fläche freigeben",
-          "icon": "home",
+          "id": "regel-an",
+          "tool": "regel_schalten",
+          "label": "Regel einschalten",
+          "icon": "gear",
           "color": "green",
-          "say": "Gib die Fläche {bereich} wieder frei.",
-          "choices": {
-           "bereich": {
-            "tool": "sperren_lesen",
-            "args": {
-             "nur_eigenes_team": true
-            },
-            "value": "bereich",
-            "label": "{bereich} · {felder} Felder"
-           }
-          }
+          "fixed": {
+           "an": true
+          },
+          "say": "Schalte für uns die Regel „{regel}“ ein."
          },
          {
-          "id": "blase",
-          "tool": "sprechblase_zeigen",
-          "label": "Sprechblase",
-          "icon": "chat",
-          "color": "pink",
-          "say": "Zeig an unserer Maschine: {text}"
-         },
-         {
-          "id": "rang",
-          "tool": "rangliste_lesen",
-          "label": "Rangliste",
-          "icon": "star",
-          "color": "purple",
-          "say": "Wer liegt vorn?"
+          "id": "regel-aus",
+          "tool": "regel_schalten",
+          "label": "Regel ausschalten",
+          "icon": "gear",
+          "color": "red",
+          "fixed": {
+           "an": false
+          },
+          "say": "Schalte für uns die Regel „{regel}“ aus."
          }
         ]
        }

@@ -98,7 +98,9 @@ Symbol und Farbe wählst du an der Karte. Drucke mit 100 %, ohne „An Seite anp
 Wer einen Assistenten pflegt, gibt ihm im Menü ⋯ seiner Karte unter
 **Bedienfeld …** Kacheln (nur am großen Bildschirm):
 
-1. **+ Gruppe**, dann **+ Kachel**. Werkzeug wählen und beschriften.
+1. **+ Gruppe**, dann **+ Kachel**. Werkzeug wählen und beschriften. Es
+   passen 60 Kacheln in 12 Gruppen. Selten Gebrauchtes legst du in eine
+   Gruppe mit dem Haken **Anfangs eingeklappt**.
 2. Je Feld entscheiden: **fragen**, **vorbelegen** oder **fest**. Sind alle
    Felder fest, wird die Kachel ein Knopf, sonst ein Formular. Das steht
    gleich neben der Kachel.

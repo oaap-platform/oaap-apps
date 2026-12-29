@@ -498,6 +498,11 @@ border-radius:.7rem;box-shadow:0 8px 24px rgba(0,0,0,.18);padding:.6rem .7rem;di
 #pnbody{flex:1;min-height:0;overflow-y:auto;padding:.6rem .8rem 1rem}
 #pnbody h4{margin:.9rem 0 .4rem;font-size:.72rem;text-transform:uppercase;letter-spacing:.05em;color:var(--muted)}
 #pnbody h4:first-child{margin-top:0}
+#pnbody h4 button{display:flex;align-items:center;gap:.4rem;width:100%;min-height:2rem;padding:.2rem 0;border:0;background:none;color:inherit;
+font:inherit;font-weight:600;letter-spacing:inherit;text-transform:inherit;text-align:left}
+#pnbody h4 button::before{content:"▸";width:.8em} #pnbody h4 button[aria-expanded=true]::before{content:"▾"}
+#pnbody h4 span{flex:1;overflow-wrap:anywhere} #pnbody h4 small{font-weight:400}
+.pntiles[hidden]{display:none}
 .pntiles{display:grid;grid-template-columns:1fr 1fr;gap:.45rem}
 .pntile{display:flex;flex-direction:column;align-items:flex-start;gap:.3rem;text-align:left;padding:.55rem .6rem;min-height:3.9rem;
 border-left:4px solid var(--tc,var(--line));overflow-wrap:anywhere;font-size:.88rem;line-height:1.25}
@@ -3358,6 +3363,14 @@ async function loadPanel(fresh){
   if (PN.key !== key) return;
   PN.loading = false; PN.groups = r.groups || []; PN.error = r.error || ""; renderPanel();
 }
+// 0.52.0: Gruppen einklappen. Gemerkt wird je Assistent und Gerät nur, was von der Vorgabe abweicht.
+function pnFold(aid, g, flip){
+  const all = load("chat.pnfold", {}), mine = all[aid] || [], at = mine.indexOf(g.title), dev = at >= 0;
+  if (!flip) return !!g.closed !== dev;
+  if (dev) mine.splice(at, 1); else mine.push(g.title);
+  if (mine.length) all[aid] = mine.slice(-20); else delete all[aid];
+  keep("chat.pnfold", all); return !!g.closed === dev;
+}
 const pnFind = id => { for (const g of PN.groups) for (const t of g.tiles) if (t.id === id) return t; return null; };
 function renderPanel(say){
   const box = $("pnbody"); box.textContent = "";
@@ -3369,8 +3382,11 @@ function renderPanel(say){
   if (PN.error) box.appendChild(el("p", "err", PN.error));
   if (!PN.loading && !PN.error && !PN.groups.length) box.appendChild(el("p", "muted", "Hier gibt es noch keine Kacheln."));
   for (const g of PN.groups) {
-    box.appendChild(el("h4", "", g.title));
-    const grid = el("div", "pntiles");
+    const aid = current().id, h = el("h4"), fold = el("button"), grid = el("div", "pntiles"); fold.type = "button";
+    const show = shut => { grid.hidden = shut; fold.setAttribute("aria-expanded", String(!shut)); };
+    const num = el("small", "", String(g.tiles.length)); num.setAttribute("aria-label", g.tiles.length + (g.tiles.length === 1 ? " Kachel" : " Kacheln"));
+    fold.append(el("span", "", g.title), num); show(pnFold(aid, g));
+    fold.onclick = () => show(pnFold(aid, g, true)); h.appendChild(fold); box.appendChild(h);
     for (const t of g.tiles) {
       const b = el("button", "pntile"); b.type = "button"; b.dataset.run = "1"; b.dataset.off = t.kind === "off" ? "1" : "0";
       if (t.color) b.style.setProperty("--tc", LPCOLOR[t.color]);
@@ -3568,6 +3584,8 @@ function edDraw(){
   ED.p.groups.forEach((g, gi) => {
     const c = el("div", "pg"), ti = el("input"); ti.maxLength = 40; ti.value = g.title; ti.oninput = () => { g.title = ti.value; edChanged(); };
     edLab(c, "Gruppe", ti);
+    const cl = el("input"), cll = el("label"); cl.type = "checkbox"; cl.checked = !!g.closed; cl.onchange = () => { if (cl.checked) g.closed = true; else delete g.closed; edChanged(); };
+    cll.append(cl, " Anfangs eingeklappt"); c.appendChild(cll);
     g.tiles.forEach((t, k) => c.appendChild(edTile(g, t, k)));
     const row = el("div", "row"), add = el("button", "", "+ Kachel"); add.type = "button"; add.disabled = !(ED.tools || []).length;
     add.onclick = () => { const w = ED.tools[0], n = {id: "k" + Math.random().toString(36).slice(2, 10), tool: w.tool, label: (w.title || w.tool).slice(0, 40)};

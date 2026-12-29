@@ -8,6 +8,11 @@ brauchst dafür dieselben Rechte wie sonst.
 Ein- und ausblenden kannst Du es mit **Bedienfeld** unter der Eingabezeile.
 Auf dem Telefon kommt es nach einem Tipp darauf von unten.
 
+Die Kacheln stehen in **Gruppen**. Ein Klick auf die Überschrift klappt eine
+Gruppe ein oder aus; die Zahl daneben sagt, wie viele Kacheln darin sind.
+Manche Gruppen sind anfangs zu. Der Chat merkt sich Deine Wahl auf diesem
+Gerät.
+
 ## Knopf oder Formular
 
 - Eine Kachel mit „…“ öffnet ein **Formular**. Felder mit * brauchst Du,

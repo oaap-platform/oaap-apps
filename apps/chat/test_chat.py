@@ -1730,7 +1730,15 @@ check("0.39.0: ... und lehnt Unbekanntes, Doppeltes und zu viel ab",
            "nicht beides" in _bad(preset={"farbe": "g"}), _bad(preset={"kg": [1]}), _bad(fixed={"farbe": "x" * 5000}),
            arules.check_panel([]), arules.check_panel({"all_tools": 1}), arules.check_panel({"groups": [1]}),
            arules.check_panel({"groups": [{"title": "G", "tiles": [_k, _k]}]}),
-           arules.check_panel({"groups": [{"title": "G", "tiles": [dict(_k, id=f"r{i}") for i in range(25)]}]}))), None)
+           arules.check_panel({"groups": [{"title": "G", "tiles": [dict(_k, id=f"r{i}") for i in range(61)]}]}),
+           arules.check_panel({"groups": [{"title": f"G{i}", "tiles": []} for i in range(13)]}),
+           arules.check_panel({"groups": [{"title": "G", "tiles": [], "closed": 1}]}))), None)
+_viel = {"groups": [{"title": f"G{n}", "closed": n > 0, "tiles": [dict(_k, id=f"r{n}-{i}") for i in range(5)]} for n in range(12)], "all_tools": True}
+check("0.52.0: 12 Gruppen mit 60 Kacheln gehen, `closed` kommt bei der Seite an", arules.check_panel(_viel) == []
+      and [g["closed"] for g in panel.view(_viel, [])] == [False] + [True] * 11, arules.check_panel(_viel))
+_rest = [{"name": "rest", "inputSchema": {}}]
+check("0.52.0: „Alle Werkzeuge“ ist nur neben eigenen Gruppen anfangs zu", panel.view(_viel, _rest)[-1]["closed"] is True
+      and panel.view({"all_tools": True}, _rest)[0]["closed"] is False, None)
 check("0.39.0: ein Bedienfeld ohne Sicht wird abgelehnt",
       "panel ohne view" in " ".join(arules.check({k: v for k, v in dict(app.CONFIGURED[0], panel=_PN).items() if k != "view"})), None)
 

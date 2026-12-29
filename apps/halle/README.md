@@ -29,4 +29,4 @@ Plattform der App gibt (RFC-0162).
 | Rezept und Inhalt gegen die Regeln der Plattform | `test/test_app_content.py` in `oaap-reference` |
 
 Voraussetzungen: Plattform mit Manifest 0.38, Profil `broker`, Node-RED ab 0.7.0, MCP-Gateway ab 0.59.0, Chat ab 0.39.0. Die Rezepte brauchen wegen der Suchhilfen
-MCP-Gateway 0.66.0 und Chat 0.51.0.
+MCP-Gateway 0.66.0 und Chat 0.51.0, „Workshop-Halle einrichten“ MCP-Gateway 0.67.0 und Chat 0.52.0 (30 Kacheln, drei Gruppen anfangs eingeklappt).

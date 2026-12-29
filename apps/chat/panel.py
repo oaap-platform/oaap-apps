@@ -166,14 +166,16 @@ def every(panel, tools):
 
 
 def view(panel, tools, bound=None):
-    """Das ganze Bedienfeld für die Seite: [{title, tiles, all}]."""
+    """Das ganze Bedienfeld für die Seite: [{title, tiles, closed, all}]. „Alle Werkzeuge“ ist anfangs zu,
+    wenn es eigene Gruppen gibt."""
     by, bound = {t.get("name"): t for t in tools if isinstance(t, dict)}, bound or {}
-    groups = [{"title": loop._plain(g["title"], 60), "tiles": [tile_of(t, by.get(t["tool"]), bound.get(t["tool"])) for t in g["tiles"]]}
+    groups = [{"title": loop._plain(g["title"], 60), "tiles": [tile_of(t, by.get(t["tool"]), bound.get(t["tool"])) for t in g["tiles"]],
+               "closed": g.get("closed") is True}
               for g in (panel or {}).get("groups") or [] if g.get("tiles")]
     if (panel or {}).get("all_tools"):
         rest = [tile_of(t, by.get(t["tool"]), bound.get(t["tool"])) for t in every(panel, tools)]
         if rest:
-            groups.append({"title": "Alle Werkzeuge", "tiles": rest, "all": True})
+            groups.append({"title": "Alle Werkzeuge", "tiles": rest, "closed": bool(groups), "all": True})
     return groups
 
 

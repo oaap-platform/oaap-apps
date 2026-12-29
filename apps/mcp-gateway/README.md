@@ -1,5 +1,8 @@
 # MCP-Gateway
 
+**0.67.0 (CS 1387):** Nimmt Assistenten mit bis zu 60 Kacheln in 12 Gruppen an, eine Gruppe darf anfangs eingeklappt sein
+(`closed`, `oaap.ai.assistants` 0.22).
+
 **0.66.1 (CS 1383):** Die Bremse nach fünf Fehlversuchen trifft nur noch falsche Schlüssel. Ein gültiger hinter
 derselben Adresse geht weiter; ohne Schlüssel und mit abgelaufener Anmeldung kommt immer die `401` mit dem Weg zur
 Anmeldung. Abschnitte einer Ablage sucht das Gateway in einem Durchlauf (vorher Sekunden bei tausenden Überschriften).
