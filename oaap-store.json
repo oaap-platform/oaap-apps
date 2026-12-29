@@ -1135,8 +1135,8 @@
       "id": "help",
       "name": "Hilfe",
       "type": "native",
-      "version": "0.17.0",
-      "released": "2026-12-28",
+      "version": "0.17.1",
+      "released": "2026-12-29",
       "package": {
         "git": "https://github.com/oaap-platform/oaap-apps",
         "path": "apps/help"

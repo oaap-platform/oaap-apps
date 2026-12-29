@@ -13,6 +13,7 @@ Ein Archiv wird ganz angenommen oder ganz abgelehnt (§3.1): ein Pfad mit
 `..`, ein absoluter Pfad, ein Link, zu groß, zu viele Dateien, abgeschnitten
 -- dann bleibt der alte Index, und der Fehler steht am Abruf.
 """
+import gzip
 import hashlib
 import io
 import os
@@ -27,6 +28,7 @@ MAX_FILES = 5000
 MAX_DOC = 2 * 1024 * 1024
 # RFC-0156 §4: ausgepackt je Archiv (gezählt beim Lesen), und alle Archive zusammen.
 MAX_UNPACKED = 500 * 1024 * 1024
+MAX_HEADERS = 16 * 1024 * 1024     # alle Köpfe eines Archivs zusammen; tarfile hält sie im Speicher
 MAX_ALL = 200 * 1024 * 1024
 MAX_IMAGE = 5 * 1024 * 1024
 MAX_IMAGES = 100 * 1024 * 1024
@@ -78,20 +80,40 @@ def fetch(base, path, max_bytes=MAX_BYTES, timeout=60, missing=None):
         raise Refused(f"Abruf scheiterte: {getattr(e, 'reason', e)}.")
 
 
+class _Stream:
+    """Das ausgepackte Archiv. Beim Aufzählen liest tarfile nur Köpfe, und einen langen Namen oder PAX-Kopf in einem
+    Stück, so groß er sich nennt. Darum steht hier VOR dem Lesen, wie viel noch erlaubt ist (CS 1408)."""
+
+    def __init__(self, raw):
+        self.raw, self.left = raw, MAX_HEADERS
+        self.seek, self.tell = raw.seek, raw.tell
+
+    def read(self, n=-1):
+        if self.left is not None:
+            if n < 0 or n > self.left:
+                raise Refused("Die Köpfe im Archiv sind zu groß.")
+            self.left -= n
+        return self.raw.read(n)
+
+
 def _members(data, max_files, max_unpacked):
     """(tar, Einträge). Zählt beim Lesen und hört an der Grenze auf: ein kleines
     Archiv, das sich riesig auspackt, kostet nicht erst alles."""
     try:
-        tf = tarfile.open(fileobj=io.BytesIO(data), mode="r:gz")
+        stream = _Stream(gzip.GzipFile(fileobj=io.BytesIO(data)))
+        tf = tarfile.open(fileobj=stream, mode="r:")
         members, total = [], 0
         for m in tf:
+            if m.size < 0:
+                raise Refused("Ein Eintrag im Archiv nennt eine negative Größe.")
             members.append(m)
             total += m.size
             if len(members) > max_files:
                 raise Refused(f"Mehr als {max_files} Einträge im Archiv.")
             if total > max_unpacked:
                 raise Refused(f"Ausgepackt größer als {max_unpacked // (1024 * 1024)} MB.")
-    except (tarfile.TarError, EOFError, OSError, ValueError, zlib.error) as e:
+        stream.left = None              # ab hier werden Inhalte gelesen, jeder mit eigener Grenze
+    except (tarfile.TarError, EOFError, OSError, ValueError, zlib.error, RecursionError) as e:
         raise Refused(f"Kein lesbares tar.gz ({type(e).__name__}: {e}).")
     return tf, members
 

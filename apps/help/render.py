@@ -128,7 +128,10 @@ def _cells(line):
     return [c.strip().replace("\\|", "|") for c in re.split(r"(?<!\\)\|", line)]
 
 
-def to_html(md, doc_path=None, link_for=lambda p: "#", image_for=None):
+MAX_QUOTE = 20          # so tief dürfen Zitate ineinander stehen; was tiefer steht, bleibt auf dieser Ebene
+
+
+def to_html(md, doc_path=None, link_for=lambda p: "#", image_for=None, deep=1):
     lines = md.replace("\r\n", "\n").split("\n")
     out, i, para = [], 0, []
     il = lambda t: inline(t, doc_path, link_for, image_for)  # noqa: E731
@@ -174,9 +177,9 @@ def to_html(md, doc_path=None, link_for=lambda p: "#", image_for=None):
             flush()
             buf = []
             while i < len(lines) and lines[i].lstrip().startswith(">"):
-                buf.append(re.sub(r"^\s*>\s?", "", lines[i]))
+                buf.append(re.sub(r"^\s*>\s?" if deep < MAX_QUOTE else r"^[\s>]+", "", lines[i]))
                 i += 1
-            out.append("<blockquote>" + to_html("\n".join(buf), doc_path, link_for, image_for) + "</blockquote>")
+            out.append("<blockquote>" + to_html("\n".join(buf), doc_path, link_for, image_for, deep + 1) + "</blockquote>")
             continue
         if "|" in line and i + 1 < len(lines) and TABLE_SEP.match(lines[i + 1]):
             flush()
