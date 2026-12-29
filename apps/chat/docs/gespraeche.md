@@ -24,6 +24,15 @@ Gespräch – Du ergänzt sie und schickst sie selbst ab.
 - Werkzeugkarten lassen sich in den **Einstellungen** ausblenden (etwa für
   Schulungen). Rückfragen vor dem Ändern bleiben immer sichtbar.
 
+## Wenn der Assistent auf etwas wartet
+
+Manche Werkzeuge warten, zum Beispiel bis eine Maschine fertig ist. Dann steht im Gespräch „Wartet ohne KI“ mit der Zeit. Der Chat fragt
+so lange selbst nach, das verbraucht keine KI-Punkte. Nach höchstens fünf Minuten meldet sich der Assistent und fragt, ob es weitergehen soll.
+
+- **Abbrechen** beendet das Warten. Was schon läuft, zum Beispiel an der Maschine, läuft weiter.
+- **Schreiben geht jederzeit** und beendet das Warten ebenfalls.
+- Hast Du die Seite inzwischen geschlossen, steht dort **Weiter warten**.
+
 ## KI-Punkte
 
 KI-Punkte zeigen, wie stark ein Modell genutzt wurde. Sie sind ein Gewicht, kein Geld.

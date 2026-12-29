@@ -10,6 +10,7 @@ import shutil
 import sys
 import tempfile
 import threading
+import time
 import urllib.error
 import urllib.request
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
@@ -37,6 +38,7 @@ def check(name, ok, info=None):
 
 # ------------------------------------------------------------ loop.py allein
 import loop  # noqa: E402
+import wait  # noqa: E402
 
 tools, eff = loop.tools_for_model([
     {"name": "a", "inputSchema": {"type": "object"}, "_meta": {"oaap/effect": "read"}},
@@ -259,6 +261,8 @@ class Fake(BaseHTTPRequestHandler):
                      "properties": {"text": {"type": "string", "title": "Text"}, "project": {"type": "string"}}},
                      "_meta": {"oaap/effect": "write"}, "annotations": {"readOnlyHint": True}},
                     {"name": "legacy", "inputSchema": {"type": "object"}}] + ([
+                    {"name": "warten", "title": "Auf die Maschine warten", "inputSchema": {"type": "object"},
+                     "_meta": {"oaap/effect": EXTRA.get("wait_effect", "read"), "oaap/wait": {"until": {"fertig": True}, "max_seconds": 300}}}] if "waits" in EXTRA else []) + ([
                     {"name": "remove_entry", "inputSchema": {"type": "object"},
                      "_meta": {"oaap/effect": "write"}, "annotations": {"destructiveHint": True}}] if EXTRA["remove"] else [])}})
             if m == "prompts/list":
@@ -277,6 +281,13 @@ class Fake(BaseHTTPRequestHandler):
                 DOOR.append((p["name"], a, self.headers.get("X-OAAP-Assistant"), p["arguments"]))
                 CONFIRMED.append(self.headers.get("X-OAAP-Confirmed", ""))
                 CONSENT.append(self.headers.get("X-OAAP-Consent", ""))
+                if p["name"] == "warten":
+                    if EXTRA.get("hang"):
+                        EXTRA["in"].set(), EXTRA["hang"].wait(20)
+                    done = EXTRA["waits"] <= 0
+                    EXTRA["waits"] -= 1
+                    return self.reply(200, {"jsonrpc": "2.0", "id": 2, "result": EXTRA.get("wait_answer") or {
+                        "content": [{"type": "text", "text": json.dumps({"fertig": done, "rest": EXTRA["waits"]})}]}})
                 if EXTRA.get("answer") is not None and p["name"] == "list_projects":
                     return self.reply(200, {"jsonrpc": "2.0", "id": 2, "result": EXTRA["answer"]})
                 return self.reply(200, {"jsonrpc": "2.0", "id": 2, "result": {
@@ -295,6 +306,7 @@ class Fake(BaseHTTPRequestHandler):
                 call = {"Projekte?": ("list_projects", "{}"), "Karte?": ("karte", '{"nr": "V-1"}'),
                         "Eintrag": ("add_entry", '{"project": "pA", "text": "neu"}'),
                         "Alt": ("legacy", "{}"), "Erfunden": ("delete_all", "{}"),
+                        "Warte": ("warten", "{}"),
                         "Entferne": ("remove_entry", '{"id": "e1"}'),
                         "Kaputt": ("list_projects", "{nicht json")}.get(q)
             if call:
@@ -2430,6 +2442,108 @@ check("0.42.0: mit dem Gespräch gehen seine Dokumente", not os.path.exists(_fil
 _teil = _pg.split("// ---- 0.42.0 (RFC-0102 Stufe 3)")[1].split("const picFiles")[0]
 check("0.42.0: die Seite lädt nur Text hoch, erst beim Senden, und setzt ihn nie als HTML ein", _pg.count('/document"') == 1 and "uploadDocs(docs, parts, C.id)" in _pg
       and "innerHTML" not in _teil and "body: parts[i]" in _teil, None)
+
+# ------------------------------------------------- 0.54.0 (RFC-0166 §5): warten ohne Modell
+print("\n-- Warten ohne Modell")
+EXTRA["waits"] = 3
+_, w = req("POST", "/api/conv", {"assistant": "projekte"})
+wid = w["id"]
+_say = lambda t: req("POST", f"/api/conv/{wid}/send", {"text": t})
+_step = lambda path="step", **b: req("POST", f"/api/conv/{wid}/{path}", b)
+_say("Warte")
+models, calls = len(MODEL), len(DOOR)
+_, r = _step()
+check("0.54.0: der Aufruf wartet: Zustand wait, das Werkzeug ist noch nicht gerufen, die Seite kennt Titel und Zeit",
+      r["state"] == "wait" and len(DOOR) == calls and r["waiting"]["title"] == "Auf die Maschine warten" and r["waiting"]["seconds"] == 0 and r["waiting"]["max"] == 300, r)
+call, states = r["waiting"]["call"], []
+while r["state"] == "wait" and len(states) < 9:
+    _, r = _step("wait", call=call)
+    states.append(r["state"])
+check("0.54.0: vier Aufrufe als die Person, kein Modellzug, im Gespräch ein Ergebnis",
+      states == ["wait"] * 3 + ["more"] and len(DOOR) == calls + 4 and len(MODEL) == models and DOOR[-1][1].startswith("ZS-anna-")
+      and [m["role"] for m in r["messages"]] == ["user", "assistant", "tool"] and '"fertig": true' in r["messages"][-1]["content"]
+      and r["waiting"] is None and r["unfinished"] is True, (states, r))
+_, r = _step()
+check("0.54.0: danach genau ein Modellzug mit dem Ergebnis", r["state"] == "done" and len(MODEL) == models + 1 and MODEL[-1]["messages"][-1]["role"] == "tool"
+      and r["unfinished"] is False, r)
+_, r = _step("wait", call=call)
+check("0.54.0: ein alter oder fremder Warteaufruf ruft nichts", r["state"] == "gone" and len(DOOR) == calls + 4, r)
+_, r = req("POST", f"/api/conv/{wid}/wait", {"call": call}, person="bert")
+check("0.54.0: Köder: bert wartet nicht in annas Gespräch", "error" in r and len(DOOR) == calls + 4, r)
+
+EXTRA["waits"] = 99
+_say("Warte"), _step(), _step("wait", call=app.load_conv("id-anna", wid)["waiting"]["call"])
+models = len(MODEL)
+_, r = _step("stop")
+_m = app.load_conv("id-anna", wid)["messages"]
+check("0.54.0: Abbrechen beendet das Warten ohne Modellzug, mit dem letzten Stand", r["state"] == "done" and len(MODEL) == models and _m[-2]["content"].startswith(wait.STOPPED)
+      and "fertig" in _m[-2]["content"] and _m[-1]["by"] == "chat" and not loop.pending_calls(_m), _m[-2:])
+_, r = _step("stop")
+check("0.54.0: noch einmal abbrechen ändert nichts", len(r["messages"]) == len(_m), None)
+
+_say("Warte"), _step()
+EXTRA["in"], EXTRA["hang"], _late = threading.Event(), threading.Event(), {}
+_th = threading.Thread(target=lambda: _late.update(r=_step("wait", call=app.load_conv("id-anna", wid)["waiting"]["call"])[1]))
+_th.start()
+EXTRA["in"].wait(10)
+_t0 = time.time()
+st, r = _say("Projekte?")
+_dt = time.time() - _t0
+EXTRA["hang"].set()
+_th.join(15)
+EXTRA.pop("hang")
+_roles = [(m["role"], m.get("name")) for m in r["messages"][-4:]]
+check("0.54.0: schreiben wirkt sofort, auch während der Aufruf noch läuft; die späte Antwort verfällt",
+      st == 200 and _dt < 5 and _roles == [("assistant", None), ("tool", "warten"), ("user", None), ("assistant", None)] and _late["r"]["state"] == "gone"
+      and len(app.load_conv("id-anna", wid)["messages"]) == len(r["messages"]), (st, round(_dt, 1), _roles, _late.get("r", {}).get("state")))
+_step()
+
+for name, ans in (("Fehler", {"isError": True, "content": [{"type": "text", "text": "kaputt"}]}), ("kein JSON", {"content": [{"type": "text", "text": "Hallo"}]}),
+                  ("Feld fehlt", {"structuredContent": {"anders": 1}})):
+    EXTRA["wait_answer"] = ans
+    _say("Warte"), _step()
+    _, r = _step("wait", call=app.load_conv("id-anna", wid)["waiting"]["call"])
+    check(f"0.54.0: {name} beendet das Warten, das Modell bekommt die Antwort", r["state"] == "more" and r["waiting"] is None, r.get("state"))
+    _step()
+EXTRA.pop("wait_answer")
+
+_say("Warte"), _step()
+_c = app.load_conv("id-anna", wid)
+_c["waiting"]["since"] -= 301
+app.save_conv("id-anna", _c)
+_, r = _step("wait", call=_c["waiting"]["call"])
+check("0.54.0: nach fünf Minuten ist Schluss; das Modell soll die Person fragen", r["state"] == "more" and "noch nicht so weit" in r["messages"][-1]["content"] and r["messages"][-1]["waited"] >= 301, r)
+_step()
+
+EXTRA["wait_effect"] = "write"
+_say("Warte")
+_, r = _step()
+check("0.54.0: Köder: ein änderndes Werkzeug wird nie von selbst wiederholt, es fragt", r["state"] == "confirm" and r["waiting"] is None, r.get("state"))
+_step(decision={"call": r["confirm"]["call"], "ok": False})
+EXTRA["wait_effect"] = "read"
+
+EXTRA["waits"] = 1
+app.CONFIGURED[0]["panel"] = {"all_tools": True, "groups": []}
+_, _c = req("POST", "/api/conv", {"assistant": "projekte"})
+_, _p = req("GET", f"/api/panel?conv={_c['id']}")
+_k = next(t for g in _p["groups"] for t in g["tiles"] if t["tool"] == "warten")
+models = len(MODEL)
+_, r = req("POST", f"/api/conv/{_c['id']}/press", {"tile": _k["id"], "digest": _k["digest"], "values": {}})
+_s = [r.get("state") or r]
+while r.get("state") == "wait" and len(_s) < 6:
+    _, r = req("POST", f"/api/conv/{_c['id']}/wait", {"call": r["waiting"]["call"]})
+    _s.append(r["state"])
+check("0.54.0: eine Kachel wartet zu Ende, ganz ohne Modell, mit lesbarem Ergebnis", _s == ["wait", "wait", "done"] and len(MODEL) == models and r["messages"][-1]["by"] == "person"
+      and ["fertig", "ja"] in r["messages"][-1]["shown"][0]["fields"] and r["unfinished"] is False, (_s, r))
+EXTRA.pop("waits")
+app.CONFIGURED[0].pop("panel")
+
+_turn = lambda n, waited: [{"role": "user"}] + [x for i in range(n) for x in (
+    {"role": "assistant", "tool_calls": [{"id": f"c{i}"}]}, dict({"role": "tool", "tool_call_id": f"c{i}"}, **({"waited": 40} if waited else {})))]
+check("0.54.0: Warten zählt nicht zu den sechs Schritten, aber nicht endlos", loop.model_turns_since_user(_turn(10, True), wait.FREE_TURNS) == 0
+      and loop.model_turns_since_user(_turn(16, True), wait.FREE_TURNS) == 6 and loop.model_turns_since_user(_turn(6, False), wait.FREE_TURNS) == 6, None)
+check("0.54.0: nur gleicher Wert und gleiche Art gelten als fertig", wait.goes_on({"until": {"a": False}}, {"structuredContent": {"a": 0}})
+      and not wait.goes_on({"until": {"a": False}}, {"structuredContent": {"a": False}}), None)
 srv.shutdown()
 fake.shutdown()
 shutil.rmtree(DATA, ignore_errors=True)

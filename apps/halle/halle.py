@@ -123,7 +123,8 @@ class Raum:
     def warte(self, nr, sekunden, status):
         """Bis Maschine nr keinen dieser Zustände mehr hat. Ruht sie schon und ist ein Fahrzeug bestellt, bis es da war
         oder die Lager für den nächsten Vorgang reichen.
-        Steht sie, weil niemand das Fehlende bestellt hat, sofort zurück: dann muss jemand handeln."""
+        Steht sie, weil niemand das Fehlende bestellt hat, sofort zurück: dann muss jemand handeln.
+        Ergebnis: (Maschine, ob es sich lohnt, gleich weiter zu warten)."""
         ende, m = time.monotonic() + sekunden, self.maschine(nr)
         ruht = m["status"] in ("frei", "bereit") and not m.get("weiter")
         def weiter():
@@ -135,13 +136,15 @@ class Raum:
                 return m["status"] in ("frei", "bereit") and bool(m.get("bestellt")) and not reicht(m)
             if m["status"] not in status:
                 return False
-            fehlt = {"material": "bringen", "platz": "abholen"}.get(m.get("wartet"))
+            fehlt, l = {"material": "bringen", "platz": "abholen"}.get(m.get("wartet")), m.get("lager") or {}
+            if l and (l["material"] > 0 if fehlt == "bringen" else l["fertigteile"] < l["platz"]):
+                return True            # gerade geliefert: Die Maschine läuft beim nächsten Takt von selbst weiter
             return not (fehlt and fehlt not in m["bestellt"] and self.lies("fahrzeuge")["grad"] > 1)
         while weiter() and (rest := ende - time.monotonic()) > 0:
             with self.h.neu:
                 self.h.neu.wait(min(rest, 1))
             m = self.maschine(nr)
-        return m
+        return m, weiter()
 
     def befehl(self, thema, team, aktion, werte):
         if self.zustandssatz():

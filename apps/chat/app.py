@@ -58,10 +58,11 @@ import place
 import qr
 import reader
 import store
+import wait
 import workspace
 from sameorigin import OriginGuard
 
-VERSION = "0.53.0"
+VERSION = "0.54.0"
 PORT = int(os.environ.get("PORT", "8000"))
 DATA = os.environ.get("CHAT_DATA_DIR", "/data")
 CLIENT_KEY = (os.environ.get("OAAP_MCP_CLIENT_KEY") or "").strip()
@@ -855,8 +856,11 @@ def step(person, person_name, assertion, assistant, conv, decision):
     """Eine Runde: erst offene Werkzeugaufrufe (frische Zusicherung), dann ein Modellzug.
 
     Gibt den Zustand zurück: `confirm` (eine Bestätigung fehlt), `more` (das
-    Modell will Werkzeuge -- der Browser fragt die nächste Runde an) oder `done`.
+    Modell will Werkzeuge -- der Browser fragt die nächste Runde an), `wait` (ein
+    Werkzeug wartet, der Browser fragt /wait) oder `done`.
     """
+    if conv.get("waiting"):
+        return "wait"
     msgs = conv["messages"]
     effects = conv.setdefault("effects", {})
     way = None
@@ -893,6 +897,9 @@ def step(person, person_name, assertion, assistant, conv, decision):
                 shown, note = workspace.confirm_view(c, c.get("note", ""))
                 conv["confirm"].update(arguments=shown, note=note, by="chat")
             return "confirm"
+        elif eff == "read" and name in (conv.get("waits") or {}):
+            wait.begin(conv, c["id"], name, args, conv["waits"][name])     # 0.54.0 (RFC-0166 §5)
+            return "wait"
         elif eff != "read" and not grant and not decision.get("ok"):
             result, note = loop.REFUSED, {"confirmed": False}
         else:
@@ -923,7 +930,7 @@ def step(person, person_name, assertion, assistant, conv, decision):
                           "Nicht abgelegt." if note.get("confirmed") is False else
                           "Nicht abgelegt: " + str(result)[:400])})
             return "done"
-    if loop.model_turns_since_user(msgs) >= loop.MAX_MODEL_TURNS:
+    if loop.model_turns_since_user(msgs, wait.FREE_TURNS) >= loop.MAX_MODEL_TURNS:
         # 0.29.0 (Jörg): eine Pause, kein Abbruch -- der Satz ist der des Chats (by: chat, geht
         # nie ans Modell); „Weitermachen“ schickt „Mach weiter.“ und gibt die nächsten Schritte frei
         msgs.append({"role": "assistant", "by": "chat", "pause": True, "at": now(), "content":
@@ -947,6 +954,7 @@ def step(person, person_name, assertion, assistant, conv, decision):
     conv["says"] = {t["name"]: loop.tool_desc(t) for t in listed if isinstance(t, dict)
                     and isinstance(t.get("name"), str) and effects_now.get(t["name"]) != "read"}
     conv["ui"] = loop.ui_map(listed) if assistant.get("views") else {}
+    conv["waits"] = wait.declared(listed)
     model = conv_model(conv, assistant)
     system = (assistant.get("system") or "") + ("\n\n" + place.for_model(conv["card"]) if conv.get("card") else "")
     reply = ask_model(dict(assistant, model=model, system=system), person_name, msgs, tools, conv_light(conv), assertion,
@@ -2040,6 +2048,22 @@ def press(person, assertion, a, conv, body):
                 ["conversation", "assistant"] + (["workspace"] if ws_of(conv) else [])}}
     cid = "p" + secrets.token_hex(4)          # neun Zeichen: manche Anbieter nehmen nur solche Kennungen
     note = {}
+    says = loop.confirm_says(desc, args, placed)
+    pressed = {"role": "assistant", "by": "person", "content": "", "at": now(),
+               "press": {"label": shown["label"], "fields": says["fields"] + [[k + " (von diesem Ort)", v] for k, v in says.get("place", [])], "more": says["more"],
+                         "say": panel.sentence(t, tool, args)},
+               # das Modell liest den Aufruf ohne die Werte des Ortes, sonst ahmt es das Feld nach
+               "tool_calls": [dict({"id": cid, "type": "function", "function": {
+                   "name": name, "arguments": json.dumps({k: v for k, v in args.items() if k not in placed}, ensure_ascii=False)}},
+                   **({"placed": placed} if placed else {}))]}
+    if not conv.get("title"):
+        conv["title"], conv["title_from"] = shown["label"], "press"     # bis zur ersten Nachricht
+    waits = wait.declared([tool]).get(name)
+    if waits:                                 # 0.54.0: auch eine Kachel wartet zu Ende
+        conv["messages"].append(pressed)
+        wait.begin(conv, cid, name, args, waits)
+        save_conv(person, conv)
+        return 200, dict(view_of(conv), state="wait")
     try:
         msgs = way.rpc("tools/call", {"name": name, "arguments": args}, consent)
         result, raw = loop.result_text(msgs), loop.raw_result(msgs, loop.MAX_RAW_CALL)
@@ -2058,21 +2082,18 @@ def press(person, assertion, a, conv, body):
     g = grant or made
     if g:
         note["grant"] = {"id": g["id"], "scope": g["scope"], "new": bool(made)}
-    says = loop.confirm_says(desc, args, placed)
-    conv["messages"] += [
-        {"role": "assistant", "by": "person", "content": "", "at": now(),
-         "press": {"label": shown["label"], "fields": says["fields"] + [[k + " (von diesem Ort)", v] for k, v in says.get("place", [])], "more": says["more"],
-                   "say": panel.sentence(t, tool, args)},
-         # das Modell liest den Aufruf ohne die Werte des Ortes, sonst ahmt es das Feld nach
-         "tool_calls": [dict({"id": cid, "type": "function", "function": {
-             "name": name, "arguments": json.dumps({k: v for k, v in args.items() if k not in placed}, ensure_ascii=False)}},
-             **({"placed": placed} if placed else {}))]},
-        dict({"role": "tool", "by": "person", "tool_call_id": cid, "name": name, "content": result,
-              "at": now()}, **note)]
-    if not conv.get("title"):
-        conv["title"], conv["title_from"] = shown["label"], "press"     # bis zur ersten Nachricht
+    conv["messages"] += [pressed, dict({"role": "tool", "by": "person", "tool_call_id": cid, "name": name, "content": result,
+                                        "at": now()}, **note)]
     save_conv(person, conv)
     return 200, dict(view_of(conv), pressed=not result.startswith("Fehler"))
+
+
+def unfinished(conv):
+    """0.54.0: Dem Modell fehlt ein Zug, und niemand ist am Zug -- die Seite ging mittendrin zu."""
+    if conv.get("confirm") or conv.get("waiting") or not conv["messages"]:
+        return False
+    m = conv["messages"][-1]
+    return m.get("role") == "user" or (m.get("role") == "tool" and m.get("by") != "person") or bool(loop.pending_calls(conv["messages"]))
 
 
 def view_of(conv):
@@ -2081,7 +2102,7 @@ def view_of(conv):
     used = kipunkte.per_answer(conv["messages"])
     for i, m in enumerate(conv["messages"]):
         x = {k: m[k] for k in ("role", "content", "name", "confirmed", "seconds", "at", "command",
-                               "tool_call_id", "stars", "codes", "images", "documents", "kept") if k in m}
+                               "tool_call_id", "stars", "codes", "images", "documents", "kept", "waited") if k in m}
         if rateable(m):
             x["rate"] = True
         if m.get("view"):
@@ -2109,6 +2130,7 @@ def view_of(conv):
             "usage": kipunkte.of_conversation(conv["messages"]), "model": conv.get("model") or "",
             "saving": saving if saving.get("model") and not saving.get("dismissed") else None,
             "assistant": conv.get("assistant"), "messages": shown, "confirm": conv.get("confirm"),
+            "waiting": wait.shown(conv), "unfinished": unfinished(conv),
             "light": conv_light(conv), "stars": conv.get("stars"),
             "rateable": any(rateable(m) for m in conv["messages"]),
             "cases": conv.get("cases") or [],
@@ -2913,12 +2935,14 @@ class Handler(OriginGuard, BaseHTTPRequestHandler):
                 gw_name = ""
             doc, err = unhappy_case(conv, a, gw_name, body, person_dir(person))
             return self.json(400, {"error": err}) if doc is None else self.json(200, {"case": doc})
-        m = re.match(r"^/api/conv/([a-z0-9]{12})/(send|step|press|delete|rename|light|rate|keep|case|status|model|place)$", path)
+        m = re.match(r"^/api/conv/([a-z0-9]{12})/(send|step|press|delete|rename|light|rate|keep|case|status|model|place|wait|stop)$", path)
         if not m:
             return self.send(404, "text/plain", "nicht hier")
         cid, action = m.groups()
+        if action == "wait":
+            return self.wait_round(person, who, cid, body)
         lock = conv_lock(person, cid)
-        if not lock.acquire(blocking=False):
+        if not (lock.acquire(timeout=5) if action == "stop" else lock.acquire(blocking=False)):
             return self.json(409, {"error": "In diesem Gespräch läuft schon eine Runde."})
         try:
             conv = load_conv(person, cid)
@@ -2976,6 +3000,11 @@ class Handler(OriginGuard, BaseHTTPRequestHandler):
                     return self.json(400, {"error": err})
                 save_conv(person, conv)
                 return self.json(200, view_of(conv))
+            if action == "stop":                # 0.54.0: Abbrechen -- kein Modellzug, die Person ist dran
+                if conv.get("waiting") and not wait.stop(conv, now()):
+                    conv["messages"].append({"role": "assistant", "by": "chat", "at": now(), "content": "Warten beendet."})
+                save_conv(person, conv)
+                return self.json(200, dict(view_of(conv), state="done"))
             if action == "model":
                 return self.set_model(person, conv, assertion, body)
             if action == "case":
@@ -3129,6 +3158,56 @@ class Handler(OriginGuard, BaseHTTPRequestHandler):
         return self.json(200, dict(view_of(conv), rated={"index": index, "stars": stars,
                                                         "text": "text" in doc}))
 
+    def wait_round(self, person, who, cid, body):
+        """0.54.0 (RFC-0166 §5): ein wartender Aufruf, ohne Modell. Das Gespräch ist währenddessen nicht
+        gesperrt, sonst könnten Abbrechen und eine neue Nachricht erst nach dem Aufruf wirken. Darum wird
+        danach neu gelesen: Ist das Warten inzwischen vorbei, verfällt diese Antwort."""
+        assertion = self.headers.get(ASSERTION, "").strip()
+        if not assertion:
+            return self.json(401, {"error": NO_ASSERTION})
+        lock, call = conv_lock(person, cid), str(body.get("call") or "")
+
+        def waiting():
+            conv = load_conv(person, cid)
+            return conv, (conv or {}).get("waiting") if ((conv or {}).get("waiting") or {}).get("call") == call else None
+        conv, w = waiting()
+        if conv is None:
+            return self.json(404, {"error": "Kein solches Gespräch."})
+        if w is None:
+            return self.json(200, dict(view_of(conv), state="gone"))
+        a = self.assistant_for(conv, who)
+        if isinstance(a, str):
+            return self.json(403, {"error": a})
+        began = time.monotonic()
+        try:
+            msgs = McpWay(person, assertion, a, conv_light(conv), ws_of(conv)).rpc("tools/call", {"name": w["name"], "arguments": w["args"]})
+        except Stop as exc:
+            return self.json(200, dict(view_of(conv), state="error", said=exc.text))
+        text, raw = loop.result_text(msgs), loop.raw_result(msgs, loop.MAX_RAW_CALL)
+        if not lock.acquire(timeout=10):
+            return self.json(409, {"error": "In diesem Gespräch läuft schon eine Runde."})
+        try:
+            conv, w = waiting()
+            if conv is None:
+                return self.json(404, {"error": "Kein solches Gespräch."})
+            if w is None:
+                return self.json(200, dict(view_of(conv), state="gone"))
+            on = wait.goes_on(w, raw)
+            if on and wait.seconds(w) < w["max"]:
+                w["last"] = text
+                save_conv(person, conv, touch=False)
+                return self.json(200, dict(view_of(conv), state="wait", pause=0 if time.monotonic() - began > 2 else 2))
+            note, by_person = {}, conv["messages"][-1].get("by") == "person"
+            if by_person and panel.readable(raw):
+                note["shown"] = panel.readable(raw)
+            if a.get("views") and w["name"] in (conv.get("ui") or {}):
+                note.update(view=conv["ui"][w["name"]]["resourceUri"], raw=loop.raw_result(msgs), arguments=w["args"])
+            wait.finish(conv, text, now(), late=on, **note)
+            save_conv(person, conv)
+            return self.json(200, dict(view_of(conv), state="done" if by_person else "more"))
+        finally:
+            lock.release()
+
     def round(self, person, who, conv, action, body):
         # §5.2: ohne Zusicherung keine Runde -- nie ein Rückfall auf die App selbst.
         assertion = self.headers.get(ASSERTION, "").strip()
@@ -3175,6 +3254,8 @@ class Handler(OriginGuard, BaseHTTPRequestHandler):
                     return self.json(400, {"error": "Ein Befehl nimmt keine Dokumente mit. Sende sie einzeln."})
                 if len(text) > MAX_TEXT or not (text or got or pics or docs):
                     return self.json(400, {"error": f"Eine Nachricht hat 1 bis {MAX_TEXT} Zeichen."})
+                if conv.get("waiting"):
+                    wait.stop(conv, now())              # wer schreibt, wartet nicht mehr
                 if loop.pending_calls(conv["messages"]):
                     return self.json(409, {"error": "Erst den offenen Werkzeugaufruf bestätigen "
                                                     "oder ablehnen."})

@@ -200,9 +200,14 @@ def last_user_index(msgs):
     return -1
 
 
-def model_turns_since_user(msgs):
-    return sum(1 for m in msgs[last_user_index(msgs) + 1:]
-               if m.get("role") == "assistant" and m.get("by") != "person")
+def model_turns_since_user(msgs, free=0):
+    """Modellzüge seit der letzten Nachricht der Person. Bis zu `free` davon zählen nicht, wenn sie
+    nur gewartet haben (0.54.0, RFC-0166 §5)."""
+    since = msgs[last_user_index(msgs) + 1:]
+    waited = {m.get("tool_call_id") for m in since if m.get("role") == "tool" and "waited" in m}
+    turns = [m for m in since if m.get("role") == "assistant" and m.get("by") != "person"]
+    idle = sum(1 for m in turns if m.get("tool_calls") and all(c.get("id") in waited for c in m["tool_calls"]))
+    return len(turns) - min(idle, free)
 
 
 def pending_calls(msgs):

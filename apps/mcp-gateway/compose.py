@@ -47,6 +47,8 @@ FIELDS = {
 # Das Feld, das einen Eintrag beim Server bezeichnet.
 SOURCE_META = "oaap/source"   # 0.56.0 (RFC-0154 Stufe 2)
 EFFECT_META = "oaap/effect"   # §3.10, in tools/list ab Protokoll 2025-06-18
+WAIT_META = "oaap/wait"       # 0.68.0 (RFC-0166 §5): dieses lesende Tool wartet
+WAIT_MAX = 300                # Sekunden, länger wartet kein Chat ohne neuen Modellzug
 SOURCE_FIELD = {"tool": "name", "resource": "uri", "template": "uriTemplate", "prompt": "name"}
 
 # Namen von Tools und Prompts, wie MCP 2025-11-25 sie empfiehlt.
@@ -81,12 +83,28 @@ def tool_ui(raw):
     return out
 
 
+def tool_wait(raw):
+    """`_meta["oaap/wait"]` eines Tools (0.68.0, RFC-0166 §5): {until: {Feld: Wert}, max_seconds} oder None.
+
+    Ein Chat ruft das Tool damit ohne Modell noch einmal auf, bis die Felder der Antwort diese
+    Werte haben. Es gehört zum freigegebenen Text. Eine andere Form gilt als nicht gesagt."""
+    meta = raw.get("_meta") if isinstance(raw.get("_meta"), dict) else {}
+    w = meta.get(WAIT_META)
+    until, most = (w.get("until"), w.get("max_seconds")) if isinstance(w, dict) else (None, None)
+    if not isinstance(until, dict) or not 1 <= len(until) <= 5 or type(most) is not int or most < 1:
+        return None
+    if not all(re.fullmatch(r"[A-Za-z_][A-Za-z0-9_]{0,63}", str(k)) and isinstance(v, (str, int)) and len(str(v)) <= 100
+               for k, v in until.items()):
+        return None
+    return {"until": until, "max_seconds": min(most, WAIT_MAX)}
+
+
 def doc_of(kind, raw):
     doc = {f: raw[f] for f in FIELDS[kind] if f in raw}
     if kind == "tool":
-        ui = tool_ui(raw)
-        if ui:
-            doc["_meta"] = {"ui": ui}
+        meta = {k: v for k, v in (("ui", tool_ui(raw)), (WAIT_META, tool_wait(raw))) if v}
+        if meta:
+            doc["_meta"] = meta
     return doc
 
 
@@ -400,6 +418,9 @@ def shaped(kind, item, version, source=""):
             # 0.8.0 (RFC-0075): die freigegebene Ansicht, wie festgehalten.
             if isinstance((doc.get("_meta") or {}).get("ui"), dict):
                 out["_meta"]["ui"] = doc["_meta"]["ui"]
+            # 0.68.0: nur ein in der Sicht lesendes Tool darf ohne Modell wiederholt werden
+            if item["effect"] == "read" and (doc.get("_meta") or {}).get(WAIT_META):
+                out["_meta"][WAIT_META] = doc["_meta"][WAIT_META]
             if source:
                 out["_meta"][SOURCE_META] = source
         return out

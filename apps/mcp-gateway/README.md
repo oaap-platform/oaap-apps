@@ -1,5 +1,8 @@
 # MCP-Gateway
 
+**0.68.0 (RFC-0166 Stufe 2, CS 1389):** Ein lesendes Tool darf sagen, dass es wartet (`_meta["oaap/wait"]`). Die Angabe gehört zum freigegebenen Text:
+Kommt sie neu dazu, wird der Eintrag gesperrt, bis ihn jemand bestätigt. Gilt das Tool in der Sicht nicht als lesend, gibt das Gateway sie nicht weiter.
+
 **0.67.0 (CS 1387):** Nimmt Assistenten mit bis zu 60 Kacheln in 12 Gruppen an, eine Gruppe darf anfangs eingeklappt sein
 (`closed`, `oaap.ai.assistants` 0.22).
 

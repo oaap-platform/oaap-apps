@@ -328,13 +328,15 @@ def fahrzeuge():
     t = time.time()
     while (m := tu("anna", "auf_maschine_warten")[1])["noch_beschaeftigt"] and not m["hinweis"].startswith("wartet") and time.time() - t < 40:
         pass
-    ok("Warten endet sofort, wenn die Maschine auf eine Bestellung wartet", m["hinweis"].startswith("wartet") and time.time() - t < 19, (m, time.time() - t))
+    ok("Warten endet sofort, wenn die Maschine auf eine Bestellung wartet", m["hinweis"].startswith("wartet") and m["weiter_warten"] is False and time.time() - t < 19, (m, time.time() - t))
     ok("beides bestellt", tu("anna", "teile_bringen")[0] and tu("anna", "teile_abholen")[0] and "schon bestellt" in tu("anna", "teile_bringen")[1])
     l = tu("anna", "lager_lesen")[1]
     ok("ohne den Schalter kosten Fahrten nichts", "fahrt_kostet_euro" not in l and "Fahrten kosten" in tu("anna", "eilfahrt_bestellen", was="beides")[1])
     ok("Lager nennt Füllstand und Bestellungen", l["lager"]["platz_je_lager"] == 80 and [b["was"] for b in l["bestellungen"]] == ["Teile bringen", "Teile abholen"] and "auf " in l["maschine_wartet"], l)
-    while tu("anna", "auf_maschine_warten")[1]["noch_beschaeftigt"] and time.time() - t < 80:
+    ok("Warten sagt, dass es weitergeht (RFC-0166 Stufe 2)", tu("anna", "auf_maschine_warten", sekunden=1)[1]["weiter_warten"] is True)
+    while (m := tu("anna", "auf_maschine_warten")[1])["weiter_warten"] and time.time() - t < 80:
         pass
+    ok("und wann nicht mehr", m["weiter_warten"] is False and not m["noch_beschaeftigt"], m)
     ok("nach der Lieferung fertig gefertigt", tu("anna", "maschinen_status")[1]["maschinen"][0]["status"] == "fertig")
     tu("anna", "menge_melden", auftrag=1007, menge=50)
     t = time.time()

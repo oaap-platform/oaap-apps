@@ -192,6 +192,17 @@ check("0.56.0: ein Tool trägt den Namen der Quelle neben der Wirkungsklasse",
 check("0.56.0: ohne Namen kein Feld; ältere Protokolle bekommen gar kein _meta",
       compose.shaped("tool", _item, "2025-11-25")["_meta"] == {"oaap/effect": "write"}
       and "_meta" not in compose.shaped("tool", _item, "2025-03-26", "Vorgänge"))
+# 0.68.0 (RFC-0166 §5): ein lesendes Tool sagt, dass es wartet
+_w = {"until": {"weiter_warten": False}, "max_seconds": 300}
+_doc = lambda w: compose.doc_of("tool", {"name": "t", "inputSchema": {"type": "object"}, "_meta": {"oaap/wait": w, "x/y": 1}})
+_wi = lambda eff: compose.shaped("tool", dict(_item, effect=eff, approved_doc=json.dumps(_doc(_w))), "2025-11-25")["_meta"]
+check("0.68.0: oaap/wait gehört zum freigegebenen Text und kommt beim lesenden Tool an, sonst nichts vom Hersteller",
+      _doc(_w)["_meta"] == {"oaap/wait": _w} and _wi("read") == {"oaap/effect": "read", "oaap/wait": _w}, _wi("read"))
+check("0.68.0: Köder: gilt das Tool in der Sicht als ändernd, wird es nie wiederholt", _wi("write") == {"oaap/effect": "write"}, _wi("write"))
+check("0.68.0: höchstens 300 Sekunden", _doc(dict(_w, max_seconds=9999))["_meta"]["oaap/wait"]["max_seconds"] == 300)
+check("0.68.0: falsche Formen gelten als nicht gesagt", all("_meta" not in _doc(w) for w in (
+      None, [], {}, {"until": {}, "max_seconds": 9}, {"until": {"a": [1]}, "max_seconds": 9}, {"until": {"a b": 1}, "max_seconds": 9},
+      {"until": {"a": 1}}, {"until": {"a": 1}, "max_seconds": True}, {"until": {"a": 1}, "max_seconds": 0}, {"until": {"a": "x" * 101}, "max_seconds": 9})))
 check("0.56.0: der Name ist eine Zeile ohne Steuer- und Richtungszeichen, höchstens 60 Zeichen",
       books.server_title("Vor\u202egänge\n  intern") == "Vor gänge intern"
       and len(books.server_title("x" * 99)) == 60 and books.server_title(None) == "")

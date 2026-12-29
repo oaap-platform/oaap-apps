@@ -471,6 +471,8 @@ border-radius:.7rem;box-shadow:0 8px 24px rgba(0,0,0,.18);padding:.6rem .7rem;di
 
 /* ---- 0.30.0: Freigaben */
 .placed{font-size:.75rem;border:1px solid var(--line);border-radius:999px;padding:0 .45rem;margin-left:.4rem;white-space:nowrap}
+.waiting{align-self:flex-start;display:flex;flex-wrap:wrap;align-items:center;gap:.5rem .8rem;border:1px solid var(--line);border-radius:.6rem;background:var(--panel);padding:.55rem .8rem;max-width:46rem}
+.waiting span{overflow-wrap:anywhere} .waiting button{min-height:44px} .waiting time{font-variant-numeric:tabular-nums;color:var(--muted)}
 .confirm .says{font-weight:600;color:var(--ink);margin:.3rem 0 .2rem}
 .confirm .fields{color:var(--ink);margin:0 0 .3rem;font-size:.92rem;overflow-wrap:anywhere}
 .confirm .undo{color:var(--red);font-weight:600;margin:.2rem 0}
@@ -2133,7 +2135,8 @@ function msgNodes(m, i){
     const d = el("details", "result");
     d.appendChild(el("summary", "", "Ergebnis " + (m.name || "") + (m.grant && !m.grant.new ? " · unter einer Freigabe" :
                                                              m.confirmed === true ? " · von dir freigegeben" :
-                                                             m.confirmed === false ? " · von dir abgelehnt" : "")));
+                                                             m.confirmed === false ? " · von dir abgelehnt" : "") +
+                                                             (m.waited ? " · " + clock(m.waited) + " gewartet" : "")));
     d.appendChild(el("pre", "", m.content)); if (m.by !== "person") out.push(d);
     if (m.grant) {        // 0.30.0: die Freigabe sichtbar -- ein Klick widerruft sie
       const g = el("button", "grantmark", "🔓 " + (m.grant.new ? "Freigabe angelegt: " : "Freigabe: ") + (m.name || "") + " " + GRANTWORD[m.grant.scope] + " · widerrufen");
@@ -2193,6 +2196,8 @@ function render(status){
   }));
   if (PRESSASK && PRESSASK.conv === C.id && !busy) { const q = PRESSASK; tail.appendChild(confirmCard(q.k, "", (ok, grant) => {
     PRESSASK = null; if (ok) pressTile(q.t, q.values, {ok: true, grant: grant || undefined}); else render(); }, q.t.label)); }
+  if (C.waiting && !busy) tail.appendChild(waitCard(C.waiting));
+  else if (C.unfinished && !busy && !status && !PENDING) tail.appendChild(goOnCard());
   if (C.saving && !busy && !status) tail.appendChild(savingCard(C.saving));
   if (PENDING) tail.appendChild(el("div", "msg user pending", PENDING));
   if (LIGHT && !lightOk() && !busy) tail.appendChild(lightWarn());
@@ -2409,10 +2414,46 @@ function setBusy(b, text){ busy = b; $("go").disabled = b; $("t").disabled = b; 
 
 // D7: der Browser treibt die Schleife -- jede Runde eine eigene Anfrage.
 async function drive(path, body, text){
-  setBusy(true, text);
-  let doc = await api("POST", path, body);
+  WAIT = null; setBusy(true, text);
+  const doc = await api("POST", path, body);
   PENDING = null;
-  while (doc.state === "more") {
+  await follow(doc);
+}
+// 0.54.0 (RFC-0166 §5): warten, ohne das Modell zu fragen. Ein Aufruf nach dem anderen, solange die Seite offen
+// ist; schreiben, abbrechen oder ein anderes Gespräch öffnen beendet die Schleife (WAIT gilt dann nicht mehr).
+let WAIT = null;
+const clock = s => Math.floor(s / 60) + ":" + String(s % 60).padStart(2, "0");
+async function waitOut(){
+  const me = WAIT = {conv: C.id, call: C.waiting.call};
+  busy = false; $("go").disabled = false; $("t").disabled = false; render();
+  for (;;) {
+    const r = await api("POST", "api/conv/" + me.conv + "/wait", {call: me.call});
+    if (WAIT !== me) return null;
+    if (!C || C.id !== me.conv) { WAIT = null; return null; }
+    if (r.state !== "wait") { WAIT = null; return r; }
+    C = r;
+    if (r.pause) await new Promise(done => setTimeout(done, r.pause * 1000));
+    if (WAIT !== me) return null;
+  }
+}
+function waitCard(w){
+  const d = el("div", "waiting"), on = !!(WAIT && WAIT.conv === C.id), t = el("time", "", clock(w.seconds)), from = Date.now() - w.seconds * 1000;
+  const b = (text, run) => { const x = el("button", "", text); x.type = "button"; x.onclick = run; d.appendChild(x); };
+  t.setAttribute("role", "timer"); t.setAttribute("aria-label", "gewartet");
+  d.append(el("span", "", (on ? "Wartet ohne KI: " : "Das Warten ist unterbrochen: ") + w.title), t);
+  if (on) { const tick = setInterval(() => { if (!d.isConnected) clearInterval(tick); else t.textContent = clock(Math.round((Date.now() - from) / 1000)); }, 1000); }
+  else b("Weiter warten", () => drive("api/conv/" + C.id + "/step", {}, "Das Warten geht weiter …"));
+  b("Abbrechen", async () => { WAIT = null; const r = await api("POST", "api/conv/" + C.id + "/stop", {}); if (r.error) toast(r.error); else if (C && C.id === r.id) C = r; render(); });
+  return d;
+}
+function goOnCard(){          // die Seite ging mittendrin zu: Dem Modell fehlt noch ein Zug
+  const d = el("div", "waiting"), b = el("button", "", "Weitermachen"); b.type = "button";
+  b.onclick = () => drive("api/conv/" + C.id + "/step", {}, "Das Modell denkt …");
+  d.append(el("span", "", "Diese Antwort ist noch nicht fertig."), b); return d;
+}
+async function follow(doc){
+  while (doc.state === "more" || doc.state === "wait") {
+    if (doc.state === "wait") { C = doc; doc = await waitOut(); if (!doc) return; continue; }
     C = doc; setBusy(true, "Werkzeug läuft, danach denkt das Modell …");
     doc = await api("POST", "api/conv/" + C.id + "/step", {});
   }
@@ -2652,7 +2693,7 @@ $("f").onsubmit = async ev => {
   const own = text.startsWith("/") && !/\s/.test(text) ? ownCmd(text.slice(1)) : null;
   if (own) { $("t").value = ""; grow(); showCommands(); own.run(); return; }
   if (!lightOk()) { render(); return; }
-  $("t").value = ""; const parts = docParts(docs);      // so, wie es über der Eingabezeile stand
+  WAIT = null; $("t").value = ""; const parts = docParts(docs);      // so, wie es über der Eingabezeile stand
   CODES = []; IMAGES = []; DOCS = []; codeChips(); grow(); showCommands();
   PENDING = codesSaid(text, codes, pics, docs);
   const back = () => { $("t").value = text; CODES = codes; IMAGES = pics; DOCS = docs; codeChips(); grow(); };
@@ -3348,7 +3389,7 @@ $("pnclose").onclick = () => pnToggle(false);
 $("pnback").onclick = () => { PN.open = null; renderPanel(); };
 addEventListener("resize", pnFrame);
 function pnLock(){
-  const off = busy || !!(C && C.confirm) || needPlace();
+  const off = busy || !!(C && (C.confirm || C.waiting)) || needPlace();
   for (const b of $("pnbody").querySelectorAll("[data-run]")) b.disabled = off || b.dataset.off === "1";
 }
 async function loadPanel(fresh){
@@ -3506,6 +3547,7 @@ async function pressTile(t, values, extra){
   const r = await api("POST", "api/conv/" + cid + "/press", Object.assign({tile: t.id, digest: t.digest, values}, extra));
   busy = false; $("go").disabled = false; $("t").disabled = false;
   if (r.offline) showGone("offline");
+  if (r.state === "wait") { C = r; PN.open = null; PN.vals = {}; renderPanel(); if (narrow()) pnToggle(false); return follow(r); }
   if (r.confirm) PRESSASK = {conv: cid, t, values, k: r.confirm};
   else if (r.errors || r.error) {
     const say = r.errors ? r.errors.join(" ") : r.error;

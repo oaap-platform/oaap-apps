@@ -14,6 +14,9 @@ in mehreren Räumen zugleich. Alles ist Spiel; es gibt keine echte Anlage dahint
 Ob ein Befehl gilt, entscheidet allein der Schiedsrichter im Flow. App und Flow sprechen über den MQTT-Bereich, den die
 Plattform der App gibt (RFC-0162).
 
+**Warten (RFC-0166 Stufe 2):** `auf_maschine_warten` und `an_maschine_ansehen` (mit `sekunden`) melden `weiter_warten` und tragen `_meta["oaap/wait"]`. Mit MCP-Gateway ab
+0.68.0 und Chat ab 0.54.0 wartet der Chat damit bis zu fünf Minuten, ohne das Modell zu fragen. Mit älteren Versionen fragt die KI wie bisher nach.
+
 **Hilfe:** `docs/` erklärt die Halle, `docs-elbfabrik/` das Vorbild aus öffentlichen Quellen; beide erscheinen in der App Hilfe
 (RFC-0094). Das Drehbuch zum Vorführen steht in `VORFUEHREN.md`, nicht in der Hilfe.
 

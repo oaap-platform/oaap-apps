@@ -423,14 +423,14 @@ def bauen(version, halle, raeume, logbuch, profile):
     def _(a, who):
         return tu(who, "maschine/{t}", "anhalten", {})
 
-    @liest("auf_maschine_warten", "Auf die Maschine warten", "Wartet, bis die eigene Maschine fertig gerüstet oder gefertigt hat, höchstens 20 Sekunden. Ist sie dann noch beschäftigt, noch einmal aufrufen. Ändert nichts.",
+    @liest("auf_maschine_warten", "Auf die Maschine warten", "Wartet, bis die eigene Maschine fertig gerüstet oder gefertigt hat, oder bis bestellte Fahrzeuge da waren, je Aufruf höchstens 20 Sekunden. Steht danach weiter_warten auf true, noch einmal aufrufen. Ändert nichts.",
            {"sekunden": {**ZAHL, "title": "Sekunden", "minimum": 1, "maximum": 20, "description": "höchstens so lange, sonst 20"}})
     def _(a, who):
         (rid, t), n = mein_team(who), a.get("sekunden")
-        m = halle(rid).warte(t, min(max(n, 1), 20) if isinstance(n, int) else 20, ("ruesten", "produktion"))
-        aus = {"noch_beschaeftigt": arbeitet(m), **maschinensicht(m, t)}
+        m, noch = halle(rid).warte(t, min(max(n, 1), 20) if isinstance(n, int) else 20, ("ruesten", "produktion"))
+        aus = {"weiter_warten": noch, "noch_beschaeftigt": arbeitet(m), **maschinensicht(m, t)}
         if (u := uhr(halle(rid))) and u["aus"]:
-            return {**aus, "noch_beschaeftigt": False, "achtung": ENDE}
+            return {**aus, "weiter_warten": False, "noch_beschaeftigt": False, "achtung": ENDE}
         if m.get("lager"):
             aus["lieferung_offen"] = [ART[x] for x in m["bestellt"]] or "nichts, alles Bestellte ist erledigt"
         if reicht(m) and not m.get("weiter"):
@@ -630,8 +630,8 @@ def bauen(version, halle, raeume, logbuch, profile):
         rid, t, n = an(a, who)
         s = a.get("sekunden")
         h = halle(rid)
-        m = h.warte(n, min(s, 20), ("ruesten", "produktion")) if isinstance(s, int) and s > 0 else h.maschine(n)
-        aus = {"eigenes_team": t or None, "eigene_maschine": t or None, "bedienen": n == t, "noch_beschaeftigt": arbeitet(m), **maschinensicht(m, t), **tafelsicht(m)}
+        m, noch = h.warte(n, min(s, 20), ("ruesten", "produktion")) if isinstance(s, int) and s > 0 else (h.maschine(n), False)
+        aus = {**({"weiter_warten": True} if noch else {}), "eigenes_team": t or None, "eigene_maschine": t or None, "bedienen": n == t, "noch_beschaeftigt": arbeitet(m), **maschinensicht(m, t), **tafelsicht(m)}
         if m.get("lager"):
             aus["lieferung_offen"] = [ART[x] for x in m["bestellt"]] or "nichts, alles Bestellte ist erledigt"
         return aus
@@ -761,4 +761,8 @@ def bauen(version, halle, raeume, logbuch, profile):
         if isinstance(n, bool) or not isinstance(n, int) or not 1 <= n <= raeume.raum(leitet(a, who))["teams"]:
             raise Refused("Diese Maschine gibt es in diesem Raum nicht.")
         return leite(a, who, "freigeben", {"maschine": n})
+
+    # RFC-0166 §5: Diese beiden warten. Ein Chat wiederholt sie selbst, statt jedes Mal das Modell zu fragen.
+    for n in ("auf_maschine_warten", "an_maschine_ansehen"):
+        tuer.tools[n][0]["_meta"] = {"oaap/wait": {"until": {"weiter_warten": False}, "max_seconds": 300}}
     return tuer
