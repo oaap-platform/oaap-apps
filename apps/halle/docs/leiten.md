@@ -58,6 +58,12 @@ Alles Weitere steht unter **Eingreifen**:
 
 Der Reiter **Lage** zeigt je Team, wie oft es nachgefragt hat und welche Regeln an sind.
 
+## Chargen in den digitalen Zwilling
+
+Im Reiter **Raum** den Haken **Chargen in den Zwilling** setzen und **Speichern**. Ab dann kommt jede neue Charge dieses Raums auch in den
+[digitalen Zwilling](chargen.md) des Mandanten. Dafür muss im Spiel **Chargen** an sein. Für Übungsrunden den Haken besser weglassen: Die Halle
+räumt alte Spiele ab, der Zwilling nicht. Dort löscht nur die Verwaltung, jedes Objekt einzeln.
+
 ## Vorführung für Videos und Präsentationen
 
 Künstliche Teams spielen eine ganze Runde. Am Ende sind alle Aufträge fertig, und die Rangliste steht groß im Bild.

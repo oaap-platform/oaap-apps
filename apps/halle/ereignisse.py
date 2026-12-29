@@ -1,4 +1,4 @@
-"""Was die Halle nach außen meldet (RFC-0166 §8): drei Ereignisse auf dem Ereignisdienst des Mandanten (oaap.events.bus).
+"""Was die Halle nach außen meldet (RFC-0166 §8, Chargen RFC-0168 §8): vier Ereignisse auf dem Ereignisdienst des Mandanten (oaap.events.bus).
 
 Der Schiedsrichter meldet über MQTT, hier wird daraus ein Ereignis: nur Zahlen, keine Personen, kein Freitext. Empfangen
 kann es nur, wem der Mandant es freigibt. Ohne Ereignisdienst auf dem Knoten fehlt der Schlüssel, dann geschieht nichts.
@@ -14,7 +14,7 @@ import urllib.request
 
 ZAHLEN = {"team": "team", "auftrag": "order", "menge": "quantity", "umsatz": "revenue_euro", "kosten": "cost_euro"}
 JE_TEAM = {"team": "team", "auftraege": "orders", "stueck": "pieces", "gewinn": "profit_euro"}
-ARTEN = {"gewaehlt": "app.halle.order.chosen.v1", "erledigt": "app.halle.order.finished.v1", "runde_zu_ende": "app.halle.round.ended.v1"}
+ARTEN = {"gewaehlt": "app.halle.order.chosen.v1", "erledigt": "app.halle.order.finished.v1", "runde_zu_ende": "app.halle.round.ended.v1", "charge": "app.halle.batch.recorded.v1"}
 
 
 def _zahlen(wert, namen):
@@ -31,6 +31,9 @@ def ereignis(raum, wert):
         daten = {"room": raum, "teams": [_zahlen(t, JE_TEAM) for t in wert.get("teams") or [] if isinstance(t, dict)][:6]}
     elif "order" not in daten:
         return None
+    if wert["art"] == "charge":
+        daten["batch"] = wert["nummer"]
+        return {"type": art, "subject": f"{raum}/{wert['nummer']}", "data": daten}
     return {"type": art, "subject": f"{raum}/{daten['order']}" if "order" in daten else raum, "data": daten}
 
 

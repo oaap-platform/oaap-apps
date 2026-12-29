@@ -5,7 +5,7 @@ in mehreren Räumen zugleich. Alles ist Spiel; es gibt keine echte Anlage dahint
 
 | Teil | Ordner | Wo er läuft |
 |---|---|---|
-| App: Räume, Teams, Zugänge, MCP-Werkzeuge | `app.py`, `chargen.py`, `chargenpass.py`, `ereignisse.py`, `halle.py`, `raeume.py`, `spielprofile.py`, `werkzeuge.py` | eigener Container |
+| App: Räume, Teams, Zugänge, MCP-Werkzeuge | `app.py`, `chargen.py`, `chargenpass.py`, `ereignisse.py`, `halle.py`, `raeume.py`, `spielprofile.py`, `werkzeuge.py`, `zwilling.py` | eigener Container |
 | Flow: Boden, Regeln, Fahrzeuge | `flow/` → `content/halle-boden.json` | Node-RED des Mandanten, als eigener Reiter |
 | Einrichtung samt Assistent und Kacheln | `setup/halle-einrichten.json` | „Einrichten“ im Portal (RFC-0161) |
 | Assistent für die Spielleitung (CS 1373) | `setup/halle-spielleitung.json` | „Einrichten“ |
@@ -26,6 +26,9 @@ Ereignisdienst des Mandanten (`events/` sind ihre Schemata). Ohne Ereignisdienst
 
 **Chargen (RFC-0168 Stufe 1):** Der Schiedsrichter weiß, woraus eine Rückmeldung besteht, und schickt sie als `ereignis/charge`, alle zehn Sekunden
 wieder, bis die App mit `befehl/quittung` bestätigt. Die App gibt die Nummer und führt die Akte in `/data/chargen.sqlite` (letzte fünf Spiele je Raum).
+
+**Zwilling (Stufe 2):** In Räumen mit Haken legt die Akte in derselben Buchung einen Eintrag in ihren Ausgang; `zwilling.py` stellt ihn an `/twin/v1/batch` zu und wiederholt,
+bis er ankommt. Schlüssel im Zwilling ist die zufällige Kennung, nicht die Nummer.
 
 **Flow ändern:** `flow/funktionen/*.js` und `flow/halle.vue` ändern, `FASSUNG` in `flow/bauen.js` erhöhen, `node flow/bauen.js`.
 `content/halle-boden.json` nie von Hand ändern.

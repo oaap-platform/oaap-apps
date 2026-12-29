@@ -116,13 +116,22 @@ def kette(person, team, auftrag, ort=False):
 
 class Dienst(http.server.BaseHTTPRequestHandler):
     """Steht für den Ereignisdienst der Plattform. Die erste Anfrage lehnt er ab, als wäre er noch nicht da."""
-    da, schlecht = [], 1
+    da, schlecht, zwilling = [], 1, []
 
     def log_message(self, *a):
         pass
 
     def do_POST(self):
         d = json.loads(self.rfile.read(int(self.headers["Content-Length"])))
+        if self.path == "/twin/v1/batch":
+            s = 200 if self.headers.get("Authorization") == "Bearer zw-probe" and Dienst.zwilling else 503
+            Dienst.zwilling.append((d["id"], d["operations"] if s == 200 else []))
+            r = json.dumps({"results": [{"id": f"urn:oaap:obj:{i:08x}-0000-0000-0000-000000000000"} for i, _ in enumerate(d["operations"])]}).encode()
+            self.send_response(s)
+            self.send_header("Content-Length", str(len(r)))
+            self.end_headers()
+            self.wfile.write(r)
+            return
         s = 401 if self.headers.get("Authorization") != "Bearer probe" else 503 if Dienst.schlecht else 202
         Dienst.schlecht = 0
         if s == 202:
@@ -167,7 +176,7 @@ def main():
         b.stdin.flush()
         b.stdout.readline()
     umgebung = {**os.environ, "PORT": str(AP), "HALLE_DATEN": tmp.name, "OAAP_MQTT_HOST": "127.0.0.1", "OAAP_MQTT_PORT": str(BP), "OAAP_MQTT_TREE": "oaap-app/t1/halle", "HALLE_ANZEIGE": "https://halle.example/dashboard/halle",
-                "OAAP_EVENTS_URL": f"http://127.0.0.1:{dienst.server_port}/platform/events", "OAAP_EVENTS_KEY": "probe", **({"OAAP_INSTANCE_NAMES": "https://halle.example,https://zweit.example"} if TEIL == "chargen" else {})}
+                "OAAP_EVENTS_URL": f"http://127.0.0.1:{dienst.server_port}/platform/events", "OAAP_EVENTS_KEY": "probe", **({"OAAP_TWIN_URL": f"http://127.0.0.1:{dienst.server_port}/twin", "OAAP_PLATFORM_KEY": "zw-probe", "OAAP_PORTAL_URL": "https://portal.example/instances/halle", "OAAP_INSTANCE_NAMES": "https://halle.example,https://zweit.example"} if TEIL == "chargen" else {})}
     def start():
         p = subprocess.Popen([sys.executable, os.path.join(H, "app.py")], env=umgebung)
         for _ in range(50):
@@ -591,6 +600,8 @@ def spielleitung():
                 gesehen += 1
                 if feld not in schema[k["tool"]] or set(c.get("args", {})) - set(schema[c["tool"]]):
                     fehlt.append((datei, k["id"], feld))
+                if c["tool"] == "chargen_lesen":        # gibt es nur in einem Raum mit Chargen, siehe chargen_pruefen
+                    continue
                 g_, liste = leit(c["tool"], **{**c.get("args", {}), **({"status": "offen"} if c["tool"] == "auftraege_lesen" else {})})
                 liste = liste["angebote"] if isinstance(liste, dict) else liste
                 if not g_ or c["tool"] not in ("tauschangebote_lesen", "sperren_lesen") and (not liste or {c["value"], *re.findall(r"\{(\w+)\}", c["label"])} - set(liste[0])):
@@ -853,8 +864,56 @@ def akte_pruefen():
         c.db.close()
 
 
+def bote_pruefen():
+    """Der Weg in den Zwilling: nichts geht verloren, nichts doppelt, eine schlechte Charge hält keine auf."""
+    import chargen
+    import zwilling
+    import yaml
+    with tempfile.TemporaryDirectory(ignore_cleanup_errors=True) as d:
+        c, tag = chargen.Chargen(d), 1798560000000
+        w = lambda n, lfd=1: {"runde": tag, "auftrag": n, "lfd": lfd, "team": 1, "menge": 30, "teil": "Flansch F8", "soll": 90, "ist": 30, "zeit": tag, "von": tag, "bis": tag, "wartezeit": 0, "stoerungen": 0, "kwh": 6.0,
+                              "wetter": None, "teile": [{"nr": 1, "art": "R", "menge": 30, "los": 120, "da": tag}, {"nr": 2, "art": "K", "menge": 30, "los": 200, "da": tag}]}
+        codes = [c.nimm("r", w(n), zwilling.befehle) for n in range(1001, 1006)]
+        c.nimm("r", w(1001), zwilling.befehle)
+        c.nimm("r", w(1006))
+        ok("Ausgang: je Charge einer, ohne Haken keiner", [z["code"] for z in c.ausgang(99)] == codes and [z["zwilling"] for z in c.liste("r")] == [None] + [""] * 5)
+        antwort, raus = "spaeter", []
+        def sende(kennung, l):
+            raus.append((kennung, l))
+            if antwort == "spaeter" or any(codes[2] in b["key"] for b in l):
+                return ("spaeter", "weg") if antwort == "spaeter" else ("nein", "Probe")
+            return "ja", [{"id": "urn:oaap:obj:" + b["key"]} for b in l]
+        b = zwilling.Bote(c, "", "", sende)
+        ok("Zwilling weg: es bleibt liegen", b.runde() is False and len(c.ausgang(99)) == 5 and len(raus[0][1]) == 1 + 2 + 5, raus[0][1])
+        c.raum_weg("r")
+        antwort = "ja"
+        while b.runde():
+            pass
+        da = [x["key"][7:] for _k, l in raus[1:] for x in l if x["key"].startswith("charge:")]
+        ok("Raum gelöscht: trotzdem alle zugestellt, nur die schlechte nicht", not c.ausgang(99) and all(da.count(x) == 2 for x in codes), da)
+        with open(os.path.join(H, "oaap-app.yaml"), encoding="utf-8") as f:
+            m = yaml.safe_load(f)["data_model"]
+        g, r = {x["key"]: x for x in m["group_types"]}, {x["key"]: x for x in m["relation_types"]}
+        voll = {**w(1), "ruesten": {"von": 1, "bis": 9000}, "euro": {"ruesten": 1, "fertigen": 2, "strom": 3}, "wetter": "sonnig", "eilig": True, "regel": False, "raum": "r", "code": "X", "nummer": "C"}
+        l = zwilling.befehle(voll, [{"code": "L", "nummer": "M-1", "material": "Rohling", "lieferant": "x", "menge": 120, "da": tag, "davon": 30}])
+        ok("jedes Feld steht im Manifest, jedes aus dem Manifest wird geschrieben", all(set(i["attributes"]) == set(g[k]["attributes"]) and g[k]["on"] == b_["type"] and all(z["key"] in g[k]["relations"] and set(z.get("annotations", {})) <= set(r[z["key"]].get("annotations", [])) for z in i.get("relations", []))
+           for b_ in l for k, i in b_["groups"].items()) and {k for b_ in l for k in b_["groups"]} == set(g) and {a for x in g.values() for a in x["attributes"]} | {"hallPieces"} == {x["key"] for x in m["attribute_types"]})
+        ok("Kosten, Team und Raum nur im internen Teil", not re.search("Cost|Team|Room|Order", json.dumps(l[-1]["groups"]["halle.batch"])))
+        c.db.close()
+    with tempfile.TemporaryDirectory(ignore_cleanup_errors=True) as d:       # Ablage von 0.26
+        import sqlite3
+        a = sqlite3.connect(os.path.join(d, "chargen.sqlite"))
+        a.executescript(chargen.SCHEMA)
+        a.close()
+        c = chargen.Chargen(d)
+        c.nimm("r", w(1001), zwilling.befehle)
+        ok("Ablage von 0.26 wird ergänzt", c.liste("r")[0]["zwilling"] == "")
+        c.db.close()
+
+
 def chargen_pruefen(c, daten):
     akte_pruefen()
+    bote_pruefen()
     F = {"zeit": lambda s: re.search(r"\d\d\.\d\d\.\d{4} \d\d:\d\d", s)}
     G = lambda pfad, wer="anna", rollen="user": ruf("GET", pfad, person=wer, rollen=rollen)
     g, x = tu("anna", "chargen_lesen")
@@ -862,6 +921,9 @@ def chargen_pruefen(c, daten):
     ok("aus: die Liste auch", "schreibt keine Chargen" in G("/chargen")[1] and "Chargen ansehen" not in G("/")[1])
     form("/spiel", "lea", "keyuser", art="gewinn-tausch", chargen="1", sonne="1")
     ok("Option steht in Lage, Maske und Profil", "Rückverfolgung" in G("/leitung?raum=elbfabrik&reiter=spiel", "lea", "keyuser")[1] and "Chargen" in json.dumps(tu("anna", "maschinen_status")[1], ensure_ascii=False) + G("/profile", "lea", "keyuser")[1])
+    maske_ = G("/leitung?raum=elbfabrik&reiter=raum", "lea", "keyuser")[1]
+    form("/raum_aendern", "lea", "keyuser", titel="Elbfabrik", teams=6, bis="", zwilling=1)
+    ok("Haken „Chargen in den Zwilling“: aus, dann an, bleibt beim Vorbereiten", 'name="zwilling" value="1">' in maske_ and 'name="zwilling" value="1" checked>' in G("/leitung?raum=elbfabrik&reiter=raum", "lea", "keyuser")[1])
     tu("ben", "team_beitreten", code=c["2"])
     a, b = [x["auftrag"] for x in tu("anna", "auftraege_lesen", status="offen")[1] if x["rest"] <= 90][:2]
     with cf.ThreadPoolExecutor(2) as pool:
@@ -872,6 +934,9 @@ def chargen_pruefen(c, daten):
     ok("nur eigene, nur ein Auftrag", {z["team"] for z in tu("ben", "chargen_lesen", nur_eigenes_team=True)[1]["chargen"]} == {2} and {z["team"] for z in tu("ben", "chargen_lesen", auftrag=a)[1]["chargen"]} == {1})
     z = [z["ergebnis"] for z in tu("anna", "logbuch_lesen", anzahl=50)[1]]
     kurz = f"{a}-1"
+    with open(os.path.join(H, "setup", "halle-einrichten.json"), encoding="utf-8") as f:
+        wahl = [x for st in json.load(f)["steps"] for i in st.get("items") or [] for g_ in (i.get("panel") or {}).get("groups", []) for k in g_["tiles"] for x in k.get("choices", {}).values() if x["tool"] == "chargen_lesen"]
+    ok("die Suchhilfe für Chargen nennt Felder, die die Liste hat", wahl and all({x["value"], *re.findall(r"\{(\w+)\}", x["label"])} <= set(tu("anna", "chargen_lesen", **x.get("args", {}))[1]["chargen"][0]) for x in wahl), wahl)
     g, p = tu("ben", "charge_lesen", charge=kurz)
     ok("Chargenpass im Chat, auch von einem anderen Team des Raums", g and p["fertigung"]["team"] == 1 and sum(m["stueck"] for m in p["material"] if m["material"] == "Rohling") == p["menge"] and p["material"][0]["lieferant"] in ("Musterguss", "Beispielmetall") and p["chargenpass"].startswith("https://halle.example/charge?c="), p)
     ok("keine Personen darin", not re.search(r"\b(anna|ben)\b|Müller", json.dumps(p, ensure_ascii=False), re.I), re.findall(r".{9}\b(?:anna|ben)\b|Müller", json.dumps(p, ensure_ascii=False), re.I))
@@ -899,6 +964,17 @@ def chargen_pruefen(c, daten):
     ok("Etiketten: eines je Charge, eines einzeln", s == 200 and x.count('class="e"') == len(l["chargen"]) and G("/etiketten?c=" + weg[-10:])[1].count('class="e"') == 1)
     ok("Unsinn in der Adresse", [G(q)[0] for q in ("/charge", "/charge?c=x", "/charge?c=%27", "/etiketten?c=" + los.split("c=")[1][:10], "/chargen?raum=nix", "/chargen?raum=elbfabrik&spiel=x&team=9")] == [404] * 5 + [200])
     ok("Mein Team verweist auf die eigenen Chargen", "Chargen Ihres Teams ansehen" in G("/")[1])
+    for _ in range(40):
+        if "unterwegs" not in G("/chargen?raum=elbfabrik")[1]:
+            break
+        time.sleep(.25)
+    ops = {x["key"]: x for _k, l_ in Dienst.zwilling for x in l_}
+    im = {x["title"] for x in ops.values() if x["type"] == "HallBatch"}
+    ok("Zwilling: genau die Chargen der Liste, mit derselben Herkunft wie im Pass", im == {z["charge"] for z in l["chargen"]} and "Im digitalen Zwilling: " + f"{len(im)} von {len(im)}." in G("/chargen?raum=elbfabrik")[1]
+       and sorted((ops[z["target_key"]]["title"].split()[0], z["annotations"]["hallPieces"]) for x in ops.values() if x["title"] == p["charge"] for z in x["groups"]["halle.batch"]["relations"] if z["key"] == "hallMadeFrom") == sorted((z["materialcharge"], z["stueck"]) for z in p["material"]), im)
+    ok("Verweis ins Portal nur für die Leitung", "https://portal.example/zwilling/object/" in G(weg + "&sicht=intern", "lea", "keyuser")[1] and "eingetragen" in i + G(weg + "&sicht=intern")[1] and "portal.example/zwilling" not in G(weg + "&sicht=intern")[1])
+    ok("Ereignis je Charge, einmal, mit Nummer", sorted(e["data"]["batch"] for e in Dienst.da if e["type"] == "app.halle.batch.recorded.v1") == sorted(im), [e for e in Dienst.da if "batch" in e["type"]])
+    ok("im Zwilling und im Ereignis keine Person", not re.search(r"\b(anna|ben|id-\w+)\b|Müller", json.dumps([Dienst.zwilling, Dienst.da], ensure_ascii=False), re.I))
     import sqlite3
     d = sqlite3.connect(os.path.join(daten, "chargen.sqlite"))
     ok("in der Ablage steht keine Person", not re.search("anna|ben|id-|Müller", " ".join(str(x) for t in ("charge", "los", "spiel") for x in d.execute(f"SELECT * FROM {t}")), re.I))

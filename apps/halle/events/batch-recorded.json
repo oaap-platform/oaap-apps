@@ -1,0 +1,7 @@
+{"type": "object", "required": ["room", "team", "order", "quantity", "batch"], "additionalProperties": false,
+ "properties": {
+   "room": {"type": "string", "maxLength": 40, "description": "Kennung des Raums"},
+   "team": {"type": "integer", "minimum": 1, "maximum": 6},
+   "order": {"type": "integer", "minimum": 1, "description": "Nummer des Auftrags; eindeutig nur im Raum und in der Runde"},
+   "quantity": {"type": "integer", "minimum": 1},
+   "batch": {"type": "string", "maxLength": 40, "description": "Nummer der Charge, zum Beispiel C-26122901-1009-02; Einzelheiten stehen im Zwilling, wenn der Raum dorthin schreibt"}}}

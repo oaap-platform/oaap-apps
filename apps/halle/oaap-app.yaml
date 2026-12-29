@@ -3,7 +3,7 @@ oaap_manifest: "0.38"
 app:
   id: halle
   name: Workshop-Halle
-  version: 0.26.0
+  version: 0.27.0
   type: native
   class: frontend
   description: "Teams steuern eine simulierte Fabrikhalle, in mehreren Räumen zugleich, über den KI-Chat: LED-Boden, Maschinen, Aufträge und Sprechblasen als MCP-Werkzeuge. Die App ordnet Personen ihrem Team zu und reicht Befehle über MQTT an die Halle in Node-RED weiter; ob ein Befehl gilt, entscheidet nur die Halle."
@@ -29,7 +29,7 @@ mcp:
 # Node-RED kommt mit einer Freigabe hinein: mqtt-read und mqtt-write auf diese Instanz.
 mqtt: true
 
-# RFC-0166 §8: drei dünne Ereignisse für andere Apps des Mandanten, ohne Personen. Wer sie bekommt, gibt die Verwaltung frei.
+# RFC-0166 §8, RFC-0168 §8: vier dünne Ereignisse für andere Apps des Mandanten, ohne Personen. Wer sie bekommt, gibt die Verwaltung frei.
 events:
   publishes:
     - type: app.halle.order.chosen.v1
@@ -47,6 +47,157 @@ events:
       subject: room
       schema: events/round-ended.json
       audience: tenant
+    - type: app.halle.batch.recorded.v1
+      title: "Eine Charge ist entstanden"
+      subject: batch
+      schema: events/batch-recorded.json
+      audience: tenant
+
+# RFC-0168 §7: Chargen im digitalen Zwilling, nur aus Räumen, in denen die Leitung es ankreuzt. Typen gelten auf dem ganzen Knoten,
+# darum tragen alle Namen „Hall“: „Batch“ gehört einer echten Produktion. halle.batch ist, was ein Kunde sähe, halle.production das Interne.
+data_model:
+  object_types:
+    - key: HallPart
+      title: Artikel (Halle)
+      title_plural: Artikel (Halle)
+    - key: HallMaterialLot
+      title: Materialcharge (Halle)
+      title_plural: Materialchargen (Halle)
+    - key: HallBatch
+      title: Charge (Halle)
+      title_plural: Chargen (Halle)
+      status:
+        values: [released, blocked, recalled]
+        initial: released
+        transitions:
+          - {from: released, to: blocked, by: [owner]}
+          - {from: blocked, to: released, by: [owner]}
+          - {from: blocked, to: recalled, by: [owner]}
+  attribute_types:
+    - key: hallPartName
+      title: Artikel
+      value_type: text
+    - key: hallBillOfMaterial
+      title: Stückliste
+      value_type: text
+    - key: hallEnergyPerPiece
+      title: Strom je Stück (kWh)
+      value_type: decimal
+    - key: hallLotNumber
+      title: Nummer der Materialcharge
+      value_type: text
+    - key: hallMaterial
+      title: Material
+      value_type: text
+    - key: hallSupplier
+      title: Lieferant
+      value_type: text
+    - key: hallDeliveredFor
+      title: Geliefert für (Stück)
+      value_type: int
+    - key: hallArrivedAt
+      title: Angekommen
+      value_type: datetime
+    - key: hallBatchNumber
+      title: Chargennummer
+      value_type: text
+    - key: hallQuantity
+      title: Menge (Stück)
+      value_type: int
+    - key: hallMadeAt
+      title: Gemeldet
+      value_type: datetime
+    - key: hallEnergy
+      title: Strom (kWh)
+      value_type: decimal
+    - key: hallSolarShare
+      title: Eigener Solarstrom (%)
+      value_type: int
+    - key: hallLubricant
+      title: Kühlschmierstoff (l)
+      value_type: decimal
+    - key: hallCarbon
+      title: CO₂ geschätzt (kg)
+      value_type: decimal
+    - key: hallInvented
+      title: Spielwert (erfunden)
+      value_type: bool
+    - key: hallPieces
+      title: Stück daraus
+      value_type: int
+    - key: hallRoom
+      title: Raum (Kennung)
+      value_type: text
+    - key: hallOrder
+      title: Auftrag
+      value_type: int
+    - key: hallReport
+      title: Rückmeldung Nummer
+      value_type: int
+    - key: hallPlanned
+      title: Auftragsmenge
+      value_type: int
+    - key: hallRush
+      title: Eilauftrag
+      value_type: bool
+    - key: hallTeam
+      title: Team und Maschine
+      value_type: int
+    - key: hallStartedAt
+      title: Beginn
+      value_type: datetime
+    - key: hallEndedAt
+      title: Ende
+      value_type: datetime
+    - key: hallSetupSeconds
+      title: Zuletzt gerüstet (s)
+      value_type: int
+    - key: hallFaults
+      title: Störungen
+      value_type: int
+    - key: hallWaitSeconds
+      title: Gewartet (s)
+      value_type: int
+    - key: hallByRule
+      title: Durch eine Regel gemeldet
+      value_type: bool
+    - key: hallCostMaking
+      title: Fertigen (€)
+      value_type: int
+    - key: hallCostEnergy
+      title: Strom (€)
+      value_type: int
+  group_types:
+    - key: halle.part
+      "on": HallPart
+      attributes: [hallPartName, hallBillOfMaterial, hallEnergyPerPiece, hallInvented]
+    - key: halle.lot
+      "on": HallMaterialLot
+      attributes: [hallLotNumber, hallMaterial, hallSupplier, hallDeliveredFor, hallArrivedAt, hallInvented]
+    - key: halle.batch
+      "on": HallBatch
+      attributes: [hallBatchNumber, hallQuantity, hallMadeAt, hallEnergy, hallSolarShare, hallLubricant, hallCarbon, hallInvented]
+      relations: [hallIsOf, hallMadeFrom]
+    - key: halle.production
+      "on": HallBatch
+      attributes: [hallRoom, hallOrder, hallReport, hallPlanned, hallRush, hallTeam, hallStartedAt, hallEndedAt, hallSetupSeconds, hallFaults, hallWaitSeconds, hallByRule, hallCostMaking, hallCostEnergy]
+  relation_types:
+    - key: hallIsOf
+      title: "ist vom Artikel"
+      title_inverse: "hat die Chargen"
+      from: HallBatch
+      to: HallPart
+    - key: hallMadeFrom
+      title: "besteht aus"
+      title_inverse: "steckt in"
+      from: HallBatch
+      to: HallMaterialLot
+      annotations: [hallPieces]
+
+contributes:
+  - {type: HallPart, role: owner}
+  - {type: HallMaterialLot, role: owner}
+  - {type: HallBatch, role: owner}
 
 # RFC-0161: Flow und Einrichtung kommen mit. Der Flow ist ein Inhalt für Node-RED,
 # die Einrichtung führt „Einrichten“ aus, sobald der Betreiber sie freigegeben hat.

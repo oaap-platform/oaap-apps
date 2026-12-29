@@ -42,6 +42,23 @@ Rohlinge reicht für 120 Stück und landet meist bei mehreren Teams.
 Im Chargenpass führt ein Klick auf die Materialcharge dorthin und zurück. So grenzt ein Betrieb einen Fehler ein: Ist ein Rohling schlecht, sind genau
 die Chargen betroffen, in denen er steckt.
 
+## Im digitalen Zwilling
+
+Der **digitale Zwilling** ist das gemeinsame Verzeichnis des Mandanten: Andere Apps, Flows und Assistenten lesen dort nach, ohne die Halle zu
+fragen. Hakt die Leitung im Raum **Chargen in den Zwilling** an, kommt jede neue Charge von selbst auch dorthin.
+
+| Im Zwilling | Ist | Beispiel |
+|---|---|---|
+| **Artikel (Halle)** | was für alle Stücke gilt: Stückliste, Strom je Stück | Flansch F8 |
+| **Charge (Halle)** | was für diese Stücke gilt: Menge, Zeit, Verbrauch, Fertigung | C-26122901-1009-02 |
+| **Materialcharge (Halle)** | eine Lieferung mit ihrem Lieferanten | M-26122901-07 Rohling |
+
+Dazwischen stehen Beziehungen: Eine Charge **ist vom Artikel** Flansch F8 und **besteht aus** Materialchargen, jeweils mit der Stückzahl. In der
+Gegenrichtung **steckt** eine Materialcharge **in** ihren Chargen. So bleibt die Herkunft erhalten, auch wenn die Halle das Spiel längst abgeräumt hat.
+
+Ob eine Charge angekommen ist, steht in der internen Sicht des Chargenpasses unter **Digitaler Zwilling**. Fehlt der Zwilling gerade, geht das
+Spiel weiter, und die Halle liefert nach.
+
 ## Charge oder Seriennummer?
 
 | | Gilt für | Beispiel |
@@ -58,4 +75,4 @@ die Charge. Der Digitale Produktpass der EU soll solche Angaben für viele Produ
 - Nur gemeldete Stück werden eine Charge. Meldet ein Team einen Durchlauf in zwei Teilen, sind es zwei.
 - Wird ein Auftrag getauscht, zählen die Chargen weiter. Jede nennt das Team, das sie gefertigt hat.
 - Lieferanten, Strom und CO₂ sind erfunden. Der Hinweis **Spielwert** erinnert daran.
-- Aufgehoben werden die letzten fünf Spiele je Raum. Eine Vorführung schreibt keine Chargen.
+- In der Halle aufgehoben werden die letzten fünf Spiele je Raum. Eine Vorführung schreibt keine Chargen.

@@ -36,7 +36,7 @@ def einstellungen(w):
         bis = bis and datetime.date.fromisoformat(bis).isoformat()
     except ValueError:
         raise Refused("Das Ende ist ein Datum, zum Beispiel 2027-01-31, oder leer.") from None
-    return {"titel": titel, "teams": int(w["teams"]), "start": int(w.get("start", "0")), "bis": bis}
+    return {"titel": titel, "teams": int(w["teams"]), "start": int(w.get("start", "0")), "bis": bis, "zwilling": w.get("zwilling") == "1"}
 
 
 class Raeume:

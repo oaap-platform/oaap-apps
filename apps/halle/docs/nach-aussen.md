@@ -1,6 +1,6 @@
 # Andere Apps erfahren, was in der Halle passiert
 
-Die Halle meldet drei Dinge von sich aus, sobald sie geschehen. Andere Apps des Mandanten können darauf reagieren, ohne
+Die Halle meldet vier Dinge von sich aus, sobald sie geschehen. Andere Apps des Mandanten können darauf reagieren, ohne
 ständig nachzufragen.
 
 | Ereignis | Wann | Was darin steht |
@@ -8,8 +8,9 @@ ständig nachzufragen.
 | `app.halle.order.chosen.v1` | Ein Team rüstet zum ersten Mal für einen Auftrag. | Raum, Team, Auftrag, Menge |
 | `app.halle.order.finished.v1` | Die ganze Menge ist gemeldet, von Hand oder durch eine Regel. | dazu Umsatz und Kosten, wenn die Rangliste nach Gewinn zählt |
 | `app.halle.round.ended.v1` | Die Rundenuhr ist abgelaufen. | je Team Aufträge, Stück und bei Gewinn der Gewinn |
+| `app.halle.batch.recorded.v1` | Eine Charge ist entstanden. Nur in Räumen mit **Chargen**. | Raum, Team, Auftrag, Menge, Chargennummer |
 
-Namen von Personen und Texte aus Sprechblasen stehen nie darin. Eine Vorführung meldet nichts. Einzelne Vorgänge und Fahrzeuge
+Namen von Personen und Texte aus Sprechblasen stehen nie darin. Eine Vorführung meldet nichts. Einzelne Durchläufe und Fahrzeuge
 meldet die Halle hier auch nicht: Das sind Zustände, die auf der Anzeige und im MQTT-Bereich der App stehen.
 
 Ein Ereignis bekommt nur, wem die Verwaltung es freigibt.

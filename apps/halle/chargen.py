@@ -36,6 +36,7 @@ CREATE TABLE IF NOT EXISTS los(id INTEGER PRIMARY KEY, spiel INTEGER NOT NULL RE
 CREATE TABLE IF NOT EXISTS charge(id INTEGER PRIMARY KEY, spiel INTEGER NOT NULL REFERENCES spiel(id) ON DELETE CASCADE, auftrag INTEGER NOT NULL, lfd INTEGER NOT NULL, team INTEGER NOT NULL, menge INTEGER NOT NULL,
   teil TEXT NOT NULL, zeit INTEGER NOT NULL, daten TEXT NOT NULL, code TEXT NOT NULL UNIQUE, UNIQUE(spiel, auftrag, lfd));
 CREATE TABLE IF NOT EXISTS verwendung(charge INTEGER NOT NULL REFERENCES charge(id) ON DELETE CASCADE, los INTEGER NOT NULL REFERENCES los(id) ON DELETE CASCADE, menge INTEGER NOT NULL, PRIMARY KEY(charge, los));
+CREATE TABLE IF NOT EXISTS ausgang(id INTEGER PRIMARY KEY, code TEXT NOT NULL UNIQUE, inhalt TEXT NOT NULL);
 CREATE INDEX IF NOT EXISTS verwendung_los ON verwendung(los);
 """
 
@@ -76,6 +77,8 @@ class Chargen:
         for x in ("PRAGMA journal_mode=WAL", "PRAGMA synchronous=NORMAL", "PRAGMA foreign_keys=ON"):
             self.db.execute(x)
         self.db.executescript(SCHEMA)
+        if "zwilling" not in [x["name"] for x in self.db.execute("PRAGMA table_info(charge)")]:     # seit 0.27: NULL nicht dorthin, '' unterwegs, sonst die Kennung im Zwilling
+            self.db.execute("ALTER TABLE charge ADD COLUMN zwilling TEXT")
 
     def _code(self):
         while True:
@@ -93,8 +96,9 @@ class Chargen:
         self.db.execute("DELETE FROM spiel WHERE raum=? AND id NOT IN (SELECT id FROM spiel WHERE raum=? ORDER BY runde DESC LIMIT ?)", (raum, raum, BEHALTEN))
         return self.db.execute("SELECT * FROM spiel WHERE raum=? AND runde=?", (raum, runde)).fetchone()
 
-    def nimm(self, raum, w):
-        """Eine Charge aufnehmen → Kennung oder None, wenn ihr Spiel schon abgeräumt ist. Dieselbe noch einmal ändert nichts."""
+    def nimm(self, raum, w, hinaus=None):
+        """Eine Charge aufnehmen → Kennung oder None, wenn ihr Spiel schon abgeräumt ist. Dieselbe noch einmal ändert nichts.
+        hinaus(Charge, Material) → Schreibbefehle für den Zwilling; sie kommen in derselben Buchung in den Ausgang."""
         c, teile = pruefe(w)
         with self.schloss:
             self.db.execute("BEGIN IMMEDIATE")
@@ -116,12 +120,28 @@ class Chargen:
                     if not los:
                         raise ValueError("los")
                     self.db.execute("INSERT INTO verwendung VALUES(?,?,?) ON CONFLICT(charge, los) DO UPDATE SET menge = menge + excluded.menge", (n, los["id"], x["menge"]))
+                if hinaus:
+                    c_ = self.per_code(code)[1]
+                    self.db.execute("INSERT INTO ausgang(code, inhalt) VALUES(?,?)", (code, json.dumps(hinaus(c_, self.herkunft(c_)), ensure_ascii=False)))
+                    self.db.execute("UPDATE charge SET zwilling='' WHERE id=?", (n,))
                 self.db.execute("COMMIT")
                 return code
             except BaseException:
                 if self.db.in_transaction:
                     self.db.execute("ROLLBACK")
                 raise
+
+    def ausgang(self, hoechstens):
+        return self._hole("SELECT * FROM ausgang ORDER BY id LIMIT ?", hoechstens)
+
+    def zugestellt(self, l):
+        """l: (Zeile des Ausgangs, Kennung der Charge, Kennung im Zwilling). Die Charge kann inzwischen abgeräumt sein."""
+        with self.schloss:
+            self.db.execute("BEGIN IMMEDIATE")
+            for i, code, ort in l:
+                self.db.execute("UPDATE charge SET zwilling=? WHERE code=?", (ort, code))
+                self.db.execute("DELETE FROM ausgang WHERE id=?", (i,))
+            self.db.execute("COMMIT")
 
     def raum_weg(self, raum):
         with self.schloss:
@@ -179,7 +199,7 @@ class Chargen:
 
 
 def _charge(x):
-    return {**json.loads(x["daten"]), **{k: x[k] for k in ("id", "auftrag", "lfd", "team", "menge", "teil", "zeit", "code", "raum", "spielnummer")}, "nummer": f"C-{x['spielnummer']}-{x['auftrag']}-{x['lfd']:02d}"}
+    return {**json.loads(x["daten"]), **{k: x[k] for k in ("id", "auftrag", "lfd", "team", "menge", "teil", "zeit", "code", "raum", "spielnummer", "zwilling")}, "nummer": f"C-{x['spielnummer']}-{x['auftrag']}-{x['lfd']:02d}"}
 
 
 def _los(x):

@@ -4,6 +4,7 @@ Zwei Sichten: „Öffentlich“ zeigt jedem Angemeldeten Teil, Menge, Herkunft u
 Intern sehen nur die Personen des Raums und die Leitung. Personennamen stehen in keiner.
 """
 import html
+import re
 from datetime import datetime
 
 import appframe as af
@@ -46,7 +47,15 @@ def umschalter(x, intern, darf):
             + "<br><small>Öffentlich ist, was auch ein Kunde sähe. Intern sehen nur die Teams dieses Raums und die Leitung.</small></p>")
 
 
-def passseite(akte, c, intern, darf, adresse, raum):
+def imzwilling(z, portal=""):
+    """portal: nur für die Leitung, andere kommen dort nicht hinein"""
+    if z in ("", "abgelehnt"):
+        return af.badge("abgelehnt", "err") if z else af.badge("unterwegs", "warn")
+    ort = z.rsplit(":", 1)[-1]
+    return af.badge("eingetragen", "ok") + (f' <a href="{esc(portal)}/zwilling/object/{ort}">Im Portal ansehen</a>' if re.fullmatch(r"https?://[^\s\"'<>?#]{3,200}", portal) and re.fullmatch(r"[0-9a-f-]{36}", ort) else "")
+
+
+def passseite(akte, c, intern, darf, adresse, raum, portal=""):
     v, teile = chargen.verbrauch(c), akte.herkunft(c)
     code = f'<div style="flex:none">{qr.svg(qr.encode(adresse), 3)}</div>' if adresse else ""
     b = af.card("Charge", umschalter(c, intern, darf) + '<div style="display:flex;gap:1.5em;flex-wrap:wrap;align-items:center">' + af.facts([
@@ -61,7 +70,7 @@ def passseite(akte, c, intern, darf, adresse, raum):
         r = c.get("ruesten")
         b += af.card("Fertigung", af.facts([("Raum", esc(raum)), ("Auftrag", str(c["auftrag"]) + (" " + af.badge("Eilauftrag", "warn") if c["eilig"] else "")), ("Rückmeldung", f'die {c["lfd"]}., danach {c["ist"]} von {c["soll"]} gemeldet'), ("Team und Maschine", str(c["team"])),
                                             ("Beginn", zeit(c["von"], False)), ("Ende", zeit(c["bis"], False)), ("Zuletzt gerüstet", dauer(r["bis"] - r["von"]) + f' ab {zeit(r["von"], False)}' if r and r["bis"] else "unbekannt"),
-                                            ("Störungen", str(c["stoerungen"])), ("Gewartet auf Material oder Platz", dauer(c["wartezeit"] * 1000)), ("Gemeldet", "von einer Regel der Halle" if c["regel"] else "vom Team")]))
+                                            ("Störungen", str(c["stoerungen"])), ("Gewartet auf Material oder Platz", dauer(c["wartezeit"] * 1000)), ("Gemeldet", "von einer Regel der Halle" if c["regel"] else "vom Team"), *([("Digitaler Zwilling", imzwilling(c["zwilling"], portal))] if c.get("zwilling") is not None else [])]))
         if e := c.get("euro"):
             b += af.card("Kosten", af.facts([("Fertigen", f'{e["fertigen"]} €'), ("Strom", f'{e["strom"]} €'), ("Ein Rüsten für diesen Auftrag", f'{e["ruesten"]} €')]) + "<p><small>Mehrere Chargen eines Auftrags können sich ein Rüsten teilen. Fahrten stehen nicht hier, sie gehören keiner einzelnen Charge.</small></p>")
     return "Charge " + c["nummer"], b
@@ -89,6 +98,8 @@ def listenseite(akte, rid, spiel, team, teams, an):
     b = (f'<form method="get" action="chargen"><input type="hidden" name="raum" value="{rid}"><label>Spiel {wahl("spiel", [(x["nummer"], f"""{x["nummer"]}, {x["chargen"]} Chargen""") for x in spiele], s["nummer"])}</label> '
          f'<label>Team {wahl("team", [(0, "alle"), *((n, str(n)) for n in range(1, teams + 1))], team)}</label> <button type="submit">Anzeigen</button></form>')
     b += af.table(kopf("Charge", "Teil", "Menge", "Team", "Gefertigt"), [f'<tr><td>{link(x, True)}</td><td>{esc(x["teil"])}</td><td>{x["menge"]}</td><td>{x["team"]}</td><td>{zeit(x["zeit"])}</td></tr>' for x in l], "Keine Charge von diesem Team.")
+    if z := [x["zwilling"] for x in l if x["zwilling"] is not None]:
+        b += f'<p>Im digitalen Zwilling: {sum(x not in ("", "abgelehnt") for x in z)} von {len(z)}' + (f', {z.count("")} unterwegs' if "" in z else "") + (f', {z.count("abgelehnt")} abgelehnt' if "abgelehnt" in z else "") + ".</p>"
     if l:
         b += f'<p><a href="etiketten?raum={rid}&amp;spiel={s["nummer"]}&amp;team={team}">Etiketten drucken</a>, die neuesten {min(len(l), 24)}</p>' if len(l) > 24 else f'<p><a href="etiketten?raum={rid}&amp;spiel={s["nummer"]}&amp;team={team}">Etiketten drucken</a></p>'
     return af.card(f"Chargen ({len(l)})", b + f"<p><small>Aufgehoben werden die letzten {chargen.BEHALTEN} Spiele dieses Raums.{'' if an else ' Zurzeit schreibt der Raum keine Chargen.'}</small></p>")

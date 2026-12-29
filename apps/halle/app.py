@@ -24,10 +24,11 @@ import ereignisse
 import qr
 import spielprofile
 import werkzeuge
+import zwilling
 from halle import Halle
 from raeume import HOECHSTENS, VORGABE, Raeume, einstellungen
 
-VERSION, NAME = "0.26.0", "Workshop-Halle"
+VERSION, NAME = "0.27.0", "Workshop-Halle"
 NUMMERN = range(1, 7)
 DATEN = os.environ.get("HALLE_DATEN", "/data")
 LEITUNG = werkzeuge.LEITUNG
@@ -83,7 +84,10 @@ def charge_da(w):
         return
     marke = None
     try:
-        code = CHARGEN.nimm(raum, w)
+        code = CHARGEN.nimm(raum, w, zwilling.befehle if BOTE.an and RAEUME.alle()[raum].get("zwilling") else None)
+        if code:
+            BOTE.weck.set()
+            AUSGANG.nimm({"raum": raum, "id": "charge-" + code, "art": "charge", "nummer": CHARGEN.per_code(code)[1]["nummer"], **{k: w[k] for k in ("team", "auftrag", "menge")}})
         if code and basis() and abs(time.time() - w["zeit"] / 1000) < 30:
             m = qr.encode(f"{basis()}/charge?c={code}")
             marke = {"maschine": w["team"], "nummer": CHARGEN.per_code(code)[1]["nummer"], "seite": len(m), "pfad": striche(m)}
@@ -103,6 +107,7 @@ def verbinden():
 
 LOG, RAEUME, PROFILE = Logbuch(DATEN), Raeume(DATEN), spielprofile.Profile(DATEN)
 CHARGEN = chargen.Chargen(DATEN)
+BOTE = zwilling.Bote(CHARGEN, env("OAAP_TWIN_URL"), env("OAAP_PLATFORM_KEY"))
 AUSGANG = ereignisse.Ausgang(env("OAAP_EVENTS_URL"), env("OAAP_EVENTS_KEY"))
 HALLE, FEHLT = verbinden()
 if HALLE:
@@ -287,7 +292,9 @@ uhr();setTimeout(neu,3000)})()</script>"""
 def raumfelder(r):
     return (f'<p><label>Name <input name="titel" maxlength="40" value="{esc(r["titel"])}" required></label></p>'
             f'<p><label>Teams {auswahl("teams", r["teams"])}</label></p>'
-            f'<p><label>Letzter Tag <input name="bis" type="date" value="{esc(r["bis"])}"></label> Danach kann man nur noch ansehen. Leer: ohne Ende.</p>')
+            f'<p><label>Letzter Tag <input name="bis" type="date" value="{esc(r["bis"])}"></label> Danach kann man nur noch ansehen. Leer: ohne Ende.</p>'
+            + (f'<p><label><input type="checkbox" name="zwilling" value="1"{" checked" if r.get("zwilling") else ""}> Chargen in den Zwilling</label> Ab dann kommt jede neue Charge dieses Raums auch in den digitalen Zwilling '
+               'des Mandanten. Dort bleibt sie, auch wenn die Halle das Spiel abräumt; löschen kann nur die Verwaltung, einzeln.</p>' if BOTE.an else verdeckt("zwilling", int(bool(r.get("zwilling"))))))
 
 
 with open(os.path.join(os.path.dirname(os.path.abspath(__file__)), "karten.json"), encoding="utf-8") as _f:
@@ -485,7 +492,7 @@ def chargenweg(p, q, who, leitung, kopf):
             return 200, chargenpass.bogen([x], adresse)
         darf = leitung or mein == x["raum"]
         intern = darf and q.get("sicht") == "intern"
-        titel, b = chargenpass.passseite(CHARGEN, x, intern, darf, adresse(x), RAEUME.alle()[x["raum"]]["titel"] if x["raum"] in RAEUME.alle() else "") if art == "charge" else chargenpass.losseite(CHARGEN, x, intern, darf)
+        titel, b = chargenpass.passseite(CHARGEN, x, intern, darf, adresse(x), RAEUME.alle()[x["raum"]]["titel"] if x["raum"] in RAEUME.alle() else "", "/".join(env("OAAP_PORTAL_URL").split("/")[:3]) if leitung else "") if art == "charge" else chargenpass.losseite(CHARGEN, x, intern, darf)
         zurueck = af.back(f"chargen?raum={x['raum']}", "Zu den Chargen") if darf else ""
         return 200, zeige(who, titel, zurueck + b, leitung, "")
     rid = q.get("raum") or mein
