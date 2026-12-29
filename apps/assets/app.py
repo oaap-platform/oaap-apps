@@ -26,7 +26,7 @@ from httpbody import BodyGuard
 from sameorigin import OriginGuard
 from store import MAX_PICTURE, Problem, Site, Store
 
-VERSION = "0.2.0"
+VERSION = "0.2.1"
 APP = "Assets"
 HERE = os.path.dirname(os.path.abspath(__file__))
 MAX_FORM, MAX_FILE, MAX_PRINT = 512 * 1024, 64 << 20, 200

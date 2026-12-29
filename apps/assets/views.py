@@ -6,7 +6,7 @@ from urllib.parse import quote
 from zoneinfo import ZoneInfo, ZoneInfoNotFoundError
 
 import appframe as af
-from etikett import MIDDLES, SHEETS
+from etikett import MIDDLES, PER_PAGE, SHEETS
 from store import KINDS, MAX_ACTIONS
 
 try:
@@ -28,7 +28,7 @@ STYLE = """
 #arleiste{position:absolute;bottom:1rem;left:.6rem;right:.6rem;display:flex;flex-wrap:wrap;gap:8px;justify-content:center;align-items:center}
 #arleiste button{min-height:48px;margin:0}#arleiste input{flex:1 1 55%;min-height:40px}#armeter{background:#10233fe8;padding:.3rem .6rem;border-radius:.5rem;min-width:5rem;text-align:center}
 #ar [hidden],#raum [hidden]{display:none!important}
-.oaap-table input[type=checkbox]{width:auto}@media(max-width:600px){.a-two{grid-template-columns:1fr}}
+.a-sub{margin-left:26px}.a-sub:has(:disabled){opacity:.55}.oaap-table input[type=checkbox]{width:auto}@media(max-width:600px){.a-two{grid-template-columns:1fr}}
 """
 
 
@@ -175,12 +175,12 @@ def print_form(store, chosen, art, error=""):
              f'<td>{esc(a["kind"])}</td><td>{"" if a["actions"] else af.badge("kein Ziel", "warn")}</td></tr>' for a in rows]
     if not lines:
         return af.pagehead("Etiketten drucken") + af.msg(error, True) + af.empty('Noch kein Asset. <a href="/neu">Neues Asset</a>')
-    sheets = "".join(f'<label class="a-tick"><input type="checkbox" name="s" value="{k}"{" checked" if k == "wand40" else ""}> {x[2]}</label>'
-                     for k, x in SHEETS.items() if k != "abschnitt")
+    sheets = "".join(f'<label class="a-tick"><input type="checkbox" name="s" value="{k}" data-per="{PER_PAGE[k]}" data-word="{"Wand" if x[0] == "wall" else "Boden"}"'
+                     f'{" checked" if k == "wand40" else ""}> {x[2]}</label>' for k, x in SHEETS.items() if k in PER_PAGE)
     return (af.pagehead("Etiketten drucken") + af.msg(error, True) + f'<div class="a-row">{pick}'
             + ('<a class="oaap-btn" href="/drucken">alle</a>' if pick and art else "")
             + '</div><form method="post" action="/blatt">' + af.card("Bögen", sheets +
-              '<label class="a-tick"><input type="checkbox" name="strip" value="1" checked> Am Bodenblatt ein kleines Wandetikett zum '
+              '<label class="a-tick a-sub"><input type="checkbox" name="strip" value="1" checked> unten daran ein kleines Wandetikett zum '
               "Abschneiden</label>")
             + af.card("Assets", af.table('<th><input type="checkbox" data-all="a" checked aria-label="alle"></th><th>Titel</th>'
                                          "<th>Art</th><th></th>", lines))
@@ -191,7 +191,7 @@ def print_form(store, chosen, art, error=""):
               '<label class="a-tick"><input type="checkbox" name="plate" value="1" checked> Typenschild neben dem Code</label>'
               '<label class="a-tick"><input type="checkbox" name="fresh" value="1"> Zusätzliche Etiketten mit neuer Kennung; '
               "sonst wird das vorhandene noch einmal gedruckt</label></div></details></section>"
-              '<p><button class="primary">Bögen zeigen</button></p></form>')
+              '<div class="a-row"><button class="primary">Bögen zeigen</button><span id="seiten" role="status"></span></div></form>')
 
 
 EXAMPLE = "Titel; Art; Adresse; Typenschild\nMaschine 1; Maschine; https://…; Baujahr=2026 | Typ=Fräse\nSascha; Persona; https://…;"

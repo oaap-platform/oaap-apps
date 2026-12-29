@@ -1,6 +1,6 @@
 # Assets
 
-Dinge und ihre Etiketten für Wand und Boden (RFC-0167, Stufen 1 und 2). Version 0.2.0.
+Dinge und ihre Etiketten für Wand und Boden (RFC-0167, Stufen 1 und 2). Version 0.2.1.
 
 | Datei | Zweck |
 |---|---|

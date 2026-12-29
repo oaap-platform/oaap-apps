@@ -283,6 +283,9 @@ ok("sechzig gleichzeitig", got == [303] * 60 and sum(a["title"].startswith("Last
 ids = [a["id"] for a in s.assets()]
 code, page, _ = call("POST", "/blatt", {"a": ids, "s": ["wand40"], "plate": "1"})
 ok("alle auf einmal, acht je Seite", code == 200 and page.count('class="seite') == -(-len(ids) // 8), page.count('class="seite'))
+for k, per in etikett.PER_PAGE.items():
+    page = call("POST", "/blatt", {"a": ids, "s": [k], "strip": "1"})[1]
+    ok(f"die Druckmaske rechnet {k} richtig", page.count('class="seite') == -(-len(ids) // per), page.count('class="seite'))
 ok("alle Seiten für alle Rollen erreichbar", all(call("GET", p, role="admin")[0] == 200 for p in ("/", "/?q=last", "/?art=Maschine", "/neu", "/drucken", "/einlesen", "/einstellungen")))
 for name in ("qr.py", "svgcheck.py"):
     src = "wegweiser" if name == "qr.py" else "personas"

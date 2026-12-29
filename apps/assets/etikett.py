@@ -13,6 +13,7 @@ ALNUM = {c: i for i, c in enumerate("0123456789ABCDEFGHIJKLMNOPQRSTUVWXYZ $%*+-.
 # Bogen → (Wand oder Boden, Breite des Codes in mm, Bezeichnung)
 SHEETS = {"wand40": ("wall", 40, "Wand klein, 40 mm, 8 je Seite"), "wand80": ("wall", 80, "Wand groß, 80 mm, 2 je Seite"),
           "boden": ("floor", 165, "Boden, 165 mm, 1 je Seite"), "abschnitt": ("wall", 32, "Abschnitt vom Bodenblatt, 32 mm")}
+PER_PAGE = {"wand40": 8, "wand80": 2, "boden": 1}      # für die Vorschau der Seitenzahl in der Druckmaske
 MIDDLES = {"auto": "automatisch", "none": "nichts", "picture": "Bild", "plate": "Typenschild", "title": "Titel"}
 SPARE = 1       # so viele Codewörter je Block bleiben frei; 7 von 29 Modulen sind so am S22 auf Papier gemessen (RFC-0167 F5)
 

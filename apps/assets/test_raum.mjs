@@ -94,6 +94,12 @@ await Promise.all([
   seite("fremd", P, raum(M), async ({js, bis}) => { await bis(da("arstart")); await js(klick("arstart")); check("ein anderes Blatt wird nicht verwechselt", await bis("document.getElementById('arm').textContent.includes('anderer Code')") && !await js("!!window.GEZEICHNET")); }),
   seite("ohne", M, OHNE, async ({js, bis}) => { check("ohne Raum und mit einem Ziel: gleich dorthin", await bis("location.search==='?chat'"), await js("location.href")); }),
   seite("ohne2", P, OHNE, async ({js, bis}) => { check("ohne Raum und mit zwei Zielen: die Person wählt", await bis(da("arnein")) && await js("document.querySelectorAll('.a-one .a-go a').length===2 && document.getElementById('arstart').hidden")); }),
+  seite("drucken", P, OHNE, async ({js, bis, pic}) => { await bis(da("arnein")); await js("location.href='/drucken'"); await bis("document.getElementById('seiten')?.textContent"); const zahl = () => js("document.getElementById('seiten').textContent"), tipp = q => js(`document.querySelector('${q}').click()`), ab = () => js("document.querySelector('[name=strip]').disabled");
+    check("Druckmaske: die Seitenzahl steht da, ohne Boden kein Abschnitt", await zahl() === "1 Seite: 1 Wand" && await ab(), await zahl()); await pic("drucken-1");
+    await tipp("[value=boden]"); check("mit Boden: der Abschnitt ist wählbar und gewählt", await zahl() === "3 Seiten: 1 Wand, 2 Boden" && !await ab() && await js("document.querySelector('[name=strip]').checked"), await zahl()); await pic("drucken-2");
+    await tipp("[name=a]"); check("ein Asset weniger", await zahl() === "2 Seiten: 1 Wand, 1 Boden", await zahl()); await tipp("[data-all]"); await tipp("[data-all]"); check("alle aus: gesagt, nicht null Seiten", ["Kein Asset angekreuzt.", "3 Seiten: 1 Wand, 2 Boden"].includes(await zahl()), await zahl());
+    await tipp("[value=boden]"); await tipp("[value=wand40]"); check("kein Bogen: gesagt", (await zahl()).startsWith("Kein "), await zahl());
+  }),
 ]);
 srv.kill(); await nap(300); try { rmSync(lager, {recursive: true, force: true}); } catch {}
 console.log(bad ? `${bad} Fehler` : "alles richtig"); process.exit(bad ? 1 : 0);

@@ -33,7 +33,8 @@ Die Kamerabilder bleiben auf dem Gerät.
 
 Bearbeiten und drucken dürfen die Rollen **keyuser** und **admin**.
 
-1. **Drucken** öffnen, Assets und Bögen ankreuzen, **Bögen zeigen**.
+1. **Drucken** öffnen, Bögen und Assets ankreuzen. Neben **Bögen zeigen** steht, wie viele Seiten es werden, etwa
+   „8 Seiten: 1 Wand, 7 Boden“. Für **Im Raum ansehen** muss **Boden** angekreuzt sein.
 2. Mit **100 %** drucken, nicht „an Seite anpassen“.
 3. Die Linie unten auf der Seite nachmessen. Ist sie nicht 100 mm lang, tragen Sie ihre Länge beim Asset hinter dem
    Etikett ein. Für das Scannen ist das egal, für **Im Raum ansehen** nicht.

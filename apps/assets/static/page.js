@@ -5,6 +5,19 @@
   $("form[data-confirm]").forEach(f => f.addEventListener("submit", e => { if (!confirm(f.dataset.confirm)) e.preventDefault(); }));
   // Alle an oder aus
   $("[data-all]").forEach(c => c.onchange = () => $(`input[name="${c.dataset.all}"]`).forEach(x => x.checked = c.checked));
+  // Druckmaske: der Abschnitt gehört zum Bodenblatt, und die Seitenzahl steht vor dem Drucken da
+  const pages = document.getElementById("seiten");
+  if (pages) {
+    const count = () => {
+      const n = $('input[name="a"]:checked').length, sum = {};
+      $("input[data-per]:checked").forEach(x => sum[x.dataset.word] = (sum[x.dataset.word] || 0) + Math.ceil(n / x.dataset.per));
+      const all = Object.values(sum).reduce((a, b) => a + b, 0);
+      $('input[name="strip"]').forEach(x => x.disabled = !$('input[name="s"][value="boden"]:checked').length);
+      pages.textContent = !n ? "Kein Asset angekreuzt." : !all ? "Kein Bogen angekreuzt."
+        : `${all} ${all === 1 ? "Seite" : "Seiten"}: ${Object.entries(sum).map(([w, k]) => `${k} ${w}`).join(", ")}`;
+    };
+    document.addEventListener("change", count); addEventListener("pageshow", count); count();
+  }
   // Tabelle aus einer Datei in das Textfeld
   $("input[data-table]").forEach(f => f.onchange = async () => { if (f.files[0]) document.getElementById(f.dataset.table).value = await f.files[0].text(); });
 
