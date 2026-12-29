@@ -8,5 +8,7 @@ entrypoint.sh text eol=lf
 apps/chat/static/mermaid.min.js -text
 apps/chat/static/scan/zxing.js -text
 apps/chat/static/scan/zxing_reader.wasm binary
+apps/assets/static/raum/zxing.js -text
+apps/assets/static/raum/zxing_reader.wasm binary
 apps/chat/static/doc/pdf.min.mjs -text
 apps/chat/static/doc/pdf.worker.min.mjs -text

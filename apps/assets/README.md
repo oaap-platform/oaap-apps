@@ -1,0 +1,27 @@
+# Assets
+
+Dinge und ihre Etiketten für Wand und Boden (RFC-0167, Stufen 1 und 2). Version 0.2.0.
+
+| Datei | Zweck |
+|---|---|
+| `store.py` | SQLite: Assets, Etiketten, erlaubte Adressen, Einlesen, Ausgeben und Zurückholen |
+| `etikett.py` | QR-Code im dichteren Zeichensatz, Bildfenster in der Mitte, Bögen |
+| `views.py`, `app.py`, `static/page.js` | Seiten, Webserver, Skript im Browser |
+| `static/raum/` | „Im Raum ansehen“: `ansehen.js` und `figur.mjs` von hier, das Übrige aus `oaap-lab/xr-probe`; `zxing*` ist zxing-wasm wie im Chat (Lizenz liegt dabei) |
+| `qr.py`, `svgcheck.py` | Kopien aus `apps/wegweiser` und `apps/personas` (der Test vergleicht) |
+
+- **Eine Kennung je Stück Papier.** Auch der Abschnitt am Bodenblatt hat eine eigene, weil er anders groß ist.
+- **Adresse in Großbuchstaben** (`ASSETS_CAPITALS`): 29 statt 33 Module bei bis zu 61 Zeichen. Gerechnet liest der Decoder einen
+  Bodencode damit aus 2,5 m, mit 33 Modulen nicht. `/e/…` nimmt deshalb jede Schreibweise an.
+- **Ziele** gehen nur zu Namen neben der App (letzter Eintrag in `OAAP_INSTANCE_NAMES`) und zu freigegebenen, geprüft beim
+  Speichern und noch einmal beim Scannen.
+
+- **Bodenetikett:** Es öffnet immer die Seite, weil dort „Im Raum ansehen“ steht. Kann der Browser keinen Raum und gibt es nur ein Ziel, geht
+  die Seite von selbst weiter. Der Code gilt als Boden, seine Breite kommt aus dem Etikett. Art „Maschine“ zeigt eine Grundform mit dunklen
+  Lampen (der Zustand ist hier nicht bekannt), sonst steht das Bild als Aufsteller.
+- **`/e/<kennung>?ziel=1`** beantwortet einer anderen App des Mandanten, ob ein Etikett zu ihr führt (`Origin`). Nur dann nennt es die Adresse
+  und erlaubt ihrer Seite das Lesen. Der Chat erkennt damit diese Etiketten in seiner Kamera (ab 0.56.0).
+
+Nicht enthalten: Sascha spricht im Raum (zweite Hälfte von Stufe 2), verschiebbares Typenschild (Stufe 3), Zwilling (Stufe 4).
+
+Test: `py -3 test_assets.py`, `node test_raum.mjs` (braucht Chrome)

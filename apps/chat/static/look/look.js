@@ -1,10 +1,11 @@
 // 0.50.0 (RFC-0165 Stufe 1): die Kamera sieht ein Etikett, daneben steht, wie es dort gerade aussieht.
 // Kein Bild und keine Lage verlässt diese Seite. Zum Server geht nur der Code eines Etiketts dieses Chats.
-import {age, frame, labelOf, lay, pick} from "./lay.js";
+// 0.56.0 (RFC-0167): Ein Etikett aus Assets schlägt die Seite erst dort nach; danach gilt es wie eines von hier.
+import {age, assetOf, follow, frame, labelOf, lay, pick} from "./lay.js";
 const $ = i => document.getElementById(i), v = $("v"), now = () => performance.now() / 1000;
 const el = (tag, cls, text) => { const x = document.createElement(tag); if (cls) x.className = cls; if (text !== undefined) x.textContent = text; return x; };
 const IDLE = 600, GONE = 30, LEFT = 1.5, AGAIN = 60;      // Sekunden: ohne Berührung, alte Werte weg, Etikett aus dem Bild, unbekannten Code neu fragen
-const LABELS = new Map();                                // code -> {state, title, boards, aid, until}
+const LABELS = new Map();                                // code oder Adresse in Assets -> {card, state, title, boards, aid, until}
 let run = null, held = false, chosen = "", shown = "", seen = 0, touched = now(), box = null;
 let B = null;                                            // die Tafel: {code, aid, values, at, bad, error, busy, next}
 const say = t => { if ($("say").textContent !== t) $("say").textContent = t; };
@@ -33,8 +34,12 @@ function read(image){
 
 // ---- Etiketten: jedes wird einmal nachgeschlagen
 async function look(code, counted){
-  const L = {state: "wait", title: "", boards: [], aid: "", until: 0}; LABELS.set(code, L);
-  const r = await post("api/board/find", {card: code, seen: !!counted});
+  const L = {card: code, state: "wait", title: "", boards: [], aid: "", until: 0}; LABELS.set(code, L);
+  if (code.includes("/")) {
+    L.card = await follow(code, location);
+    if (!L.card) { Object.assign(L, {state: "unknown", until: now() + AGAIN}); if (held || !run) draw(); return; }
+  }
+  const r = await post("api/board/find", {card: L.card, seen: !!counted});
   if (r.error) Object.assign(L, {state: r.status === 404 ? "unknown" : "later", until: now() + (r.status === 404 || r.status === 429 ? AGAIN : 5), error: r.error});
   else Object.assign(L, {state: "ok", title: r.title, boards: r.boards, aid: r.boards.length === 1 ? r.boards[0].id : ""});
   if (held || !run) draw();
@@ -52,7 +57,7 @@ async function beat(){
   const me = B, L = me && LABELS.get(me.code);
   if (!me || !me.aid || me.busy || !watching() || now() < me.next) return;
   me.busy = true;
-  const r = await post("api/board/read", {card: me.code, assistant: me.aid}); me.busy = false;
+  const r = await post("api/board/read", {card: L.card, assistant: me.aid}); me.busy = false;
   me.next = now() + (L.boards.find(b => b.id === me.aid) || {refresh_s: 5}).refresh_s;
   if (r.status === 404) { Object.assign(L, {state: "unknown", boards: [], aid: "", until: now() + AGAIN}); if (B === me) { B = null; draw(); } return; }
   if (r.error) { me.bad = true; me.error = r.error; if (r.status === 429) me.next = now() + AGAIN; }
@@ -87,7 +92,7 @@ const small = document.createElement("canvas"), pen = small.getContext("2d", {wi
 function show(codes, pic){
   const stage = {w: $("stage").clientWidth, h: $("stage").clientHeight}, found = [], marks = $("marks"); let alone = false;
   for (const c of codes) {
-    const code = labelOf(c.text); if (!code) { alone = true; continue; }       // fremde Codes: nichts zeigen, nichts senden
+    const code = labelOf(c.text) || assetOf(c.text, location); if (!code) { alone = true; continue; }       // fremde Codes: nichts zeigen, nichts senden
     if (found.some(f => f.code === code)) continue;
     const f = frame(c.corners, pic, stage); found.push(Object.assign(f, {code, size: (f.r - f.l) * (f.b - f.t)}));
   }
@@ -148,7 +153,7 @@ $("board").onclick = hold;
 $("board").onkeydown = ev => { if ((ev.key === "Enter" || ev.key === " ") && ev.target === $("board")) { ev.preventDefault(); hold(); } };
 $("go").onclick = $("again").onclick = start;
 // Der Code geht im Speicher dieses Reiters hinüber, nie in einer Adresse
-$("ask").onclick = () => { try { sessionStorage.setItem("chat.place", JSON.stringify({code: shown, assistant: LABELS.get(shown).aid})); } catch (e) {} location.href = "./"; };
+$("ask").onclick = () => { try { sessionStorage.setItem("chat.place", JSON.stringify({code: LABELS.get(shown).card, assistant: LABELS.get(shown).aid})); } catch (e) {} location.href = "./"; };
 for (const k of ["pointerdown", "keydown"]) addEventListener(k, () => { touched = now(); }, {capture: true, passive: true});
 document.addEventListener("visibilitychange", () => { if (document.hidden && run) pause("Die Kamera ist aus, weil die Seite nicht zu sehen war."); else beat(); });
 addEventListener("pagehide", () => off());

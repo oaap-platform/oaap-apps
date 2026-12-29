@@ -3161,7 +3161,8 @@ $("scanclose").onclick = () => $("scandlg").close();
 $("scandlg").addEventListener("close", () => { scanStop(SCANRUN); });
 $("scanbtn").onclick = () => {
   if (CODES.length >= MAXCODES) { toast("Eine Nachricht trägt höchstens " + MAXCODES + " Codes."); return; }
-  openScan(c => { const l = labelOf(c.text); if (l) { takeLabel(l); return; }      // das Etikett eines Ortes ist keine Nachricht
+  openScan(async c => { const l = await placeOf(c.text); if (l) { takeLabel(l); return; }      // das Etikett eines Ortes ist keine Nachricht
+    if (CODES.length >= MAXCODES) return;
     CODES.push(c); codeChips(); $("t").focus(); });
 };
 // Das Symbol an einem Textfeld des Bedienfelds: Der Inhalt landet im Feld, abgeschickt wird wie sonst
@@ -3180,12 +3181,15 @@ function withScan(x, lines){
 // bedeutet, sagt das MCP-Gateway. Die Seite zeigt Titel und Werte, prüfen tut der Server.
 let DRAFT_CARD = null;                     // der Ort des nächsten Gesprächs, mit seinem Code
 const labelOf = t => { const m = /[?&]karte=([2-9A-HJKMNP-Z]{10})(?:&|#|$)/.exec(t || ""); return m ? m[1] : ""; };
+// 0.56.0 (RFC-0167): ein Etikett aus Assets führt über seine Adresse hierher; dieselbe Regel wie auf der Kameraseite
+const placeOf = async t => { const l = labelOf(t); if (l) return l;
+  try { const m = await import("./static/look/lay.js"), a = m.assetOf(t, location); return a ? await m.follow(a, location) || "" : ""; } catch (e) { return ""; } };
 const placeNow = () => C ? C.card : DRAFT_CARD;
 // Es fehlt ein Scan: keine Karte, obwohl der Assistent eine braucht, oder der Scan ist zu alt
 const needPlace = () => { const a = current(), c = placeNow(); return c ? !!c.expired : !!(a && a.place === "required"); };
 const placeText = c => c.title + c.values.map(v => " · " + v[0] + ": " + v[1]).join("");
 function scanPlace(){
-  openScan(c => { const code = labelOf(c.text); if (code) takeLabel(code); else toast("Das ist kein Code eines Ortes."); });
+  openScan(async c => { const code = await placeOf(c.text); if (code) takeLabel(code); else toast("Das ist kein Code eines Ortes."); });
 }
 function renderPlace(){
   const need = needPlace(), c = placeNow(), a = current(), box = $("placebox"), chip = $("placechip");
@@ -3263,7 +3267,8 @@ function kcList(){
     const t = el("div", "row"), live = k.cards.filter(c => c.state === "active");
     const pr = kcBtn("Etiketten drucken", () => printLabels(k, live)); pr.disabled = !live.length || k.state !== "active";
     const big = kcBtn("Große Etiketten drucken", () => printLabels(k, live, true)); big.disabled = pr.disabled;
-    t.append(kcBtn("+ Karte", () => cardForm(k, null)), kcBtn("CSV einlesen …", () => { $("kccsv").value = ""; $("kccsv").onchange = ev => readCsv(k, ev.target.files[0]); $("kccsv").click(); }), pr, big,
+    const cp = kcBtn("Adressen kopieren", () => copyCards(k, live)); cp.disabled = pr.disabled; cp.title = "Als Tabelle, zum Einfügen in die App Assets";
+    t.append(kcBtn("+ Karte", () => cardForm(k, null)), kcBtn("CSV einlesen …", () => { $("kccsv").value = ""; $("kccsv").onchange = ev => readCsv(k, ev.target.files[0]); $("kccsv").click(); }), pr, big, cp,
       kcBtn("Ändern", () => kindForm(k)));
     kcState(t, "kind", k, k.title); s.append(h, t);
     if (k.cards.length) {
@@ -3283,6 +3288,13 @@ function kcList(){
     }
     box.appendChild(s);
   }
+}
+// 0.55.1 (RFC-0167): Titel, Art, Adresse, Werte -- so, wie die App Assets eine Tabelle einliest
+async function copyCards(k, cards){
+  const flat = x => String(x || "").replace(/[\s"|]+/g, " ").trim();
+  await copyText(cards.map(c => [flat(c.title), flat(k.title), location.origin + location.pathname + "?karte=" + c.code,
+    Object.keys(k.keys).filter(x => k.keys[x].show && c.values[x]).slice(0, 8).map(x => flat(k.keys[x].title) + "=" + flat(c.values[x])).join(" | ")].join("\t")).join("\n"));
+  kcSay($("toast").textContent);
 }
 function kcField(form, label, name, value, tag, max){
   const id = "kc-" + name, l = el("label", "", label), x = el(tag || "input"); l.htmlFor = x.id = id; x.name = name; x.value = value || ""; if (max) x.maxLength = max;

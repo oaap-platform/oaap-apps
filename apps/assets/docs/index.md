@@ -1,0 +1,83 @@
+# Assets
+
+Ein **Asset** ist ein Ding, an dem ein QR-Code hängen soll: eine Maschine, eine Persona, ein Raum, ein Exponat.
+Die App druckt die Etiketten und weiß, was sich beim Scannen öffnet. Auf dem Etikett steht nur eine Adresse mit
+zufälliger Kennung. Ziel, Titel und Typenschild können Sie deshalb ändern, **ohne neu zu drucken**.
+
+## Scannen
+
+Kamera des Telefons auf den Code halten und die Adresse antippen. Beim ersten Mal kommt die Anmeldung.
+
+- Hat das Asset **ein Ziel**, öffnet es sich sofort.
+- Bei **mehreren** erscheint eine Seite mit Bild, Typenschild und einem Knopf je Ziel.
+- Ein **Bodenetikett** zeigt immer eine Seite, denn dort gibt es **Im Raum ansehen**.
+- „Dieses Etikett gilt nicht, oder nicht mehr“: Es wurde zurückgezogen, oder das Asset ist abgeschaltet.
+
+## Im Raum ansehen
+
+Das geht mit einem **Bodenetikett** und mit **Chrome auf einem Android-Gerät**. Andere Geräte zeigen nur die Ziele; gibt es
+genau eines, öffnet es sich von selbst.
+
+1. Das Blatt flach auf den Boden legen und seinen Code mit der Kamera öffnen.
+2. **Im Raum ansehen** antippen und die Kamera erlauben.
+3. Die Kamera auf das Blatt halten. Nach kurzer Zeit steht das Asset auf dem Code. Man kann darum herumgehen.
+
+Eine **Maschine** erscheint als einfache Form, alles andere mit seinem **Bild** als Aufsteller, der sich zur Person dreht. Ohne Bild
+steht dort nur das Schild mit Titel und Typenschild. Der Regler unten ändert die **Größe**, der Knopf **Schild** setzt es nach oben,
+nach vorn oder blendet es aus. Die Ziele stehen als Knöpfe daneben, **Beenden** führt zurück.
+
+Die Form der Maschine zeigt **nicht**, ob sie läuft. Aktuelle Werte zeigt im Chat **QR-Code erkennen** am Wandetikett.
+Die Kamerabilder bleiben auf dem Gerät.
+
+## Drucken
+
+Bearbeiten und drucken dürfen die Rollen **keyuser** und **admin**.
+
+1. **Drucken** öffnen, Assets und Bögen ankreuzen, **Bögen zeigen**.
+2. Mit **100 %** drucken, nicht „an Seite anpassen“.
+3. Die Linie unten auf der Seite nachmessen. Ist sie nicht 100 mm lang, tragen Sie ihre Länge beim Asset hinter dem
+   Etikett ein. Für das Scannen ist das egal, für **Im Raum ansehen** nicht.
+
+| Bogen | Code | je Seite |
+|---|---|---|
+| Wand klein | 40 mm | 8 |
+| Wand groß | 80 mm | 2 |
+| Boden | 165 mm | 1, mit Pfeil für vorn und kleinem Wandetikett zum Abschneiden |
+
+Wer noch einmal druckt, bekommt **dieselben** Etiketten. Neue Kennungen entstehen nur mit **Zusätzliche Etiketten** oder
+einem neuen **Ort**, etwa „Nordseite“. Ist ein Etikett verloren, ziehen Sie es beim Asset zurück; die anderen gelten weiter.
+
+In der Mitte großer Codes kann das Bild, das Typenschild oder der Titel stehen. Auf Codes bis 40 mm bleibt die Mitte frei.
+
+## Viele auf einmal: Einlesen
+
+Eine Tabelle einfügen oder als CSV laden, je Zeile ein Asset:
+
+```
+Titel; Art; Adresse; Typenschild
+Maschine 1; Maschine; https://chat.example.org/?karte=ABCDEFGH23; Baujahr=2026 | Typ=Fräse
+Sascha; Persona; https://personas.example.org/c/k7m2; 
+```
+
+**Prüfen** zeigt eine Vorschau, erst **Übernehmen** ändert etwas. Gibt es Titel und Art schon, werden Adresse und
+Typenschild ersetzt, die Etiketten bleiben gültig.
+
+- **Maschinen und andere Orte mit Assistent:** im Chat unter den Kontextkarten **Adressen kopieren** und hier einfügen.
+- **Personas:** Titel, Art und die Kennung des QR-Codes eintragen, und bei **Vor Adressen setzen** den Anfang, etwa
+  `https://personas.example.org/c/`.
+- **Ein einzelnes altes Etikett:** beim Asset auf **Erste Adresse von einem Etikett ablesen** tippen. Den Knopf gibt es nur in
+  Browsern, die das können (Chrome unter Android).
+
+## Wohin ein Etikett führen darf
+
+Zu allen Apps dieses Mandanten. Weitere Namen gibt ein Administrator unter **Einstellungen** frei. Entzieht er einen
+Namen, öffnen auch gedruckte Etiketten ihn nicht mehr.
+
+## Was Sie wissen sollten
+
+- **Der Code ist kein Schlüssel.** Ein Foto davon öffnet nur die Anmeldung. Was jemand dahinter sieht, entscheidet die
+  App, zu der das Ziel führt.
+- Titel, Bild und Typenschild sieht **jeder angemeldete Nutzer** des Mandanten.
+- Scans werden je Etikett und Tag gezählt, **ohne Person**.
+- Eine Kennung wird nie ein zweites Mal vergeben.
+- Unter **Einstellungen** gibt ein Administrator alles als Datei aus, Kennungen eingeschlossen, und holt es zurück.

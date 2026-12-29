@@ -1,8 +1,16 @@
 // Wo die Tafel steht (static/look/lay.js). Aufruf: node test_look.mjs
-import {age, frame, labelOf, lay, pick} from "./static/look/lay.js";
+import {age, assetOf, follow, frame, labelOf, lay, pick} from "./static/look/lay.js";
 let bad = 0; const check = (t, ok, x = "") => { if (!ok) bad++; console.log((ok ? "  PASS  " : "  FAIL  ") + t, ok ? "" : JSON.stringify(x)); };
 const S = {w: 1000, h: 600}, B = {w: 300, h: 200}, box = (l, t, r, b) => ({l, t, r, b});
 check("nur Etiketten dieses Chats", labelOf("https://x/?karte=ABCDEFGHJK") === "ABCDEFGHJK" && !labelOf("https://x/?karte=abc") && !labelOf("https://x/") && !labelOf(null));
+const CHAT = new URL("https://chat.kix.knoten.example/ansehen"), E = "https://assets.kix.knoten.example/e/ABCDEFGHJK";
+check("Etikett aus Assets, auch in Großbuchstaben", assetOf(E, CHAT) === E && assetOf(E.toUpperCase(), CHAT) === E);
+for (const u of ["https://assets.bec.knoten.example/e/ABCDEFGHJK", "https://boese.example/e/ABCDEFGHJK", "http://assets.kix.knoten.example/e/ABCDEFGHJK", "https://a.assets.kix.knoten.example/e/ABCDEFGHJK", "https://x@assets.kix.knoten.example/e/ABCDEFGHJK",
+  "https://assets.kix.knoten.example/e/ABCDEFGHJK?x=1", "https://assets.kix.knoten.example/e/ABC", "https://kix.knoten.example/e/ABCDEFGHJK", "", null]) check("wird nie gefragt: " + u, assetOf(u, CHAT) === "");
+check("ein Chat ohne Mandantennamen fragt niemanden", assetOf("https://b.example/e/ABCDEFGHJK", new URL("https://a.example/")) === "");
+const says = go => async (u, o) => ({ok: true, json: async () => ({go}), u, o});
+check("führt hierher", await follow(E, CHAT, says("https://chat.kix.knoten.example/?karte=ABCDEFGHJK")) === "ABCDEFGHJK");
+check("führt woandershin, Unsinn, Absage, kein Netz", (await Promise.all([says("https://chat.bec.knoten.example/?karte=ABCDEFGHJK"), says(7), says("quatsch"), says("https://chat.kix.knoten.example/"), async () => ({ok: false}), async () => { throw 1; }].map(f => follow(E, CHAT, f)))).every(x => x === ""));
 check("rechts vom Etikett", lay(box(400, 100, 500, 200), B, S).x === 514);
 check("rechts kein Platz: links", lay(box(800, 100, 900, 200), B, S).x === 486);
 const hoch = {w: 380, h: 700};

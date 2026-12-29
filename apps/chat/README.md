@@ -691,6 +691,13 @@ kein WebRTC mehr und nichts, was ein frisches Fenster mitbringt: keine `<iframe>
 (Trusted Types). Ein Browser ohne Trusted Types zeigt statt der Ansicht einen Satz. Wer Ansichten baut: alles in eine
 Datei, Stil als `<style>`.
 
+**0.56.0 (RFC-0167 Stufe 2, CS 1398):** Die Kameraseite und „Ort scannen“ erkennen auch Etiketten der App `assets` desselben Mandanten
+(`https://<app>.<mandant>.<knoten>/e/<kennung>`). Die Seite fragt dort mit der Anmeldung der Person, ob das Etikett hierher führt, und schlägt danach die
+Kontextkarte nach wie bisher. Gefragt werden nur Namen neben dem eigenen; `connect-src` der Kameraseite nennt genau diese (`siblings` in `app.py`). Braucht `assets` ab 0.2.0.
+
+**0.55.1 (RFC-0167, CS 1393):** Kontextkarten: „Adressen kopieren“ legt Titel, Art, Adresse und gezeigte Werte einer Kartenart als Tabelle in
+die Zwischenablage, passend zum Einlesen in der App `assets`. Die Kennungen kennt nur das MCP-Gateway, sehen darf sie nur, wer Karten pflegt.
+
 **0.55.0 (RFC-0166 Stufe 4, CS 1391):** Bescheid geben, wenn niemand hinsieht. Das Modell ruft `bescheid_geben`, ein Werkzeug des Chats, und `bescheid.py` merkt
 sich Person, Gespräch und Vorgangsnummer. Kommt `app.vorgaenge.case.progressed.v1` (Push an `/oaap/events`, Nachlesen im Feed), stehen ein fester Satz und eine
 Markierung im Gespräch. Kein Modell, keine Einzelheiten. Beobachtet wird nur eine Nummer, die in diesem Gespräch aus einem Werkzeug kam. Der Satz liegt in

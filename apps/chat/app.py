@@ -63,7 +63,7 @@ import wait
 import workspace
 from sameorigin import OriginGuard
 
-VERSION = "0.55.0"
+VERSION = "0.56.0"
 PORT = int(os.environ.get("PORT", "8000"))
 DATA = os.environ.get("CHAT_DATA_DIR", "/data")
 CLIENT_KEY = (os.environ.get("OAAP_MCP_CLIENT_KEY") or "").strip()
@@ -1116,7 +1116,16 @@ SCAN_CSP = "default-src 'none'; script-src 'self' 'wasm-unsafe-eval'; connect-sr
 DOC_CSP = "default-src 'none'; script-src 'self'"
 # 0.50.0 (RFC-0165 §5): die Kameraseite lädt nur von hier, spricht nur mit hier und lässt sich nicht einrahmen
 LOOK_CSP = ("default-src 'none'; script-src 'self'; worker-src 'self'; style-src 'self'; img-src 'self'; "
-            "connect-src 'self'; base-uri 'none'; form-action 'none'; frame-ancestors 'none'")
+            "connect-src 'self'%s; base-uri 'none'; form-action 'none'; frame-ancestors 'none'")
+
+
+def siblings(names):
+    """0.56.0 (RFC-0167): wo die Kameraseite außer hier fragen darf -- bei den Apps desselben Mandanten, für die
+    Etiketten aus Assets. Der letzte Name ist der automatische, <app>.<mandant>.<knoten>; ohne ihn niemand."""
+    m = re.fullmatch(r"(https?)://[a-z0-9-]+((?:\.[a-z0-9-]+)+\.[a-z][a-z0-9-]*)(:\d+)?", names[-1].lower().rstrip("/")) if names else None
+    return f" {m[1]}://*{m[2]}{':*' if m[3] else ''}" if m else ""
+
+
 SEEN = board.Memory(600)            # (Person, Code) -> Fund; gilt nur, solange das Gateway ihn bestätigt
 READER = board.Memory(30)           # (Person, Assistent) -> (Assistent, Werkzeuge)
 WORKER_CSP = {"scan/worker.js": SCAN_CSP, "doc/worker.js": DOC_CSP}
@@ -2261,7 +2270,7 @@ class Handler(OriginGuard, BaseHTTPRequestHandler):
             with open(os.path.join(STATIC_DIR, "look", "ansehen.html"), encoding="utf-8") as f:
                 page = f.read().replace("__NAME__", html_escape(self.person_name()))
             return self.send(200, "text/html; charset=utf-8", page,
-                             [("Content-Security-Policy", LOOK_CSP), ("Referrer-Policy", "no-referrer"),
+                             [("Content-Security-Policy", LOOK_CSP % siblings(OWN_ORIGINS)), ("Referrer-Policy", "no-referrer"),
                               ("X-Content-Type-Options", "nosniff"),
                               ("Permissions-Policy", "camera=(self), microphone=(), geolocation=()")])
         who = self.who()

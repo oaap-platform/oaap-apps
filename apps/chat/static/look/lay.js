@@ -2,6 +2,25 @@
 export const LABEL = /[?&]karte=([2-9A-HJKMNP-Z]{10})(?:&|#|$)/;
 export const labelOf = t => (LABEL.exec(t || "") || ["", ""])[1];
 
+// 0.56.0 (RFC-0167): ein Etikett aus der App Assets desselben Mandanten, https://<app>.<mandant>.<knoten>/e/<kennung>, auch in
+// Großbuchstaben. Zurück kommt die Adresse zum Nachschlagen; home ist location. Andere Namen werden nie gefragt.
+export function assetOf(t, home){
+  const m = /^(https?:)\/\/([a-z0-9.-]+(?::\d+)?)\/e\/([2-9A-HJKMNP-Z]{10})$/i.exec(t || ""), up = h => h.split(":")[0].split(".").slice(1).join(".");
+  if (!m || m[1].toLowerCase() !== home.protocol) return "";
+  const host = m[2].toLowerCase(), above = up(host);
+  return above.includes(".") && above === up(home.host.toLowerCase()) ? home.protocol + "//" + host + "/e/" + m[3].toUpperCase() : "";
+}
+// Wohin es führt, sagt Assets nur der App, zu der es führt. Leer: nicht hierher, oder nicht zu erfahren
+export async function follow(url, home, get = fetch){
+  const stop = new AbortController(), t = setTimeout(() => stop.abort(), 8000);
+  try {
+    const r = await get(url + "?ziel=1", {credentials: "include", redirect: "error", referrerPolicy: "no-referrer", signal: stop.signal});
+    const go = r.ok ? (await r.json()).go : "";
+    return typeof go === "string" && new URL(go).origin === home.origin ? labelOf(go) : "";
+  } catch (e) { return ""; }
+  finally { clearTimeout(t); }
+}
+
 // Das Etikett mit der Tafel: das angetippte, solange es im Bild ist, sonst das größte
 export function pick(found, chosen){
   if (chosen && found.some(f => f.code === chosen)) return chosen;

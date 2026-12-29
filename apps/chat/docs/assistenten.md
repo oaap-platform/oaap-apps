@@ -91,6 +91,8 @@ Unter „Kontextkarten“ gibt es zwei Größen mit demselben Code:
 - **Etiketten drucken**: viele auf ein Blatt, lesbar aus etwa 50 cm.
 - **Große Etiketten drucken**: zwei je A4-Blatt, der Code 80 mm breit, dazu Symbol, Nummer und Farbe der Karte. Lesbar aus rund zwei Metern.
 
+Für den Boden, viele Etiketten auf einmal oder eigene Bilder nimm die App **Assets**: **Adressen kopieren** und dort unter **Einlesen** einfügen.
+
 Symbol und Farbe wählst du an der Karte. Drucke mit 100 %, ohne „An Seite anpassen“.
 
 ## Ein Bedienfeld pflegen

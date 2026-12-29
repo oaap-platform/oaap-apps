@@ -320,7 +320,7 @@
       "id": "chat",
       "name": "Chat",
       "type": "native",
-      "version": "0.55.0",
+      "version": "0.56.0",
       "released": "2026-12-29",
       "package": {
         "git": "https://github.com/oaap-platform/oaap-apps",
@@ -1433,6 +1433,54 @@
           "rel": "docs",
           "url": "https://github.com/oaap-platform/oaap-spec/blob/main/rfcs/RFC-0150-odata-services-as-mcp-tools.md",
           "label": "RFC-0150 — OData-Dienste als MCP-Werkzeuge"
+        }
+      ]
+    },
+    {
+      "id": "assets",
+      "name": "Assets",
+      "type": "native",
+      "version": "0.2.0",
+      "released": "2026-12-29",
+      "package": {
+        "git": "https://github.com/oaap-platform/oaap-apps",
+        "path": "apps/assets"
+      },
+      "roles": [
+        "user",
+        "keyuser",
+        "admin"
+      ],
+      "categories": [
+        "business",
+        "communication"
+      ],
+      "app_class": "frontend",
+      "audience": [
+        "operator"
+      ],
+      "maturity": "alpha",
+      "status": "active",
+      "tags": [
+        "asset",
+        "qr-code",
+        "etikett",
+        "maschine",
+        "persona",
+        "typenschild",
+        "druck"
+      ],
+      "summary": "Dinge und ihre QR-Etiketten für Wand und Boden: viele auf einmal drucken, und was sich beim Scannen öffnet, lässt sich ändern, ohne neu zu drucken.",
+      "description": "Assets (RFC-0167 Stufen 1 und 2): Maschinen, Personas, Orte oder Exponate mit Bild, Typenschild und bis zu fünf Zielen. Bögen für die Wand (40 und 80 mm) und den Boden (165 mm, mit Bild in der Mitte und kleinem Wandetikett zum Abschneiden), viele auf einmal, Einlesen aus einer Tabelle. Auf dem Etikett steht nur eine Adresse mit zufälliger Kennung. Ein Ziel öffnet sich sofort, mehrere erscheinen als Knöpfe. Am Boden zeigt „Im Raum ansehen“ die Maschine oder die Figur auf dem Blatt (Chrome unter Android). Ziele führen nur zu den Apps des eigenen Mandanten und zu Namen, die ein Administrator freigibt. Der Code ist kein Schlüssel: Ohne Anmeldung öffnet sich nichts. Scans werden je Etikett und Tag gezählt, ohne Person. Ausgeben und Zurückholen mit allen Kennungen. Nur Standardbibliothek, SQLite auf /data.",
+      "links": [
+        {
+          "rel": "source",
+          "url": "https://github.com/oaap-platform/oaap-apps/tree/main/apps/assets"
+        },
+        {
+          "rel": "docs",
+          "url": "https://github.com/oaap-platform/oaap-spec/blob/main/rfcs/RFC-0167-assets-and-their-labels.md",
+          "label": "RFC-0167 — Assets und ihre Etiketten"
         }
       ]
     },

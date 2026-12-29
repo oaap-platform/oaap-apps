@@ -21,13 +21,15 @@ an einem Ort, führt dort **Tafel zeigen** zur selben Ansicht, ohne Kamera.
 Verlangt ein Assistent zuerst Deinen Ort, öffnet **Nur Werte ansehen** die
 Kamera, ohne ein Gespräch zu beginnen.
 
+Auch Etiketten aus der App **Assets** erkennt die Kamera, wenn ihr Ziel ein Ort in diesem Chat ist.
+
 ## Was die Anzeige sagt
 
 | Du siehst | Es heißt |
 |---|---|
 | „Stand gerade eben“ | der Wert ist frisch |
 | graue Werte | die letzte Abfrage ging schief, der Grund steht darunter; nach 30 Sekunden verschwinden die Werte |
-| „unbekannt“ am Rahmen | das Etikett gilt nicht, nicht mehr oder nicht für Dich |
+| „unbekannt“ am Rahmen | das Etikett gilt nicht, nicht mehr oder nicht für Dich, oder es führt nicht zu diesem Chat |
 | kein Rahmen | der Code gehört nicht zu diesem Chat |
 
 Eine Tafel informiert. Sie ist **keine Sicherheitseinrichtung**: Verlass Dich
@@ -45,6 +47,8 @@ an einer Anlage auf deren eigene Anzeigen und Schalter.
   Betrieb sie mit Namen aufzeichnen, stellt die Verwaltung das an der Sicht um.
   Das gehört vorher mit den Beschäftigten und dem Betriebsrat besprochen.
 - **Nach zehn Minuten ohne Berührung** gehen Kamera und Tafel aus.
+
+- **Bei einem Etikett aus Assets** fragt der Browser zuerst dort nach, wohin es führt.
 
 ## Wenn es nicht klappt
 

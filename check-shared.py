@@ -40,16 +40,16 @@ SHARED = {
                  "help", "fleetview", "store-editor", "package-catalog", "marketplace",
                  "ollama-models", "rollen-rechte", "vpn-client", "recherche",
                  "sortiment", "bestand", "odata-mcp", "webbau", "konversationen",
-                 "personas"],
+                 "personas", "assets"],
     # Der Rumpf einer Anfrage bleibt bei ihr: jede App, die HTTP/1.1 spricht
     # (lib/test_httpbody.py prüft sie alle).
     "httpbody": ["ai-gateway", "bestand", "mcp-gateway", "mitarbeiterverwaltung", "odata-mcp",
                  "ollama-models", "partnerverwaltung", "projekt", "raci", "rollen-rechte",
-                 "sortiment", "studio", "vpn-client", "webbau", "wegweiser", "personas"],
+                 "sortiment", "studio", "vpn-client", "webbau", "wegweiser", "personas", "assets"],
     # Eine fremde Seite schickt hier kein Formular ab (CS 1275). help, konversationen,
     # marketplace, odata-mcp, package-catalog, rollen-rechte, spezialisten und vorgaenge
     # prüfen das an ihren Wegen selbst. lib/test_sameorigin.py prüft jede App hier.
-    "sameorigin": ["ai-gateway", "bestand", "chat", "fleetview", "mcp-gateway", "mitarbeiterverwaltung",
+    "sameorigin": ["ai-gateway", "assets", "bestand", "chat", "fleetview", "mcp-gateway", "mitarbeiterverwaltung",
                    "ollama-models", "partnerverwaltung", "projekt", "raci", "recherche",
                    "sortiment", "store-editor", "vpn-client", "webbau", "wegweiser"],
     # RFC-0102: was eine Datei ist, entscheiden die Bytes -- im Chat und in den Vorgängen gleich,
