@@ -52,6 +52,8 @@ eines Besucher-QR-Codes dieser Persona. Auf der Seite der Persona stellen Gastge
 - **Vorgaben**: Größe, Textgröße, Sprechblase, Begrüßung. Jeder kann sie im Raum für sich ändern.
 - **Interview**: Fragen mit einer Nummer stellt eine zweite Stimme der Reihe nach, danach fragt der Besucher selbst.
 - **Gesicht** je Antwort, soweit eine Zeichnung da ist.
+- **Mündlich fragen**: Besucher dürfen sprechen, nachdem sie zugestimmt haben. Anfangs aus. Dafür muss ein Administrator die App
+  **Spracherkennung** an den Bedarf **sprache** dieser App binden. Aufnahmen werden nie gespeichert.
 - **Gesprochene Texte**: eine Datei mit fertigen Tönen laden. Ohne sie spricht die Stimme des Geräts.
 
 Ein Ton gilt **nur für genau seinen Wortlaut**. Nach einer geänderten Antwort nennt die Seite den Text unter **Ohne Ton**, und dort spricht die
@@ -61,7 +63,7 @@ Stimme des Geräts, bis eine neue Datei geladen ist.
 
 **Auswertung** zeigt Fragen je Standort und gespeicherte Gespräche und gibt offene Fragen, Einträge und Gespräche als CSV oder JSON aus.
 
-- **Was gefragt wurde**: die häufigsten Fragen, getrennt nach Web-Seite und Liste im Raum. **Im Interview gehört** zählt extra, denn dort
+- **Was gefragt wurde**: die häufigsten Fragen, getrennt nach Web-Seite, Liste im Raum und gesprochen. **Im Interview gehört** zählt extra, denn dort
   fragt niemand selbst. Gezählt wird ohne Namen, ab Version 0.4.0.
 - **Noch ohne Antwort**: was die Persona nicht wusste, das Häufigste zuerst. Ein Klick öffnet die Frage zum Beantworten.
 

@@ -25,6 +25,7 @@ import answer as ans
 import appframe as af
 import export
 import knowledge as kn
+import listen
 import room
 import sync
 import views as v
@@ -34,7 +35,7 @@ from httpbody import BodyGuard
 from store import Problem, Store, new_code_id, now
 from wiki import Way, WikiError
 
-VERSION = "0.4.0"
+VERSION = "0.5.0"
 APP = "Personas"
 MAX_FORM = 200 * 1024
 ROOM_HOUR = 600         # Meldungen aus dem Raum je Person und Stunde; dort kostet eine Frage kein Modell
@@ -237,8 +238,8 @@ class Handler(BodyGuard, BaseHTTPRequestHandler):
                 return self.get(seg, q)
             if self.command != "POST":
                 return self.sorry(405, "Geht nicht", "Diese Methode gibt es hier nicht.")
-            if len(seg) == 4 and seg[0] == "c" and seg[2:] == ["raum", "frage"]:
-                return self.room_ask(seg)
+            if len(seg) == 4 and seg[0] == "c" and seg[2] == "raum" and seg[3] in ("frage", "hoeren"):
+                return self.room_post(seg)
             if not self.same_origin():
                 return self.sorry(403, "Nicht erlaubt", "Diese Eingabe kam nicht von dieser Seite.")
             if len(seg) == 4 and seg[0] == "p" and seg[2:] == ["raum", "ton"]:
@@ -335,42 +336,76 @@ class Handler(BodyGuard, BaseHTTPRequestHandler):
             raise Problem(404, "Dieser QR-Code ist nicht für Besucher.")
         return cors, c, p
 
-    def room_ask(self, seg):
-        """Im Raum aus der Liste gefragt oder im Interview gehört: {"e": Eintrag, "how": "list"|"interview", "g": Gespräch}.
-        Der Rumpf ist text/plain: Eine Vorabfrage des Browsers käme ohne Anmeldung nicht durchs Gateway. Dafür zählt hier
-        die Herkunft, die ein Browser bei jedem POST nennt."""
+    def room_post(self, seg):
+        """Aus dem Raum gemeldet, gefragt oder gesprochen. Der Rumpf ist text/plain: Eine Vorabfrage des Browsers käme ohne
+        Anmeldung nicht durchs Gateway. Dafür zählt hier die Herkunft, die ein Browser bei jedem POST nennt."""
         if not self.headers.get("Origin"):
             raise Problem(403, "Diese Eingabe kam nicht aus einer Raumansicht.")
         cors, c, p = self.beside(seg)
-        body = self.read(MAX_FORM)
         try:
-            d = json.loads(body or b"")
-            eid, how, token = (d.get(k) or "" for k in ("e", "how", "g"))
+            code, doc = 200, self.room_hear(p) if seg[3] == "hoeren" else self.room_ask(c, p)
+        except Problem as e:
+            code, doc = e.code, {"error": e.text}       # der Raum zeigt den Satz
+        return self.send(code, json.dumps(doc, ensure_ascii=False), sync.JSON, cors)
+
+    def room_hear(self, p):
+        """Eine Aufnahme → Text. Gefragt ist damit noch nichts."""
+        if not (self.server.ear.url and room.stored(self.store, p)["mic"]):
+            raise Problem(403, "Diese Persona hört nicht zu.")
+        if parse_qs(urlparse(self.path).query).get("ja") != ["1"]:
+            raise Problem(403, "Ohne Zustimmung wird nichts erkannt.")
+        if not self.talks.allow("hoeren:" + self.who["uid"], self.cfg.person_hour):
+            raise Problem(429, "Das waren viele Fragen in kurzer Zeit. Bitte später weiter.")
+        data = self.read(listen.MAX_AUDIO)
+        if not data:
+            raise Problem(413 if data is None else 422, "Diese Aufnahme ist zu groß." if data is None else "Die Aufnahme ist leer.")
+        text = self.server.ear.hear(data)
+        rows = self.store.rows("SELECT * FROM entries WHERE persona=? ORDER BY rowid", p["id"])
+        return {"text": text, "near": listen.near(rows, text)}
+
+    def room_ask(self, c, p):
+        """{"e": Eintrag, "how": "list"|"voice"|"interview", "g": Gespräch}: gewählt oder gehört.
+        {"q": Text, "how": "voice", "g": …}: frei gefragt, nachdem der Besucher den Text bestätigt hat."""
+        try:
+            d = json.loads(self.read(MAX_FORM) or b"")
+            eid, how, token, text = (d.get(k) or "" for k in ("e", "how", "g", "q"))
         except (ValueError, AttributeError, RecursionError):
             raise Problem(422, "Das ist keine Frage.") from None
-        if not all(isinstance(x, str) for x in (eid, how, token)) or how not in ("list", "interview"):
+        if not all(isinstance(x, str) for x in (eid, how, token, text)) or how not in ("list", "interview", "voice") or bool(eid) == bool(text):
             raise Problem(422, "Das ist keine Frage.")
         s, uid = self.store, self.who["uid"]
-        e = s.entry_row(p["id"], eid)
-        if not e or e["status"] != "confirmed":
+        e = s.entry_row(p["id"], eid) if eid else None
+        if eid and (not e or e["status"] != "confirmed"):
             raise Problem(404, "Diese Antwort wurde inzwischen zurückgezogen.")
-        if not self.talks.allow("raum:" + uid, ROOM_HOUR):
+        if eid and not self.talks.allow("raum:" + uid, ROOM_HOUR):
             raise Problem(429, "Das waren sehr viele Fragen. Sie werden gerade nicht mehr gezählt.")
-        if how == "list":
-            talk = self.talks.get(token, uid, c["id"])
-            if not talk or self.cfg.talk_max and len(talk["turns"]) >= self.cfg.talk_max:
-                token, talk = self.talks.new(uid, c["id"])
-            self.note(c, p, talk, e["question"], {"kind": "entry", "answer": e["answer"], "entry": e, "basis": e["question"],
-                                                  "model": False}, how)
+        if how == "interview" and eid:
+            s.count_ask(c, eid, how)
+            return {"g": token}
+        text = " ".join(text.split())[:500]
+        if not eid and (how != "voice" or not text or not room.stored(s, p)["mic"]):
+            raise Problem(422, "Das ist keine Frage.")
+        if not eid and not self.talks.allow(uid, self.cfg.person_hour):
+            raise Problem(429, "Das waren viele Fragen in kurzer Zeit. Bitte später weiter.")
+        talk = self.talks.get(token, uid, c["id"])
+        if not talk or self.cfg.talk_max and len(talk["turns"]) >= self.cfg.talk_max:
+            token, talk = self.talks.new(uid, c["id"])
+        if eid:
+            text, a = e["question"], {"kind": "entry", "answer": e["answer"], "entry": e, "basis": e["question"], "model": False}
         else:
-            s.count_ask(c, e["id"], how)
-        return self.send(200, json.dumps({"g": token}), sync.JSON, cors)
+            a = self.find(c, p, text, talk)
+        t = self.note(c, p, talk, text, a, how)
+        if t["kind"] == "entry":
+            return {"g": token, "id": a["entry"]["id"], "text": t["a"]}
+        said = {"wiki": f"Aus dem Wiki: {t['basis']}", "profile": "Aus dem Steckbrief, von einer KI formuliert",
+                "unknown": "Die Frage ist notiert. Ein Experte kann sie beantworten."}
+        return {"g": token, "text": t["a"], "kind": t["kind"], "basis": said.get(t["kind"], "")}
 
     def in_room(self, seg):
         s = self.store
         cors, c, p = self.beside(seg)
         if seg[2:] == ["raum"]:
-            return self.send(200, json.dumps({**room.shown(s, p), "note": v.kept(c)}, ensure_ascii=False), sync.JSON, cors)
+            return self.send(200, json.dumps({**room.shown(s, p, bool(self.server.ear.url)), "note": v.kept(c)}, ensure_ascii=False), sync.JSON, cors)
         x = None
         if len(seg) == 4 and seg[2] == "figur":
             x = s.figure(p["id"], seg[3])
@@ -437,7 +472,7 @@ class Handler(BodyGuard, BaseHTTPRequestHandler):
             if seg[2:] == ["raum"]:
                 self.need_host()
                 n = q.get("n", "")
-                return self.page(p["name"], vr.page(s, p, "Gespeichert." if "ok" in q else f"{n} gesprochene Texte geladen." if n.isdigit() else ""),
+                return self.page(p["name"], vr.page(s, p, "Gespeichert." if "ok" in q else f"{n} gesprochene Texte geladen." if n.isdigit() else "", bool(self.server.ear.url)),
                                  active="/")
             if seg[2] == "wiki":
                 return self.wiki_get(p, seg[3:], q)
@@ -743,25 +778,29 @@ class Handler(BodyGuard, BaseHTTPRequestHandler):
             token, talk = self.talks.new(uid, c["id"])
         rows = s.rows("SELECT * FROM entries WHERE persona=? ORDER BY rowid", p["id"])
         chosen = next((r for r in rows if r["id"] == f.get("e") and r["status"] == "confirmed"), None)
-        try:
-            if chosen:
-                text = chosen["question"]
-                a = {"kind": "entry", "answer": chosen["answer"], "entry": chosen, "basis": text, "model": False}
-            elif not text:
-                raise Problem(404, "Diese Antwort wurde inzwischen zurückgezogen.")
-            else:
-                free = not self.cfg.code_day or s.counted_today(c, "model") < self.cfg.code_day
-                a = ans.answer(p, rows, text, talk["last"], [(t["q"], t["a"]) for t in talk["turns"]
-                                                             if t["kind"] != "away"],
-                               self.server.model if free else None, self.cfg.context,
-                               kn.passages(s, p["id"]))
-        except ans.Unreachable as e:
-            print(f"Modell nicht nutzbar: {e}", flush=True)
-            a = {"kind": "away", "entry": None, "basis": "", "model": False,
-                 "answer": "Diese Frage kann ich gerade nicht beantworten, weil das KI-Modell nicht verfügbar ist. Die "
-                           "Fragen unter „Das wurde schon gefragt“ gehen weiterhin."}
+        if chosen:
+            text = chosen["question"]
+            a = {"kind": "entry", "answer": chosen["answer"], "entry": chosen, "basis": text, "model": False}
+        elif not text:
+            raise Problem(404, "Diese Antwort wurde inzwischen zurückgezogen.")
+        else:
+            a = self.find(c, p, text, talk)
         self.note(c, p, talk, text, a, "web")
         return self.redirect(f"{here}?g={token}")
+
+    def find(self, c, p, text, talk):
+        """Die Antwort auf eine frei gestellte Frage, auf jedem Weg nach denselben Regeln (§4)."""
+        s = self.store
+        rows = s.rows("SELECT * FROM entries WHERE persona=? ORDER BY rowid", p["id"])
+        try:
+            free = not self.cfg.code_day or s.counted_today(c, "model") < self.cfg.code_day
+            return ans.answer(p, rows, text, talk["last"], [(t["q"], t["a"]) for t in talk["turns"] if t["kind"] != "away"],
+                              self.server.model if free else None, self.cfg.context, kn.passages(s, p["id"]))
+        except ans.Unreachable as e:
+            print(f"Modell nicht nutzbar: {e}", flush=True)
+            return {"kind": "away", "entry": None, "basis": "", "model": False,
+                    "answer": "Diese Frage kann ich gerade nicht beantworten, weil das KI-Modell nicht verfügbar ist. Die "
+                              "Fragen, die schon beantwortet sind, gehen weiterhin."}
 
     def note(self, c, p, talk, text, a, how):
         """Eine beantwortete Frage zählen, merken und, wenn der Code es so will, speichern. Gilt für jeden Weg."""
@@ -794,10 +833,11 @@ class Server(ThreadingHTTPServer):
     request_queue_size = 128
 
 
-def make_server(path, port, cfg=None, model=None, host="0.0.0.0", way=None):
+def make_server(path, port, cfg=None, model=None, host="0.0.0.0", way=None, ear=None):
     srv = Server((host, port), Handler)
     srv.store, srv.cfg, srv.talks = Store(path), cfg or Config(), Talks()
     srv.model, srv.way = model or model_from_env(), way or way_from_env()
+    srv.ear = ear or listen.Ear(env("OAAP_DESTINATION_SPRACHE_URL"))
     return srv
 
 
@@ -816,7 +856,7 @@ def main():
     srv = make_server(os.path.join(env("PERSONAS_DATA_DIR", "/data"), "personas.db"), int(env("PORT", "8000")))
     threading.Thread(target=cleaner, args=(srv.store,), daemon=True, name="loeschlauf").start()
     print(f"{APP} {VERSION}: Modell {'ja' if srv.model.url else 'nein'}, erlaubte Herkünfte {len(srv.cfg.origins)}, "
-          f"MCP-Gateway {'ja' if srv.way.ready() else 'nein'}",
+          f"MCP-Gateway {'ja' if srv.way.ready() else 'nein'}, Spracherkennung {'ja' if srv.ear.url else 'nein'}",
           flush=True)
     srv.serve_forever()
 

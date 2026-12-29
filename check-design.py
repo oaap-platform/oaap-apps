@@ -41,7 +41,7 @@ TYPES = {
     "store-editor": "C", "package-catalog": "C", "marketplace": "C",
     "ollama-models": "C", "rollen-rechte": "C", "vpn-client": "C", "recherche": "C",
     "odata-mcp": "C",
-    "keycloak": "D", "livekit": "D",
+    "keycloak": "D", "livekit": "D", "sprache": "D",
     "code-server": "W", "webtop": "W", "bookstack": "W",
 }
 # Ausnahmen von der MCP-Pflicht (§9): der Chat ist Client, das MCP-Gateway

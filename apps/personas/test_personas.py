@@ -6,6 +6,7 @@ Die App läuft wie auf der Plattform, das KI-Gateway ist nachgebildet. Aufruf: p
 import base64
 import hashlib
 import http.client
+import http.server
 import json
 import os
 import re
@@ -19,9 +20,11 @@ HERE = os.path.dirname(os.path.abspath(__file__))
 sys.path.insert(0, HERE)
 import answer as ans  # noqa: E402
 import app  # noqa: E402
+import listen  # noqa: E402
 import svgcheck  # noqa: E402
 import sync  # noqa: E402
 import store as st  # noqa: E402
+from store import Problem  # noqa: E402
 
 FAILS, COUNT = [], [0]
 
@@ -602,10 +605,82 @@ def test_room(c, srv):
     ok("Raum zählt nicht ohne Anmeldung", c.call("POST", "/c/eins/raum/frage", b'{"e":"r-1","how":"list"}', {"Origin": near})[0] == 401)
     ok("Raum: nichts zur Person in der Zählung", {x["name"] for x in s.rows("PRAGMA table_info(asks)")} == {"day", "persona", "place", "entry", "how", "n"})
     ok("Raum: sagt, was gespeichert wird", "gespeichert" in json.loads(look(ANNA, "/c/eins/raum")[1])["note"].lower())
+    # ---- mündlich (D13)
+    class Hört:
+        url, said, got = "http://ohr", "Frage r-1", None
+
+        def hear(self, data):
+            self.got = data
+            if isinstance(self.said, Exception):
+                raise self.said
+            return self.said
+
+    def speak(data=b"TON", query="?ja=1", origin=near, who=ANNA):
+        h = {"X-OAAP-User": "k." + who[0], "X-OAAP-User-Id": "uid-" + who[0], "X-OAAP-Roles": who[1], "Content-Type": "text/plain"}
+        st_, b, h = c.call("POST", "/c/eins/raum/hoeren" + query, data, {**h, **({"Origin": origin} if origin else {})})
+        try:
+            return st_, json.loads(b), h
+        except ValueError:
+            return st_, {}, h
+    quiet, srv.ear = srv.ear, Hört()
+    ok("mündlich: anfangs aus", speak()[0] == 403 and srv.ear.got is None and json.loads(look(ANNA, "/c/eins/raum")[1])["mic"] is False)
+    ok("mündlich: auch der Text wird dann nicht angenommen", tell({"q": "Frage r-1?", "how": "voice"})[0] == 422)
+    ok("mündlich: Gastgeber schaltet es ein", c.web(HUGO, "POST", "/p/pf-1/raum", {"mic": "1", "turns": "1", "aloud": "1"})[0] == 303 and json.loads(look(ANNA, "/c/eins/raum")[1])["mic"] is True)
+    ok("mündlich: ohne Zustimmung nichts", speak(query="")[0] == 403 and speak(query="?ja=0")[0] == 403 and srv.ear.got is None)
+    ok("mündlich: fremde Seite und ohne Herkunft nichts", speak(origin="https://boese.example")[0] == 404 and speak(origin="")[0] == 403 and srv.ear.got is None)
+    n_before = (s.one("SELECT COALESCE(SUM(n),0) n FROM asks")["n"], s.one("SELECT COUNT(*) n FROM entries")["n"])
+    st_, d, h = speak()
+    ok("mündlich: Text und ähnliche Frage zurück", st_ == 200 and d["text"] == "Frage r-1" and d["near"][:1] == ["r-1"] and h["Access-Control-Allow-Origin"] == near and srv.ear.got == b"TON", d)
+    ok("mündlich: gefragt ist damit noch nichts", n_before == (s.one("SELECT COALESCE(SUM(n),0) n FROM asks")["n"], s.one("SELECT COUNT(*) n FROM entries")["n"]))
+    srv.ear.said = Problem(422, "Die Aufnahme ist länger als 20 Sekunden.")
+    st_, d, h = speak()
+    ok("mündlich: der Raum darf den Grund lesen", st_ == 422 and "länger" in d["error"] and h["Access-Control-Allow-Origin"] == near, d)
+    ok("mündlich: leer und zu groß", speak(b"")[0] == 422 and speak(b"x" * (listen.MAX_AUDIO + 1))[0] == 413)
+    d = json.loads(tell({"q": "  frage R-1 ", "how": "voice", "g": ""})[1])
+    ok("mündlich gefragt: Antwort wörtlich", d["id"] == "r-1" and d["text"] == "Erste  Antwort <b>." and asks().get(("r-1", "voice")) == 1, d)
+    ok("mündlich gefragt: Vorschlag angetippt zählt auch so", tell({"e": "r-1", "how": "voice", "g": d["g"]})[0] == 200 and asks().get(("r-1", "voice")) == 2)
+    for what, doc in (("Text als Liste", {"q": "Frage", "how": "list"}), ("beides", {"q": "x", "e": "r-1", "how": "voice"}), ("nichts", {"how": "voice"}), ("nur Leerraum", {"q": "  ", "how": "voice"})):
+        ok("mündlich abgelehnt: " + what, tell(doc)[0] == 422)
+    c.web(HUGO, "POST", "/p/pf-1/raum", {"turns": "1", "aloud": "1"})
+    srv.ear = quiet
+    ok("mündlich: ohne Spracherkennung kein Mikrofon", (c.web(HUGO, "POST", "/p/pf-1/raum", {"mic": "1"}), json.loads(look(ANNA, "/c/eins/raum")[1])["mic"])[1] is False and speak()[0] == 403)
+    c.web(HUGO, "POST", "/p/pf-1/raum", {"turns": "1", "aloud": "1"})
+
+    class Ohr(http.server.BaseHTTPRequestHandler):
+        code, out = 200, b'{"text": " Wie  gehts? "}'
+
+        def do_POST(self):
+            Ohr.seen = self.path, self.rfile.read(int(self.headers["Content-Length"]))
+            self.send_response(Ohr.code)
+            self.send_header("Content-Length", str(len(Ohr.out)))
+            self.end_headers()
+            self.wfile.write(Ohr.out)
+
+        def log_message(self, *a):
+            pass
+    hs = http.server.HTTPServer(("127.0.0.1", 0), Ohr)
+    threading.Thread(target=hs.serve_forever, daemon=True).start()
+    ear = listen.Ear(f"http://127.0.0.1:{hs.server_address[1]}/destinations/sprache")
+    ok("Weg zur Spracherkennung", ear.hear(b"abc") == "Wie gehts?" and Ohr.seen == ("/destinations/sprache/erkennen?sprache=de", b"abc"), Ohr.seen)
+    for code, out, want, word in ((422, b'{"error": "Kein Ton."}', 422, "Kein Ton."), (503, b'{"error": "Zu viele."}', 503, "Zu viele."), (500, b'{"error": "innen"}', 503, "geht gerade nicht"),
+                                  (403, b"x", 503, "geht gerade nicht"), (200, b"x", 503, "geht gerade nicht"), (200, b'{"text": 5}', 503, "geht gerade nicht")):
+        Ohr.code, Ohr.out = code, out
+        try:
+            got = ear.hear(b"abc")
+        except Problem as e:
+            got = e.code, e.text
+        ok(f"Spracherkennung {code} {out[:12]!r}", isinstance(got, tuple) and got[0] == want and word in got[1], got)
+    hs.shutdown()
+    try:
+        ok("Spracherkennung weg", listen.Ear("http://127.0.0.1:9").hear(b"x") is None)
+    except Problem as e:
+        ok("Spracherkennung weg", e.code == 503)
+    heard = [{"id": "q1", "norm": "was ist der rollwagen", "aliases": "[]", "status": "confirmed", "parent": ""}, {"id": "q2", "norm": "wie sieht dein arbeitstag aus", "aliases": "[]", "status": "confirmed", "parent": ""}]
+    ok("fast gleich: verhört um ein Wort", listen.near(heard, "Das ist der Rollwagen.") == ["q1"] and listen.near(heard, "Wer kocht heute?") == [] and listen.near(heard, "") == [])
     page = c.web(HUGO, "GET", "/auswertung")[1]
     page = page if isinstance(page, str) else page.decode()
     row = page.split("Frage r-1?")[1].split("</tr>")[0] if "Frage r-1?" in page else ""
-    ok("Auswertung: Rangliste mit Weg", "<td>0</td><td>2</td><td>0</td><td>2</td><td>0</td>" in row and "Noch ohne Antwort" in page, row)
+    ok("Auswertung: Rangliste mit Weg", "<td>0</td><td>2</td><td>2</td><td>4</td><td>0</td>" in row and "Noch ohne Antwort" in page, row)
     far = c.web(HUGO, "GET", "/auswertung?from=2099-01-01")[1]
     ok("Auswertung: Zeitraum gilt", "Frage r-1?" not in (far if isinstance(far, str) else far.decode()))
 

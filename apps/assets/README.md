@@ -1,6 +1,6 @@
 # Assets
 
-Dinge und ihre Etiketten für Wand und Boden (RFC-0167, Stufen 1 und 2). Version 0.4.1.
+Dinge und ihre Etiketten für Wand und Boden (RFC-0167, Stufen 1 und 2). Version 0.5.0.
 
 | Datei | Zweck |
 |---|---|
@@ -26,8 +26,10 @@ Dinge und ihre Etiketten für Wand und Boden (RFC-0167, Stufen 1 und 2). Version
 - **Eine Persona spricht** (ab 0.4.0, D9): Führt ein Ziel zu einem Besucher-Code der App Personas im selben Mandanten (`/c/<code>`),
   holt der Browser dort mit der Anmeldung der Person Antworten, Gesichter und Töne (`/c/<code>/raum`). `connect-src` nennt nur diese
   eine App. Antwortet sie nicht, steht das Bild stumm da wie bisher. Fehlt ein Ton, spricht eine deutsche Stimme auf dem Gerät, nie eine
-  aus dem Netz; gibt es keine, bleibt Zeit zum Lesen. Kein Mikrofon. An Personas geht nur, welche Frage gewählt oder gehört wurde (ab 0.4.1).
+  aus dem Netz; gibt es keine, bleibt Zeit zum Lesen. An Personas geht, welche Frage gewählt oder gehört wurde (ab 0.4.1).
+- **Mündlich fragen** (ab 0.5.0, D13): nur, wenn der Gastgeber es in Personas eingeschaltet hat. Erst zustimmen, dann „Sprechen“ halten oder antippen
+  (`ton.js`, höchstens 15 s), dann den erkannten Text bestätigen. Die Aufnahme geht nur an Personas. `microphone=(self)` steht nur auf dieser einen Seite.
 
-Nicht enthalten: frei gesprochene Fragen (brauchen Spracherkennung), verschiebbares Typenschild (Stufe 3), Zwilling (Stufe 4).
+Nicht enthalten: verschiebbares Typenschild (Stufe 3), Zwilling (Stufe 4).
 
-Test: `py -3 test_assets.py`, `node test_raum.mjs` (braucht Chrome und `../personas`)
+Test: `py -3 test_assets.py`, `node test_raum.mjs` (braucht Chrome und `../personas`; `NUR=mündlich` prüft nur diese Seite)

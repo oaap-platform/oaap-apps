@@ -29,8 +29,8 @@ STYLE = """
 #arleiste{position:absolute;bottom:1rem;left:.6rem;right:.6rem;display:flex;flex-wrap:wrap;gap:8px;justify-content:center;align-items:center}
 #arleiste button{min-height:48px;margin:0}#arleiste input{flex:1 1 55%;min-height:40px}#armeter{background:#10233fe8;padding:.3rem .6rem;border-radius:.5rem;min-width:5rem;text-align:center}
 #arton{position:absolute;top:4.6rem;left:1rem;margin:0;padding:.3rem .7rem;border-radius:.5rem;background:#10233fe8;font-size:.9rem}
-#arliste,#areinst,.a-reihe{flex:1 1 100%;min-width:0}#arliste{max-height:42vh;overflow:auto;background:#10233fe8;border-radius:.6rem;padding:.4rem}
-#arliste button{display:block;width:100%;text-align:left;margin:0 0 6px;white-space:normal}#arliste p{margin:.2rem .3rem;font-size:.85rem;color:#dbe4f3}#areinst{display:flex;flex-wrap:wrap;gap:8px;align-items:center;justify-content:center}
+#arliste,#areinst,.a-reihe,.a-fenster{flex:1 1 100%;min-width:0}#arliste{max-height:42vh;overflow:auto;background:#10233fe8;border-radius:.6rem;padding:.4rem}
+#arliste button{display:block;width:100%;text-align:left;margin:0 0 6px;white-space:normal}.a-fenster{background:#10233fe8;border-radius:.6rem;padding:.6rem;color:#fff}.a-fenster p{margin:0 0 .5rem}.a-fenster>button{display:block;width:100%;text-align:left;white-space:normal}#arleiste .a-fenster>button{margin-top:8px}#arsp{width:100%;min-height:3rem;touch-action:none;user-select:none;-webkit-user-select:none}#arliste p{margin:.2rem .3rem;font-size:.85rem;color:#dbe4f3}#areinst{display:flex;flex-wrap:wrap;gap:8px;align-items:center;justify-content:center}
 .a-reihe{display:flex;gap:8px}.a-reihe button{flex:1 1 0;min-width:0;padding-left:4px;padding-right:4px}
 #ar [hidden],#raum [hidden]{display:none!important}
 .a-sub{margin-left:26px}.a-sub:has(:disabled){opacity:.55}.oaap-table input[type=checkbox]{width:auto}@media(max-width:600px){.a-two{grid-template-columns:1fr}}
@@ -90,10 +90,15 @@ ROOM_SCRIPT = '<script type="module" src="/static/raum/ansehen.js"></script>'
 
 BTN = '<button type="button" id="{}"{}>{}</button>'
 TALK_SET = ('<div class="a-reihe">' + BTN.format("artx", "", "Text") + BTN.format("arka", "", "Blase") + BTN.format("ardr", "", "Dreht sich mit")
-            + '</div><div class="a-reihe">' + BTN.format("arto", "", "Ton") + BTN.format("arla", "", "Stimme") + BTN.format("arvor", "", "Wie vorgegeben") + "</div>")
+            + '</div><div class="a-reihe">' + BTN.format("arto", "", "Ton") + BTN.format("arla", "", "Stimme") + BTN.format("arvor", "", "Wie vorgegeben")
+            + '</div><div class="a-reihe">' + BTN.format("arwid", " hidden", "Sprechen: aus") + "</div>")
+# Mündlich fragen (D13): auf der Seite vorab erlauben, im Raum zustimmen, den erkannten Text bestätigen
+TALK_ALLOW = ('<div id="armikro" hidden><p class="a-note" id="arsagt"></p><button type="button" class="oaap-btn" id="arerl">Sprechen erlauben</button></div>')
+TALK_ASK = ('<div class="a-fenster" id="arja" hidden><p id="arjatext"></p><div class="a-reihe">' + BTN.format("arjawohl", "", "Einverstanden")
+            + BTN.format("arnee", "", "Lieber nicht") + '</div></div><div class="a-fenster" id="arverst" role="status" hidden></div>')
 TALK_ROW = ('<div class="a-reihe" id="ariv" hidden>' + BTN.format("arnae", "", "Nächste Frage") + BTN.format("arnoc", "", "Nochmal")
             + BTN.format("arpau", "", "Pause") + "</div>")
-TALK_MORE = BTN.format("arfr", " hidden", "Fragen") + BTN.format("arme", " hidden", "Einstellungen")
+TALK_MORE = '<div class="a-reihe">' + BTN.format("arsp", " hidden", "Sprechen") + "</div>" + BTN.format("arfr", " hidden", "Fragen") + BTN.format("arme", " hidden", "Einstellungen")
 
 
 def persona_at(store, goes):
@@ -123,9 +128,11 @@ def floor_page(store, a, lb):
             '<p class="a-note" id="arsay" hidden>Halte die Kamera danach auf das Blatt am Boden. Die Bilder bleiben auf diesem Gerät.</p>'
             '<div id="arnein" hidden><p id="arweil"></p><div class="a-row" id="archrome" hidden><a class="oaap-btn" id="arlink" href="#">In Chrome öffnen</a>'
             '<button type="button" id="arkopie">Adresse kopieren</button></div></div><p id="are" role="status"></p>'
+            f'{TALK_ALLOW if spoken else ""}'
             '<p class="a-note" id="arstumm" hidden>Die Persona ist gerade nicht zu erreichen. Im Raum steht nur ihr Bild.</p></div>'
             + card(a, store.usable) +
             '</div><div id="ar"><p id="arm" role="status">Gerät langsam bewegen, bis der Raum erkannt ist.</p><p id="arton" role="status" hidden></p><div id="arleiste">'
+            f'{TALK_ASK if spoken else ""}'
             '<div id="arliste" hidden></div><div id="areinst" hidden><input type="range" id="arsk" min="0.3" max="2" step="0.05" aria-label="Größe"><span id="armeter"></span>'
             f'{TALK_SET if spoken else ""}</div>{TALK_ROW if spoken else ""}'
             '<button type="button" id="arsetz" hidden>Hier hinstellen</button><button type="button" id="arwo" hidden>Schild: oben</button>'

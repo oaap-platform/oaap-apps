@@ -1440,7 +1440,7 @@
       "id": "assets",
       "name": "Assets",
       "type": "native",
-      "version": "0.4.1",
+      "version": "0.5.0",
       "released": "2026-12-29",
       "package": {
         "git": "https://github.com/oaap-platform/oaap-apps",
@@ -1488,7 +1488,7 @@
       "id": "personas",
       "name": "Personas",
       "type": "native",
-      "version": "0.4.0",
+      "version": "0.5.0",
       "released": "2026-12-29",
       "package": {
         "git": "https://github.com/oaap-platform/oaap-apps",
@@ -1529,6 +1529,50 @@
           "rel": "docs",
           "url": "https://github.com/oaap-platform/oaap-spec/blob/main/rfcs/RFC-0157-personas-you-can-ask.md",
           "label": "RFC-0157 — Personas, die man fragen kann"
+        }
+      ]
+    },
+    {
+      "id": "sprache",
+      "name": "Spracherkennung",
+      "type": "native",
+      "version": "0.1.0",
+      "released": "2026-12-29",
+      "package": {
+        "git": "https://github.com/oaap-platform/oaap-apps",
+        "path": "apps/sprache"
+      },
+      "roles": [
+        "admin"
+      ],
+      "categories": [
+        "business",
+        "communication"
+      ],
+      "app_class": "frontend",
+      "audience": [
+        "operator"
+      ],
+      "maturity": "alpha",
+      "status": "active",
+      "tags": [
+        "sprache",
+        "spracherkennung",
+        "mikrofon",
+        "whisper",
+        "persona"
+      ],
+      "summary": "Macht aus einer kurzen Aufnahme Text, auf dem eigenen Server. Personas nutzt sie für mündliche Fragen im Raum. Nichts wird gespeichert.",
+      "description": "Macht aus einer kurzen Aufnahme Text, auf dem eigenen Server. Personas nutzt sie für mündliche Fragen im Raum. Nichts wird gespeichert.",
+      "links": [
+        {
+          "rel": "source",
+          "url": "https://github.com/oaap-platform/oaap-apps/tree/main/apps/sprache"
+        },
+        {
+          "rel": "docs",
+          "url": "https://github.com/oaap-platform/oaap-spec/blob/main/rfcs/RFC-0167-assets-and-their-labels.md",
+          "label": "RFC-0167 — Assets und ihre Etiketten (D13)"
         }
       ]
     },

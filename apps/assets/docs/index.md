@@ -36,8 +36,21 @@ Führt das Ziel zu einer Figur aus der App **Personas**, heißt der Knopf **Im R
 - **Einstellungen**: Größe, Textgröße, Platz der Blase, ob die Figur sich mitdreht, Ton und Stimme. **Wie vorgegeben** stellt alles zurück.
 - Ganz unten in der Liste führt ein Knopf zur Web-App. Er verlässt den Raum. Dort kann man auch eigene Fragen eintippen.
 
-Welche Frage gestellt wird, zählt die App Personas ohne Namen. Sprechen kann man mit ihr nicht, das Mikrofon bleibt aus. Was sie sagt und wie das Interview läuft, stellt ein Gastgeber in **Personas**
+Welche Frage gestellt wird, zählt die App Personas ohne Namen. Was sie sagt und wie das Interview läuft, stellt ein Gastgeber in **Personas**
 unter **Im Raum** ein.
+
+### Mündlich fragen
+
+Das gibt es, wenn der Gastgeber es für diese Persona eingeschaltet hat.
+
+1. Auf der Seite **Sprechen erlauben** antippen und die Frage des Browsers nach dem Mikrofon bestätigen. Am besten vor dem Raum, denn dort
+   zeigt nicht jedes Gerät diese Frage.
+2. Im Raum **Sprechen** gedrückt halten, reden, loslassen. Oder antippen und zum Beenden noch einmal antippen. Höchstens 15 Sekunden.
+3. Der erkannte Text erscheint. **Fragen** stellt ihn, **Nochmal** und **Abbrechen** verwerfen ihn. Unter **Meinst du** steht eine ähnliche Frage,
+   zu der es schon eine Antwort gibt.
+
+Die Aufnahme geht an den eigenen Server, wird dort zu Text und gleich gelöscht. Unter **Einstellungen** nimmt **Sprechen: erlaubt** die Zustimmung
+zurück. Sie gilt nur, bis die Seite neu geladen wird.
 
 ### Maschinen
 
