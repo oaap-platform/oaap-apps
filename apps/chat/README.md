@@ -691,6 +691,8 @@ kein WebRTC mehr und nichts, was ein frisches Fenster mitbringt: keine `<iframe>
 (Trusted Types). Ein Browser ohne Trusted Types zeigt statt der Ansicht einen Satz. Wer Ansichten baut: alles in eine
 Datei, Stil als `<style>`.
 
+**0.53.0 (CS 1388):** „Alle ausklappen“ und „Alle einklappen“ über den Gruppen des Bedienfelds, ab zwei Gruppen.
+
 **0.52.0 (CS 1387):** Ein Bedienfeld fasst 60 Kacheln in 12 Gruppen (vorher 24 in 6). Gruppen klappen mit einem Klick auf die Überschrift ein und aus;
 gemerkt wird es je Assistent im Browser, und nur, was von der Vorgabe abweicht. Die Vorgabe steht als `closed` an der Gruppe (`oaap.ai.assistants` 0.22),
 im Editor „Anfangs eingeklappt“. „Alle Werkzeuge“ ist neben eigenen Gruppen anfangs zu. Braucht das MCP-Gateway ab 0.67.0.

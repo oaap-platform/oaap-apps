@@ -10,6 +10,7 @@ Auf dem Telefon kommt es nach einem Tipp darauf von unten.
 
 Die Kacheln stehen in **Gruppen**. Ein Klick auf die Überschrift klappt eine
 Gruppe ein oder aus; die Zahl daneben sagt, wie viele Kacheln darin sind.
+**Alle ausklappen** und **Alle einklappen** oben gelten für alle Gruppen.
 Manche Gruppen sind anfangs zu. Der Chat merkt sich Deine Wahl auf diesem
 Gerät.
 

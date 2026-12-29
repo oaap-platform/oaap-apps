@@ -503,6 +503,7 @@ font:inherit;font-weight:600;letter-spacing:inherit;text-transform:inherit;text-
 #pnbody h4 button::before{content:"▸";width:.8em} #pnbody h4 button[aria-expanded=true]::before{content:"▾"}
 #pnbody h4 span{flex:1;overflow-wrap:anywhere} #pnbody h4 small{font-weight:400}
 .pntiles[hidden]{display:none}
+.pnall{display:flex;flex-wrap:wrap;justify-content:flex-end;gap:.4rem;margin-bottom:.5rem} .pnall button{font-size:.8rem;min-height:2rem;padding:.2rem .6rem}
 .pntiles{display:grid;grid-template-columns:1fr 1fr;gap:.45rem}
 .pntile{display:flex;flex-direction:column;align-items:flex-start;gap:.3rem;text-align:left;padding:.55rem .6rem;min-height:3.9rem;
 border-left:4px solid var(--tc,var(--line));overflow-wrap:anywhere;font-size:.88rem;line-height:1.25}
@@ -3381,11 +3382,20 @@ function renderPanel(say){
   if (PN.loading) box.appendChild(el("p", "muted", "Kacheln werden gelesen …"));
   if (PN.error) box.appendChild(el("p", "err", PN.error));
   if (!PN.loading && !PN.error && !PN.groups.length) box.appendChild(el("p", "muted", "Hier gibt es noch keine Kacheln."));
+  const folds = [];
+  if (PN.groups.length > 1) {           // 0.53.0: alle auf einmal; gemerkt wie ein Klick auf jede Überschrift
+    const all = el("div", "pnall");
+    for (const [w, shut] of [["Alle ausklappen", false], ["Alle einklappen", true]]) {
+      const b = el("button", "", w); b.type = "button"; b.onclick = () => { for (const f of folds) f(shut); }; all.appendChild(b);
+    }
+    box.appendChild(all);
+  }
   for (const g of PN.groups) {
     const aid = current().id, h = el("h4"), fold = el("button"), grid = el("div", "pntiles"); fold.type = "button";
     const show = shut => { grid.hidden = shut; fold.setAttribute("aria-expanded", String(!shut)); };
     const num = el("small", "", String(g.tiles.length)); num.setAttribute("aria-label", g.tiles.length + (g.tiles.length === 1 ? " Kachel" : " Kacheln"));
     fold.append(el("span", "", g.title), num); show(pnFold(aid, g));
+    folds.push(shut => { if (pnFold(aid, g) !== shut) show(pnFold(aid, g, true)); });
     fold.onclick = () => show(pnFold(aid, g, true)); h.appendChild(fold); box.appendChild(h);
     for (const t of g.tiles) {
       const b = el("button", "pntile"); b.type = "button"; b.dataset.run = "1"; b.dataset.off = t.kind === "off" ? "1" : "0";
