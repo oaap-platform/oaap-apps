@@ -45,6 +45,7 @@ STYLE = """
 .p-known summary,.p-more summary{cursor:pointer;padding:8px 0}
 .p-small{height:5rem;width:auto}.p-row{display:flex;gap:8px;flex-wrap:wrap;align-items:center}
 .p-row form{margin:0}a.oaap-btn{display:inline-flex;align-items:center}.p-form textarea{min-height:7rem;font:inherit}
+.p-nr{width:3.5rem!important}label.oaap-btn{cursor:pointer}
 .p-qr{width:16rem;max-width:100%;height:auto;background:#fff}
 .p-text{white-space:pre-line;overflow-wrap:anywhere}
 .oaap-form .p-tick{display:flex;flex-direction:row;align-items:center;gap:8px}.oaap-form .p-tick input{width:auto;flex:none;margin:0}
@@ -232,7 +233,8 @@ def persona_page(store, p, who, is_expert, ort, message=""):
     admin = f'<a class="oaap-btn danger" href="/p/{u(p["id"])}/loeschen">Löschen</a>' if who["admin"] else ""
     n = store.one("SELECT COUNT(*) n FROM wiki_proposals WHERE persona=? AND state='open'", p["id"])["n"]
     wiki = f'<a class="oaap-btn" href="/p/{u(p["id"])}/wiki">Wiki{f" ({n} {'Vorschlag' if n == 1 else 'Vorschläge'})" if n else ""}</a>'
-    out = [af.back("/"), af.pagehead(p["name"], f'<div class="p-row">{new}{wiki}{admin}</div>'), af.msg(message)]
+    space = f'<a class="oaap-btn" href="/p/{u(p["id"])}/raum">Im Raum</a>' if who["host"] else ""
+    out = [af.back("/"), af.pagehead(p["name"], f'<div class="p-row">{new}{wiki}{space}{admin}</div>'), af.msg(message)]
     if ort in places:
         out.append(f'<p class="p-note">Sie antworten vom Standort {esc(places[ort])}.</p>')
     if not is_expert:

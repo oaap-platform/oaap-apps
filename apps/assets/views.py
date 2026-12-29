@@ -1,8 +1,9 @@
 """Die Seiten der Assets (RFC-0167 §3, §4). Titel, Schilder und Orte sind fremder Text und gehen nur maskiert hinaus."""
 import json
+import re
 from datetime import datetime
 from html import escape as esc
-from urllib.parse import quote
+from urllib.parse import quote, urlparse
 from zoneinfo import ZoneInfo, ZoneInfoNotFoundError
 
 import appframe as af
@@ -27,6 +28,10 @@ STYLE = """
 #arm{position:absolute;top:1rem;left:1rem;right:1rem;margin:0;padding:.6rem .8rem;border-radius:.5rem;background:#10233fe8}
 #arleiste{position:absolute;bottom:1rem;left:.6rem;right:.6rem;display:flex;flex-wrap:wrap;gap:8px;justify-content:center;align-items:center}
 #arleiste button{min-height:48px;margin:0}#arleiste input{flex:1 1 55%;min-height:40px}#armeter{background:#10233fe8;padding:.3rem .6rem;border-radius:.5rem;min-width:5rem;text-align:center}
+#arton{position:absolute;top:4.6rem;left:1rem;margin:0;padding:.3rem .7rem;border-radius:.5rem;background:#10233fe8;font-size:.9rem}
+#arliste,#areinst,.a-reihe{flex:1 1 100%;min-width:0}#arliste{max-height:42vh;overflow:auto;background:#10233fe8;border-radius:.6rem;padding:.4rem}
+#arliste button{display:block;width:100%;text-align:left;margin:0 0 6px;white-space:normal}#areinst{display:flex;flex-wrap:wrap;gap:8px;align-items:center;justify-content:center}
+.a-reihe{display:flex;gap:8px}.a-reihe button{flex:1 1 0;min-width:0;padding-left:4px;padding-right:4px}
 #ar [hidden],#raum [hidden]{display:none!important}
 .a-sub{margin-left:26px}.a-sub:has(:disabled){opacity:.55}.oaap-table input[type=checkbox]{width:auto}@media(max-width:600px){.a-two{grid-template-columns:1fr}}
 """
@@ -83,6 +88,24 @@ def card(a, usable):
 ROOM_SCRIPT = '<script type="module" src="/static/raum/ansehen.js"></script>'
 
 
+BTN = '<button type="button" id="{}"{}>{}</button>'
+TALK_SET = ('<div class="a-reihe">' + BTN.format("artx", "", "Text") + BTN.format("arka", "", "Blase") + BTN.format("ardr", "", "Dreht sich mit")
+            + '</div><div class="a-reihe">' + BTN.format("arto", "", "Ton") + BTN.format("arla", "", "Stimme") + BTN.format("arvor", "", "Wie vorgegeben") + "</div>")
+TALK_ROW = ('<div class="a-reihe" id="ariv" hidden>' + BTN.format("arnae", "", "Nächste Frage") + BTN.format("arnoc", "", "Nochmal")
+            + BTN.format("arpau", "", "Pause") + "</div>")
+TALK_MORE = BTN.format("arfr", " hidden", "Fragen") + BTN.format("arme", " hidden", "Einstellungen")
+
+
+def persona_at(store, goes):
+    """Die Adresse des ersten Ziels, das ein Besucher-Code einer Persona im selben Mandanten sein kann (RFC-0167 D9).
+    Ob dort wirklich eine Persona spricht, erfährt erst der Browser; sonst steht sie stumm da wie bisher."""
+    for _, url in goes:
+        p = urlparse(url)
+        if store.site.beside(f"{p.scheme}://{p.netloc}".lower()) and re.fullmatch(r"/c/[A-Za-z0-9._:-]{1,100}", p.path):
+            return f"{p.scheme}://{p.netloc}{p.path}"
+    return ""
+
+
 def floor_page(store, a, lb):
     """Ein gescanntes Bodenetikett: „Im Raum ansehen“, wo der Browser es kann, und die Ziele. Kann er es nicht, sagt die
     Seite, womit es geht, und bietet auf Android Chrome an (0.3.0; vorher sprang sie weiter, und niemand erfuhr davon)."""
@@ -91,18 +114,22 @@ def floor_page(store, a, lb):
     high = {"maschine": 0.5, "bild": 1.65 if a["kind"].lower() == "persona" else 1.0, "schild": 1.0}[form]
     data = {"code": lb["code"], "mm": lb["size"], "titel": a["title"], "schild": a["plate"], "form": form, "hoehe": high,
             "bild": f"/a/{a['id']}/bild?v={a['picture']}" if form == "bild" else "", "verhaeltnis": a["ratio"] or 1}
+    spoken = persona_at(store, goes) if form == "bild" else ""
+    data["spricht"] = spoken
     buttons = "".join(f'<button type="button" data-ziel="{esc(u)}">{esc(t)}</button>' for t, u in goes)
     return (f'<div class="a-one">{af.pagehead(a["title"])}<p class="a-note">{esc(a["kind"])}</p>'
             f'<div id="raum" data-asset="{esc(json.dumps(data, ensure_ascii=False))}"><div class="a-go">'
             '<button type="button" class="oaap-btn primary" id="arstart" hidden>Im Raum ansehen</button></div>'
             '<p class="a-note" id="arsay" hidden>Halte die Kamera danach auf das Blatt am Boden. Die Bilder bleiben auf diesem Gerät.</p>'
             '<div id="arnein" hidden><p id="arweil"></p><div class="a-row" id="archrome" hidden><a class="oaap-btn" id="arlink" href="#">In Chrome öffnen</a>'
-            '<button type="button" id="arkopie">Adresse kopieren</button></div></div><p id="are" role="status"></p></div>'
+            '<button type="button" id="arkopie">Adresse kopieren</button></div></div><p id="are" role="status"></p>'
+            '<p class="a-note" id="arstumm" hidden>Die Persona ist gerade nicht zu erreichen. Im Raum steht nur ihr Bild.</p></div>'
             + card(a, store.usable) +
-            '</div><div id="ar"><p id="arm" role="status">Gerät langsam bewegen, bis der Raum erkannt ist.</p><div id="arleiste">'
-            '<input type="range" id="arsk" min="0.3" max="2" step="0.05" aria-label="Größe" hidden><span id="armeter" hidden></span>'
+            '</div><div id="ar"><p id="arm" role="status">Gerät langsam bewegen, bis der Raum erkannt ist.</p><p id="arton" role="status" hidden></p><div id="arleiste">'
+            '<div id="arliste" hidden></div><div id="areinst" hidden><input type="range" id="arsk" min="0.3" max="2" step="0.05" aria-label="Größe"><span id="armeter"></span>'
+            f'{TALK_SET if spoken else ""}</div>{TALK_ROW if spoken else ""}'
             '<button type="button" id="arsetz" hidden>Hier hinstellen</button><button type="button" id="arwo" hidden>Schild: oben</button>'
-            f'{buttons}<button type="button" id="arende">Beenden</button></div></div>')
+            f'<span class="a-row" id="arziele">{buttons}</span>{TALK_MORE if spoken else ""}<button type="button" id="arende">Beenden</button></div></div>')
 
 
 def asset_page(store, who, a, editing=True, message=""):

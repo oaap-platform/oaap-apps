@@ -3,6 +3,7 @@
 
     /c/<code>      Besucher: Figur, Steckbrief, Gespräch
     /  /p/<id>     Experten und Gastgeber (Rolle keyuser oder admin)
+    /c/<code>/raum die Persona für eine Raumansicht daneben (room.py)
     /p/<id>/wiki   Wissen aus dem Wiki und ins Wiki, als die Person (knowledge.py, wiki.py)
     /sync/v1       die Schnittstelle für BDT (sync.py), nur mit Abo-Schlüssel
 
@@ -24,14 +25,16 @@ import answer as ans
 import appframe as af
 import export
 import knowledge as kn
+import room
 import sync
 import views as v
+import views_room as vr
 import views_wiki as vw
 from httpbody import BodyGuard
 from store import Problem, Store, new_code_id, now
 from wiki import Way, WikiError
 
-VERSION = "0.2.3"
+VERSION = "0.3.0"
 APP = "Personas"
 MAX_FORM = 200 * 1024
 CSP = ("default-src 'self'; img-src 'self' data:; style-src 'self' 'unsafe-inline'; object-src 'none'; "
@@ -42,6 +45,10 @@ SCRIPT = """(function(){
 document.querySelectorAll('form.p-slow').forEach(function(x){x.addEventListener('submit',function(){
 var k=x.querySelector('button');setTimeout(function(){k.disabled=true;k.textContent='einen Moment …';},0);});});
 window.addEventListener('pageshow',function(e){if(e.persisted&&document.querySelector('form.p-slow'))location.reload();});
+document.querySelectorAll('input[data-ton]').forEach(function(x){x.addEventListener('change',async function(){
+var t=document.getElementById('ton-text');if(!x.files[0])return;t.textContent='wird übertragen …';
+try{var r=await fetch(x.dataset.ton,{method:'POST',body:x.files[0],headers:{'Content-Type':'application/json'}}),d=await r.json();
+if(d.go)location.href=d.go;else t.textContent=d.error;}catch(e){t.textContent='Das ging nicht. Bitte noch einmal versuchen.';}x.value='';});});
 var f=document.getElementById('frage'),turns=document.querySelectorAll('.p-turn');
 if(turns.length)turns[turns.length-1].scrollIntoView({block:'start'});
 if(!f)return;
@@ -73,6 +80,7 @@ class Config:
         self.origins, bad = sync.origins(names("PERSONAS_ORIGINS"))
         if bad:
             print("PERSONAS_ORIGINS, nicht verstanden und übergangen: " + ", ".join(sorted(bad)), flush=True)
+        self.names = env("OAAP_INSTANCE_NAMES")
         self.conversation_clients = names("PERSONAS_CONVERSATION_CLIENTS")
         self.code_day = number("PERSONAS_CODE_DAY", 1000)
         self.person_hour = number("PERSONAS_PERSON_HOUR", 60)
@@ -230,6 +238,8 @@ class Handler(BodyGuard, BaseHTTPRequestHandler):
                 return self.sorry(405, "Geht nicht", "Diese Methode gibt es hier nicht.")
             if not self.same_origin():
                 return self.sorry(403, "Nicht erlaubt", "Diese Eingabe kam nicht von dieser Seite.")
+            if len(seg) == 4 and seg[0] == "p" and seg[2:] == ["raum", "ton"]:
+                return self.load_sounds(seg[1])
             body = self.read(MAX_FORM)
             if body is None:
                 return self.sorry(413, "Zu groß", "Diese Eingabe ist zu groß.")
@@ -309,6 +319,41 @@ class Handler(BodyGuard, BaseHTTPRequestHandler):
                 f[k] = ""
         return f
 
+    # -------------------------------------------------------------- Raum
+    def in_room(self, seg):
+        """Eine Raumansicht des Mandanten fragt mit der Anmeldung der Person (RFC-0167 D9). Andere Seiten bekommen
+        nichts, was ihr Browser lesen dürfte."""
+        s, asks = self.store, (self.headers.get("Origin") or "").strip()
+        cors = {"Access-Control-Allow-Origin": asks, "Access-Control-Allow-Credentials": "true", "Vary": "Origin"} if asks else {}
+        if asks and not self.same_origin() and not room.beside(self.cfg.names, asks):
+            raise Problem(404, "Diese Seite gibt es nicht.")
+        c, p, _ = self.code(seg[1])
+        if c["kind"] != "visitor":
+            raise Problem(404, "Dieser QR-Code ist nicht für Besucher.")
+        if seg[2:] == ["raum"]:
+            return self.send(200, json.dumps(room.shown(s, p), ensure_ascii=False), sync.JSON, cors)
+        x = None
+        if len(seg) == 4 and seg[2] == "figur":
+            x = s.figure(p["id"], seg[3])
+        elif len(seg) == 4 and seg[2] == "ton":
+            x = s.one("SELECT data, 'audio/mpeg' type FROM sounds WHERE persona=? AND id=?", p["id"], seg[3])
+        if not x:
+            raise Problem(404, "Das gibt es nicht (mehr).")
+        return self.send(200, x["data"], x["type"], {"Content-Security-Policy": IMAGE_CSP, "Cache-Control": "private, max-age=86400", **cors})
+
+    def load_sounds(self, pid):
+        answer = lambda code, doc: self.send(code, json.dumps(doc, ensure_ascii=False), sync.JSON)       # noqa: E731
+        try:
+            self.need_host()
+            p, _ = self.persona(pid)
+            data = self.read(room.MAX_PACK)
+            if data is None:
+                raise Problem(413, f"Die Datei ist zu groß (höchstens {room.MAX_PACK >> 20} MB).")
+            n = room.add_sounds(self.store, p, data, "person:" + self.who["uid"])
+        except Problem as e:
+            return answer(e.code, {"error": e.text})
+        return answer(200, {"go": f"/p/{v.u(p['id'])}/raum?n={n}"})
+
     # --------------------------------------------------------------- GET
     def get(self, seg, q):
         s, who = self.store, self.who
@@ -323,6 +368,8 @@ class Handler(BodyGuard, BaseHTTPRequestHandler):
                 raise Problem(404, "Diese Figur gibt es nicht.")
             return self.send(200, f["data"], f["type"], {"Content-Security-Policy": IMAGE_CSP,
                                                          "Cache-Control": "private, max-age=86400"})
+        if seg[0] == "c" and len(seg) in (3, 4):
+            return self.in_room(seg)
         if seg[0] == "c" and len(seg) == 2:
             c, p, place = self.code(seg[1])
             if c["kind"] == "expert":
@@ -348,6 +395,11 @@ class Handler(BodyGuard, BaseHTTPRequestHandler):
                 self.persona(seg[1], True)
                 return self.page("Neuer Eintrag", v.new_entry(p, ort, self.passage(p["id"], q.get("aus")),
                                                               q.get("frage", "")[:500]), active="/")
+            if seg[2:] == ["raum"]:
+                self.need_host()
+                n = q.get("n", "")
+                return self.page(p["name"], vr.page(s, p, "Gespeichert." if "ok" in q else f"{n} gesprochene Texte geladen." if n.isdigit() else ""),
+                                 active="/")
             if seg[2] == "wiki":
                 return self.wiki_get(p, seg[3:], q)
             if seg[2:] == ["loeschen"] and who["admin"]:
@@ -428,6 +480,15 @@ class Handler(BodyGuard, BaseHTTPRequestHandler):
                                                  "system", "store", "path", "title", "url", "revision")},
                                                  ensure_ascii=False) if src else ""}, me)
                 return self.redirect(f"{base}/e/{eid}{tail}")
+            if seg[2] == "raum":
+                self.need_host()
+                if len(seg) == 3:
+                    room.save(s, p, f, me)
+                elif seg[3:] == ["still"]:
+                    room.drop_sounds(s, p, me)
+                else:
+                    raise Problem(404, "Diese Seite gibt es nicht.")
+                return self.redirect(base + "/raum?ok=1")
             if seg[2] == "wiki":
                 return self.wiki_post(p, seg[3:], do, f, me, base + "/wiki")
             if seg[2] == "e" and len(seg) == 4:

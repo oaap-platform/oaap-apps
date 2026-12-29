@@ -1,13 +1,13 @@
 # Assets
 
-Dinge und ihre Etiketten für Wand und Boden (RFC-0167, Stufen 1 und 2). Version 0.3.0.
+Dinge und ihre Etiketten für Wand und Boden (RFC-0167, Stufen 1 und 2). Version 0.4.0.
 
 | Datei | Zweck |
 |---|---|
 | `store.py` | SQLite: Assets, Etiketten, erlaubte Adressen, Einlesen, Ausgeben und Zurückholen |
 | `etikett.py` | QR-Code im dichteren Zeichensatz, Bildfenster in der Mitte, Bögen |
 | `views.py`, `app.py`, `static/page.js` | Seiten, Webserver, Skript im Browser |
-| `static/raum/` | „Im Raum ansehen“: `ansehen.js` und `figur.mjs` von hier, das Übrige aus `oaap-lab/xr-probe`; `zxing*` ist zxing-wasm wie im Chat (Lizenz liegt dabei) |
+| `static/raum/` | „Im Raum ansehen“: `ansehen.js` und `figur.mjs` von hier, `persona.js` und `stimme.js` nach `oaap-lab/xr-probe`, das Übrige von dort; `zxing*` ist zxing-wasm wie im Chat (Lizenz liegt dabei) |
 | `qr.py`, `svgcheck.py` | Kopien aus `apps/wegweiser` und `apps/personas` (der Test vergleicht) |
 
 - **Eine Kennung je Stück Papier.** Auch der Abschnitt am Bodenblatt hat eine eigene, weil er anders groß ist.
@@ -23,6 +23,11 @@ Dinge und ihre Etiketten für Wand und Boden (RFC-0167, Stufen 1 und 2). Version
   sonst Titel, Art, Typenschild, Bild und Ziele, also was jeder Angemeldete auf der Seite des Assets sieht (ab 0.3.0). Lesen darf die Antwort nur eine
   App desselben Mandanten; allen anderen klingt jede Absage gleich. Der Chat erkennt damit diese Etiketten in seiner Kamera (ab 0.56.0, die zweite Art ab 0.57.0).
 
-Nicht enthalten: Sascha spricht im Raum (zweite Hälfte von Stufe 2), verschiebbares Typenschild (Stufe 3), Zwilling (Stufe 4).
+- **Eine Persona spricht** (ab 0.4.0, D9): Führt ein Ziel zu einem Besucher-Code der App Personas im selben Mandanten (`/c/<code>`),
+  holt der Browser dort mit der Anmeldung der Person Antworten, Gesichter und Töne (`/c/<code>/raum`). `connect-src` nennt nur diese
+  eine App. Antwortet sie nicht, steht das Bild stumm da wie bisher. Fehlt ein Ton, spricht eine deutsche Stimme auf dem Gerät, nie eine
+  aus dem Netz; gibt es keine, bleibt Zeit zum Lesen. Kein Mikrofon, nichts wird gesendet.
 
-Test: `py -3 test_assets.py`, `node test_raum.mjs` (braucht Chrome)
+Nicht enthalten: frei gesprochene Fragen (brauchen Spracherkennung), verschiebbares Typenschild (Stufe 3), Zwilling (Stufe 4).
+
+Test: `py -3 test_assets.py`, `node test_raum.mjs` (braucht Chrome und `../personas`)

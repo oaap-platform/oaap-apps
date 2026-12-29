@@ -1,6 +1,6 @@
 # Personas
 
-Erfundene Figuren, die man per QR-Code fragen kann (RFC-0157, Stufen 1 und 2). Version 0.2.3.
+Erfundene Figuren, die man per QR-Code fragen kann (RFC-0157, Stufen 1 und 2). Version 0.3.0.
 
 - **BDT modelliert**, die App hält eine eigene Fassung und läuft ohne BDT weiter: Schnittstelle `/sync/v1`
   (Revision je Objekt, Änderungsliste mit Zähler, Stapel mit Probelauf), beschrieben in `api/sync-openapi.json`.
@@ -10,6 +10,9 @@ Erfundene Figuren, die man per QR-Code fragen kann (RFC-0157, Stufen 1 und 2). V
 - **Wiki in beide Richtungen**, immer mit den Rechten der Person, die klickt: Seiten als Quelle freigeben (Abschrift mit
   Fassung und Datum, wörtlicher Ausschnitt mit Link); Einträge je Kategorie als Seite schreiben, Änderungen dort kommen
   als Vorschlag zurück.
+- **Im Raum** (ab 0.3.0, RFC-0167 D9): `/c/<code>/raum` gibt einer Raumansicht im selben Mandanten die bestätigten Antworten, Gesichter,
+  Interview und Vorgaben, `/c/<code>/ton/<id>` die vorab gesprochenen Texte. Ein Ton gehört zu seinem Wortlaut und gilt nach einer Änderung
+  nicht mehr. Fragen im Raum zählen nicht in der Auswertung.
 - **Standorte, QR-Codes** (Zeitraum, Sperre, Verlauf ja/nein), Auswertung, Ausgabe als CSV und JSON.
 
 | Datei | Zweck |
@@ -21,6 +24,7 @@ Erfundene Figuren, die man per QR-Code fragen kann (RFC-0157, Stufen 1 und 2). V
 | `wiki.py` | Weg über das MCP-Gateway ins Wiki |
 | `wikitext.py` | Markdown und HTML als Text, Interview-Seiten schreiben und zurücklesen |
 | `knowledge.py`, `views_wiki.py` | Quellen, Abgleich, Vorschläge und ihre Seiten |
+| `room.py`, `views_room.py` | Persona im Raum: Daten, Töne, Einstellungsseite |
 | `views.py`, `app.py` | Seiten und Webserver |
 | `export.py` | CSV und JSON |
 | `qr.py` | Kopie aus `apps/wegweiser` (der Test vergleicht beide) |

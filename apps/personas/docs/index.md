@@ -39,8 +39,23 @@ Gastgeber sind Personen mit der Rolle **keyuser** oder **admin**.
 
 5. **Wiki**: Einträge ins Wiki schreiben und Vorschläge von dort übernehmen: siehe [Persona und Wiki](wiki.md).
 
+6. **Im Raum**: Größe, Begrüßung, Interview und Stimme für die Raumansicht, siehe unten.
+
 Der QR-Code ist kein Schlüssel. Er sagt nur, welche Persona und welcher Standort. Wer ihn fotografiert,
 muss sich trotzdem anmelden.
+
+## Im Raum
+
+Steht die Persona über ein **Bodenetikett** der App Assets im Raum, spricht sie dort ihre bestätigten Antworten. Das Asset braucht als Ziel die Adresse
+eines Besucher-QR-Codes dieser Persona. Auf der Seite der Persona stellen Gastgeber unter **Im Raum** ein:
+
+- **Vorgaben**: Größe, Textgröße, Sprechblase, Begrüßung. Jeder kann sie im Raum für sich ändern.
+- **Interview**: Fragen mit einer Nummer stellt eine zweite Stimme der Reihe nach, danach fragt der Besucher selbst.
+- **Gesicht** je Antwort, soweit eine Zeichnung da ist.
+- **Gesprochene Texte**: eine Datei mit fertigen Tönen laden. Ohne sie spricht die Stimme des Geräts.
+
+Ein Ton gilt **nur für genau seinen Wortlaut**. Nach einer geänderten Antwort nennt die Seite den Text unter **Ohne Ton**, und dort spricht die
+Stimme des Geräts, bis eine neue Datei geladen ist. Fragen im Raum zählen nicht in der Auswertung.
 
 ## Auswertung und Daten
 

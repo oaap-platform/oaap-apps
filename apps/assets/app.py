@@ -26,7 +26,7 @@ from httpbody import BodyGuard
 from sameorigin import OriginGuard
 from store import MAX_PICTURE, Problem, Site, Store
 
-VERSION = "0.3.0"
+VERSION = "0.4.0"
 APP = "Assets"
 HERE = os.path.dirname(os.path.abspath(__file__))
 MAX_FORM, MAX_FILE, MAX_PRINT = 512 * 1024, 64 << 20, 200
@@ -36,7 +36,7 @@ CSP = ("default-src 'self'; img-src 'self' data:; style-src 'self' 'unsafe-inlin
 READER_CSP = "default-src 'none'; script-src 'self' 'wasm-unsafe-eval'; connect-src 'self'"
 JS = "text/javascript; charset=utf-8"
 STATIC = {"page.js": JS, "raum/ansehen.js": JS, "raum/raum.js": JS, "raum/geometrie.mjs": JS, "raum/boden.mjs": JS, "raum/figur.mjs": JS,
-          "raum/fein.js": JS, "raum/leser.js": JS, "raum/zxing.js": JS, "raum/zxing_reader.wasm": "application/wasm"}
+          "raum/fein.js": JS, "raum/persona.js": JS, "raum/interview.mjs": JS, "raum/stimme.js": JS, "raum/leser.js": JS, "raum/zxing.js": JS, "raum/zxing_reader.wasm": "application/wasm"}
 IMAGE_CSP = "sandbox; default-src 'none'; style-src 'unsafe-inline'"
 BLANK = {"id": "", "title": "", "kind": "", "plate": [], "actions": [], "crop": 0, "state": "active", "picture": ""}
 
@@ -86,11 +86,11 @@ class Handler(OriginGuard, BodyGuard, BaseHTTPRequestHandler):
         if self.command != "HEAD":
             self.wfile.write(data)
 
-    def page(self, title, body, status=200, active="", tabs=True, scripts=""):
+    def page(self, title, body, status=200, active="", tabs=True, scripts="", extra=None):
         items = [("/", "Assets"), ("/drucken", "Drucken"), ("/einlesen", "Einlesen"), ("/einstellungen", "Einstellungen")]
         self.send(status, af.page(title, body, app=APP, version=VERSION, product="assets", style=v.STYLE,
                                   tabs=items if tabs and self.who and self.who["editor"] else [], active=active, home="/",
-                                  scripts='<script src="/static/page.js"></script>' + scripts))
+                                  scripts='<script src="/static/page.js"></script>' + scripts), extra=extra)
 
     def sorry(self, status, title, text):
         self.page(title, af.pagehead(title) + f"<p>{af.esc(text)}</p>", status)
@@ -219,7 +219,10 @@ class Handler(OriginGuard, BodyGuard, BaseHTTPRequestHandler):
             self.server.misses.add(uid)
             raise
         if etikett.SHEETS[lb["sheet"]][0] == "floor":
-            return self.page(a["title"], v.floor_page(self.store, a, lb), tabs=False, scripts=v.ROOM_SCRIPT)
+            # Spricht dort eine Persona, darf diese eine Seite auch bei deren App lesen, sonst bei niemandem
+            p = urlparse(v.persona_at(self.store, [x for x in a["actions"] if self.store.usable(x[1])]))
+            extra = {"Content-Security-Policy": f"{CSP}; connect-src 'self' {p.scheme}://{p.netloc}"} if p.netloc else {}
+            return self.page(a["title"], v.floor_page(self.store, a, lb), tabs=False, scripts=v.ROOM_SCRIPT, extra=extra)
         if len(a["actions"]) == 1 and self.store.usable(a["actions"][0][1]):
             return self.redirect(a["actions"][0][1])
         return self.page(a["title"], v.asset_page(self.store, self.who, a, editing=False), tabs=False)

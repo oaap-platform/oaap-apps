@@ -26,6 +26,21 @@ Eine **Maschine** erscheint als einfache Form, alles andere mit seinem **Bild** 
 steht dort nur das Schild mit Titel und Typenschild. Der Regler unten ändert die **Größe**, der Knopf **Schild** setzt es nach oben,
 nach vorn oder blendet es aus. Die Ziele stehen als Knöpfe daneben, **Beenden** führt zurück.
 
+### Eine Persona im Raum treffen
+
+Führt das Ziel zu einer Figur aus der App **Personas**, heißt der Knopf **Im Raum treffen**, und sie spricht:
+
+- Ist ein **Interview** eingerichtet, beginnt es von selbst: Eine zweite Stimme fragt, die Persona antwortet. **Nächste Frage**, **Nochmal**
+  und **Pause** steuern es.
+- **Fragen** (im Interview: **Selbst fragen**) öffnet die Liste. Eine Frage antippen, die Antwort steht in der Sprechblase und wird gesprochen.
+- **Einstellungen**: Größe, Textgröße, Platz der Blase, ob die Figur sich mitdreht, Ton und Stimme. **Wie vorgegeben** stellt alles zurück.
+- Ganz unten in der Liste führt ein Knopf zur Web-App. Er verlässt den Raum. Dort kann man auch eigene Fragen eintippen.
+
+Sprechen kann man mit ihr nicht, das Mikrofon bleibt aus. Was sie sagt und wie das Interview läuft, stellt ein Gastgeber in **Personas**
+unter **Im Raum** ein.
+
+### Maschinen
+
 Die Form der Maschine zeigt **nicht**, ob sie läuft. Aktuelle Werte zeigt im Chat **QR-Code erkennen** am Wandetikett.
 Die Kamerabilder bleiben auf dem Gerät.
 

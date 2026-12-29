@@ -3,7 +3,7 @@
 
 Die App läuft wie auf der Plattform, das KI-Gateway ist nachgebildet. Aufruf: py -3 test_personas.py
 """
-import hashlib
+import base64
 import hashlib
 import http.client
 import json
@@ -552,19 +552,102 @@ def test_origins():
        and not can("chrome-extension://abc", sync.origins({"chrome-extension://*"})[0]))
 
 
+MP3 = b"\xff\xfb\x50\xc4" + b"\0" * 204
+
+
+def pack(texts, asked=(), raw=MP3):
+    one = lambda name, ts: {"name": name, "texte": {t: {"s": 0.5, "mp3": base64.b64encode(raw).decode()} for t in ts}}      # noqa: E731
+    return {"persona": one("Thorsten", texts), "fragt": one("Kerstin", asked)}
+
+
+def test_room(c, srv):
+    """RFC-0167 D9: die Persona im Raum einer App daneben."""
+    s, near = srv.store, "https://assets.kix.knoten.example"
+    look = lambda who, path, origin=near: c.call("GET", path, headers={"X-OAAP-User": "k." + who[0], "X-OAAP-User-Id": "uid-" + who[0], "X-OAAP-Roles": who[1],      # noqa: E731
+                                                                       **({"Origin": origin} if origin else {})})
+    p = s.persona("pf-1")
+    with s.tx():
+        for eid, st_, a in (("r-1", "confirmed", "Erste  Antwort <b>."), ("r-2", "confirmed", "Zweite Antwort."), ("r-3", "proposed", "Geheimer Vorschlag.")):
+            s.write_entry("pf-1", eid, {"question": f"Frage {eid}?", "answer": a, "status": st_, "origin": "expert", "author": "person:x"}, "person:x")
+    code, body, h = look(ANNA, "/c/eins/raum")
+    ok("Raum: Seite", code == 200, body.decode().split("</h1>")[-1][:200])
+    d = json.loads(body)
+    qs = {q["id"]: q for q in d["questions"]}
+    ok("Raum: Nachbar liest mit Anmeldung", code == 200 and h["Access-Control-Allow-Origin"] == near and h["Access-Control-Allow-Credentials"] == "true", code)
+    ok("Raum: nur Bestätigtes, kein Verfasser", {"r-1", "r-2"} <= set(qs) and "r-3" not in qs and "Geheimer" not in body.decode() and "person:" not in body.decode())
+    ok("Raum: ohne Einstellung kein Interview, Gruß aus Name und Zitat", d["interview"] is None and d["hello"]["text"].startswith("Hallo, ich bin " + p["name"]) and d["voice"] == "", d["hello"])
+    for bad in ("https://boese.example", "https://assets.kix.knoten.example.boese.de", "http://assets.kix.knoten.example", "https://a.b.kix.knoten.example",
+                "https://kix.knoten.example", "null"):
+        code, body, h = look(ANNA, "/c/eins/raum", bad)
+        ok("Raum: fremd bekommt nichts: " + bad, code == 404 and not h["Access-Control-Allow-Origin"] and b"Erste" not in body, code)
+    ok("Raum: ohne Anmeldung nichts", c.call("GET", "/c/eins/raum", headers={"Origin": near})[0] == 401)
+    ok("Raum: unbekannter Code", look(ANNA, "/c/gibtsnicht/raum")[0] == 404)
+
+    # Töne
+    def load(who, doc, origin="https://p.test"):
+        return c.call("POST", "/p/pf-1/raum/ton", doc if isinstance(doc, bytes) else json.dumps(doc).encode(), {
+            "X-OAAP-User": "k." + who[0], "X-OAAP-User-Id": "uid-" + who[0], "X-OAAP-Roles": who[1], "Host": "p.test", "Origin": origin})
+    good = pack(["Erste Antwort <b>.", "Geheimer Vorschlag."], ["Frage r-1?"])
+    ok("Ton: nur Gastgeber", load(ANNA, good)[0] == 403 and load(HUGO, good, "https://boese.example")[0] == 403)
+    for name, bad in {"kein JSON": b"x", "Liste": b"[]", "leer": b"{}", "kein Ton": pack(["a"], raw=b"<svg/>"), "Zahl": b'{"persona":{"texte":{"a":1}}}', "Text": b'{"persona":"x"}'}.items():
+        code, body, _ = load(HUGO, bad)
+        ok("Ton abgelehnt: " + name, code == 422 and "error" in json.loads(body), code)
+    ok("Ton: nichts Halbes gespeichert", s.one("SELECT COUNT(*) n FROM sounds")["n"] == 0)
+    code, body, _ = load(HUGO, good)
+    ok("Ton geladen", code == 200 and json.loads(body)["go"].endswith("?n=3"), body)
+    d = json.loads(look(ANNA, "/c/eins/raum")[1])
+    qs = {q["id"]: q for q in d["questions"]}
+    tone = qs["r-1"]["say"]["tone"]
+    ok("Ton zum Wortlaut, sonst keiner", tone and qs["r-1"]["ask"]["tone"] and not qs["r-2"]["say"]["tone"] and d["voice"] == "Thorsten", qs)
+    code, body, h = look(ANNA, "/c/eins/ton/" + tone)
+    ok("Ton abrufbar", code == 200 and body == MP3 and h["Content-Type"] == "audio/mpeg" and h["Access-Control-Allow-Origin"] == near)
+    ok("Ton: fremd und unbekannt", look(ANNA, "/c/eins/ton/" + tone, "https://boese.example")[0] == 404 and look(ANNA, "/c/eins/ton/x")[0] == 404)
+    face = d["faces"][d["face"]]
+    ok("Gesicht abrufbar", look(ANNA, "/c/eins/" + face)[0] == 200, face)
+    s.edit("pf-1", "r-1", s.entry_row("pf-1", "r-1")["rev"], "person:x", answer="Erste Antwort, neu.")
+    d = json.loads(look(ANNA, "/c/eins/raum")[1])
+    ok("geänderte Antwort: der alte Ton gilt nicht mehr", next(q for q in d["questions"] if q["id"] == "r-1")["say"]["tone"] == "")
+
+    # Seite und Einstellungen
+    st_, b, _ = c.web(HUGO, "GET", "/p/pf-1/raum")
+    ok("Raum-Seite", st_ == 200 and "3 gesprochene Texte" in b and "Erste Antwort, neu." in b and "<b>." not in b, st_)
+    ok("Raum-Seite: nicht für Besucher", c.web(ANNA, "GET", "/p/pf-1/raum")[0] in (403, 404) and c.web(ANNA, "POST", "/p/pf-1/raum", {"on": "0"})[0] in (403, 404))
+    idx = [r["id"] for r in __import__("room").confirmed(s, "pf-1")]
+    form = {"height": "135", "text": "groß", "bubble": "oben", "turns": "1", "hello": "Moin.", "hellomood": "happy", "on": "1", "intro": "Hör zu.", "end": "Du.", "pause": "0,5",
+            f"e{idx.index('r-2')}": "r-2", f"n{idx.index('r-2')}": "1", f"e{idx.index('r-1')}": "r-1", f"n{idx.index('r-1')}": "2", "e59": "r-3", "n59": "3"}
+    ok("Einstellungen gespeichert", c.web(HUGO, "POST", "/p/pf-1/raum", form)[0] == 303)
+    d = json.loads(look(ANNA, "/c/eins/raum")[1])
+    ok("Interview in der gewählten Folge, ohne Vorschläge", d["interview"]["order"] == ["r-2", "r-1"] and d["interview"]["pause"] == 0.5 and d["interview"]["intro"]["text"] == "Hör zu.", d["interview"])
+    ok("Vorgaben", d["defaults"] == {"height": 135, "text": "groß", "bubble": "oben", "turns": True, "aloud": False} and d["hello"]["text"] == "Moin.", d["defaults"])
+    ok("Stimme bleibt nach dem Speichern", d["voice"] == "Thorsten")
+    for k, x in {"height": "9", "pause": "viel", f"n{idx.index('r-2')}": "x"}.items():
+        ok("abgelehnt: " + k, c.web(HUGO, "POST", "/p/pf-1/raum", {**form, k: x})[0] == 422)
+    ok("Interview ohne Fragen abgelehnt", c.web(HUGO, "POST", "/p/pf-1/raum", {"on": "1"})[0] == 422)
+    s.edit("pf-1", "r-2", s.entry_row("pf-1", "r-2")["rev"], "person:x", status="withdrawn")
+    ok("zurückgezogen: fällt aus dem Interview", json.loads(look(ANNA, "/c/eins/raum")[1])["interview"]["order"] == ["r-1"])
+    ok("Töne entfernt", c.web(HUGO, "POST", "/p/pf-1/raum/still", {})[0] == 303 and s.one("SELECT COUNT(*) n FROM sounds")["n"] == 0)
+    with s.tx(dry=True):
+        s.delete_persona("pf-1", "x", force=True)
+        ok("Persona gelöscht: Raum auch", s.one("SELECT COUNT(*) n FROM room")["n"] == 0)
+    with s.tx():
+        for e in ("r-1", "r-2", "r-3"):
+            s.delete_entry("pf-1", e, "person:x", match=str(s.entry_row("pf-1", e)["rev"]))
+
+
 def main():
     gw = ThreadingHTTPServer(("127.0.0.1", 0), Gateway)
     threading.Thread(target=gw.serve_forever, daemon=True).start()
     app.Handler.log_message = lambda *a: None
     os.environ.update(PERSONAS_ORIGINS="https://bdt.test, *", PERSONAS_CONVERSATION_CLIENTS="auswerter",
-                      PERSONAS_PERSON_HOUR="0")
+                      PERSONAS_PERSON_HOUR="0",
+                      OAAP_INSTANCE_NAMES="https://personas.kix.knoten.example")
     with tempfile.TemporaryDirectory(ignore_cleanup_errors=True) as d:
         srv = app.make_server(os.path.join(d, "t.db"), 0, model=ans.Model(
             f"http://127.0.0.1:{gw.server_address[1]}/v1", timeout=10), host="127.0.0.1")
         threading.Thread(target=srv.serve_forever, daemon=True).start()
         c = Client(srv.server_address[1])
         test_svg(), test_origins(), test_answer(), test_files(), test_api(c), test_visit(c, srv), test_expert(c, srv)
-        test_bdt(c), test_host(c, srv), test_parallel(c, srv)
+        test_bdt(c), test_room(c, srv), test_host(c, srv), test_parallel(c, srv)
         srv.shutdown()
         srv.store.db.close()
     print(f"{COUNT[0] - len(FAILS)} von {COUNT[0]} in Ordnung")

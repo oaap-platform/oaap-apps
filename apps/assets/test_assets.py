@@ -17,6 +17,7 @@ import app  # noqa: E402
 import etikett  # noqa: E402
 import qr  # noqa: E402
 import store as st  # noqa: E402
+import views  # noqa: E402
 
 FAILS, COUNT = [], [0]
 
@@ -204,12 +205,22 @@ for what, bad in (("Skript in SVG", SVG.replace(b"<path", b"<script>1</script><p
     ok("abgelehnt: " + what, "error" in json.loads(call("POST", f"/a/{one}/bild", bad)[1]))
 ok("zu groß", call("POST", f"/a/{one}/bild", b"\xff\xd8\xff" + b"0" * st.MAX_PICTURE)[0] == 413)
 
+# ------------------------------------------- Persona, die im Raum spricht (D9)
+site = st.Site("https://assets.kix.knoten.example")
+place = type("S", (), {"site": site})()
+for url, want in (("https://personas.kix.knoten.example/c/sascha", True), ("https://personas.kix.knoten.example/c/sascha?g=1", True), ("https://personas.kix.knoten.example/c/", False),
+                  ("https://personas.kix.knoten.example/c/a/b", False), ("https://personas.kix.knoten.example/p/a", False), ("https://boese.example/c/sascha", False),
+                  ("http://personas.kix.knoten.example/c/sascha", False), ("https://x@personas.kix.knoten.example/c/sascha", False), ("https://personas.kix.knoten.example/c/a%2Fb", False)):
+    ok("Persona erkannt nur daneben: " + url, bool(views.persona_at(place, [("t", url)])) == want, views.persona_at(place, [("t", url)]))
+ok("… ohne Abfrage", views.persona_at(place, [("t", "https://personas.kix.knoten.example/c/sascha?g=1")]) == "https://personas.kix.knoten.example/c/sascha")
+
 # ------------------------------------------- Boden: im Raum (Stufe 2)
 code, page, h = call("GET", f"/e/{floor['code']}", role="user", uid="g2")
 data = json.loads(html.unescape(re.search(r'data-asset="([^"]*)"', page)[1]))
 ok("Bodenetikett: Seite mit „Im Raum ansehen“ statt Sprung", code == 200 and "Im Raum ansehen" in page and OWN in page and "ansehen.js" in page)
 ok("… Größe aus dem Etikett, Form aus der Art, das einzige Ziel", data["mm"] == s.label(floor["code"])["size"] and data["form"] == "maschine"
    and data["code"] == floor["code"] and "weiter" not in data and "In Chrome öffnen" in page, data)
+ok("… ohne Persona liest die Seite nur bei sich", "connect-src" not in h["Content-Security-Policy"] and data["spricht"] == "" and 'id="arfr"' not in page)
 ok("… Kamera und Raum nur für diese App, WebAssembly nur im Leser", "xr-spatial-tracking=(self)" in h["Permissions-Policy"] and "wasm" not in h["Content-Security-Policy"]
    and "wasm-unsafe-eval" in call("GET", "/static/raum/leser.js", role="user")[2]["Content-Security-Policy"])
 ok("nur die genannten Dateien", [call("GET", "/static/" + p)[0] for p in ("raum/raum.js", "raum/zxing_reader.wasm", "raum/ZXING-WASM-LICENSE", "../app.py", "raum/..%2f..%2fapp.py", "")] == [200, 200, 404, 404, 404, 404])

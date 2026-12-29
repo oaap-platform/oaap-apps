@@ -3,10 +3,10 @@ oaap_manifest: "0.30"
 app:
   id: assets
   name: Assets
-  version: 0.3.0
+  version: 0.4.0
   type: native
   class: frontend
-  description: "Dinge und ihre Etiketten (RFC-0167 Stufen 1 und 2): Maschinen, Personas, Orte oder Exponate mit Bild, Typenschild und bis zu fünf Zielen. Die App druckt QR-Codes für Wand und Boden in fester Größe, viele auf einmal. Auf dem Etikett steht nur eine Adresse mit zufälliger Kennung; was sich beim Scannen öffnet, weiß der Server und lässt sich ändern, ohne neu zu drucken. Ein Ziel öffnet sich sofort, mehrere erscheinen als Knöpfe. Am Boden zeigt „Im Raum ansehen“ die Maschine oder die Figur auf dem Blatt (Chrome unter Android), ohne dass ein Kamerabild das Gerät verlässt. Ziele führen nur zu den Apps des eigenen Mandanten und zu Adressen, die ein Administrator freigibt. Der Code ist kein Schlüssel: Ohne Anmeldung öffnet sich nichts. Scans werden je Etikett und Tag gezählt, ohne Person."
+  description: "Dinge und ihre Etiketten (RFC-0167 Stufen 1 und 2): Maschinen, Personas, Orte oder Exponate mit Bild, Typenschild und bis zu fünf Zielen. Die App druckt QR-Codes für Wand und Boden in fester Größe, viele auf einmal. Auf dem Etikett steht nur eine Adresse mit zufälliger Kennung; was sich beim Scannen öffnet, weiß der Server und lässt sich ändern, ohne neu zu drucken. Ein Ziel öffnet sich sofort, mehrere erscheinen als Knöpfe. Am Boden zeigt „Im Raum ansehen“ die Maschine oder die Figur auf dem Blatt (Chrome unter Android), ohne dass ein Kamerabild das Gerät verlässt; eine Persona aus der App Personas spricht dort ihre bestätigten Antworten. Ziele führen nur zu den Apps des eigenen Mandanten und zu Adressen, die ein Administrator freigibt. Der Code ist kein Schlüssel: Ohne Anmeldung öffnet sich nichts. Scans werden je Etikett und Tag gezählt, ohne Person."
 
 care:
   # Nur Standardbibliothek, beim Bau wird nichts nachgeladen.

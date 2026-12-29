@@ -75,6 +75,8 @@ CREATE TABLE IF NOT EXISTS wiki_out(persona TEXT, category TEXT, path TEXT, titl
   at TEXT, PRIMARY KEY(persona, category));
 CREATE TABLE IF NOT EXISTS wiki_proposals(id INTEGER PRIMARY KEY AUTOINCREMENT, persona TEXT, category TEXT, kind TEXT,
   entry TEXT, parent TEXT, question TEXT, answer TEXT, who TEXT, url TEXT, at TEXT, state TEXT, key TEXT);
+CREATE TABLE IF NOT EXISTS room(persona TEXT PRIMARY KEY, doc TEXT);
+CREATE TABLE IF NOT EXISTS sounds(persona TEXT, id TEXT, who TEXT, text TEXT, seconds REAL, data BLOB, PRIMARY KEY(persona, id));
 """
 
 
@@ -265,7 +267,7 @@ class Store:
             for t in ("wiki_pages", "wiki_passages"):
                 self.db.execute(f"DELETE FROM {t} WHERE link IN (SELECT id FROM wiki_links WHERE persona=?)", (pid,))
             for t in ("conversations", "codes", "experts", "asked", "status_history", "entries", "figures", "stats",
-                      "wiki_links", "wiki_target", "wiki_out", "wiki_proposals"):
+                      "wiki_links", "wiki_target", "wiki_out", "wiki_proposals", "room", "sounds"):
                 self.db.execute(f"DELETE FROM {t} WHERE persona=?", (pid,))
             # Die Marke der Persona steht für alles darin.
             self.db.execute("DELETE FROM changes WHERE persona=?", (pid,))

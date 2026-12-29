@@ -4,13 +4,14 @@ import * as G from "./geometrie.mjs";
 import * as B from "./boden.mjs";
 import { mal4, raum, leser } from "./raum.js";
 import { figur, rand, kurz } from "./figur.mjs";
+import { persona } from "./persona.js";
 const $ = i => document.getElementById(i), D = JSON.parse($("raum").dataset.asset), meter = h => h < 1 ? Math.round(h * 100) + " cm" : h.toFixed(2).replace(".", ",") + " m";
 const breite = t => t.toUpperCase().endsWith("/E/" + D.code) ? D.mm : 0;
 const WO = [["oben", "Schild: oben"], ["vorn", "Schild: vorn"], ["", "Schild: aus"]];
-let hoehe = D.hoehe, wo = 0, geschoben = -1e9, steuer = null, gemerkt = 0, L = null;
+let Pn = null, hoehe = D.hoehe, wo = 0, geschoben = -1e9, steuer = null, gemerkt = 0, L = null;
 const zahl = () => { $("armeter").textContent = meter(hoehe); };
 $("arsk").value = hoehe; zahl();
-$("arsk").oninput = () => { hoehe = +$("arsk").value; geschoben = performance.now(); }; $("arsk").onchange = zahl;
+const regler = () => { $("arsk").value = hoehe; $("arsk").oninput = () => { hoehe = +$("arsk").value; geschoben = performance.now(); }; $("arsk").onchange = zahl; }; regler();
 $("arwo").onclick = () => { wo = (wo + 1) % 3; $("arwo").textContent = WO[wo][1]; };
 $("arsetz").onclick = () => steuer?.hinstellen(); $("arende").onclick = () => steuer?.ende();
 for (const b of document.querySelectorAll("#ar [data-ziel]")) b.onclick = () => { const ziel = b.dataset.ziel; steuer?.ende(); location.href = ziel; };
@@ -52,20 +53,21 @@ const szene = Z => ({ gl, programm, textur, schatten }) => {
   };
 };
 $("arstart").onclick = async () => {
-  $("are").textContent = ""; $("arstart").disabled = true;
+  $("are").textContent = ""; $("arstart").disabled = true; Pn?.vor();
   try {
     L ??= leser(f => { $("are").textContent = "Der Leser antwortet nicht. Bitte noch einmal versuchen. (" + f + ")"; L = null; });
-    const R = await raum({ overlay: $("ar"), leser: L, breite, name: D.titel, boden: "code", verblasst: false, pause: () => performance.now() - geschoben < 400,
+    const R = await raum({ overlay: $("ar"), leser: L, breite, name: D.titel, boden: "code", verblasst: false, pause: () => Pn ? Pn.pause() : performance.now() - geschoben < 400,
       meldung: t => { $("arm").textContent = t; $("arm").hidden = !t; }, zeile: () => {}, gruppe: () => D.form, bereit: s => { steuer = s; },
-      wechsel: ({ steht, hand }) => { for (const i of ["arsk", "armeter", "arwo"]) $(i).hidden = !steht; $("arsetz").hidden = !hand; }, szene: szene(await fertig) });
+      wechsel: w => { $("arsetz").hidden = !w.hand; if (Pn) Pn.wechsel(w); else for (const i of ["areinst", "arwo"]) $(i).hidden = !w.steht; }, szene: Pn ? Pn.szene : szene(bild) });
     if (!R.begangen.length) $("are").textContent = "Der Code am Boden wurde nicht erkannt. Mehr Licht hilft oft.";
   } catch (e) { $("are").textContent = e.name === "NotAllowedError" ? "Der Browser hat die Kamera nicht freigegeben." : "Der Raum ließ sich nicht öffnen: " + e.message; }
-  steuer = null; $("arstart").disabled = false;
+  Pn?.nach(); steuer = null; $("arstart").disabled = false;
 };
 // Das Bild vorab laden: Der Raum darf nur aus dem Tippen heraus geöffnet werden, langes Warten dazwischen verfällt
 const kann = await navigator.xr?.isSessionSupported("immersive-ar").catch(() => false) || false;
-const fertig = kann && D.form === "bild" ? zeichnung().catch(() => null) : Promise.resolve(null);
-if (kann) { await fertig; $("arstart").hidden = $("arsay").hidden = false; }
+const bild = kann && D.form === "bild" ? await zeichnung().catch(() => null) : null;
+if (kann && D.spricht) try { Pn = await persona(D.spricht); $("arstart").textContent = "Im Raum treffen"; } catch (e) { $("arstumm").hidden = false; }
+if (kann) { $("arstart").hidden = $("arsay").hidden = false; }
 else {                                              // kein Raum: sagen, womit es geht. Die Ziele stehen darunter
   const android = /Android/.test(navigator.userAgent), chrome = navigator.userAgentData?.brands.some(b => b.brand === "Google Chrome"), adresse = location.origin + "/e/" + D.code;
   $("arweil").textContent = !android ? "„Im Raum ansehen“ geht mit Chrome auf einem Android-Gerät."
