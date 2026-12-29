@@ -115,6 +115,15 @@ Bilder aus derselben Quelle erscheinen im Text: PNG, JPEG, WebP und SVG bis 5 MB
 nur, wer eine Seite sehen darf, in der es vorkommt. Bilder von fremden Adressen lädt die Hilfe
 nicht, dort steht ein Link.
 
+## Videos
+
+Steht `![Titel](https://www.youtube.com/watch?v=…)` allein in einem Absatz, zeigt die Seite dort eine Fläche
+**Video abspielen**. Erst der Klick darauf verbindet den Browser mit YouTube, vorher erfährt YouTube nichts. Beim Abspielen
+gelten die Regeln von YouTube (Google): Es erfährt die IP-Adresse und den Rechnernamen der Hilfe, nicht welche Seite
+jemand liest. Mitten in einem Satz oder in einer Tabelle steht nur ein Link. Andere Videodienste bettet die Hilfe nicht ein.
+
+Ist Ihre Hilfe öffentlich, nennen Sie YouTube in Ihrer Datenschutzerklärung.
+
 ## Fußzeile
 
 Bis zu acht Links stehen auf jeder Seite, auch ohne Anmeldung. Tragen Sie bei einer öffentlichen

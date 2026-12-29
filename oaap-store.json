@@ -1135,7 +1135,7 @@
       "id": "help",
       "name": "Hilfe",
       "type": "native",
-      "version": "0.16.2",
+      "version": "0.17.0",
       "released": "2026-12-28",
       "package": {
         "git": "https://github.com/oaap-platform/oaap-apps",
@@ -1488,7 +1488,7 @@
       "id": "halle",
       "name": "Workshop-Halle",
       "type": "native",
-      "version": "0.20.1",
+      "version": "0.20.2",
       "released": "2026-12-28",
       "package": {
         "git": "https://github.com/oaap-platform/oaap-apps",

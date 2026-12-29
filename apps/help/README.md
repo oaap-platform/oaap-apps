@@ -266,6 +266,7 @@ python3 test_setup.py
 python3 test_public.py
 python3 test_sources.py
 python3 test_written.py
+python3 test_video.py
 ```
 
 Ohne Knoten: eine nachgebaute Destination liefert Archive; geprüft werden

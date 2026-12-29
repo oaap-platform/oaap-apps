@@ -88,6 +88,12 @@ Weil Zeiten fehlen, Systeme sich widersprechen oder der Plan den Zustand von ges
 
 ## Wo kann ich mehr sehen oder lesen?
 
-- Videos von Jörg Müller, Brandeis Consulting: [Einführung in die datengetriebene Fertigung, mit SAP-Perspektive](https://www.youtube.com/watch?v=VmIV7EXRXWY)
-  (32 Minuten) und [Asset Administration Shell bzw. Verwaltungsschale](https://www.youtube.com/watch?v=-0xiCo92CUY) (14 Minuten).
-- Weitere Beiträge: [Datengetriebene Fertigung](datengetriebene-fertigung.md), Abschnitt „Zum Weiterlesen und Ansehen“.
+Zwei Videos von Jörg Müller, Brandeis Consulting. Das erste führt in das Thema ein und zeigt die SAP-Sicht:
+
+![Einführung in die datengetriebene Fertigung, 32 Minuten](https://www.youtube.com/watch?v=VmIV7EXRXWY)
+
+Das zweite erklärt die Verwaltungsschale:
+
+![Asset Administration Shell bzw. Verwaltungsschale, 14 Minuten](https://www.youtube.com/watch?v=-0xiCo92CUY)
+
+Weitere Beiträge: [Datengetriebene Fertigung](datengetriebene-fertigung.md), Abschnitt „Zum Weiterlesen und Ansehen“.

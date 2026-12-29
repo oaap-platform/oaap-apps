@@ -51,7 +51,7 @@ import apps_source
 from library import APPS_SOURCE, ARCHIVE_SOURCE, LOCAL_SOURCE, Library
 
 APP_ID = "help"
-VERSION = "0.16.2"
+VERSION = "0.17.0"
 PORT = int(os.environ.get("PORT", "8000"))
 DATA_DIR = os.environ.get("HELP_DATA_DIR", "/data")
 LIB = None
@@ -59,6 +59,15 @@ LIB = None
 # Kit und Rahmen der Plattform (RFC-0118) kommen vom eigenen Ursprung.
 CSP = ("default-src 'none'; style-src 'self' 'unsafe-inline'; script-src 'self'; img-src 'self' data:; "
        "connect-src 'self'; form-action 'self'; base-uri 'none'; frame-ancestors 'self'")
+# Nur eine Leseseite mit einem Video darf YouTube einbetten, und nur dessen Adresse ohne Cookies (RFC-0156 §6.1).
+VIDEO_CSP = CSP + "; frame-src https://www.youtube-nocookie.com"
+with open(os.path.join(os.path.dirname(os.path.abspath(__file__)), "video.js"), encoding="utf-8") as _f:
+    VIDEO_JS = _f.read()
+VIDEO_STYLE = """
+.video{margin:16px 0;max-width:48rem}.video button,.video iframe{display:flex;width:100%;aspect-ratio:16/9;border:0;border-radius:8px;background:#1f2a36}
+.video button{flex-direction:column;gap:12px;align-items:center;justify-content:center;padding:16px;color:#fff;font:inherit;font-weight:600;white-space:normal;cursor:pointer}
+.video button:hover{background:#2b3a4a}.video .play{font-size:2.6rem;line-height:1}.video figcaption{font-size:.86em;margin-top:6px}
+"""
 
 # Der öffentliche Pfad (/public/, zentrale Instanz) behält sein eigenes Aussehen
 # (RFC-0118: öffentliche Seiten ohne Rahmen); angemeldet trägt die Hilfe den Rahmen.
@@ -94,7 +103,7 @@ ul.plain{list-style:none;padding:0}ul.plain li{padding:3px 0}
 .chip.on{background:var(--acc);border-color:var(--acc);color:var(--onacc)}
 header a.brand{display:flex;gap:10px;align-items:center}header a.brand img{height:36px;width:auto;max-width:160px;object-fit:contain}
 .doc img{max-width:100%;height:auto}.hfoot{border-top:1px solid var(--line);margin-top:32px;padding-top:12px;display:flex;flex-wrap:wrap;gap:6px 18px;font-size:.9em}
-"""
+""" + VIDEO_STYLE
 ADMIN_TABS = [("/admin", "Quellen"), ("/admin?reiter=aussehen", "Aussehen"), ("/admin?reiter=suche", "Suchmaschinen"),
               ("/admin?reiter=anfragen", "Anfragen"), ("/admin?reiter=notizen", "Eigene Notizen")]
 
@@ -132,6 +141,7 @@ ul.plain{list-style:none;padding:0}ul.plain li{padding:3px 0}
 .chip.on{background:var(--oaap-color-primary);border-color:var(--oaap-color-primary);color:var(--oaap-color-primary-text)}
 .box{border:1px solid var(--oaap-color-border);background:var(--oaap-color-surface);border-radius:var(--oaap-radius);padding:12px 16px;margin:0 0 20px}
 .doc img{max-width:100%;height:auto}.hfoot{border-top:1px solid var(--oaap-color-border);margin-top:32px;padding-top:12px;display:flex;flex-wrap:wrap;gap:6px 18px;font-size:.9em}
+""" + VIDEO_STYLE + """
 .pair{display:grid;grid-template-columns:1fr 2fr;gap:8px;margin:0 0 8px}@media(max-width:640px){.pair{grid-template-columns:1fr}}
 .oaap-form label.tick{display:flex;gap:8px;align-items:center;font-weight:400}.oaap-form label.tick input{width:auto}
 """
@@ -193,7 +203,7 @@ class Handler(BaseHTTPRequestHandler):
         sys.stdout.write("%s %s\n" % (self.command, self.path.split("?")[0]))
 
     # --- Antworten
-    def send(self, code, body, ctype="text/html; charset=utf-8", headers=None):
+    def send(self, code, body, ctype="text/html; charset=utf-8", headers=None, csp=CSP):
         data = body.encode("utf-8") if isinstance(body, str) else body
         self.send_response(code)
         self.send_header("Content-Type", ctype)
@@ -201,7 +211,7 @@ class Handler(BaseHTTPRequestHandler):
         self.send_header("Cache-Control", "no-store")
         self.send_header("X-Content-Type-Options", "nosniff")
         if ctype.startswith("text/html"):
-            self.send_header("Content-Security-Policy", CSP)
+            self.send_header("Content-Security-Policy", csp)
         if getattr(self, "public", False) and not self.canonical:
             self.send_header("X-Robots-Tag", "noindex")
         for k, v in (headers or {}).items():
@@ -368,6 +378,8 @@ class Handler(BaseHTTPRequestHandler):
             return self.send(404, "", "text/plain")
         if p == "/sitemap.xml" and self.public and self.lib.searchable:
             return self.send(200, self.sitemap(), "application/xml; charset=utf-8")
+        if p == "/video.js":
+            return self.send(200, VIDEO_JS, "text/javascript; charset=utf-8")
         if p.startswith("/media/"):
             return self.image(unquote(p[len("/media/"):]))
         if p.startswith("/doc/"):
@@ -766,11 +778,13 @@ class Handler(BaseHTTPRequestHandler):
         if len(doc["sections"]) > 2:
             toc = "<div class=box><div class=toc>" + "".join(
                 f"<div><a href=\"#{esc(s['anchor'])}\">{esc(s['heading'])}</a></div>" for s in doc["sections"]) + "</div></div>"
-        body = (f"<div class=meta>{' · '.join(info)}</div>" + toc
-                + "<div class=doc>" + render.to_html(doc["markdown"], doc["path"], link_for, image_for) + "</div>")
+        text = render.to_html(doc["markdown"], doc["path"], link_for, image_for)
+        video = render.VIDEO_MARK in text
+        body = (f"<div class=meta>{' · '.join(info)}</div>" + toc + "<div class=doc>" + text + "</div>"
+                + (f'<script src="{esc(self.base)}/video.js" defer></script>' if video else ""))
         back = "" if self.public or not doc.get("product") else af.back(
             "/produkt/" + quote(doc["product"]), f"Zu {pt}")
-        return self.send(200, self.page(doc["title"], body, back=back))
+        return self.send(200, self.page(doc["title"], body, back=back), csp=VIDEO_CSP if video else CSP)
 
     # --- Bilder (RFC-0156 §6)
     def image(self, ref):

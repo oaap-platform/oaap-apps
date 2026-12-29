@@ -17,6 +17,9 @@ from index import IMAGE, image_path, slug
 INLINE_CODE = re.compile(r"`([^`]+)`")
 BOLD = re.compile(r"\*\*(.+?)\*\*")
 ITALIC = re.compile(r"(?<![\w*])\*(?!\s)(.+?)(?<!\s)\*(?![\w*])")
+YOUTUBE = re.compile(r"https://(?:(?:www\.|m\.)?youtube\.com/(?:watch\?(?:[\w=&%.-]{0,200}&)?v=|embed/|shorts/)|youtu\.be/|"
+                     r"www\.youtube-nocookie\.com/embed/)([A-Za-z0-9_-]{11})(?:[?&#][^\s]*)?")
+VIDEO_MARK = '<figure class="video">'     # aus dem Text kann das nie kommen: dort ist jedes < escaped
 LINK = re.compile(r"\[([^\]]+)\]\(([^)\s]+)\)")
 HEADING = re.compile(r"^(#{1,6})\s+(\S.*)$")
 
@@ -52,11 +55,27 @@ def _link(label, target, doc_path, link_for):
     return label
 
 
+def _video(text):
+    """Ein Absatz, der nur `![Titel](YouTube-Adresse)` ist: eine Fläche zum Anklicken. Geladen wird
+    erst nach dem Klick (video.js); ohne Skript bleibt der Link (RFC-0156 §6.1). Sonst None."""
+    m = IMAGE.fullmatch(text.strip())
+    v = YOUTUBE.fullmatch(m.group(2)) if m else None
+    if not v:
+        return None
+    vid, title = v.group(1), html.escape(m.group(1).strip() or "Video", quote=True)
+    return (f'{VIDEO_MARK}<button type="button" data-yt="{vid}" data-title="{title}">'
+            f'<span class="play" aria-hidden="true">▶</span><span>Video abspielen: {title}</span></button>'
+            f'<figcaption>Erst beim Abspielen verbindet sich Ihr Browser mit YouTube (Google). '
+            f'<a href="https://www.youtube.com/watch?v={vid}" rel="noopener noreferrer" target="_blank">Bei YouTube öffnen</a>'
+            f'</figcaption></figure>')
+
+
 def _image(alt, target, doc_path, image_for):
     """Ein Bild der eigenen Quelle als <img>. Eine fremde Adresse wird nie
     geladen (sie erführe, wer liest): dort steht ein Link (RFC-0156 §6)."""
     t = html.unescape(target).strip("<>")
-    label = f"Bild: {alt}" if alt.strip() else "Bild"
+    word = "Video" if YOUTUBE.fullmatch(t) else "Bild"
+    label = f"{word}: {alt}" if alt.strip() else word
     if re.match(r"^https?://", t, re.I):
         return (f'<a href="{html.escape(t, quote=True)}" rel="noopener noreferrer" '
                 f'target="_blank">{label}</a>')
@@ -116,7 +135,8 @@ def to_html(md, doc_path=None, link_for=lambda p: "#", image_for=None):
 
     def flush():
         if para:
-            out.append("<p>" + il(" ".join(para)) + "</p>")
+            text = " ".join(para)
+            out.append(_video(text) or "<p>" + il(text) + "</p>")
             para.clear()
 
     while i < len(lines):
