@@ -691,6 +691,10 @@ kein WebRTC mehr und nichts, was ein frisches Fenster mitbringt: keine `<iframe>
 (Trusted Types). Ein Browser ohne Trusted Types zeigt statt der Ansicht einen Satz. Wer Ansichten baut: alles in eine
 Datei, Stil als `<style>`.
 
+**0.57.0 (RFC-0167 Stufe 2, CS 1401):** Führt ein Etikett aus `assets` nicht in diesen Chat, zeigt die Kameraseite das Asset selbst: Bild, Art, Typenschild
+und seine Ziele als Knöpfe (Sascha: „Sascha fragen“). Vorher stand dort „unbekannt“. Bilder lädt sie von denselben Namen, die sie fragt (`img-src`). Braucht
+dafür `assets` ab 0.3.0; mit einer älteren bleibt es bei „unbekannt“. „Ort scannen“ nimmt weiter nur Orte dieses Chats.
+
 **0.56.0 (RFC-0167 Stufe 2, CS 1398):** Die Kameraseite und „Ort scannen“ erkennen auch Etiketten der App `assets` desselben Mandanten
 (`https://<app>.<mandant>.<knoten>/e/<kennung>`). Die Seite fragt dort mit der Anmeldung der Person, ob das Etikett hierher führt, und schlägt danach die
 Kontextkarte nach wie bisher. Gefragt werden nur Namen neben dem eigenen; `connect-src` der Kameraseite nennt genau diese (`siblings` in `app.py`). Braucht `assets` ab 0.2.0.

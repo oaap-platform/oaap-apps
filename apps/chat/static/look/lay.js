@@ -10,16 +10,27 @@ export function assetOf(t, home){
   const host = m[2].toLowerCase(), above = up(host);
   return above.includes(".") && above === up(home.host.toLowerCase()) ? home.protocol + "//" + host + "/e/" + m[3].toUpperCase() : "";
 }
-// Wohin es führt, sagt Assets nur der App, zu der es führt. Leer: nicht hierher, oder nicht zu erfahren
-export async function follow(url, home, get = fetch){
+// 0.57.0: Führt es nicht hierher, sagt Assets, was jeder Angemeldete dort sieht. Es bleibt fremder Text: gekürzt, nur Texte, nur Webadressen
+export function assetIn(a, url, home){
+  const text = (x, n) => typeof x === "string" ? x.slice(0, n) : "", pairs = x => Array.isArray(x) ? x.filter(Array.isArray) : [];
+  const web = u => { try { const x = new URL(text(u, 2000), url); return x.protocol === "https:" || x.protocol === home.protocol ? x : null; } catch (e) { return null; } };
+  if (!a || !text(a.title, 80)) return null;
+  const pic = a.picture ? web(a.picture) : null;
+  return {title: text(a.title, 80), kind: text(a.kind, 40), plate: pairs(a.plate).slice(0, 8).map(([k, x]) => [text(k, 60), text(x, 200)]),
+    goes: pairs(a.goes).slice(0, 5).map(([t, u]) => [text(t, 60) || "Öffnen", web(u)]).filter(g => g[1]).map(([t, u]) => [t, u.href]),
+    picture: pic && pic.origin === new URL(url).origin ? pic.href : ""};
+}
+// Wohin es führt: {card} ein Ort dieses Chats, {asset} etwas anderes, beide leer: gilt nicht oder nicht zu erfahren
+export async function inquire(url, home, get = fetch){
   const stop = new AbortController(), t = setTimeout(() => stop.abort(), 8000);
   try {
     const r = await get(url + "?ziel=1", {credentials: "include", redirect: "error", referrerPolicy: "no-referrer", signal: stop.signal});
-    const go = r.ok ? (await r.json()).go : "";
-    return typeof go === "string" && new URL(go).origin === home.origin ? labelOf(go) : "";
-  } catch (e) { return ""; }
+    const doc = r.ok ? await r.json() : {}, go = doc.go;
+    return {card: typeof go === "string" && new URL(go).origin === home.origin ? labelOf(go) : "", asset: assetIn(doc.asset, url, home)};
+  } catch (e) { return {card: "", asset: null}; }
   finally { clearTimeout(t); }
 }
+export const follow = async (url, home, get = fetch) => (await inquire(url, home, get)).card;
 
 // Das Etikett mit der Tafel: das angetippte, solange es im Bild ist, sonst das größte
 export function pick(found, chosen){

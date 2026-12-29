@@ -3,6 +3,8 @@
   const say = (box, text) => { if (box) box.textContent = text; };
   $("[data-print]").forEach(b => b.onclick = () => print());
   $("form[data-confirm]").forEach(f => f.addEventListener("submit", e => { if (!confirm(f.dataset.confirm)) e.preventDefault(); }));
+  // Die Auswahl der Liste schickt sich im gemeinsamen Rahmen mit onchange ab. Das verbietet die Regel dieser Seite, darum hier
+  $('select[onchange*="submit"]').forEach(x => x.addEventListener("change", () => x.form.submit()));
   // Alle an oder aus
   $("[data-all]").forEach(c => c.onchange = () => $(`input[name="${c.dataset.all}"]`).forEach(x => x.checked = c.checked));
   // Druckmaske: der Abschnitt gehört zum Bodenblatt, und die Seitenzahl steht vor dem Drucken da

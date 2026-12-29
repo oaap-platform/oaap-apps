@@ -26,7 +26,7 @@ from httpbody import BodyGuard
 from sameorigin import OriginGuard
 from store import MAX_PICTURE, Problem, Site, Store
 
-VERSION = "0.2.1"
+VERSION = "0.3.0"
 APP = "Assets"
 HERE = os.path.dirname(os.path.abspath(__file__))
 MAX_FORM, MAX_FILE, MAX_PRINT = 512 * 1024, 64 << 20, 200
@@ -226,7 +226,8 @@ class Handler(OriginGuard, BodyGuard, BaseHTTPRequestHandler):
 
     def target(self, code):
         """Eine App des Mandanten, deren Kamera ein Etikett sieht, fragt mit der Anmeldung der Person: Führt es zu mir?
-        Nur dann erfährt sie die Adresse. Alle anderen Fragen klingen gleich, auch für den Browser der fragenden Seite."""
+        Dann bekommt sie die Adresse, sonst das, was jeder Angemeldete auf der Seite des Assets sieht (0.3.0).
+        Fremden Namen klingt jede Absage gleich, auch für den Browser der fragenden Seite."""
         asks, uid = (self.headers.get("Origin") or "").strip().lower(), self.who["uid"]
         no = (404, {"error": "Dieses Etikett führt nicht hierher."})
         if self.server.misses.full(uid):
@@ -236,12 +237,17 @@ class Handler(OriginGuard, BodyGuard, BaseHTTPRequestHandler):
         except Problem:
             self.server.misses.add(uid)
             return self.json(*no)
+        said = {"Access-Control-Allow-Origin": asks, "Access-Control-Allow-Credentials": "true", "Vary": "Origin"}
         for _, url in a["actions"]:
             p = urlparse(url)
             if asks == f"{p.scheme}://{p.netloc}".lower() and self.store.site.allowed(p.netloc.lower()) and self.store.usable(url):
                 self.store.scan(code, self.command == "GET")
-                return self.send(200, json.dumps({"go": url}), "application/json; charset=utf-8",
-                                 {"Access-Control-Allow-Origin": asks, "Access-Control-Allow-Credentials": "true", "Vary": "Origin"})
+                return self.send(200, json.dumps({"go": url}), "application/json; charset=utf-8", said)
+        if self.store.site.beside(asks):
+            self.store.scan(code, self.command == "GET")
+            shown = {"title": a["title"], "kind": a["kind"], "plate": a["plate"], "goes": [[t, u] for t, u in a["actions"] if self.store.usable(u)],
+                     "picture": f"/a/{a['id']}/bild?v={a['picture']}" if a["picture"] else ""}
+            return self.send(200, json.dumps({"asset": shown}), "application/json; charset=utf-8", said)
         return self.json(*no)
 
     def sheet(self, codes, plate=True):

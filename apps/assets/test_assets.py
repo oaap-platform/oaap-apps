@@ -209,7 +209,7 @@ code, page, h = call("GET", f"/e/{floor['code']}", role="user", uid="g2")
 data = json.loads(html.unescape(re.search(r'data-asset="([^"]*)"', page)[1]))
 ok("Bodenetikett: Seite mit „Im Raum ansehen“ statt Sprung", code == 200 and "Im Raum ansehen" in page and OWN in page and "ansehen.js" in page)
 ok("… Größe aus dem Etikett, Form aus der Art, das einzige Ziel", data["mm"] == s.label(floor["code"])["size"] and data["form"] == "maschine"
-   and data["code"] == floor["code"] and data["weiter"] == OWN, data)
+   and data["code"] == floor["code"] and "weiter" not in data and "In Chrome öffnen" in page, data)
 ok("… Kamera und Raum nur für diese App, WebAssembly nur im Leser", "xr-spatial-tracking=(self)" in h["Permissions-Policy"] and "wasm" not in h["Content-Security-Policy"]
    and "wasm-unsafe-eval" in call("GET", "/static/raum/leser.js", role="user")[2]["Content-Security-Policy"])
 ok("nur die genannten Dateien", [call("GET", "/static/" + p)[0] for p in ("raum/raum.js", "raum/zxing_reader.wasm", "raum/ZXING-WASM-LICENSE", "../app.py", "raum/..%2f..%2fapp.py", "")] == [200, 200, 404, 404, 404, 404])
@@ -228,10 +228,16 @@ code, body, h = ask(floor["code"], CHAT)
 ok("führt zum Fragenden: Adresse, lesbar nur für ihn", code == 200 and json.loads(body) == {"go": OWN} and h["Access-Control-Allow-Origin"] == CHAT
    and h["Access-Control-Allow-Credentials"] == "true" and h["Vary"] == "Origin", (code, body, h))
 ok("… und zählt als Scan", scans() == had + 1)
-for who in ("https://halle.kix.knoten.example", "https://chat.bec.knoten.example", "https://boese.example", "http://chat.kix.knoten.example", CHAT + ".boese.example", "null", ""):
+code, body, h = ask(floor["code"], "https://halle.kix.knoten.example")
+seen = json.loads(body).get("asset", {})
+ok("führt woandershin: eine App daneben erfährt, was jeder sieht", code == 200 and set(seen) == {"title", "kind", "plate", "goes", "picture"} and [u for _, u in seen["goes"]] == [OWN]
+   and h["Access-Control-Allow-Origin"] == "https://halle.kix.knoten.example", (code, body))
+ok("… und auch das ist ein Scan", scans() == had + 2)
+had += 1
+for who in ("https://a.halle.kix.knoten.example", "https://kix.knoten.example", "http://halle.kix.knoten.example", "https://chat.bec.knoten.example", "https://boese.example", "http://chat.kix.knoten.example", CHAT + ".boese.example", "null"):
     code, body, h = ask(floor["code"], who)
     ok("alle anderen erfahren nichts: " + who, code == 404 and OWN not in body and "Access-Control-Allow-Origin" not in h, (code, body))
-ok("… auch nicht, dass es das Etikett gibt; gezählt wird nichts", ask("22222ABCDE", CHAT)[1] == body and scans() == had + 1, body)
+ok("… auch nicht, dass es das Etikett gibt; gezählt wird nichts", ask("22222ABCDE", CHAT)[1] == body == ask("22222ABCDE", "https://halle.kix.knoten.example")[1] and scans() == had + 1, body)
 s.save(one, doc(state="inactive"), "k")
 ok("abgeschaltet: nichts", ask(floor["code"], CHAT)[0] == 404)
 s.save(one, doc(), "k")

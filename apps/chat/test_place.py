@@ -408,12 +408,12 @@ check("die Prüfung der Einrichtung meldet es", b and not b["ok"] and "nur lesen
 _a = urllib.request.urlopen(urllib.request.Request(BASE + "/ansehen", headers={"X-OAAP-User-Id": "id-anna", "X-OAAP-Display-Name": "Anna%20%3Cb%3E"}))    # noqa: F821
 _t, _c = _a.read().decode(), _a.headers["Content-Security-Policy"]
 check("die Kameraseite: eigene Regeln, kein Rahmen, kein fremder Inhalt, der Name als Text", "default-src 'none'" in _c and "frame-ancestors 'none'" in _c and "unsafe" not in _c
-      and _c.count("http") == 1 and "connect-src 'self' https://*.vuebung.node.example;" in _c and "Anna &lt;b&gt;" in _t and "<script>" not in _t and _a.headers["Referrer-Policy"] == "no-referrer", (_c, dict(_a.headers)))
+      and _c.count("http") == 2 and all(f"{x} 'self' https://*.vuebung.node.example;" in _c for x in ("connect-src", "img-src")) and "Anna &lt;b&gt;" in _t and "<script>" not in _t and _a.headers["Referrer-Policy"] == "no-referrer", (_c, dict(_a.headers)))
 check("Nachbarn nur mit einem Mandantennamen", [app.siblings(x) for x in ([], ["https://chat.example.org"], ["http://10.0.0.1:8123"], ["https://a.b"], ["https://x.y.z; script-src *"])] == ["", " https://*.example.org", "", "", ""],
       [app.siblings(x) for x in ([], ["https://chat.example.org"], ["http://10.0.0.1:8123"], ["https://a.b"], ["https://x.y.z; script-src *"])])
 js = open(os.path.join(HERE, "static", "look", "look.js"), encoding="utf-8").read()
 check("die Seite kennt nur zwei Wege zum Server und verpackt kein Bild", sorted(set(re_look.findall(r'post\("([^"]+)"', js))) == ["api/board/find", "api/board/read"]
-      and js.count("fetch(") == 1 and js.count("follow(") == 1 and not any(w in js for w in ("toBlob", "toDataURL", "sendBeacon", "XMLHttpRequest", "WebSocket", "location.search")), None)
+      and js.count("fetch(") == 1 and js.count("inquire(") == 1 and not any(w in js for w in ("toBlob", "toDataURL", "sendBeacon", "XMLHttpRequest", "WebSocket", "location.search")), None)
 
 srv.shutdown()                                                                     # noqa: F821
 fake.shutdown()                                                                    # noqa: F821

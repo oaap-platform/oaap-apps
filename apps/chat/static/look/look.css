@@ -18,6 +18,7 @@ button.primary{background:#1d4ed8;border-color:#1d4ed8} :focus-visible{outline:3
 #board h1{font-size:1.15rem;margin:0 0 .4rem;overflow-wrap:anywhere} #board .small{color:#52606d;margin-top:.4rem}
 #board dl{margin:0;display:grid;grid-template-columns:auto 1fr;gap:.25rem .8rem} #board dt{color:#52606d} #board dd{margin:0;font-weight:650;text-align:right;overflow-wrap:anywhere}
 #board.old dd,#board.old h1{color:#8794a1} #board p{margin:.2rem 0} #board .pick{display:flex;flex-direction:column;gap:.4rem} #board .pick button{background:#eef3f8;color:#14202b;border-color:#c4d0dc}
+#board .asset{display:flex;flex-direction:column;gap:.5rem} #board .asset img{height:min(11rem,26vh);max-width:100%;object-fit:contain;align-self:center} #board .asset .small{margin:0}
 #board.held{transform:none!important;transition:none;max-height:calc(100% - 1.6rem);overflow:auto;top:auto;bottom:.8rem;left:0;right:0;margin:auto;width:min(28rem,calc(100% - 1.6rem));cursor:default;font-size:1.1rem}
 footer{padding:.5rem .8rem calc(.5rem + env(safe-area-inset-bottom));display:flex;flex-direction:column;gap:.5rem;min-height:3rem} #say{margin:0;color:#d5dde5} #acts{display:flex;gap:.6rem;flex-wrap:wrap} #acts button{flex:1}
 @media (prefers-reduced-motion:reduce){#board{transition:none}}
