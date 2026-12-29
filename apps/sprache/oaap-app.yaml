@@ -1,0 +1,37 @@
+oaap_manifest: "0.31"
+
+app:
+  id: sprache
+  name: Spracherkennung
+  version: 0.1.0
+  type: native
+  class: frontend
+  description: "Macht aus einer kurzen Aufnahme Text, auf dem eigenen Server und ohne einen fremden Dienst (RFC-0167 D13). Andere Apps des Mandanten rufen sie über eine Destination, zuerst Personas: Besucher fragen eine Figur im Raum mit der eigenen Stimme. Weder Aufnahme noch Text noch Person werden gespeichert oder protokolliert. Das Modell (Whisper small, rund 490 MB) ist Teil des Pakets; zur Laufzeit wird nichts nachgeladen. Braucht rund 1 GB Speicher und für einen Satz etwa 2 Sekunden auf 4 Prozessorkernen."
+
+care:
+  # Der Bau lädt Pakete und Modell in festen Fassungen, das Modell mit Prüfsumme.
+  rebuild: self
+
+services:
+  web:
+    build: .
+    port: 8000
+    # Nur diesen Weg erreicht eine andere App des Mandanten, ohne Person.
+    calls: /dienst
+
+routes:
+  - path: /
+    roles: [admin]
+
+health:
+  path: /healthz
+
+config:
+  - key: SPRACHE_THREADS
+    label: "Prozessorkerne je Aufnahme"
+    default: "4"
+
+docs:
+  - product: sprache
+    title: "Spracherkennung"
+    path: docs/

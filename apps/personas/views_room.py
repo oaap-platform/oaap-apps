@@ -9,7 +9,7 @@ FACES = {"neutral": "neutral", "default": "Vorgabe", "happy": "froh", "excited":
 WHO = {"persona": "Persona", "fragt": "fragende Stimme"}
 
 
-def page(store, p, message=""):
+def page(store, p, message="", hears=False):
     d, here = room.settings(store, p), f"/p/{u(p['id'])}/raum"
     names = [r["emotion"] for r in store.rows("SELECT emotion FROM figures WHERE persona=? ORDER BY emotion", p["id"])]
     faces = lambda cur: options([(n, FACES.get(n, n)) for n in names], cur)              # noqa: E731
@@ -46,6 +46,9 @@ def page(store, p, message=""):
                       + line("intro", "Einleitung der fragenden Stimme") + line("end", "Schluss der fragenden Stimme")
                       + f'<label>Pause zwischen den Fragen in Sekunden<input name="pause" inputmode="decimal" value="{str(d["pause"]).replace(".", ",")}"></label>'
                       + af.table("<th>Nr.</th><th>Frage</th><th>Gesicht</th>", rows, "Noch keine bestätigte Antwort."))
+            + af.card("Mündlich fragen", tick("mic", "Besucher dürfen sprechen") + '<p class="p-note">Erst nach ihrer Zustimmung. Die Aufnahme geht an die App '
+                      "Spracherkennung auf diesem Server, wird dort zu Text und gleich gelöscht. Der Besucher sieht den Text und fragt erst dann.</p>"
+                      + ("" if hears else '<p class="p-note"><b>Noch nicht eingerichtet:</b> Ein Administrator muss die App Spracherkennung an den Bedarf „sprache“ dieser App binden.</p>'))
             + '<div><button class="primary">Speichern</button></div></form>'
             + af.card("Gesprochene Texte", sound + f'<p class="p-note">Ein Ton gilt nur für genau seinen Wortlaut. Wird eine Antwort geändert, '
                       'spricht dort die Stimme des Geräts, bis eine neue Datei geladen ist.</p><label class="oaap-btn">Datei laden'

@@ -40,12 +40,13 @@ SHARED = {
                  "help", "fleetview", "store-editor", "package-catalog", "marketplace",
                  "ollama-models", "rollen-rechte", "vpn-client", "recherche",
                  "sortiment", "bestand", "odata-mcp", "webbau", "konversationen",
-                 "personas", "assets"],
+                 "personas", "assets", "sprache"],
     # Der Rumpf einer Anfrage bleibt bei ihr: jede App, die HTTP/1.1 spricht
     # (lib/test_httpbody.py prüft sie alle).
     "httpbody": ["ai-gateway", "bestand", "mcp-gateway", "mitarbeiterverwaltung", "odata-mcp",
                  "ollama-models", "partnerverwaltung", "projekt", "raci", "rollen-rechte",
-                 "sortiment", "studio", "vpn-client", "webbau", "wegweiser", "personas", "assets"],
+                 "sortiment", "studio", "vpn-client", "webbau", "wegweiser", "personas", "assets",
+                 "sprache"],
     # Eine fremde Seite schickt hier kein Formular ab (CS 1275). help, konversationen,
     # marketplace, odata-mcp, package-catalog, rollen-rechte, spezialisten und vorgaenge
     # prüfen das an ihren Wegen selbst. lib/test_sameorigin.py prüft jede App hier.

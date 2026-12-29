@@ -1,6 +1,6 @@
 # Personas
 
-Erfundene Figuren, die man per QR-Code fragen kann (RFC-0157, Stufen 1 und 2). Version 0.4.0.
+Erfundene Figuren, die man per QR-Code fragen kann (RFC-0157, Stufen 1 und 2). Version 0.5.0.
 
 - **BDT modelliert**, die App hält eine eigene Fassung und läuft ohne BDT weiter: Schnittstelle `/sync/v1`
   (Revision je Objekt, Änderungsliste mit Zähler, Stapel mit Probelauf), beschrieben in `api/sync-openapi.json`.
@@ -10,7 +10,9 @@ Erfundene Figuren, die man per QR-Code fragen kann (RFC-0157, Stufen 1 und 2). V
 - **Wiki in beide Richtungen**, immer mit den Rechten der Person, die klickt: Seiten als Quelle freigeben (Abschrift mit
   Fassung und Datum, wörtlicher Ausschnitt mit Link); Einträge je Kategorie als Seite schreiben, Änderungen dort kommen
   als Vorschlag zurück.
-- **Auswertung** (ab 0.4.0): zählt je Eintrag, wie oft und auf welchem Weg gefragt wurde (Web-Seite, Liste im Raum) und was im Interview zu hören war, ohne Person; dazu die Fragen ohne Antwort. Der Raum meldet über `POST /c/<code>/raum/frage`.
+- **Mündlich fragen** (ab 0.5.0, RFC-0167 D13): `POST /c/<code>/raum/hoeren?ja=1` bringt eine Aufnahme über die Destination `sprache` zur App
+  Spracherkennung und gibt Text und ähnliche Fragen zurück. Gefragt wird erst mit dem bestätigten Text (`/raum/frage`, `q`). Je Persona einschaltbar, anfangs aus.
+- **Auswertung** (ab 0.4.0): zählt je Eintrag, wie oft und auf welchem Weg gefragt wurde (Web-Seite, Liste im Raum, gesprochen) und was im Interview zu hören war, ohne Person; dazu die Fragen ohne Antwort. Der Raum meldet über `POST /c/<code>/raum/frage`.
 - **Im Raum** (ab 0.3.0, RFC-0167 D9): `/c/<code>/raum` gibt einer Raumansicht im selben Mandanten die bestätigten Antworten, Gesichter,
   Interview und Vorgaben, `/c/<code>/ton/<id>` die vorab gesprochenen Texte. Ein Ton gehört zu seinem Wortlaut und gilt nach einer Änderung
   nicht mehr. Fragen im Raum zählen nicht in der Auswertung.

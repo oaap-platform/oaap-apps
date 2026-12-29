@@ -21,7 +21,7 @@ WHO = ("persona", "fragt")
 TEXTS, BUBBLES = ("klein", "mittel", "groß"), ("vorn", "oben")
 PROBE = "So klinge ich."
 START = {"height": 165, "text": "mittel", "bubble": "vorn", "turns": True, "aloud": True, "hello": "", "helloMood": "happy",
-         "on": False, "intro": "", "end": "", "pause": 1.2, "order": [], "moods": {}, "voices": {}}
+         "on": False, "mic": False, "intro": "", "end": "", "pause": 1.2, "order": [], "moods": {}, "voices": {}}
 
 
 def beside(names, origin):
@@ -74,8 +74,8 @@ def missing(store, p):
     return [(w, t) for w, t in spoken(store, p) if key(w, t) not in have]
 
 
-def shown(store, p):
-    """Alles für die Raumansicht. Adressen nur als Kennung, sie gelten unter /c/<code>/."""
+def shown(store, p, hears=False):
+    """Alles für die Raumansicht. Adressen nur als Kennung, sie gelten unter /c/<code>/. `hears`: Es gibt eine Spracherkennung."""
     d, rows = settings(store, p), confirmed(store, p["id"])
     have = {r["id"] for r in store.rows("SELECT id FROM sounds WHERE persona=?", p["id"])}
     faces = {r["emotion"]: r["rev"] for r in store.rows("SELECT emotion, rev FROM figures WHERE persona=?", p["id"])}
@@ -90,9 +90,10 @@ def shown(store, p):
     ids = {r["id"] for r in rows}
     order = [i for i in d["order"] if i in ids]
     hello = say("persona", d["hello"], d["helloMood"])
-    used = {q["say"]["mood"] for q in qs} | {hello["mood"], face("neutral")} - {""}
+    mic = bool(hears and d["mic"])
+    used = {q["say"]["mood"] for q in qs} | {hello["mood"], face("neutral")} | ({face("confused")} if mic else set())
     return {"name": p["name"], "hello": hello, "probe": say("persona", PROBE, "neutral"), "questions": qs,
-            "faces": {m: f"figur/{quote(m)}?v={faces[m]}" for m in sorted(used - {""})}, "face": face("neutral"),
+            "faces": {m: f"figur/{quote(m)}?v={faces[m]}" for m in sorted(used - {""})}, "face": face("neutral"), "mic": mic, "lost": face("confused"),
             "voice": d["voices"].get("persona", "") if have else "",
             "interview": {"order": order, "intro": say("fragt", d["intro"]), "end": say("fragt", d["end"]), "pause": d["pause"]}
             if d["on"] and order else None,
@@ -124,7 +125,7 @@ def save(store, p, f, me):
     hello = line("hello")
     d = {"height": int(number(f.get("height", "165"), 30, 200, "Größe")), "pause": number(f.get("pause", "1,2"), 0, 10, "Pause"),
          "text": f.get("text") if f.get("text") in TEXTS else "mittel", "bubble": f.get("bubble") if f.get("bubble") in BUBBLES else "vorn",
-         "turns": f.get("turns") == "1", "aloud": f.get("aloud") == "1", "on": f.get("on") == "1", "hello": "" if hello == greeting(p) else hello,      # die Vorgabe folgt Name und Zitat
+         "turns": f.get("turns") == "1", "aloud": f.get("aloud") == "1", "on": f.get("on") == "1", "mic": f.get("mic") == "1", "hello": "" if hello == greeting(p) else hello,      # die Vorgabe folgt Name und Zitat
          "helloMood": f.get("hellomood") if EMOTION.match(f.get("hellomood", "")) else "happy",
          "intro": line("intro"), "end": line("end"), "order": [e for _, _, e in sorted(place)], "moods": moods, "voices": stored(store, p)["voices"]}
     if d["on"] and not d["order"]:
