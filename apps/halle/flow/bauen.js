@@ -1,4 +1,4 @@
-// Baut ../content/halle-boden.json und die Beispiel-Flows halle-vorgang.json und halle-rueckruf.json (RFC-0161): node bauen.js. Bei jeder Änderung FASSUNG erhöhen, sonst sieht niemand „neuer Stand“.
+// Baut ../content/halle-boden.json und die Beispiel-Flows halle-vorgang, halle-rueckruf, halle-weitergabe und halle-empfaenger (RFC-0161): node bauen.js. Bei jeder Änderung FASSUNG erhöhen, sonst sieht niemand „neuer Stand“.
 // Weg und Schlüssel zum Broker nimmt Node-RED aus seiner Umgebung (OAAP_MQTT_*, RFC-0162); THEMA ist beim Einrichten der Name
 // der Hallen-App, die Einrichtungstür von Node-RED macht daraus ihren Themenbaum. Die Tests bekommen mit alsListe() einen
 // gewöhnlichen Flow mit festem Baum.
@@ -62,7 +62,38 @@ const rueckruf = {
       k("r-fehler", "catch", "nicht angelegt", 360, 140, [["r-sag"]], { scope: ["r-aus"], uncaught: false }),
       k("r-sag", "debug", "Grund ins Protokoll", 580, 140, [], { active: true, tosidebar: true, console: true, tostatus: false, complete: "error", targetType: "msg", statusVal: "", statusType: "auto" })].map(({ z, ...n }) => n), configs: [] },
 };
+// RFC-0168 §8, Stufe 4: Jede Charge geht als JSON an ein Ziel, das die Verwaltung zuordnet; der zweite Reiter spielt den Empfänger.
+const sag = (id, y, von) => [k(id + "-f", "catch", "Fehler", 140, y, [[id]], { scope: von, uncaught: false }), k(id, "debug", "Grund ins Protokoll", 360, y, [], { active: true, tosidebar: true, console: true, tostatus: false, complete: "error", targetType: "msg", statusVal: "", statusType: "auto" })];
+const warte = (id, name, y, wires) => k(id, "delay", name, 1010, y, wires, { pauseType: "delayv", timeout: "5", timeoutUnits: "seconds", rate: "1", nbRateUnits: "1", rateUnits: "second", randomFirst: "1", randomLast: "5", randomUnits: "seconds", drop: false, allowrate: false, outputs: 1 });
+const zwilling = (id, name, x, y, wires) => k(id, "oaap twin", name, x, y, wires, { operation: "query", objectType: "", fields: "", limit: "" });
+const weiter = {
+  content: "oaap.content/1", type: "nodered-flow", id: "halle-weitergabe", version: "1.0.0", title: "Workshop-Halle: Chargenpass weitergeben",
+  summary: "Hört auf das Ereignis „Eine Charge ist entstanden“, liest ihren öffentlichen Teil aus dem Zwilling und schickt ihn als JSON an das zugeordnete Ziel.",
+  params: { RAUM: { kind: "word", label: "Kennung des Raums oder alle", default: "alle" }, PFAD: { kind: "text", label: "Pfad beim Empfänger", default: "/chargenpass" } },
+  body: { label: "Halle: Chargenpass weitergeben", info: "Beispiel der App Workshop-Halle. Weitergegeben wird nur, was auch ein Kunde sähe; zum Ändern gedacht.",
+    nodes: [k("w-ein", "oaap event in", "Neue Charge", 120, 80, [["w-suche"]], { eventType: "app.halle.batch.recorded.v1", every: 5 }),
+      fn("w-suche", "Einmal je Charge", lies("funktionen/weiter-suche.js"), 300, 80, [["w-frage"]]),
+      fn("w-frage", "Öffentlicher Teil", lies("funktionen/weiter-frage.js"), 480, 80, [["w-lies"]]),
+      zwilling("w-lies", "Zwilling lesen", 660, 80, [["w-sammeln"]]),
+      fn("w-sammeln", "Pass zusammensetzen", lies("funktionen/weiter-sammeln.js"), 480, 160, [["w-lies"], ["w-senden"], ["w-warten"]]),
+      fn("w-senden", "An das Ziel", lies("funktionen/weiter-senden.js"), 660, 200, [["w-http"], ["w-warten"]]),
+      k("w-http", "http request", "Senden", 830, 200, [["w-antwort"]], { method: "use", ret: "txt", paytoqs: "ignore", url: "", tls: "", persist: false, proxy: "", insecureHTTPParser: false, authType: "", senderr: false, headers: [] }),
+      fn("w-antwort", "Angekommen?", lies("funktionen/weiter-antwort.js"), 1000, 200, [["w-warten"]]),
+      k("w-fehlt", "catch", "Zwilling antwortet nicht", 480, 280, [["w-warten"]], { scope: ["w-lies"], uncaught: false }),
+      fn("w-warten", "Später noch einmal", lies("funktionen/weiter-warten.js"), 800, 280, [["w-neu"], ["w-noch"]]),
+      warte("w-neu", "warten, neu lesen", 260, [["w-frage"]]), warte("w-noch", "warten, neu senden", 300, [["w-senden"]]),
+      ...sag("w-sag", 360, ["w-antwort", "w-sammeln"])].map(({ z, ...n }) => n), configs: [] },
+};
+const hin = (id, method, name, y, wires) => k(id, "http in", name, 160, y, wires, { url: "/dienst/chargenpass", method, upload: false, swaggerDoc: "" });
+const empfang = {
+  content: "oaap.content/1", type: "nodered-flow", id: "halle-empfaenger", version: "1.0.0", title: "Workshop-Halle: Beispiel-Empfänger für Chargenpässe",
+  summary: "Spielt das andere System: nimmt Chargenpässe an und zeigt sie angemeldeten Personen auf einer einfachen Seite.", params: {},
+  body: { label: "Kunde: Wareneingang", info: "Beispiel der App Workshop-Halle. Steht für das System eines Kunden; die Seite ist /dienst/chargenpass dieser Node-RED-Instanz.",
+    nodes: [hin("e-post", "post", "Pass annehmen", 80, [["e-pruefen"]]), fn("e-pruefen", "Prüfen und merken", lies("funktionen/empfang-post.js"), 400, 80, [["e-aus"]]),
+      hin("e-get", "get", "Seite", 140, [["e-seite"]]), fn("e-seite", "Was angekommen ist", lies("funktionen/empfang-seite.js"), 400, 140, [["e-aus"]]),
+      k("e-aus", "http response", "Antwort", 620, 110, [], { statusCode: "", headers: {} })].map(({ z, ...n }) => n), configs: [] },
+};
 const alsListe = (baum, ordner) => [{ id: Z, type: "tab", label: "Halle", env: [{ name: "THEMA", value: baum, type: "str" }, { name: "ORDNER", value: ordner, type: "str" }] },
   ...nodes.map(({ credentials, ...n }) => n.topic ? { ...n, topic: n.topic.replace("${THEMA}", baum) } : { ...n })];
-module.exports = { verteiler, vorfuehrung, inhalt, beispiel, rueckruf, alsListe };
-if (require.main === module) for (const i of [inhalt, beispiel, rueckruf]) fs.writeFileSync(path.join(__dirname, `../content/${i.id}.json`), JSON.stringify(i, null, 1) + "\n");
+module.exports = { verteiler, vorfuehrung, inhalt, beispiel, rueckruf, weiter, empfang, alsListe };
+if (require.main === module) for (const i of [inhalt, beispiel, rueckruf, weiter, empfang]) fs.writeFileSync(path.join(__dirname, `../content/${i.id}.json`), JSON.stringify(i, null, 1) + "\n");

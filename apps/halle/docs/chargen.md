@@ -63,6 +63,8 @@ Spiel weiter, und die Halle liefert nach.
 Nach einem [Rückruf](rueckruf.md) ändert sich auch dort der Status: Betroffenes ist zurückgerufen, umsonst Gesperrtes bleibt gesperrt. Chargen, die
 ein Team nicht je Meldung führt, kommen nicht in den Zwilling.
 
+Aus dem Zwilling kann der Chargenpass auch [an ein anderes System](nach-aussen.md#beispiel-der-chargenpass-geht-an-ein-anderes-system) gehen, etwa an das eines Kunden.
+
 ## Charge oder Seriennummer?
 
 | | Gilt für | Beispiel |

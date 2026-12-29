@@ -1,0 +1,74 @@
+{
+ "recipe": "oaap.tenant-recipe/1",
+ "id": "halle-weitergabe",
+ "version": "1.0.0",
+ "title": "Workshop-Halle: Chargenpass weitergeben (Beispiel)",
+ "description": "Entsteht in der Halle eine Charge, schickt ein kleiner Flow in Node-RED ihren öffentlichen Teil als JSON an ein anderes System (RFC-0168), ohne KI. Er liest ihn aus dem digitalen Zwilling. Wohin, legt nur die Verwaltung fest. Auf Wunsch kommt ein Beispiel-Empfänger mit, der den Kunden spielt. Die Flows enthalten eigenen Programmcode und sind zum Ändern gedacht. Beenden: den Reiter „Halle: Chargenpass weitergeben“ in Node-RED ausschalten.",
+ "needs": {
+  "source": {
+   "app": "halle",
+   "label": "Workshop-Halle",
+   "min_version": "0.29.0"
+  },
+  "flows": {
+   "app": "node-red",
+   "label": "Node-RED (Flows)",
+   "min_version": "0.9.0"
+  }
+ },
+ "params": {
+  "empfaenger": {
+   "kind": "bool",
+   "default": "true",
+   "label": "Beispiel-Empfänger mitbringen, der den Kunden spielt"
+  },
+  "raum": {
+   "kind": "word",
+   "default": "alle",
+   "label": "Kennung eines Raums der Halle oder alle"
+  },
+  "geaendert": {
+   "kind": "word",
+   "default": "stop",
+   "label": "Wenn jemand den Flow von Hand geändert hat: stop (anhalten), keep (so lassen) oder beside (die neue Fassung ausgeschaltet daneben legen)"
+  }
+ },
+ "steps": [
+  {
+   "id": "rechte",
+   "type": "manual",
+   "done_when": "confirmed",
+   "text": "Drei Dinge, danach hier bestätigen:\n1. Seite der Node-RED-Instanz, Reiter „Netz“, Karte „Rechte je Instanz“. Abschnitt „Zwilling“: dreimal Recht „lesen“ vergeben, für die Typen HallBatch, HallPart und HallMaterialLot. Abschnitt „Ereignis empfangen“: Typ app.halle.batch.recorded.v1, Wozu „Chargenpass weitergeben“, dann „Vergeben“. Die Instanz startet dabei neu.\n2. Seite „Ereignisse“, bei der Node-RED-Instanz in der Zeile app.halle.batch.recorded.v1: „Freigeben“.\n3. Seite „Destinationen“, Karte „Destination anlegen“: Name chargenpass, Art http, Anmeldung und Ziel nach dem anderen System. Für den Beispiel-Empfänger: Ziel app:{flows}, Anmeldung „keine“. Danach auf der Seite der Node-RED-Instanz, Reiter „Netz“, beim Bedarf „ziel“ (Karte „Destinationen“) die Destination chargenpass „Zuordnen“. Anlegen kann sie nur der Betreiber oder wem er es erlaubt hat.\nIm Raum der Halle müssen „Chargen“ und „Chargen in den Zwilling“ angehakt sein.\nAuf dem Knoten geht dasselbe mit „oaap app rights <instanz> grant read HallBatch“, „oaap app rights <instanz> grant subscribe app.halle.batch.recorded.v1 --why …“ und „oaap events grant <instanz> app.halle.batch.recorded.v1“, dazu „oaap destination add chargenpass --tenant <mandant> --kind http --target app:{flows}“ und „oaap destination bind <instanz> chargenpass --as ziel“."
+  },
+  {
+   "id": "empfang",
+   "type": "app.setup",
+   "name": "{flows}",
+   "when": "empfaenger",
+   "items": [
+    {
+     "kind": "content",
+     "type": "nodered-flow",
+     "id": "halle-empfaenger",
+     "changed": "{geaendert}"
+    }
+   ]
+  },
+  {
+   "id": "flow",
+   "type": "app.setup",
+   "name": "{flows}",
+   "items": [
+    {
+     "kind": "content",
+     "type": "nodered-flow",
+     "id": "halle-weitergabe",
+     "params": {
+      "RAUM": "{raum}"
+     },
+     "changed": "{geaendert}"
+    }
+   ]
+  }
+ ]
+}

@@ -1,0 +1,96 @@
+{
+ "content": "oaap.content/1",
+ "type": "nodered-flow",
+ "id": "halle-empfaenger",
+ "version": "1.0.0",
+ "title": "Workshop-Halle: Beispiel-Empfänger für Chargenpässe",
+ "summary": "Spielt das andere System: nimmt Chargenpässe an und zeigt sie angemeldeten Personen auf einer einfachen Seite.",
+ "params": {},
+ "body": {
+  "label": "Kunde: Wareneingang",
+  "info": "Beispiel der App Workshop-Halle. Steht für das System eines Kunden; die Seite ist /dienst/chargenpass dieser Node-RED-Instanz.",
+  "nodes": [
+   {
+    "id": "e-post",
+    "type": "http in",
+    "name": "Pass annehmen",
+    "x": 160,
+    "y": 80,
+    "wires": [
+     [
+      "e-pruefen"
+     ]
+    ],
+    "url": "/dienst/chargenpass",
+    "method": "post",
+    "upload": false,
+    "swaggerDoc": ""
+   },
+   {
+    "id": "e-pruefen",
+    "type": "function",
+    "name": "Prüfen und merken",
+    "x": 400,
+    "y": 80,
+    "wires": [
+     [
+      "e-aus"
+     ]
+    ],
+    "func": "// Beispiel für das andere System: Es nimmt Chargenpässe an und merkt sich die letzten 200, bis Node-RED neu startet.\nconst nein = (code, text) => ({ req: msg.req, res: msg.res, statusCode: code, headers: { 'Content-Type': 'application/json' }, payload: { error: text } });\nif (!msg.req.headers['x-oaap-source-instance']) return nein(403, 'Nur eine App des Mandanten liefert hier, über ein Ziel der Verwaltung.');      // die Kopfzeile setzt allein das Gateway\nconst c = msg.payload, wort = (x, n) => typeof x === 'string' && x.length > 0 && x.length <= n, zahl = x => typeof x === 'number' && Number.isFinite(x) && x >= 0;\nif (!c || typeof c !== 'object' || c.format !== 'oaap.halle.batch/1') return nein(400, 'Erwartet wird format oaap.halle.batch/1.');\nif (!wort(c.id, 80) || !wort(c.number, 40) || !wort(c.status, 20) || !wort(c.madeAt, 40) || !zahl(c.quantity) || !c.article || !wort(c.article.name, 80) || !c.footprint || !Array.isArray(c.madeFrom) || !c.madeFrom.length || c.madeFrom.length > 50\n    || !c.madeFrom.every(t => t && wort(t.lot, 40) && wort(t.material, 40) && wort(t.supplier, 80) && zahl(t.pieces))) return nein(422, 'Der Pass ist unvollständig.');\nconst da = flow.get('paesse') || [], neu = !da.some(x => x.id === c.id);\nflow.set('paesse', [{ id: c.id, da: Date.now(), von: String(msg.req.headers['x-oaap-source-instance']).slice(0, 64), pass: c }, ...da.filter(x => x.id !== c.id)].slice(0, 200));\nreturn { req: msg.req, res: msg.res, statusCode: neu ? 201 : 200, headers: { 'Content-Type': 'application/json' }, payload: { received: c.id, new: neu } };\n",
+    "outputs": 1,
+    "timeout": 0,
+    "noerr": 0,
+    "initialize": "",
+    "finalize": "",
+    "libs": []
+   },
+   {
+    "id": "e-get",
+    "type": "http in",
+    "name": "Seite",
+    "x": 160,
+    "y": 140,
+    "wires": [
+     [
+      "e-seite"
+     ]
+    ],
+    "url": "/dienst/chargenpass",
+    "method": "get",
+    "upload": false,
+    "swaggerDoc": ""
+   },
+   {
+    "id": "e-seite",
+    "type": "function",
+    "name": "Was angekommen ist",
+    "x": 400,
+    "y": 140,
+    "wires": [
+     [
+      "e-aus"
+     ]
+    ],
+    "func": "const esc = x => String(x ?? '–').replace(/[&<>\"']/g, z => `&#${z.charCodeAt(0)};`), k = x => esc(typeof x === 'number' ? x.toLocaleString('de-DE') : x), da = flow.get('paesse') || [];\nconst status = { released: 'freigegeben', blocked: 'gesperrt', recalled: 'zurückgerufen' }, uhr = x => new Date(x).toLocaleString('de-DE', { timeZone: 'Europe/Berlin' });\nconst karte = x => { const c = x.pass, f = c.footprint; return `<details><summary><b>${esc(c.number)}</b> · ${k(c.quantity)} × ${esc(c.article.name)} · ${esc(status[c.status] || c.status)}</summary>\n<p>Gefertigt ${esc(uhr(c.madeAt))}, angekommen ${esc(uhr(x.da))} von ${esc(x.von)}</p><ul>${c.madeFrom.map(t => `<li>${esc(t.material)} ${esc(t.lot)} von ${esc(t.supplier)}: ${k(t.pieces)} Stück</li>`).join('')}</ul>\n<p>Strom ${k(f.energyKwh)} kWh, davon Sonne ${k(f.solarSharePercent)} %; Kühlschmierstoff ${k(f.lubricantLitres)} l; CO₂ ${k(f.co2Kg)} kg</p><pre>${esc(JSON.stringify(c, null, 2))}</pre></details>`; };\nreturn { req: msg.req, res: msg.res, statusCode: 200, headers: { 'Content-Type': 'text/html; charset=utf-8', 'Content-Security-Policy': \"default-src 'none'; style-src 'unsafe-inline'; frame-ancestors 'self'\", 'Cache-Control': 'no-store' },\n    payload: `<!doctype html><html lang=\"de\"><meta name=\"viewport\" content=\"width=device-width\"><title>Wareneingang des Kunden</title><style>:root{color-scheme:light dark}body{font:16px/1.5 system-ui;max-width:46rem;margin:2rem auto;padding:0 1rem}details{border:1px solid #8886;border-radius:8px;padding:.6rem .9rem;margin:.5rem 0}summary{cursor:pointer}pre{overflow:auto;font-size:.8rem}</style>\n<h1>Wareneingang des Kunden</h1><p>Beispiel für ein anderes System. Es kennt die Halle nicht, nur die Chargenpässe, die sie ihm schickt: ${da.length}. Spielwerte, nach einem Neustart von Node-RED leer.</p>${da.map(karte).join('') || '<p>Noch nichts angekommen.</p>'}</html>` };\n",
+    "outputs": 1,
+    "timeout": 0,
+    "noerr": 0,
+    "initialize": "",
+    "finalize": "",
+    "libs": []
+   },
+   {
+    "id": "e-aus",
+    "type": "http response",
+    "name": "Antwort",
+    "x": 620,
+    "y": 110,
+    "wires": [],
+    "statusCode": "",
+    "headers": {}
+   }
+  ],
+  "configs": []
+ }
+}

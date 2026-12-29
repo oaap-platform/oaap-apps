@@ -1,0 +1,303 @@
+{
+ "content": "oaap.content/1",
+ "type": "nodered-flow",
+ "id": "halle-weitergabe",
+ "version": "1.0.0",
+ "title": "Workshop-Halle: Chargenpass weitergeben",
+ "summary": "Hört auf das Ereignis „Eine Charge ist entstanden“, liest ihren öffentlichen Teil aus dem Zwilling und schickt ihn als JSON an das zugeordnete Ziel.",
+ "params": {
+  "RAUM": {
+   "kind": "word",
+   "label": "Kennung des Raums oder alle",
+   "default": "alle"
+  },
+  "PFAD": {
+   "kind": "text",
+   "label": "Pfad beim Empfänger",
+   "default": "/chargenpass"
+  }
+ },
+ "body": {
+  "label": "Halle: Chargenpass weitergeben",
+  "info": "Beispiel der App Workshop-Halle. Weitergegeben wird nur, was auch ein Kunde sähe; zum Ändern gedacht.",
+  "nodes": [
+   {
+    "id": "w-ein",
+    "type": "oaap event in",
+    "name": "Neue Charge",
+    "x": 120,
+    "y": 80,
+    "wires": [
+     [
+      "w-suche"
+     ]
+    ],
+    "eventType": "app.halle.batch.recorded.v1",
+    "every": 5
+   },
+   {
+    "id": "w-suche",
+    "type": "function",
+    "name": "Einmal je Charge",
+    "x": 300,
+    "y": 80,
+    "wires": [
+     [
+      "w-frage"
+     ]
+    ],
+    "func": "// RFC-0168 §8: Eine neue Charge der Halle. Das Ereignis nennt nur ihre Nummer; was sie ausmacht, steht im Zwilling.\nconst e = msg.event || {}, d = msg.payload || {}, gesehen = context.get('gesehen') || [], raum = env.get('RAUM') || 'alle';\nif (e.type !== 'app.halle.batch.recorded.v1' || !e.id || gesehen.includes(e.id) || (raum !== 'alle' && raum !== d.room)) return null;     // zweimal zugestellt, einmal weitergegeben\nif (![d.batch, d.room].every(x => typeof x === 'string' && /^[A-Za-z0-9-]{1,40}$/.test(x))) return null;\ncontext.set('gesehen', [...gesehen, e.id].slice(-1000));\nreturn { pass: { nummer: d.batch, raum: d.room, versuch: 0 }, operation: 'query' };\n",
+    "outputs": 1,
+    "timeout": 0,
+    "noerr": 0,
+    "initialize": "",
+    "finalize": "",
+    "libs": []
+   },
+   {
+    "id": "w-frage",
+    "type": "function",
+    "name": "Öffentlicher Teil",
+    "x": 480,
+    "y": 80,
+    "wires": [
+     [
+      "w-lies"
+     ]
+    ],
+    "func": "// Nur die Gruppe halle.batch: was auch ein Kunde sähe. Team, Zeiten, Störungen und Kosten (halle.production) holt der Flow gar nicht erst.\nreturn { pass: { nummer: msg.pass.nummer, raum: msg.pass.raum, versuch: msg.pass.versuch }, operation: 'query', payload: { type: 'HallBatch', fields: 'halle.batch', limit: 2,\n    where: [`halle.batch.hallBatchNumber=${msg.pass.nummer}`, `halle.production.hallRoom=${msg.pass.raum}`] } };\n",
+    "outputs": 1,
+    "timeout": 0,
+    "noerr": 0,
+    "initialize": "",
+    "finalize": "",
+    "libs": []
+   },
+   {
+    "id": "w-lies",
+    "type": "oaap twin",
+    "name": "Zwilling lesen",
+    "x": 660,
+    "y": 80,
+    "wires": [
+     [
+      "w-sammeln"
+     ]
+    ],
+    "operation": "query",
+    "objectType": "",
+    "fields": "",
+    "limit": ""
+   },
+   {
+    "id": "w-sammeln",
+    "type": "function",
+    "name": "Pass zusammensetzen",
+    "x": 480,
+    "y": 160,
+    "wires": [
+     [
+      "w-lies"
+     ],
+     [
+      "w-senden"
+     ],
+     [
+      "w-warten"
+     ]
+    ],
+    "func": "// Ausgang 1: das nächste Objekt holen. Ausgang 2: der fertige Pass. Ausgang 3: noch nicht im Zwilling, später noch einmal.\nconst p = msg.pass, a = msg.payload || {}, urn = r => r.target;\nif (!p.charge) {\n    const c = (a.objects || [])[0];\n    if (!c) return [null, null, { pass: p, grund: 'steht nicht im Zwilling' }];\n    const r = c.groups['halle.batch'].relations;\n    p.charge = c; p.stand = a.at; p.teile = {};\n    p.offen = [...new Set([...r.filter(x => x.key === 'hallIsOf'), ...r.filter(x => x.key === 'hallMadeFrom')].map(urn))];\n} else p.teile[a.id] = a;\nif (p.offen.length) return [{ pass: p, operation: 'get', payload: p.offen.shift() }, null, null];\nconst g = p.charge.groups['halle.batch'], w = g.attributes, von = k => g.relations.filter(r => r.key === k), artikel = von('hallIsOf').map(r => p.teile[urn(r)].groups['halle.part'].attributes)[0] || {};\nconst pass = { format: 'oaap.halle.batch/1', id: p.charge.id, number: w.hallBatchNumber, status: (p.charge.status || {}).value, readAt: p.stand, madeAt: w.hallMadeAt, quantity: w.hallQuantity,\n    article: { name: artikel.hallPartName, billOfMaterial: artikel.hallBillOfMaterial, energyPerPieceKwh: artikel.hallEnergyPerPiece },\n    madeFrom: von('hallMadeFrom').map(r => { const l = p.teile[urn(r)].groups['halle.lot'].attributes; return { lot: l.hallLotNumber, material: l.hallMaterial, supplier: l.hallSupplier, pieces: (r.annotations || {}).hallPieces, arrivedAt: l.hallArrivedAt }; }),\n    footprint: { energyKwh: w.hallEnergy, solarSharePercent: w.hallSolarShare, lubricantLitres: w.hallLubricant, co2Kg: w.hallCarbon },\n    invented: true };       // Spielwerte: Lieferanten, Mengen, Strom und CO₂ sind erfunden\nreturn [null, { pass: { nummer: p.nummer, raum: p.raum, versuch: 0, fertig: pass } }, null];\n",
+    "outputs": 3,
+    "timeout": 0,
+    "noerr": 0,
+    "initialize": "",
+    "finalize": "",
+    "libs": []
+   },
+   {
+    "id": "w-senden",
+    "type": "function",
+    "name": "An das Ziel",
+    "x": 660,
+    "y": 200,
+    "wires": [
+     [
+      "w-http"
+     ],
+     [
+      "w-warten"
+     ]
+    ],
+    "func": "// Wohin, sagt allein die Verwaltung: Sie ordnet dieser Instanz das Ziel „ziel“ zu. Adresse und Zugangsdaten stehen nie im Flow.\nconst ziel = (env.get('OAAP_DESTINATION_ZIEL_URL') || '').replace(/\\/+$/, '');\nif (!ziel) { node.status({ fill: 'red', shape: 'ring', text: 'kein Ziel zugeordnet' }); return [null, { pass: msg.pass, grund: 'dieser Instanz ist kein Ziel „ziel“ zugeordnet' }]; }\nnode.status({ fill: 'green', shape: 'dot', text: msg.pass.nummer });\nreturn [{ pass: msg.pass, method: 'POST', url: ziel + (env.get('PFAD') || '/chargenpass'), headers: { 'Content-Type': 'application/json' }, requestTimeout: 20000, followRedirects: false, payload: JSON.stringify(msg.pass.fertig) }, null];\n",
+    "outputs": 2,
+    "timeout": 0,
+    "noerr": 0,
+    "initialize": "",
+    "finalize": "",
+    "libs": []
+   },
+   {
+    "id": "w-http",
+    "type": "http request",
+    "name": "Senden",
+    "x": 830,
+    "y": 200,
+    "wires": [
+     [
+      "w-antwort"
+     ]
+    ],
+    "method": "use",
+    "ret": "txt",
+    "paytoqs": "ignore",
+    "url": "",
+    "tls": "",
+    "persist": false,
+    "proxy": "",
+    "insecureHTTPParser": false,
+    "authType": "",
+    "senderr": false,
+    "headers": []
+   },
+   {
+    "id": "w-antwort",
+    "type": "function",
+    "name": "Angekommen?",
+    "x": 1000,
+    "y": 200,
+    "wires": [
+     [
+      "w-warten"
+     ]
+    ],
+    "func": "// Angekommen, endgültig abgelehnt oder später noch einmal. Die Kennung (id) bleibt gleich: Der Empfänger erkennt, was er schon hat.\nconst s = msg.statusCode, p = msg.pass;\nif (s >= 200 && s < 300) { const n = (context.get('n') || 0) + 1; context.set('n', n); node.status({ fill: 'green', shape: 'dot', text: `${n} angekommen, zuletzt ${p.nummer}` }); return null; }\nif (s >= 300 && s < 500 && ![401, 403, 404, 408, 425, 429].includes(s)) { node.status({ fill: 'red', shape: 'ring', text: `${p.nummer} abgelehnt (${s})` }); node.error(`Charge ${p.nummer}: Der Empfänger lehnt sie ab (HTTP ${s}).`, msg); return null; }\nreturn { pass: p, grund: `Empfänger antwortet nicht richtig (${s})` };\n",
+    "outputs": 1,
+    "timeout": 0,
+    "noerr": 0,
+    "initialize": "",
+    "finalize": "",
+    "libs": []
+   },
+   {
+    "id": "w-fehlt",
+    "type": "catch",
+    "name": "Zwilling antwortet nicht",
+    "x": 480,
+    "y": 280,
+    "wires": [
+     [
+      "w-warten"
+     ]
+    ],
+    "scope": [
+     "w-lies"
+    ],
+    "uncaught": false
+   },
+   {
+    "id": "w-warten",
+    "type": "function",
+    "name": "Später noch einmal",
+    "x": 800,
+    "y": 280,
+    "wires": [
+     [
+      "w-neu"
+     ],
+     [
+      "w-noch"
+     ]
+    ],
+    "func": "// Immer länger warten: 5 s, 10 s, 20 s … höchstens 5 Minuten. Zwölf Versuche sind rund 30 Minuten. Ausgang 1: neu lesen. Ausgang 2: nur neu senden.\nconst p = msg.pass, grund = msg.grund || (msg.error || {}).message || 'unbekannt', n = p.versuch + 1, lesen = !p.fertig;\nif (n >= 12) { node.status({ fill: 'yellow', shape: 'ring', text: `${p.nummer} aufgegeben` }); node.warn(`Charge ${p.nummer} nicht weitergegeben: ${grund}${lesen && msg.grund ? '. Schreibt der Raum in den Zwilling?' : ''}`); return null; }\nconst raus = { pass: { nummer: p.nummer, raum: p.raum, versuch: n, ...(lesen ? {} : { fertig: p.fertig }) }, delay: Math.min(300000, 5000 * 2 ** (n - 1)) };\nreturn lesen ? [raus, null] : [null, raus];\n",
+    "outputs": 2,
+    "timeout": 0,
+    "noerr": 0,
+    "initialize": "",
+    "finalize": "",
+    "libs": []
+   },
+   {
+    "id": "w-neu",
+    "type": "delay",
+    "name": "warten, neu lesen",
+    "x": 1010,
+    "y": 260,
+    "wires": [
+     [
+      "w-frage"
+     ]
+    ],
+    "pauseType": "delayv",
+    "timeout": "5",
+    "timeoutUnits": "seconds",
+    "rate": "1",
+    "nbRateUnits": "1",
+    "rateUnits": "second",
+    "randomFirst": "1",
+    "randomLast": "5",
+    "randomUnits": "seconds",
+    "drop": false,
+    "allowrate": false,
+    "outputs": 1
+   },
+   {
+    "id": "w-noch",
+    "type": "delay",
+    "name": "warten, neu senden",
+    "x": 1010,
+    "y": 300,
+    "wires": [
+     [
+      "w-senden"
+     ]
+    ],
+    "pauseType": "delayv",
+    "timeout": "5",
+    "timeoutUnits": "seconds",
+    "rate": "1",
+    "nbRateUnits": "1",
+    "rateUnits": "second",
+    "randomFirst": "1",
+    "randomLast": "5",
+    "randomUnits": "seconds",
+    "drop": false,
+    "allowrate": false,
+    "outputs": 1
+   },
+   {
+    "id": "w-sag-f",
+    "type": "catch",
+    "name": "Fehler",
+    "x": 140,
+    "y": 360,
+    "wires": [
+     [
+      "w-sag"
+     ]
+    ],
+    "scope": [
+     "w-antwort",
+     "w-sammeln"
+    ],
+    "uncaught": false
+   },
+   {
+    "id": "w-sag",
+    "type": "debug",
+    "name": "Grund ins Protokoll",
+    "x": 360,
+    "y": 360,
+    "wires": [],
+    "active": true,
+    "tosidebar": true,
+    "console": true,
+    "tostatus": false,
+    "complete": "error",
+    "targetType": "msg",
+    "statusVal": "",
+    "statusType": "auto"
+   }
+  ],
+  "configs": []
+ }
+}

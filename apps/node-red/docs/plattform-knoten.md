@@ -64,3 +64,13 @@ Minuten.
 Ein Flow ohne Person, etwa nach Zeitplan, bekommt kein MCP. Ein
 Sprachmodell bekommt er nur, wenn die Verwaltung der Instanz eine
 **Destination ki** zuordnet; der Schlüssel dazu bleibt auf der Plattform.
+
+## Daten an ein anderes System schicken (ab 0.9.0)
+
+Ordnet die Verwaltung der Instanz eine **Destination ziel** zu, steht deren
+Adresse in der Variablen `OAAP_DESTINATION_ZIEL_URL`. Ein Function-Knoten
+liest sie mit `env.get("OAAP_DESTINATION_ZIEL_URL")`, setzt daraus `msg.url`,
+und der Knoten **http request** schickt dorthin. Adresse und Zugangsdaten des
+anderen Systems bleiben auf der Plattform und stehen nie im Flow. Ist kein
+Ziel zugeordnet, ist die Variable leer. Beispiel: „Chargenpass weitergeben“
+der Workshop-Halle.

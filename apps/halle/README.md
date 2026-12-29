@@ -11,6 +11,7 @@ in mehreren Räumen zugleich. Alles ist Spiel; es gibt keine echte Anlage dahint
 | Assistent für die Spielleitung (CS 1373) | `setup/halle-spielleitung.json` | „Einrichten“ |
 | Beispiel: fertiger Auftrag eröffnet einen Vorgang (RFC-0166 Stufe 3) | `setup/halle-vorgang.json` → `content/halle-vorgang.json` | „Einrichten“; der Flow läuft in Node-RED |
 | Beispiel: Rückruf eröffnet je Team einen Vorgang (RFC-0168 Stufe 3) | `setup/halle-rueckruf.json` → `content/halle-rueckruf.json` | „Einrichten“; der Flow läuft in Node-RED |
+| Beispiel: jede Charge geht als JSON an ein anderes System (RFC-0168 Stufe 4) | `setup/halle-weitergabe.json` → `content/halle-weitergabe.json`, Beispiel-Empfänger `content/halle-empfaenger.json` | „Einrichten“; beide Flows laufen in Node-RED |
 | Assistent an der Maschine, spricht erst nach einem Scan (RFC-0164), mit Tafel (RFC-0165) | `setup/halle-maschinenkarten.json`, Karten in `karten.json` | „Einrichten“, danach die Karten im Chat einlesen |
 
 Ob ein Befehl gilt, entscheidet allein der Schiedsrichter im Flow. App und Flow sprechen über den MQTT-Bereich, den die
@@ -39,7 +40,7 @@ ein Team erfährt. Jede neue Seite, jedes neue Werkzeug und jedes Ereignis zu Ch
 
 | Prüfung | Aufruf |
 |---|---|
-| Regeln, Räume und Chargen des Flows | `node flow/test/regeln.js`, `node flow/test/raeume.js`, `node flow/test/chargen.js` |
+| Regeln, Räume, Chargen und Weitergabe | `node flow/test/regeln.js`, `node flow/test/raeume.js`, `node flow/test/chargen.js`, `node flow/test/weitergabe.js` |
 | App Ende zu Ende | `python test_app.py <ordner>`; braucht `paho-mqtt==2.1.0`, im Ordner `npm i aedes` |
 | Bild im echten Node-RED | `node flow/test/bild.js <ordner>`; mit `chargen` dahinter der Code an der Maschine und der Rückruf. Einzeln laufen lassen, zwei Browser bremsen sich. Dort `npm i node-red@5.0.10 @flowfuse/node-red-dashboard@1.39.0 aedes mqtt` |
 | Räume auf einem Knoten | `python test_raeume.py http://<knoten>:<port> 6` |
