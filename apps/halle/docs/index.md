@@ -14,6 +14,7 @@ Chat sagen, was geschehen soll. Es ist ein Spiel: Dahinter steht keine echte Anl
 | Gewinn machen und Aufträge tauschen | [Gewinn und Tauschen](gewinn-und-tauschen.md) |
 | sehen, was ein Auftrag gebracht hat und wo Geld verloren ging | [Auftrag analysieren und abrechnen](bon.md) |
 | mit gleichen Aufträgen üben und Strategien vergleichen | [Trainieren und vergleichen](training.md) |
+| eine Strategie im Zeitraffer ausprobieren | [Strategie durchrechnen](strategie.md) |
 | Fahrten bezahlen und Eilfahrten bestellen | [Fahrten kosten](fahrten-kosten.md) |
 | einen Eilauftrag vorziehen, die Maschine anhalten | [Vorziehen und Eilaufträge](vorziehen.md) |
 | wissen, wie lange die Runde noch dauert | [Die Rundenuhr](rundenuhr.md) |

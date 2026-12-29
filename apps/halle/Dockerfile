@@ -6,7 +6,7 @@ RUN useradd --uid 10001 --create-home --shell /usr/sbin/nologin halle
 WORKDIR /srv
 COPY requirements.txt /srv/
 RUN pip install --no-cache-dir --no-deps --require-hashes -r /srv/requirements.txt
-COPY app.py bon.py chargen.py chargenpass.py ereignisse.py halle.py qr.py raeume.py rueckruf.py spielprofile.py training.py werkzeuge.py zwilling.py karten.json /srv/
+COPY app.py bon.py chargen.py chargenpass.py ereignisse.py halle.py qr.py raeume.py rueckruf.py spielprofile.py strategie.py training.py werkzeuge.py zwilling.py karten.json /srv/
 COPY appframe/ /srv/appframe/
 COPY httpbody/ /srv/httpbody/
 COPY sameorigin/ /srv/sameorigin/

@@ -17,6 +17,7 @@ import chargenpass
 import mcpdoor
 import rueckruf
 import spielprofile
+import strategie
 import training
 from halle import reicht
 from mcpdoor import Refused
@@ -474,6 +475,50 @@ def bauen(version, halle, raeume, logbuch, profile, akte, basis, rueckrufe):
         h = halle(rid)
         h.lies("halle")
         return training.vergleich(h.h.stand.get((rid, "versuche")), t) or {"ergebnis": training.LEER}
+
+    KNAME = {**TEXT, "title": "Karte", "maxLength": 24, "description": "Name der Strategiekarte"}
+
+    def strategien(who):
+        rid, t = mein_team(who)
+        h = halle(rid)
+        h.lies("halle")
+        return h, t, strategie.eigene(h.h.stand.get((rid, "strategien")), t)
+
+    @liest("strategie_lesen", "Strategien ansehen", "Nur im Training: die Strategiekarten des eigenen Teams und das Ergebnis der letzten Simulation, mit Gewinn im Mittel, schlechtester und bester Liste und dem Vergleich zweier Karten. Ändert nichts.",
+           {"nur_karten": {"title": "Nur die Karten", "type": "boolean", "description": "nur die Liste der Karten, für die Auswahl"}}, zaehlt=False)
+    def _(a, who):
+        h, t, (l, j) = strategien(who)
+        if a.get("nur_karten") is True:
+            return [strategie.karte(k) for k in l]
+        v = strategie.vorschlag(h.h.stand.get((h.id, "versuche")), t)
+        return {**({"karten": [strategie.karte(k) for k in l]} if l else {"ergebnis": strategie.LEER}), **({"simulation": d} if (d := strategie.ergebnis(j)) else {}),
+                **({"euer_letzter_versuch": {"regeln": ", ".join(v["regeln"]) or "keine", "reaktion_im_mittel_sekunden": v["sekunden"], "passende_reaktion": v["reaktion"]}} if v else {})}
+
+    @aendert("strategie_setzen", "Strategiekarte anlegen oder ändern", "Nur im Training: speichert eine Strategiekarte des eigenen Teams, höchstens drei. Derselbe Name ändert die Karte. Die Karte bedient nicht die eigene Maschine, sie wird mit strategie_durchrechnen simuliert. Vorschlagen ist erlaubt, speichern nur auf Wunsch der Person.",
+             {"name": KNAME, "auftrag_zuerst": {**TEXT, "title": "Welcher Auftrag zuerst?", "enum": list(strategie.WAHL)}, "fertig_melden": {"title": "Regel Fertig melden", "type": "boolean"}, "weitermachen": {"title": "Regel Weitermachen", "type": "boolean"},
+              "wartet_auf_strom": {**TEXT, "title": "Auf billigeren Strom warten?", "enum": list(strategie.WARTEN), "description": "sonst nie"}, "reaktion": {**TEXT, "title": "Reaktion", "enum": list(strategie.REAKTION), "description": "wie schnell der Computerspieler handelt, sonst normal"}}, ["name", "auftrag_zuerst"])
+    def _(a, who):
+        wahl, warten, denkt = strategie.WAHL.get(a.get("auftrag_zuerst")), strategie.WARTEN.get(a.get("wartet_auf_strom") or "nie"), strategie.REAKTION.get(a.get("reaktion") or "normal (8 s)")
+        if not (wahl and warten and denkt):
+            raise Refused("Auftrag zuerst, Warten auf Strom und Reaktion haben feste Werte, siehe die Auswahl.")
+        return tu(who, "maschine/{t}", "strategie", {"name": str(a.get("name") or "").strip(), "wahl": wahl, "warten": warten, "denkt": denkt, "regeln": [r for k, r in (("fertig_melden", "melden"), ("weitermachen", "weitermachen")) if a.get(k) is True]})
+
+    @liest("strategie_durchrechnen", "Strategie durchrechnen", "Nur im Training: Ein Computerspieler spielt eine oder zwei Strategiekarten des eigenen Teams im Zeitraffer, auf zehn zufälligen Listen oder auf einer Liste, die das Team schon zu Ende gespielt hat. Wartet bis zu 45 Sekunden auf das Ergebnis; steht dann „rechnet“, später strategie_lesen. Am Spiel ändert sich nichts.",
+           {"karte": KNAME, "vergleich_mit": {**KNAME, "title": "Im Vergleich mit", "description": "zweite Karte, freiwillig"}, "liste": {**ZAHL, "title": "Liste", "minimum": 0, "maximum": 9999, "description": "leer oder 0: zehn zufällige Listen"}}, ["karte"], zaehlt=False)
+    def _(a, who):
+        n = a.get("liste") or 0
+        if isinstance(n, bool) or not isinstance(n, int):
+            raise Refused("Die Liste ist eine Zahl von 1 bis 9999, oder leer für zehn zufällige Listen.")
+        nr = tu(who, "maschine/{t}", "durchrechnen", {"namen": [str(x) for x in (a.get("karte"), a.get("vergleich_mit")) if x], "liste": n})["rechnung"]
+        ende = time.monotonic() + 45
+        while True:
+            h, t, (_l, j) = strategien(who)
+            if j and j["nr"] != nr or not j and time.monotonic() > ende - 42:
+                raise Refused("Diese Rechnung wurde zurückgezogen, weil eine neue Runde begonnen hat.")
+            if j and j["fertig"] or time.monotonic() >= ende:
+                return strategie.ergebnis(j) or {"stand": "wartet"}
+            with h.h.neu:
+                h.h.neu.wait(1)
 
     @aendert("maschine_ruesten", "Maschine rüsten", "Bereitet die eigene Maschine auf einen Auftrag vor. Das dauert einige Sekunden; danach ist sie bereit zum Start.",
              {"auftrag": {**ZAHL, "title": "Auftrag", "description": "Auftragsnummer"}}, ["auftrag"])

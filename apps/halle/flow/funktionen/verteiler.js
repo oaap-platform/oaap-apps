@@ -9,9 +9,10 @@ const spiele = (r, m) => {
     raus[0].push(...x[0] || []); if (x[1]) raus[1].push({ raum: r.id, payload: x[1].payload });
     for (const l of x[2] || []) raus[2].push({ ...l, raum: r.id }); if (x[3]) raus[3].push(x[3]);
 };
+const rechne = (() => { SIMULATION })();
 const gib = () => raus.map(l => l.length ? l : null);
 
-if (msg.takt) { for (const r of Object.values(R)) spiele(r, msg); return gib(); }
+if (msg.takt) { for (const r of Object.values(R)) spiele(r, msg); rechne(); return gib(); }
 if (msg.geladen !== undefined) { if (Object.hasOwn(R, msg.raum)) spiele(R[msg.raum], msg); return gib(); }
 
 if (msg.topic === BASIS + 'raeume') {
@@ -25,7 +26,7 @@ if (msg.topic === BASIS + 'raeume') {
     }
     for (const id of Object.keys(R)) if (!l.some(x => x.id === id)) {
         delete R[id];
-        for (const t of ['boden', 'auftraege', 'rangliste', 'halle', 'angebote', 'wetter', 'fahrzeuge', 'zaehler', 'rueckruf', 'versuche', ...[1, 2, 3, 4, 5, 6].map(n => 'maschine/' + n)]) raus[0].push({ topic: BASIS + id + '/zustand/' + t, payload: '', retain: true });
+        for (const t of ['boden', 'auftraege', 'rangliste', 'halle', 'angebote', 'wetter', 'fahrzeuge', 'zaehler', 'rueckruf', 'versuche', 'strategien', ...[1, 2, 3, 4, 5, 6].map(n => 'maschine/' + n)]) raus[0].push({ topic: BASIS + id + '/zustand/' + t, payload: '', retain: true });
         for (const i of [0, 1]) raus[4].push({ filename: `${stand(id)}-${i}.json` });
     }
     flow.set('RAEUME', R); return gib();

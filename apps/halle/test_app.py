@@ -15,6 +15,7 @@ import threading
 import time
 from urllib.parse import quote, urlencode
 
+import strategie
 import training
 import bon
 import werkzeuge
@@ -297,8 +298,8 @@ def pruefe(modus):
     with open(os.path.join(H, "setup", "halle-einrichten.json"), encoding="utf-8") as f:
         a = next(i for st in json.load(f)["steps"] for i in st.get("items") or [] if i.get("kind") == "assistant")
     ok("Der Chat nimmt das Bedienfeld aus dem Rezept an, jede Kachel hat ein Werkzeug", not assistants.check_panel(a["panel"]) and {k["tool"] for g in a["panel"]["groups"] for k in g["tiles"]} <= {t["name"] for t in w}, assistants.check_panel(a["panel"]))
-    ok("Werkzeuge ohne Team-Parameter, Leitung fehlt", len(w) == 61 and not any({"team", "raum"} & set(t["inputSchema"]["properties"]) or "zurueck" in t["name"] for t in w if t["name"] not in LEITEND), [t["name"] for t in w])
-    ok("nur Lesendes nennt sich lesend", {t["name"] for t in w if t["annotations"]["readOnlyHint"]} == {"maschinen_status", "auftraege_lesen", "auftrag_lesen", "auftrag_analysieren", "abrechnung_ansehen", "versuche_vergleichen", "auf_maschine_warten", "boden_lesen", "gewicht_suchen", "rangliste_lesen", "logbuch_lesen", "lager_lesen", "fahrzeuge_status", "an_maschine_ansehen", "tauschangebote_lesen", "wetter_lesen", "rundenuhr_lesen", "leitung_lage", "spielauswahl_lesen", "regeln_lesen", "sperren_lesen", "chargen_lesen", "charge_lesen", "material_verwendung", "rueckruf_ansehen"})
+    ok("Werkzeuge ohne Team-Parameter, Leitung fehlt", len(w) == 64 and not any({"team", "raum"} & set(t["inputSchema"]["properties"]) or "zurueck" in t["name"] for t in w if t["name"] not in LEITEND), [t["name"] for t in w])
+    ok("nur Lesendes nennt sich lesend", {t["name"] for t in w if t["annotations"]["readOnlyHint"]} == {"maschinen_status", "auftraege_lesen", "auftrag_lesen", "auftrag_analysieren", "abrechnung_ansehen", "versuche_vergleichen", "strategie_lesen", "strategie_durchrechnen", "auf_maschine_warten", "boden_lesen", "gewicht_suchen", "rangliste_lesen", "logbuch_lesen", "lager_lesen", "fahrzeuge_status", "an_maschine_ansehen", "tauschangebote_lesen", "wetter_lesen", "rundenuhr_lesen", "leitung_lage", "spielauswahl_lesen", "regeln_lesen", "sperren_lesen", "chargen_lesen", "charge_lesen", "material_verwendung", "rueckruf_ansehen"})
     # ---- an der Maschine (RFC-0164): die Nummer kommt vom Ort und gibt kein Recht
     am = [t for t in w if t["name"].startswith("an_maschine_")]
     ok("genau die Werkzeuge am Ort verlangen eine Maschine", len(am) == 7 and all("maschine" in t["inputSchema"]["required"] for t in am) and not any("maschine" in t["inputSchema"]["properties"] for t in w if t not in am and t["name"] not in LEITEND))
@@ -511,6 +512,42 @@ def denken(c):
 LEITEND = {"spielauswahl_lesen", "leitung_lage", "spiel_vorbereiten", "spiel_starten", "spiel_anhalten", "stoerung_ausloesen", "eilauftrag_einwerfen", "auftraege_dazuwuerfeln", "maschine_freigeben", "rueckruf_ausloesen"}
 
 
+def strategien_pruefen(leit, seite):
+    """RFC-0169: Karten je Team, Simulation auf fremden Listen, Ergebnis nur für das eigene Team und die Leitung."""
+    mein = lambda wer="anna": ruf("GET", "/", person=wer)[1]
+    ok("ohne Karte sagt es der Chat, die Seite bietet das Anlegen an", "Noch keine Strategiekarte" in tu("anna", "strategie_lesen")[1]["ergebnis"] and "Karte speichern</button>" in mein() and "Strategie durchrechnen</button>" not in mein())
+    g, x = tu("anna", "strategie_setzen", name="Plan A", auftrag_zuerst="höchster Gewinn je Minute", fertig_melden=True, weitermachen=True, reaktion="normal (8 s)")
+    ok("Karte im Chat anlegen", g and x["karten"] == ["Plan A"], x)
+    form("/strategie", "anna", "user", name="Langsam <b>", wahl="reihe", warten="nie", denkt=15)
+    ok("schlechter Name: abgelehnt, nichts gespeichert, nichts ausgeführt", (p := mein()).count("1 bis 24 Zeichen") == 1 and "<b>&quot;" not in p and len(tu("anna", "strategie_lesen", nur_karten=True)[1]) == 1)
+    form("/strategie", "anna", "user", name="Langsam", wahl="reihe", warten="nie", denkt=15)
+    ok("Karte auf der Seite anlegen, die Auswahl im Chat kennt beide", [k["name"] for k in tu("anna", "strategie_lesen", nur_karten=True)[1]] == ["Plan A", "Langsam"] and {"name", "auftrag_zuerst", "regeln", "reaktion"} <= set(tu("anna", "strategie_lesen", nur_karten=True)[1][0]) and "<td>höchster Gewinn je Minute</td>" in mein())
+    ok("falsche Werte im Chat", not tu("anna", "strategie_setzen", name="X", auftrag_zuerst="egal")[0] and not tu("anna", "strategie_setzen", name="X", auftrag_zuerst="der Reihe nach", reaktion="sofort")[0])
+    ok("die gespielte und eine fremde Liste gehen nicht", "Lösungszettel" in tu("anna", "strategie_durchrechnen", karte="Plan A", liste=12)[1] and "noch keinen Versuch" in tu("anna", "strategie_durchrechnen", karte="Plan A", liste=13)[1] and not tu("anna", "strategie_durchrechnen", karte="Plan A", liste=True)[0])
+    g, x = tu("anna", "strategie_durchrechnen", karte="Plan A", vergleich_mit="Langsam")
+    ok("Simulation im Chat: zwei Karten, zehn Listen, Vergleichssatz", g and x["stand"] == "fertig" and x["listen"] == 10 and [k["karte"] for k in x["karten"]] == ["Plan A", "Langsam"] and re.match(r"„Plan A“ war auf (9|10) von 10 Listen besser", x["vergleich"]) and "Simulation" in x["hinweis"], x)
+    form("/durchrechnen", "anna", "user", eins="Langsam", zwei="", liste=0)
+    for _ in range(60):
+        z = json.loads(ruf("GET", "/strategie/stand", person="anna")[1])
+        if z["fertig"]:
+            break
+        time.sleep(.5)
+    ok("Simulation auf der Seite, ohne Vergleich", z["fertig"] and "Karte „Langsam“" in (p := mein()) and "zehn zufällige Listen</option>" in p and "von 10 Listen besser" not in p, z)
+    ok("ein anderes Team sieht davon nichts", "Langsam" not in mein("ute") and "ergebnis" in tu("ute", "strategie_lesen")[1] and not tu("ute", "strategie_durchrechnen", karte="Plan A")[0] and "Langsam" not in json.dumps(tu("ute", "logbuch_lesen", anzahl=50)[1], ensure_ascii=False))
+    ok("die Leitung sieht das Ergebnis im Reiter Teams", "Simulationen der Teams" in seite("teams") and "Karte „Langsam“" in seite("teams"))
+    form("/strategie_weg", "anna", "user", name="Langsam")
+    ok("Karte löschen", [k["name"] for k in tu("anna", "strategie_lesen", nur_karten=True)[1]] == ["Plan A"])
+    ok("ohne Team kein Stand", ruf("GET", "/strategie/stand", person="niemand")[0] == 403)
+    # Auswertung ohne Halle
+    w = lambda *l: [{"gewinn": n, "stueck": n, "auftraege": 1, "ruesten": 1, "strom": 1, "wartezeit": 9, "sekunden": 60} for n in l]
+    j = {"karten": [{"name": "A"}, {"name": "B"}], "listen": list(range(10)), "eigen": None, "fertig": True, "spiel": "gewinn", "n": 20, "werte": [w(*[5] * 6, *[1] * 4), w(*[3] * 9, 1)]}
+    ok("knapp heißt knapp, Gleichstand zählt nicht", (s := strategie.ergebnis(j)["vergleich"]).startswith("„A“ war auf 6 von 10 Listen besser, „B“ auf 3. 1 gingen gleich aus.") and "zu knapp" in s, s)
+    j = {**j, "listen": [12], "werte": [w(700)], "karten": [{"name": "A"}], "eigen": {"versuch": 2, "gewinn": 300, "stueck": 5, "auftraege": 1, "regeln": [], "wartezeit": 80, "griffe": 5}}
+    ok("eigene Liste: der eigene Versuch steht daneben", (d := strategie.ergebnis(j))["liste"] == 12 and d["euer_versuch"]["gewinn"] == "300 €" and d["karten"][0]["gewinn"] == "700 €", d)
+    ok("Vorschlag aus dem letzten beendeten Versuch", strategie.vorschlag({"alle": [{"ende": "fertig", "teams": [{"team": 1, "wartezeit": 65, "griffe": 5, "regeln": ["Fertig melden"]}]}, {"ende": "abgebrochen", "teams": [{"team": 1, "wartezeit": 1, "griffe": 1, "regeln": []}]}]}, 1) == {"regeln": ["Fertig melden"], "sekunden": 13, "reaktion": "ruhig (15 s)"} and strategie.vorschlag(None, 1) == {})
+    ok("älterer Flow ohne Strategien", strategie.eigene(None, 3) == ([], None) and strategie.ergebnis(None) is None)
+
+
 def training_pruefen():
     """Training (CS 1409): dieselben Aufträge je Team, wiederholen, vergleichen. Hinterlässt den Raum wie spielleitung()."""
     def leit(werkzeug, **args):
@@ -557,6 +594,7 @@ def training_pruefen():
     ok("Wiederholen: dieselben Aufträge, der alte Versuch steht als abgebrochen", was(c) == was(a) and c[0]["auftrag"] != a[0]["auftrag"] and [(z["versuch"], z["stand"]) for z in v["versuche"]] == [(1, "abgebrochen")], v)
     t = seite("teams")
     ok("Leitung vergleicht alle Teams, ein Team sieht nur sich", "Training mit Liste 12" in t and "<th>Team</th><th>Stand</th>" in t and "Training mit Liste 12" in ruf("GET", "/", person="anna")[1] and "ergebnis" in tu("ute", "versuche_vergleichen")[1], t[-1500:])
+    strategien_pruefen(leit, seite)
     ok("Einstellungen, die nicht zusammenpassen, nennen den Grund", all(w in (stelle(art="gewinn", training=1, **k), seite())[1] for k, w in (({"tausch": 1}, "„Tauschen“"), ({"grad": "2-0"}, "„Fahrzeuge“"), ({"auftraege": 7}, "höchstens 6"))))
     ok("Vergleich warnt bei anderen Einstellungen und nennt den besten Versuch", (d := training.vergleich({"liste": 3, "alle": [{"liste": 3, "nr": n, "ende": "fertig", "sekunden": 90, "takte": k, "je": 4, "spiel": "gewinn", "sonne": True, "teams": [{"team": 1, "stueck": 9, "auftraege": 1, "gewinn": g, "ruesten": 1, "strom": 1, "wartezeit": 61, "sekunden": None, "nachfragen": 0, "regeln": []}]} for n, k, g in ((1, 10, 50), (2, 20, 70))]}, 1))["bester_versuch"] == 2 and "achtung" in d and d["versuche"][0]["maschine_wartete"] == "1:01 Minuten", d)
     ok("älterer Flow ohne Versuche", training.vergleich(None, 1) is None)
@@ -672,7 +710,7 @@ def spielleitung():
                 gesehen += 1
                 if feld not in schema[k["tool"]] or set(c.get("args", {})) - set(schema[c["tool"]]):
                     fehlt.append((datei, k["id"], feld))
-                if c["tool"] in ("chargen_lesen", "rueckruf_ansehen"):        # gibt es nur in einem Raum mit Chargen oder Rückruf, siehe chargen_pruefen und rueckruf_pruefen
+                if c["tool"] in ("chargen_lesen", "rueckruf_ansehen", "strategie_lesen"):        # gibt es nur in einem Raum mit Chargen, Rückruf oder für ein Team im Training, siehe chargen_pruefen, rueckruf_pruefen und strategien_pruefen
                     continue
                 g_, liste = leit(c["tool"], **{**c.get("args", {}), **({"status": "offen"} if c["tool"] == "auftraege_lesen" else {})})
                 liste = liste["angebote"] if isinstance(liste, dict) else liste

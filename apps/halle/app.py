@@ -25,13 +25,14 @@ import ereignisse
 import qr
 import rueckruf
 import spielprofile
+import strategie
 import training
 import werkzeuge
 import zwilling
 from halle import Halle
 from raeume import HOECHSTENS, VORGABE, Raeume, einstellungen
 
-VERSION, NAME = "0.30.0", "Workshop-Halle"
+VERSION, NAME = "0.32.0", "Workshop-Halle"
 NUMMERN = range(1, 7)
 DATEN = os.environ.get("HALLE_DATEN", "/data")
 LEITUNG = werkzeuge.LEITUNG
@@ -213,8 +214,8 @@ def seite(who, leitung, code=""):
     if t and (stand(rid, "halle", {}).get("chargen") or CHARGEN.spiele(rid)):
         b += fuehrkarte(rid, t) + af.card("Chargen", f'<p>Jede Rückmeldung ist eine Charge mit Chargenpass. <a href="chargen?raum={rid}&amp;team={t}">Chargen Ihres Teams ansehen</a></p>')
     if rid:
-        b += (abrechnungskarte(rid, t) + versuchskarte(rid, t) if t else "") + af.card("Rangliste", rangtabelle(rid, r["teams"], t))
-    return zeige(who, NAME, b, leitung, "./", rid=rid, skript=(CHATSKRIPT if t else "") + (RUFSKRIPT if t and stand(rid, "halle", {}).get("rueckruf") else ""))
+        b += (abrechnungskarte(rid, t) + versuchskarte(rid, t) + strategiekarte(rid, t) if t else "") + af.card("Rangliste", rangtabelle(rid, r["teams"], t))
+    return zeige(who, NAME, b, leitung, "./", rid=rid, skript=(CHATSKRIPT if t else "") + (RUFSKRIPT if t and stand(rid, "halle", {}).get("rueckruf") else "") + (SIMSKRIPT if t and stand(rid, "halle", {}).get("training") else ""))
 
 
 def rufstand(rid):
@@ -294,6 +295,59 @@ def versuchskarte(rid, t=0):
     return af.card(f'Training mit Liste {d["liste"]}', af.table(af_th(*(KOPF[k] for k in spalten)), ["<tr>" + "".join(f"<td>{esc(str(z.get(k, '–')))}</td>" for k in spalten) + "</tr>" for z in l])
                    + (f'<p>Bester Versuch: <b>{d["bester_versuch"]}</b></p>' if d.get("bester_versuch") else "") + (f'<p>{esc(d["achtung"])}</p>' if d.get("achtung") else "")
                    + "<p><small>Dieselbe Liste heißt: dieselben Aufträge, dasselbe Wetter, dieselben Störungen. Stand beim Öffnen dieser Seite.</small></p>")
+
+
+SIMKOPF = {"karte": "Karte", "gewinn": "Gewinn", "menge": "Menge", "im_mittel": "Im Mittel", "von": "Schlechteste Liste", "bis": "Beste Liste", "auftraege": "Fertige Aufträge", "ruesten": "Rüsten", "strom": "Strom", "maschine_wartete": "Maschine wartete"}
+
+
+def simulationsblock(d):
+    """Das Ergebnis einer Simulation, für das Team und für die Leitung."""
+    worauf = f'Liste {d["liste"]}' if d.get("liste") else f'{d.get("listen", 0)} zufällige Listen'
+    if d["stand"] != "fertig":
+        return f'<p id="simuliert">{af.badge("Simulation", "warn")} {esc(worauf)}: {esc(d["stand"])}. {esc(d.get("grund", ""))}</p>'
+    l = [{"karte": f'Karte „{z["karte"]}“', **{k: v for k, v in z.items() if k != "karte"}} for z in d["karten"]]
+    if e := d.get("euer_versuch"):
+        l.append({"karte": f'Team selbst, Versuch {e["versuch"]}', **{k: v for k, v in e.items() if k not in ("versuch", "regeln")}})
+    spalten = [k for k in SIMKOPF if any(k in z for z in l)]
+    return (f'<p>{af.badge("Simulation", "info")} {esc(worauf)}</p>' + af.table(af_th(*(SIMKOPF[k] for k in spalten)), ["<tr>" + "".join(f"<td>{esc(str(z.get(k, '–')))}</td>" for k in spalten) + "</tr>" for z in l])
+            + (f'<p><b>{esc(d["vergleich"])}</b></p>' if d.get("vergleich") else "") + f'<p><small>{esc(d["hinweis"])}</small></p>')
+
+
+def wahlfeld(name, werte, jetzt):
+    return f'<select name="{name}">' + "".join(f'<option value="{esc(str(v))}"{" selected" if v == jetzt else ""}>{esc(t)}</option>' for t, v in werte) + "</select>"
+
+
+def strategiekarte(rid, t):
+    """Mein Team, nur im Training: Strategiekarten anlegen und durchrechnen lassen."""
+    z = stand(rid, "strategien", None)
+    if not z or not stand(rid, "halle", {}).get("training"):
+        return ""
+    l, j = strategie.eigene(z, t)
+    v = strategie.vorschlag(stand(rid, "versuche", None), t)
+    b = "<p>Eine Strategiekarte sagt, wie Ihre Maschine arbeiten soll. Ein Computerspieler, keine KI, spielt sie in wenigen Sekunden durch, mit denselben Regeln wie Sie.</p>"
+    b += af.table(af_th("Karte", "Auftrag zuerst", "Regeln", "Wartet auf Strom", "Reaktion", ""), [
+        "<tr>" + "".join(f"<td>{esc(w[k])}</td>" for k in ("name", "auftrag_zuerst", "regeln", "wartet_auf_strom", "reaktion")) + f'<td>{knopf("strategie_weg", "Löschen", verdeckt("name", k["name"]))}</td></tr>' for k in l for w in [strategie.karte(k)]], "Noch keine Strategiekarte.")
+    b += "<h3>Karte anlegen oder ändern</h3>" + (f'<p>Voreingestellt nach Ihrem letzten Versuch: Regeln {esc(", ".join(v["regeln"]) or "keine")}, Reaktion im Mittel {v["sekunden"]} Sekunden.</p>' if v else "")
+    b += knopf("strategie", "Karte speichern", '<p><label>Name <input name="name" maxlength="24" autocomplete="off" required></label></p>'
+               + f'<p><label>Welcher Auftrag zuerst? {wahlfeld("wahl", strategie.WAHL.items(), "reihe")}</label></p>'
+               + "<p>Regeln: " + " ".join(f'<label><input type="checkbox" name="{r}" value="1"{" checked" if n in v.get("regeln", ()) else ""}> {esc(n)}</label>' for n, r in strategie.REGELN.items()) + "</p>"
+               + f'<p><label>Auf billigeren Strom warten? {wahlfeld("warten", strategie.WARTEN.items(), "nie")}</label></p>'
+               + f'<p><label>Reaktion {wahlfeld("denkt", strategie.REAKTION.items(), strategie.REAKTION[v["reaktion"]] if v else 8)}</label></p>')
+    if l:
+        u = stand(rid, "versuche", None) or {}
+        fertig = list(dict.fromkeys(x["liste"] for x in reversed(u.get("alle") or []) if x["ende"] == "fertig" and (x["liste"] != u.get("liste") or not u.get("jetzt")) and any(y["team"] == t for y in x["teams"])))
+        namen = [(k["name"], k["name"]) for k in l]
+        b += "<h3>Durchrechnen</h3>" + knopf("durchrechnen", "Strategie durchrechnen", f'<p><label>Karte {wahlfeld("eins", namen, "")}</label> <label>im Vergleich mit {wahlfeld("zwei", [("keiner", ""), *namen], "")}</label></p>'
+                    + f'<p><label>Worauf? {wahlfeld("liste", [("zehn zufällige Listen", 0), *((f"Liste {n}, die Sie gespielt haben", n) for n in fertig)], 0)}</label></p>')
+        b += "<p><small>Die Liste, die gerade gespielt wird, geht erst nach dem Versuch. Sonst wäre die Simulation der Lösungszettel.</small></p>"
+    return af.card("Strategie", b + (simulationsblock(d) if (d := strategie.ergebnis(j)) else ""))
+
+
+def simulationen(rid, teams):
+    """Leitung: die letzte Simulation jedes Teams."""
+    z = stand(rid, "strategien", None)
+    l = [(t, d) for t in range(1, teams + 1) if (d := strategie.ergebnis(strategie.eigene(z, t)[1]))]
+    return af.card("Simulationen der Teams", "".join(f"<h3>Team {t}</h3>" + simulationsblock(d) for t, d in l)) if l else ""
 
 
 def rangtabelle(rid, teams, eigenes=0):
@@ -382,6 +436,7 @@ def auftragsblock(rid):
 RUFSKRIPT = """<script>(function(){var alt=null,s=0,steht=false,u=document.getElementById('rufuhr');setInterval(function(){if(u&&s>0&&!steht){s--;u.textContent=Math.floor(s/60)+':'+('0'+s%60).slice(-2)}},1000);
 function frag(){fetch('rueckruf/stand',{cache:'no-store',redirect:'error'}).then(function(r){if(!r.ok)throw 0;return r.json()}).then(function(d){if(alt!==null&&d.was!==alt)return location.reload();alt=d.was;s=d.sekunden;steht=d.steht},function(){}).then(function(){setTimeout(frag,3000)})}
 frag()})()</script>"""
+SIMSKRIPT = """<script>(function(){var e=document.getElementById('simuliert');if(!e)return;setInterval(function(){fetch('strategie/stand',{cache:'no-store',redirect:'error'}).then(function(r){if(!r.ok)throw 0;return r.json()}).then(function(d){if(d.fertig)location.reload();else if(d.text)e.textContent=d.text},function(){})},2000)})()</script>"""
 CHATSKRIPT = """<script>(function(){var p=document.getElementById('zumchat');fetch('/platform/context.json',{credentials:'same-origin'}).then(function(r){return r.ok?r.json():{}}).then(function(c){
 if(!/^https?:\\/\\//.test(c.chat||''))return;p.querySelector('a').href=c.chat.replace(/\\/+$/,'')+'/?assistent='+encodeURIComponent(p.dataset.assistent);p.hidden=false}).catch(function(){})})()</script>"""
 SKRIPT = """<script>(function(){var e=document.getElementById('lage');function uhr(){e.querySelectorAll('time').forEach(function(t){t.textContent=new Date(+t.dataset.ms).toLocaleTimeString('de-DE')})}
@@ -576,7 +631,7 @@ def reiter_teams(rid, r, p, k):
                 + k("anzeige_neu", "Neuer Link für den Bildschirm", frage="Alle Bildschirme mit dem alten Link zeigen dann nichts mehr. Erzeugen?"))
     l = sorted(RAEUME.personen(rid).items(), key=lambda x: (x[1]["team"], x[1]["name"].lower()))
     return b + af.card(f"Teilnehmer ({len(l)})", af.table(af_th("Name", "Team"), [
-        f'<tr><td>{esc(v["name"])}</td><td>{k("zuordnen", "Übernehmen", verdeckt("person", pid) + auswahl("team", v["team"], "kein Team", r["teams"]) + " ")}</td></tr>' for pid, v in l], "Noch niemand ist beigetreten.")) + versuchskarte(rid) + teambons(rid, r["teams"])
+        f'<tr><td>{esc(v["name"])}</td><td>{k("zuordnen", "Übernehmen", verdeckt("person", pid) + auswahl("team", v["team"], "kein Team", r["teams"]) + " ")}</td></tr>' for pid, v in l], "Noch niemand ist beigetreten.")) + versuchskarte(rid) + simulationen(rid, r["teams"]) + teambons(rid, r["teams"])
 
 
 def reiter_raum(rid, r, p, k):
@@ -659,10 +714,11 @@ def profilziel(w):
 def handeln(pfad, w, who, leitung):
     """→ (Satz für die Seite, wohin). Lehnt mit Refused ab."""
     zahl = lambda k: int(w.get(k)) if re.fullmatch(r"\d", w.get(k, "")) else -1
+    ganz = lambda k: int(w.get(k)) if re.fullmatch(r"[0-9]{1,4}", w.get(k, "")) else -1
     if pfad == "/beitreten":
         rid, t = RAEUME.beitreten(who["user_id"], unquote(who["display_name"]) or who["user"], w.get("code", ""))
         return f"Willkommen in Team {t}, Raum {RAEUME.raum(rid)['titel']}.", "./"
-    if pfad in ("/fuehrung", "/sperren"):       # als eigenes Team, auch wenn die Person zugleich leitet
+    if pfad in ("/fuehrung", "/sperren", "/strategie", "/strategie_weg", "/durchrechnen"):       # als eigenes Team, auch wenn die Person zugleich leitet
         rid, t = RAEUME.platz(who["user_id"])
         if not t:
             raise mcpdoor.Refused("Sie gehören noch zu keinem Team.")
@@ -671,6 +727,12 @@ def handeln(pfad, w, who, leitung):
         befehl = lambda aktion, werte: halle(rid).befehl(f"maschine/{t}", t, aktion, werte)
         if pfad == "/fuehrung":
             return befehl("fuehren", {"wie": w.get("wie", "")})["ergebnis"] + ".", "./"
+        if pfad == "/strategie":
+            return befehl("strategie", {"name": w.get("name", "").strip(), "wahl": w.get("wahl"), "warten": w.get("warten"), "denkt": ganz("denkt"), "regeln": [r for r in strategie.REGELN.values() if w.get(r) == "1"]})["ergebnis"] + ".", "./"
+        if pfad == "/strategie_weg":
+            return befehl("strategie_weg", {"name": w.get("name", "")})["ergebnis"] + ".", "./"
+        if pfad == "/durchrechnen":
+            return befehl("durchrechnen", {"namen": [w.get("eins", ""), *([w["zwei"]] if w.get("zwei") else [])], "liste": ganz("liste")})["ergebnis"] + ".", "./"
         x = RUECKRUFE.sperre(rid, t, w.get("einheit", "").split("\n"), w.get("frei") == "1", befehl)
         return (f"Wieder frei: {', '.join(x['wieder_frei'])}." if "wieder_frei" in x else f"Gesperrt: {', '.join(x['gesperrt'])}."), "./"
     if not leitung:
@@ -742,7 +804,7 @@ def handeln(pfad, w, who, leitung):
 
 class Handler(OriginGuard, BodyGuard, BaseHTTPRequestHandler):
     server_version, protocol_version = "halle", "HTTP/1.1"
-    WEGE = {"/fuehrung", "/sperren", "/rueckruf_ausloesen", "/aufdecken", "/vorbereiten", "/einstellen", "/profil_sichern", "/profil_loeschen", "/eilauftrag", "/fahrzeug", "/zone", "/raum_oeffnen", "/raum_aendern", "/raum_loeschen", "/anzeige_neu", "/beitreten", "/codes", "/zuordnen", "/blase", "/vorfuehrung", "/zuruecksetzen", "/stoerung", "/pause", "/wuerfeln", "/freigeben", "/auftrag_freigeben", "/boden_leeren"}
+    WEGE = {"/strategie", "/strategie_weg", "/durchrechnen", "/fuehrung", "/sperren", "/rueckruf_ausloesen", "/aufdecken", "/vorbereiten", "/einstellen", "/profil_sichern", "/profil_loeschen", "/eilauftrag", "/fahrzeug", "/zone", "/raum_oeffnen", "/raum_aendern", "/raum_loeschen", "/anzeige_neu", "/beitreten", "/codes", "/zuordnen", "/blase", "/vorfuehrung", "/zuruecksetzen", "/stoerung", "/pause", "/wuerfeln", "/freigeben", "/auftrag_freigeben", "/boden_leeren"}
 
     def log_message(self, *a):      # kein Zugriffslog mit Personen
         pass
@@ -763,7 +825,7 @@ class Handler(OriginGuard, BodyGuard, BaseHTTPRequestHandler):
             return self.antworte(503 if tot else 200, json.dumps({"status": "MQTT-Faden steht" if tot else "ok", "version": VERSION, "raeume": {k: lage(k) or "verbunden" for k in RAEUME.alle()}}, ensure_ascii=False), "application/json")
         if p == "/mcp":
             return TUER.serve(self)
-        if p not in ("/", "/leitung", "/leitung/stand", "/profile", "/zugaenge", "/maschinenkarten.json", "/charge", "/chargen", "/etiketten", "/rueckruf/stand"):
+        if p not in ("/", "/leitung", "/leitung/stand", "/profile", "/zugaenge", "/maschinenkarten.json", "/charge", "/chargen", "/etiketten", "/rueckruf/stand", "/strategie/stand"):
             return self.antworte(404, "Nicht gefunden.", "text/plain")
         who = mcpdoor.identity(self.headers)
         leitung = bool(LEITUNG & set(who["roles"]))
@@ -772,6 +834,10 @@ class Handler(OriginGuard, BodyGuard, BaseHTTPRequestHandler):
         if p == "/rueckruf/stand":
             rid, t = RAEUME.platz(who["user_id"]) if who["user_id"] else (None, 0)
             return self.antworte(200, json.dumps(rufstand(rid) if t else {}), "application/json") if t else self.antworte(403, "Nur für Teams.", "text/plain")
+        if p == "/strategie/stand":
+            rid, t = RAEUME.platz(who["user_id"]) if who["user_id"] else (None, 0)
+            d = strategie.ergebnis(strategie.eigene(stand(rid, "strategien", None), t)[1]) if t else None
+            return self.antworte(200, json.dumps({"fertig": not d or d["stand"] in ("fertig", "abgebrochen"), "text": f"Simulation {d['stand']}." if d else ""}, ensure_ascii=False), "application/json") if t else self.antworte(403, "Nur für Teams.", "text/plain")
         if p in ("/charge", "/chargen", "/etiketten"):
             code, seite_ = chargenweg(p, q, who, leitung, self.headers)
             return self.antworte(code, seite_, "text/html" if code == 200 else "text/plain")
@@ -797,7 +863,7 @@ class Handler(OriginGuard, BodyGuard, BaseHTTPRequestHandler):
         if not who["user_id"] or not n.isdigit() or int(n) > 10000:
             return self.antworte(400, "So nicht.", "text/plain")
         w = {k: "\n".join(v[:60]) if k == "einheit" else v[0] for k, v in parse_qs(self.rfile.read(int(n)).decode("utf-8", "replace"), keep_blank_values=True).items()}
-        ziel = "./" if p in ("/beitreten", "/fuehrung", "/sperren") else profilziel(w) if p.startswith("/profil_") else ort(w["raum"], w.get("reiter", "")) if w.get("raum") in RAEUME.alle() else "leitung"
+        ziel = "./" if p in ("/beitreten", "/fuehrung", "/sperren", "/strategie", "/strategie_weg", "/durchrechnen") else profilziel(w) if p.startswith("/profil_") else ort(w["raum"], w.get("reiter", "")) if w.get("raum") in RAEUME.alle() else "leitung"
         try:
             text, ziel = handeln(p, w, who, bool(LEITUNG & set(who["roles"])))
             MELDUNG[who["user_id"]] = (text, False)

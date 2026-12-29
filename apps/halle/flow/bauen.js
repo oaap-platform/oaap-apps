@@ -3,11 +3,11 @@
 // der Hallen-App, die Einrichtungstür von Node-RED macht daraus ihren Themenbaum. Die Tests bekommen mit alsListe() einen
 // gewöhnlichen Flow mit festem Baum.
 const fs = require("fs"), path = require("path"), lies = n => fs.readFileSync(path.join(__dirname, n), "utf8").replace(/\r\n/g, "\n");
-const FASSUNG = "1.13.0", THEMA = "${THEMA}", Z = "halle", k = (id, type, name, x, y, wires, rest = {}) => ({ id, type, z: Z, name, x, y, wires, ...rest });
+const FASSUNG = "1.14.0", THEMA = "${THEMA}", Z = "halle", k = (id, type, name, x, y, wires, rest = {}) => ({ id, type, z: Z, name, x, y, wires, ...rest });
 const fn = (id, name, func, x, y, wires) => k(id, "function", name, x, y, wires, { func, outputs: wires.length, timeout: 0, noerr: 0, initialize: "", finalize: "", libs: [] });
 const takt = (id, name, y, sek, wires) => k(id, "inject", name, 140, y, wires, { props: [{ p: "takt", v: "true", vt: "bool" }], repeat: String(sek), crontab: "", once: true, onceDelay: 0.5, topic: "" });
 // Dieselben Regeln je Raum: schiedsrichter.js und vorfuehrung.js sehen nur flow und env ihres Raums.
-const verteiler = `const spiel = (msg, flow, env) => {\n${lies("funktionen/schiedsrichter.js")}};\n${lies("funktionen/verteiler.js")}`;
+const verteiler = `const spiel = (msg, flow, env) => {\n${lies("funktionen/schiedsrichter.js")}};\nconst spieler = (sicht, karte, g) => {\n${lies("funktionen/spieler.js")}};\n${lies("funktionen/verteiler.js").replace("{ SIMULATION }", () => `{\n${lies("funktionen/simulation.js")}}`)}`;
 const vorfuehrung = `const einer = (flow, env, context) => {\n${lies("funktionen/vorfuehrung.js")}};
 return [Object.values(flow.get('RAEUME') || {}).flatMap(r => einer({ get: k => r.spiel[k] }, { get: () => env.get('THEMA') + '/' + r.id + '/' }, { get: () => r.vor, set: (k, v) => { r.vor = v; } }) || [])];\n`;
 const nodes = [
