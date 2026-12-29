@@ -169,7 +169,7 @@ ok("sync_sources meldet einen Satz ohne den Schluessel", okk and "geheim" not in
 print("--- RFC-0094 D6: Hilfe automatisch freigegeben")
 HELP = {"name": "bdt-help", "app": "help", "version": "0.4.0", "channel": "production",
         "path": "/mcp", "address": "http://oaap-gateway-1:8140/mcp",
-        "door": "http://oaap-gateway-1:8128/platform/mcp/to/bdt-help"}
+        "door": "http://oaap-gateway-1:8128/platform/mcp/to/bdt-help", "from_operator": True}
 CAT = {"tool": [
     {"name": "help_search", "description": "suchen", "inputSchema": {"type": "object"},
      "annotations": {"readOnlyHint": True}},
@@ -191,8 +191,16 @@ def fake_read(name, person=None):
 app.read_catalog = fake_read
 books.save_view(app.DB, "t", "chat", "read", ways="platform")
 books.save_view(app.DB, "t", "werkzeuge", "write", ways="key")
+for claim in ({}, {"from_operator": False}, {"from_operator": "true"}):       # 0.68.1 (CS 1390)
+    ANSWER.update(body=json.dumps({"v": 1, "sources": [KP, dict({k: v for k, v in HELP.items() if k != "from_operator"},
+                                                              **claim)]}).encode(), code=200)
+    app.sync_sources()
+    ok(f"KOEDER: nur `app: help`, ohne Zusage der Plattform {claim}: nichts gelesen, nichts freigegeben",
+       READS == [] and not books.items(app.DB, "chat"), READS)
+ok("… und die Startseite sagt es dem Betreiber", "nennt sich Hilfe" in app.start_tab("x"))
 ANSWER.update(body=json.dumps({"v": 1, "sources": [KP, HELP]}).encode(), code=200)
 okk, text = app.sync_sources()
+ok("mit der Zusage: der Hinweis ist weg", "nennt sich Hilfe" not in app.start_tab("x"))
 chat = {(i["kind"], i["source"]) for i in books.items(app.DB, "chat")}
 ok("KOEDER (oaap-test 18.11.): auch eine schon eingetragene Hilfe -- Katalog gelesen, lesende Tools und Prompts in der Chat-Sicht",
    READS == ["bdt-help"] and chat == {("tool", "help_search"), ("tool", "help_products"),

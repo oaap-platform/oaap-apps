@@ -409,6 +409,11 @@ class Store:
             # 0.31.0 (RFC-0152 Stufe 5, §7, D8): der Eltern-Vorgang eines Kind-Vorgangs (id)
             if "parent" not in {r[1] for r in self.db.execute("PRAGMA table_info(cases)")}:
                 self.db.execute("ALTER TABLE cases ADD COLUMN parent TEXT NOT NULL DEFAULT ''")
+            # 0.45.4: die feste Kennung der einreichenden Instanz. Ihr Name wird nach dem Entfernen
+            # neu vergeben; eine andere App unter dem alten Namen führt deren Vorgänge nicht weiter.
+            if "source_id" not in {r[1] for r in self.db.execute("PRAGMA table_info(cases)")}:
+                self.db.execute("ALTER TABLE cases ADD COLUMN source_id TEXT NOT NULL DEFAULT ''")
+            self.db.execute("CREATE TABLE IF NOT EXISTS app_names (name TEXT PRIMARY KEY, id TEXT NOT NULL)")
             self.db.execute("CREATE INDEX IF NOT EXISTS cases_parent ON cases(parent)")
             # 0.31.0: Prozesse, die ein Zeitgeber startet -- je Kennung die Version und der nächste Lauf
             self.db.execute("CREATE TABLE IF NOT EXISTS process_starts (key TEXT PRIMARY KEY, "
@@ -775,13 +780,14 @@ class Store:
         self.db.execute(
             "INSERT INTO cases (id, number, kind, title, body, status, queue, "
             "reporter, reporter_name, object_kind, object_id, source_instance, "
-            "source_app, tech, created, updated, parent) "
-            "VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)",
+            "source_app, tech, created, updated, parent, source_id) "
+            "VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)",
             (cid, number, kind, title, body or "", "new", queue,
              reporter, _clip(reporter_name, 120), ok_kind, ok_id,
              _clip((attested or {}).get("instance"), 80),
              _clip((attested or {}).get("app"), 80),
-             json.dumps(tech, ensure_ascii=False), at, at, parent or ""))
+             json.dumps(tech, ensure_ascii=False), at, at, parent or "",
+             _clip((attested or {}).get("instance_id"), 80)))
         self._entry(cid, reporter, reporter_name, "created", "",
                     {"queue": queue})
         if pm:
@@ -825,21 +831,51 @@ class Store:
         """RFC-0127 D12, erstes Paar: nur ein Vorgang aus dem Backend einer App
         (`submitted_by` beglaubigt = app:<Instanz>) meldet seinen Status zurück,
         und nur an diese Instanz. Dünn: Nummer, von, nach, das Objekt der App."""
-        c = self.db.execute("SELECT number, object_kind, object_id, source_instance, tech "
+        c = self.db.execute("SELECT number, object_kind, object_id, source_instance, source_id, tech "
                             "FROM cases WHERE id=?", (cid,)).fetchone()
         if not c or not c["source_instance"]:
             return
         att = (json.loads(c["tech"] or "{}").get("attested") or {})
         if att.get("submitted_by") != f"app:{c['source_instance']}":
             return
+        to = self._app_name_now(c["source_instance"], c["source_id"])
+        if not to:
+            return
         payload = {"case": c["number"], "from": data.get("from") or "", "to": data["to"]}
         if c["object_id"]:
             payload["object"] = {"kind": c["object_kind"], "id": c["object_id"]}
         doc = {"type": self.EVENT_TYPE, "subject": c["number"],
-               "oaapto": f"instance:{c['source_instance']}", "data": payload}
+               "oaapto": f"instance:{to}", "data": payload}
         self.db.execute("INSERT INTO event_outbox (case_id, addressee, doc, created) "
-                        "VALUES (?,?,?,?)", (cid, c["source_instance"],
+                        "VALUES (?,?,?,?)", (cid, to,
                                              json.dumps(doc, ensure_ascii=False), _now()))
+
+    def app_seen(self, src):
+        """0.45.4: unter welchem Namen die Instanz mit dieser Kennung zuletzt einreichte."""
+        if src.get("instance_id"):
+            with self.lock, self.db:
+                if not self.db.execute("SELECT 1 FROM app_names WHERE name=? AND id=?",
+                                       (src["instance"], src["instance_id"])).fetchone():
+                    self.db.execute("DELETE FROM app_names WHERE id=?", (src["instance_id"],))
+                    self.db.execute("INSERT OR REPLACE INTO app_names VALUES (?,?)", (src["instance"], src["instance_id"]))
+
+    def _app_name_now(self, name, iid):
+        """Wie die Instanz heute heißt: ihr neuer Name nach einem Umbenennen; "" wenn unter dem
+        alten inzwischen eine andere einreicht."""
+        if not iid:
+            return name
+        r = self.db.execute("SELECT name FROM app_names WHERE id=?", (iid,)).fetchone()
+        if r:
+            return r["name"]
+        return "" if self.db.execute("SELECT 1 FROM app_names WHERE name=?", (name,)).fetchone() else name
+
+    @staticmethod
+    def of_app(c, src):
+        """Hat DIESE Instanz den Vorgang eingereicht (0.45.4)? Es zählt ihre Kennung. Fehlt sie auf einer
+        Seite (Vorgang von früher, Plattform vor 0.1.586), müssen Name und App übereinstimmen."""
+        if c.get("source_id") and src.get("instance_id"):
+            return c["source_id"] == src["instance_id"]
+        return c["source_instance"] == src["instance"] and (c.get("source_app") or "") in ("", src.get("app") or "")
 
     def event_outbox_due(self, now=None):
         now = now or time.time()
@@ -2675,10 +2711,16 @@ class Store:
                             {"from": p["status"], "to": "in_progress"}, internal=True)
             return dict(made, queue=queue, existing=False)
 
-    def app_cases(self, me, number=""):
+    def app_cases(self, src, number=""):
         """0.37.0: die Vorgänge, die diese App angelegt hat (nicht die Kinder), so weit die
         Rechte sie brauchen: Bereich, Zugewiesene, Beobachter, je Beteiligte."""
-        where, args = ("reporter=? AND number=?", (me, number)) if number else ("reporter=?", (me,))
+        by_name = "source_instance=? AND source_app IN ('', ?)"      # dieselbe Regel wie of_app()
+        args = (src["instance"], src.get("app") or "")
+        if src.get("instance_id"):
+            by_name, args = f"(source_id=? OR source_id='' AND {by_name})", (src["instance_id"],) + args
+        where = "reporter LIKE 'app:%' AND " + by_name
+        if number:
+            where, args = where + " AND number=?", args + (number,)
         with self.lock:
             rows = {r["id"]: dict(r, observers=[], involved=[]) for r in self.db.execute(
                 f"SELECT id, number, queue, assignee, status, reporter FROM cases WHERE {where}", args)}
@@ -2691,14 +2733,14 @@ class Store:
                     c["involved"].append(i["uid"])
         return list(rows.values())
 
-    def app_children(self, c, me):
+    def app_children(self, c, src):
         """Was die App von ihren Kind-Vorgängen erfährt: Stand, offene und frühere
         Rückfragen, Ergebnis. Nur der Text, mit dem jemand den Status setzte -- keine
         Kommentare, keine internen Einträge, keine Namen."""
         out = []
         for k in c.get("children") or ():
             f = self.get(k["number"])
-            if not self.app_child(f) or f["tech"]["attested"]["submitted_by"] != me:
+            if not self.app_child(f) or not self.of_app(f, src):
                 continue
             questions, result = [], None
             for e in f["entries"]:

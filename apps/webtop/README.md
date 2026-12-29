@@ -24,6 +24,22 @@ Ablagen — seit Runtime 0.2.39 kann ein Dienst `shm` erklären (Stufe 0).
 | `firefox/policies.json` | Firefox deutsch und hell |
 | `projekte/abap-exercises/` | Beispiel für ARC-1 im Projekt (`.mcp.json` mit Platzhaltern, nur lesend) |
 
+## Quelle von Eclipse
+
+Seit 0.2.1 kommt Eclipse 2026-06 aus dem Archiv der Eclipse Foundation, geprüft gegen eine feste Prüfsumme. Der frühere
+Spiegelserver hält nur die letzten beiden Ausgaben; seit dort 2026-09 und 2026-12 liegen, scheiterte jeder Neubau mit 404.
+
+## Grundabbild
+
+Seit 0.2.1 steht die Fassung des Grundabbilds fest (linuxserver/webtop vom 17.11.2026). Der bewegliche Name `ubuntu-xfce`
+liefert seit Dezember eine umgebaute Fernzugriffs-Oberfläche, zu der die Anpassungen hier nicht passen. Folge: Ein Neubau
+bringt neue Browser und Werkzeuge, aber keine neuere Grundlage. Der Umstieg steht aus.
+
+## sudo abschalten (`DESKTOP_SUDO=nein`)
+
+Seit 0.2.1 wirkt der Schalter: Der Benutzer verlässt beim Start die Gruppe `sudo`. Bis 0.2.0 blieb er trotz „nein“
+Administrator im Container und konnte auch nur lesbares Material ändern (gemessen 29.12.2026, CS 1390).
+
 ## Was anders ist als bei Brandeis
 
 | Brandeis | hier |

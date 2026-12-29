@@ -5,12 +5,17 @@
 # zu ADT, inotify-Limits des Knotens, Chromium ohne Sandbox.
 #
 # Basis: linuxserver.io Webtop (XFCE), Zugriff per Browser über Selkies auf Port 3000.
-FROM ghcr.io/linuxserver/webtop:ubuntu-xfce
+# Feste Fassung (17.11.2026) statt `ubuntu-xfce`: Seit Dezember liefert der bewegliche Name eine
+# umgebaute Selkies-Oberfläche, an der die Anpassungen unten scheitern (gemessen 29.12.2026).
+# Ein Wechsel ist eine eigene Fassung dieser App mit eigenem Test, kein Nebeneffekt eines Neubaus.
+FROM ghcr.io/linuxserver/webtop:ubuntu-xfce-d5ef6218-ls11@sha256:25c0d9cae36f0c1dc436261d6f22adba547a53c7657f213c5714a72edb619269
 
-# Fester Mirror statt download.php: dessen Mirror-Wahl lieferte auf oaap-demo 45-74 KB/s
-# (35 Min ohne Ende), FAU liefert dort 9 MB/s (15.10.2026). Fällt der Mirror aus, steht
-# die Weiterleitung als --build-arg ECLIPSE_URL=... zur Verfügung.
-ARG ECLIPSE_URL="https://ftp.fau.de/eclipse/technology/epp/downloads/release/2026-06/R/eclipse-java-2026-06-R-linux-gtk-x86_64.tar.gz"
+# Eclipse-Archiv statt Mirror: Der feste Mirror (ftp.fau.de) hält nur die letzten beiden
+# Ausgaben; 2026-06 war dort am 29.12.2026 weg und das Abbild nirgends mehr baubar. Das Archiv
+# behält jede Ausgabe (gemessen auf oaap-test: 7 MB/s). Eine andere Quelle geht per
+# --build-arg ECLIPSE_URL=...; die Prüfsumme gilt der Datei, nicht der Quelle.
+ARG ECLIPSE_URL="https://archive.eclipse.org/technology/epp/downloads/release/2026-06/R/eclipse-java-2026-06-R-linux-gtk-x86_64.tar.gz"
+ARG ECLIPSE_SHA512="7e30aeaf1227068d00deabe45f397a9cb82a251f77c4df760e471f0811b9de4d5b5fcdfbe2ab750f0c9db68d3de763e32ae739ef4dc03617f7892f2accd3f344"
 ARG ECLIPSE_RELEASE_SITE="https://download.eclipse.org/releases/2026-06"
 ARG ADT_SITE="https://tools.hana.ondemand.com/latest"
 ARG ABAP_CLEANER_SITE="https://sap.github.io/abap-cleaner/updatesite"
@@ -54,7 +59,8 @@ RUN curl -fsSL https://deb.nodesource.com/setup_${NODE_MAJOR}.x | bash - \
 # nicht: docker run --rm <image> /opt/eclipse/eclipse -nosplash \
 #   -application org.eclipse.equinox.p2.director -repository $ADT_SITE -list
 # Eclipse-Release muss zu ADT passen (ADT 3.60 braucht org.eclipse.core.resources >= 3.23.200).
-RUN curl -fsSL "$ECLIPSE_URL" -o /tmp/eclipse.tgz \
+RUN curl -fsSL --retry 3 "$ECLIPSE_URL" -o /tmp/eclipse.tgz \
+    && echo "$ECLIPSE_SHA512  /tmp/eclipse.tgz" | sha512sum -c - \
     && tar -xzf /tmp/eclipse.tgz -C /opt && rm /tmp/eclipse.tgz \
     && ADT_IUS=$(/opt/eclipse/eclipse -nosplash -consolelog \
          -application org.eclipse.equinox.p2.director \
@@ -190,7 +196,7 @@ RUN chmod +x /custom-cont-init.d/50-oaap-init /custom-services.d/oaap-care-watch
 ENV LANG="de_DE.UTF-8" \
     LANGUAGE="de_DE:de" \
     TITLE="Desktop" \
-    OAAP_DESKTOP_VERSION="0.2.0" \
+    OAAP_DESKTOP_VERSION="0.2.1" \
     SELKIES_VIDEO_FULLCOLOR=true \
     SELKIES_VIDEO_STREAMING_MODE=false \
     SELKIES_VIDEO_PAINTOVER_CRF=14 \

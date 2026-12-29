@@ -41,11 +41,17 @@ elif ! jq -e '.isHardwareAccelerationDisabled == true' "$CD_CONF" >/dev/null 2>&
 fi
 
 # Bei jedem Start: sudo nach Konfiguration. Das linuxserver-Abbild gibt abc
-# passwortloses sudo; ein Konfigurationswechsel erzeugt den Container neu, also wird
+# passwortloses sudo über die Gruppe `sudo` in /etc/sudoers (gemessen 29.12.2026; bis
+# 0.2.0 löschte dieser Schritt nur Dateien, die es dort nicht gibt); ein Konfigurationswechsel erzeugt den Container neu, also wird
 # das bei jedem Start frisch entschieden.
 case "$(echo "${DESKTOP_SUDO:-ja}" | tr '[:upper:]' '[:lower:]')" in
   nein|no|false|0|aus|off)
     rm -f /etc/sudoers.d/abc /etc/sudoers.d/nopasswd 2>/dev/null || true
+    for g in sudo admin wheel; do gpasswd -d abc "$g" >/dev/null 2>&1 || true; done
+    # Nachmessen statt annehmen: geht es doch noch, verliert sudo sein Setuid-Bit.
+    if su -s /bin/bash abc -c 'sudo -n true' >/dev/null 2>&1; then
+      chmod u-s "$(command -v sudo)"
+    fi
     echo "[oaap-init] sudo abgeschaltet (DESKTOP_SUDO=${DESKTOP_SUDO})"
     ;;
 esac

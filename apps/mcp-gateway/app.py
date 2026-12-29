@@ -70,7 +70,7 @@ from gwcore import report as greport
 from gwcore.vault import Vault, VaultError
 from authz_client import Authz
 
-VERSION = "0.68.0"
+VERSION = "0.68.1"
 PORT = 8000
 
 DATA_DIR = os.environ.get("MCPGW_DATA_DIR", "/data")
@@ -290,12 +290,19 @@ def sync_sources():
     # RFC-0094 D6: a help of the own tenant is searchable by the chat
     # without an approval step -- once per help server, also for one an
     # older gateway already entered (measured 18.11. on oaap-test).
+    # 0.68.1: only when the platform says the operator chose the package
+    # (`from_operator`). `app: help` alone is what the package calls itself;
+    # an uploaded one would put its tools into every chat view unasked.
+    SOURCES_STATE["claimed_help"] = []
     for src in sources:
         name = str(src.get("name") or "")
         srow = (DB.execute("SELECT * FROM servers WHERE source=?", (name,)).fetchone()
                 if src.get("app") == "help" else None)
         if srow and srow["source"] == name and not srow["gone"] and not help_auto_done(srow["name"]):
-            auto_approve_help(srow["name"])
+            if src.get("from_operator") is True:
+                auto_approve_help(srow["name"])
+            else:
+                SOURCES_STATE["claimed_help"].append(srow["name"])
     SOURCES_STATE["error"] = ""
     SOURCES_STATE["report"] = rep
     for name in rep["added"] + rep["moved"] + rep["back"]:
@@ -1530,6 +1537,10 @@ def start_tab(host):
     if SOURCES_URL and SOURCES_STATE["error"]:
         todo.append(("Quellen", f'Abgleich gescheitert: {esc(SOURCES_STATE["error"])}', "./?tab=server"))
     for x in servers:
+        if x["name"] in SOURCES_STATE.get("claimed_help", ()) and not books.approved_items(DB, x["name"]):
+            todo.append(("Hilfe", f'<b>{esc(x["name"])}</b> nennt sich Hilfe, kam aber als hochgeladenes Paket: '
+                         'nichts automatisch freigegeben — in der Sicht von Hand freigeben, wenn sie in den Chat soll',
+                         f'server?name={quote(x["name"])}'))
         if x["gone"]:
             todo.append(("Server", f'<b>{esc(x["name"])}</b> steht seit {esc(x["gone"])} nicht mehr in der Quellenliste',
                          f'server?name={quote(x["name"])}'))

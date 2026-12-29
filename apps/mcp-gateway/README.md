@@ -1,5 +1,8 @@
 # MCP-Gateway
 
+**0.68.1 (CS 1390):** Eine Hilfe gibt das Gateway nur noch von selbst frei, wenn die Plattform (ab 0.1.586) sagt, dass der Betreiber ihr Paket
+ausgesucht hat (`from_operator`). Eine App, die sich nur `help` nennt, steht als Hinweis auf der Startseite. Schon Freigegebenes bleibt.
+
 **0.68.0 (RFC-0166 Stufe 2, CS 1389):** Ein lesendes Tool darf sagen, dass es wartet (`_meta["oaap/wait"]`). Die Angabe gehört zum freigegebenen Text:
 Kommt sie neu dazu, wird der Eintrag gesperrt, bis ihn jemand bestätigt. Gilt das Tool in der Sicht nicht als lesend, gibt das Gateway sie nicht weiter.
 

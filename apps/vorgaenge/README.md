@@ -216,6 +216,10 @@ oder Namen. `op: note` geht auch an ein solches Kind, mit `reopen: true` öffnet
 beendeten eigenen Vorgang wieder. `op: close` schließt den eigenen Vorgang, wenn kein Kind
 mehr offen ist.
 
+Seit 0.45.4 zählt die feste Kennung der Instanz (`X-OAAP-Source-Id`, Plattform ab 0.1.586), nicht ihr Name: Eine andere App unter dem
+Namen einer entfernten bekommt für deren Vorgänge `404`. Nach dem Umbenennen behält die App ihre Vorgänge und bekommt die Ereignisse unter
+dem neuen Namen. Bei Vorgängen von früher ohne Kennung müssen Name und App übereinstimmen.
+
 **Wer darf an den Vorgängen einer App was (seit 0.37.0, RFC-0153 §8):** `{"op": "access",
 "user": <Benutzer-ID>, "number"?}` antwortet `{"access": {"V-…": ["read", "comment", "triage",
 "move", "close", "work"]}}` – nur Vorgänge, die diese App angelegt hat, und nur die, die die
@@ -731,6 +735,7 @@ python3 apps/vorgaenge/test_app.py
 python3 apps/vorgaenge/test_mcp.py
 python3 apps/vorgaenge/test_stage2.py   # zwei Mandanten, Übergabe und Antwort, Backend
 python3 apps/vorgaenge/test_gate.py     # Lieferungen durch ein Tor (RFC-0135)
+python3 apps/vorgaenge/test_app_id.py   # ein Vorgang gehört der Instanz, nicht ihrem Namen (CS 1390)
 python3 apps/vorgaenge/test_tasks.py    # Aufträge eines Leiters (RFC-0134 Stufe 2)
 python3 apps/vorgaenge/test_close_review.py   # Schließen durch den Leiter, Prüfung (Stufe 3)
 python3 apps/vorgaenge/test_tafel.py     # Tafeln (RFC-0159)

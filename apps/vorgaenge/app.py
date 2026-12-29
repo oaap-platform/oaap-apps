@@ -80,7 +80,7 @@ from store import (ACCEPT_DAYS, BUTTON_KINDS, DEFAULT_QUEUE, ENDED, KIND_LABEL, 
                    MARK_LABEL, NEXT, OPEN, QUEUE_ID, RETENTION_MONTHS, REVIEW_REASON, REVIEW_RESULT,
                    STATUS_LABEL, SUBSTATUS, TASKS_MAX, Refused, Store, canonical, read_answer)
 
-VERSION = "0.45.3"
+VERSION = "0.45.4"
 APP_ID = "vorgaenge"
 PORT = 8000
 DATA_DIR = os.environ.get("VORGAENGE_DATA_DIR", "/data")
@@ -1258,7 +1258,9 @@ class Handler(anzeige.DisplayPages, tafel_web.BoardPages, BaseHTTPRequestHandler
         inst = self.headers.get("X-OAAP-Source-Instance", "").strip()
         if not inst:
             return None
+        iid = self.headers.get("X-OAAP-Source-Id", "").strip()
         return {"instance": inst,
+                **({"instance_id": iid} if iid not in ("", "-") else {}),
                 "app": self.headers.get("X-OAAP-Source-App", "").strip(),
                 "version": self.headers.get("X-OAAP-Source-Version", "").strip(),
                 "tenant": self.headers.get("X-OAAP-Source-Tenant", "").strip()}
@@ -1553,6 +1555,7 @@ class Handler(anzeige.DisplayPages, tafel_web.BoardPages, BaseHTTPRequestHandler
             doc = json.loads(self.body().decode("utf-8") or "{}")
             if not isinstance(doc, dict):
                 raise Refused("JSON-Objekt erwartet.")
+            self.store.app_seen(src)
             if doc.get("op") == "access":
                 return self.backend_access(doc, src)
             if doc.get("op") in ("note", "read", "child", "close"):
@@ -1604,7 +1607,7 @@ class Handler(anzeige.DisplayPages, tafel_web.BoardPages, BaseHTTPRequestHandler
             raise Refused("user ist keine Benutzer-ID (RFC-0040).")
         person = Who(uid, uid, set(), self.authz.grants(uid), self.store.memberships(uid))
         out = {}
-        for c in self.store.app_cases(f"app:{src['instance']}", str(doc.get("number") or "").strip()[:40]):
+        for c in self.store.app_cases(src, str(doc.get("number") or "").strip()[:40]):
             may = access_of(person, c)
             if may:
                 out[c["number"]] = may
@@ -1624,9 +1627,10 @@ class Handler(anzeige.DisplayPages, tafel_web.BoardPages, BaseHTTPRequestHandler
         me = f"app:{src['instance']}"
         op = doc["op"]
         c = self.store.get(str(doc.get("number") or "").strip()[:40])
-        own = bool(c) and c["reporter"] == me
-        child = (bool(c) and not own and self.store.app_child(c)
-                 and c["tech"]["attested"]["submitted_by"] == me)
+        # 0.45.4: der Name allein genügt nicht, er wird nach dem Entfernen neu vergeben
+        by_app = bool(c) and self.store.of_app(c, src)
+        own = by_app and c["reporter"].startswith("app:")
+        child = by_app and not own and self.store.app_child(c)
         if not (own or child and op == "note"):
             return self.json(404, {"error": "Kein Vorgang dieser App mit dieser Nummer."})
         name = str(doc.get("name") or "").strip()[:120] or c["reporter_name"]
@@ -1653,7 +1657,7 @@ class Handler(anzeige.DisplayPages, tafel_web.BoardPages, BaseHTTPRequestHandler
         return self.json(200, {"ok": True, "number": c["number"], "status": c["status"],
                                "status_label": STATUS_LABEL.get(c["status"], c["status"]),
                                "queue": c.get("queue"),
-                               **({"children": self.store.app_children(c, me)} if own else {})})
+                               **({"children": self.store.app_children(c, src)} if own else {})})
 
     # --- Vorgaenge vom Knoten selbst (RFC-0069 Stufe 2)
     def node_post(self):
