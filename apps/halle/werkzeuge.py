@@ -12,6 +12,7 @@ import threading
 import time
 from urllib.parse import unquote
 
+import chargenpass
 import mcpdoor
 import spielprofile
 from halle import reicht
@@ -282,7 +283,7 @@ def angebotssicht(o, auftraege, t):
             "gilt_noch_sekunden": max(0, int(o["bis"] / 1000 - time.time())), "bietet": kurz(o["auftrag"]), "will_dafuer": kurz(o["gegen"]) if o["gegen"] else "nichts"}
 
 
-def bauen(version, halle, raeume, logbuch, profile):
+def bauen(version, halle, raeume, logbuch, profile, akte, basis):
     """halle: Funktion Raum → Sicht auf den Raum (oder Ablehnung); logbuch: Funktion Raum → Zeilen, neueste zuerst."""
     tuer = mcpdoor.Door("oaap-halle", version, (
         "Eine simulierte Fabrikhalle: LED-Boden mit 20 mal 20 Feldern, sechs Maschinen, Aufträge. Jede Person gehört zu "
@@ -331,7 +332,11 @@ def bauen(version, halle, raeume, logbuch, profile):
         if raeume.zu(raeume.raum(rid)):
             raise Refused("Dieser Raum ist beendet. Lesen geht noch, Befehle nicht mehr.")
         bremse(who)
-        return halle(rid).befehl(thema.replace("{t}", str(t)), t, aktion, werte)
+        erg = halle(rid).befehl(thema.replace("{t}", str(t)), t, aktion, werte)
+        lfd, runde = erg.pop("charge_lfd", 0), erg.pop("charge_runde", 0)
+        if lfd:
+            erg["charge"] = akte.gemeldet(rid, runde, werte["auftrag"], lfd) or "angelegt, die Nummer folgt gleich"
+        return erg
 
     def liest(n, titel, text, felder_=None, pflicht=(), zaehlt=True):
         """Jeder lesende Aufruf eines Teams zählt als Nachfrage auf der Hallenanzeige; er kostet nichts (RFC-0166 D7)."""
@@ -605,6 +610,37 @@ def bauen(version, halle, raeume, logbuch, profile):
         (rid, t), n = platz(who), a.get("anzahl")
         z = [x for x in logbuch(rid) if not a.get("nur_eigenes_team") or (t and x.get("team") == t)]
         return [logsicht(x) for x in z[:min(max(n, 1), 50) if isinstance(n, int) else 10]]
+
+    # ---- Chargen (RFC-0168): nur im eigenen Raum
+    def finde(who, wert, art):
+        rid, t = platz(who)
+        if not akte.spiele(rid):
+            raise Refused("In diesem Raum gibt es noch keine Chargen." if halle(rid).lies("halle").get("chargen") else "Dieser Raum schreibt keine Chargen. Die Spielleitung schaltet sie ein.")
+        x = akte.per_nummer(rid, str(wert or "")[:40])
+        if not x or x[0] != art:
+            raise Refused("Diese Charge gibt es im Raum nicht. Eine Charge heißt zum Beispiel C-26122901-1009-02 oder kurz 1009-2." if art == "charge" else "Diese Materialcharge gibt es im Raum nicht, oder noch nichts daraus ist gemeldet. Sie heißt zum Beispiel M-26122901-07 oder kurz M-7.")
+        return rid, t, x[1]
+
+    @liest("chargen_lesen", "Chargen ansehen", "Liste der Chargen dieses Spiels, neueste zuerst: Nummer, Teil, Menge, Team. Jede Rückmeldung ist eine Charge. Ändert nichts.",
+           {"nur_eigenes_team": {"title": "Nur eigenes Team", "type": "boolean"}, "auftrag": {**ZAHL, "title": "Auftrag", "description": "nur Chargen dieses Auftrags"}})
+    def _(a, who):
+        rid, t = platz(who)
+        l = akte.liste(rid, None, t if a.get("nur_eigenes_team") else 0, nummer(a["auftrag"]) if a.get("auftrag") else 0)
+        if not l and not halle(rid).lies("halle").get("chargen"):
+            raise Refused("Dieser Raum schreibt keine Chargen. Die Spielleitung schaltet sie ein.")
+        return {"eigenes_team": t or None, "chargen": [{"charge": c["nummer"], "teil": c["teil"], "menge": c["menge"], "team": c["team"], "gefertigt": chargenpass.zeit(c["zeit"])} for c in l], **({"hinweis": "Nur die neuesten 50."} if len(l) == 50 else {})}
+
+    @liest("charge_lesen", "Chargenpass lesen", "Woraus eine Charge besteht und wie sie entstand: Materialchargen mit Lieferant, Auftrag, Team, Zeiten, Störungen, Strom und geschätztes CO₂. Ändert nichts.",
+           {"charge": {**TEXT, "title": "Charge", "description": "C-26122901-1009-02 oder kurz 1009-2 für das laufende Spiel"}}, ["charge"])
+    def _(a, who):
+        _rid, t, c = finde(who, a.get("charge"), "charge")
+        return chargenpass.chargensicht(akte, c, f"{basis()}/charge?c={c['code']}" if basis() else "", bool(t or LEITUNG & set(who.get("roles") or ())))
+
+    @liest("material_verwendung", "Wo steckt dieses Material?", "Zu einer Materialcharge eines Lieferanten: alle Chargen aller Teams, die daraus gefertigt sind, mit Menge. Ändert nichts.",
+           {"materialcharge": {**TEXT, "title": "Materialcharge", "description": "M-26122901-07 oder kurz M-7 für das laufende Spiel"}}, ["materialcharge"])
+    def _(a, who):
+        _rid, t, l = finde(who, a.get("materialcharge"), "los")
+        return chargenpass.lossicht(akte, l, t)
 
     # ---- an der Maschine: Sie steht im Aufruf, meist vom gescannten Ort gesetzt
     HIER = {"maschine": {**ZAHL, "title": "Maschine", "minimum": 1, "maximum": 6, "description": "Nummer der Maschine, vor der die Person steht"}}

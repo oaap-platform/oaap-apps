@@ -1,7 +1,7 @@
 # Eine Runde leiten
 
 Für die Rollen `keyuser` und `admin`. Die App zeigt dann oben **Räume** und **Profile**. Profile gelten in allen Räumen, siehe
-[Spiele mit Profil starten](spielleitung.md). In einem Raum gibt es sechs Reiter:
+[Spiele mit Profil starten](spielleitung.md). In einem Raum gibt es sieben Reiter:
 
 | Reiter | Wofür | Was dort steht |
 |---|---|---|
@@ -9,6 +9,7 @@ Für die Rollen `keyuser` und `admin`. Die App zeigt dann oben **Räume** und **
 | **Spiel** | vorbereiten | Spiel mit Profil, Pause, neue Runde, Vorführung, alle Einstellungen dieses Raums |
 | **Eingreifen** | mitten im Spiel handeln | Störung, Eilauftrag, Maschine oder Auftrag freigeben, Fahrzeuge, Gefahrenzonen, Boden leeren |
 | **Aufträge** | zusehen | Aufträge und Logbuch, erneuert sich von selbst |
+| **Chargen** | zurückverfolgen | alle [Chargen](chargen.md) je Spiel und Team, Etiketten |
 | **Teams** | Personen | Zugänge mit QR-Codes, Team-Codes, wer in welchem Team ist |
 | **Raum** | verwalten | Name, Zahl der Teams, letzter Tag, zurücksetzen, löschen |
 
@@ -24,13 +25,14 @@ Für die Rollen `keyuser` und `admin`. Die App zeigt dann oben **Räume** und **
 
 ## Einzelne Einstellungen ändern
 
-Unter **Spiel**, Abschnitt **Nur in diesem Raum ändern**, stehen alle Einstellungen in fünf Gruppen. Dieselbe Maske hat jedes Profil.
+Unter **Spiel**, Abschnitt **Nur in diesem Raum ändern**, stehen alle Einstellungen in sechs Gruppen. Dieselbe Maske hat jedes Profil.
 
 | Gruppe | Einstellungen |
 |---|---|
 | **Wertung** | Rangliste nach gemeldeten Stück oder nach [Gewinn](gewinn-und-tauschen.md) |
 | **Zusätzlich, nur mit Gewinn** | Tauschen, [Strom und Sonne](strom-und-sonne.md), [Fahrten kosten](fahrten-kosten.md), [Vorziehen und Eilaufträge](vorziehen.md) |
 | **Die Halle denkt mit** | [Regeln und Empfehlungen](regeln.md), dazu Weitermachen |
+| **Rückverfolgung** | [Chargen](chargen.md): jede Rückmeldung bekommt eine Nummer und einen Chargenpass |
 | **Fahrzeuge und Wege** | Zahl und Betrieb der [Fahrzeuge](fahrzeuge.md), Tempo, Gefahrenzonen |
 | **Runde** | Zahl der Aufträge, [Rundenuhr](rundenuhr.md) |
 

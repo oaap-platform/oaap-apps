@@ -1,5 +1,5 @@
 """Hallen-App Ende zu Ende: python test_app.py <ordner mit aedes>. Echte App, echter Schiedsrichter, lokaler Broker.
-Vier Teile, jeder mit eigenem Broker und eigenen Ports, laufen zugleich; mit „regeln“, „fahrzeuge“, „raeume“ oder „denken“ dahinter nur einer.
+Fünf Teile, jeder mit eigenem Broker und eigenen Ports, laufen zugleich; mit „regeln“, „fahrzeuge“, „raeume“, „denken“ oder „chargen“ dahinter nur einer.
 Die beiden Kettenaufgaben laufen gleichzeitig, dazwischen die übrigen Prüfungen."""
 import concurrent.futures as cf
 import html
@@ -19,7 +19,7 @@ import werkzeuge
 
 H = os.path.dirname(os.path.abspath(__file__))
 sys.path.insert(0, os.path.join(H, "..", "..", "lib"))
-TEILE = ["regeln", "fahrzeuge", "raeume", "denken"]
+TEILE = ["regeln", "fahrzeuge", "raeume", "denken", "chargen"]
 TEIL = sys.argv[2] if len(sys.argv) > 2 else ""
 BP = 18896 + 2 * (TEILE.index(TEIL) if TEIL else 0)
 AP = BP + 1
@@ -78,7 +78,7 @@ def stelle(wer="lea", rollen="keyuser", **w):
     """Die Maske des Raums mit geänderten Feldern abschicken. art und Schalter ersetzen die ganze Wertung, wie im Formular."""
     m = maske(ruf("GET", "/leitung?raum=elbfabrik&reiter=spiel", person="lea", rollen="keyuser")[1])
     if "art" in w:
-        for k in ("tausch", "sonne", "fahrgeld", "vorzug", "regeln", "weitermachen"):
+        for k in ("tausch", "sonne", "fahrgeld", "vorzug", "regeln", "weitermachen", "chargen"):
             m.pop(k, None)
         a = w.pop("art").split("-")
         m |= {"spiel": a[0], **({"tausch": 1} if len(a) > 1 else {})}
@@ -167,7 +167,7 @@ def main():
         b.stdin.flush()
         b.stdout.readline()
     umgebung = {**os.environ, "PORT": str(AP), "HALLE_DATEN": tmp.name, "OAAP_MQTT_HOST": "127.0.0.1", "OAAP_MQTT_PORT": str(BP), "OAAP_MQTT_TREE": "oaap-app/t1/halle", "HALLE_ANZEIGE": "https://halle.example/dashboard/halle",
-                "OAAP_EVENTS_URL": f"http://127.0.0.1:{dienst.server_port}/platform/events", "OAAP_EVENTS_KEY": "probe"}
+                "OAAP_EVENTS_URL": f"http://127.0.0.1:{dienst.server_port}/platform/events", "OAAP_EVENTS_KEY": "probe", **({"OAAP_INSTANCE_NAMES": "https://halle.example,https://zweit.example"} if TEIL == "chargen" else {})}
     def start():
         p = subprocess.Popen([sys.executable, os.path.join(H, "app.py")], env=umgebung)
         for _ in range(50):
@@ -193,7 +193,7 @@ def main():
             tu("anna", "team_beitreten", code=c["1"])
             for i in range(10):
                 tu("anna", "sprechblase_zeigen", text="Hallo")
-            fahrzeuge() if TEIL == "fahrzeuge" else denken(c) if TEIL == "denken" else (spielleitung(), raeume())
+            fahrzeuge() if TEIL == "fahrzeuge" else denken(c) if TEIL == "denken" else chargen_pruefen(c, tmp.name) if TEIL == "chargen" else (spielleitung(), raeume())
         app.kill()
         app.wait()
         app = start()
@@ -286,8 +286,8 @@ def pruefe(modus):
     with open(os.path.join(H, "setup", "halle-einrichten.json"), encoding="utf-8") as f:
         a = next(i for st in json.load(f)["steps"] for i in st.get("items") or [] if i.get("kind") == "assistant")
     ok("Der Chat nimmt das Bedienfeld aus dem Rezept an, jede Kachel hat ein Werkzeug", not assistants.check_panel(a["panel"]) and {k["tool"] for g in a["panel"]["groups"] for k in g["tiles"]} <= {t["name"] for t in w}, assistants.check_panel(a["panel"]))
-    ok("Werkzeuge ohne Team-Parameter, Leitung fehlt", len(w) == 50 and not any({"team", "raum"} & set(t["inputSchema"]["properties"]) or "zurueck" in t["name"] for t in w if t["name"] not in LEITEND), [t["name"] for t in w])
-    ok("nur Lesendes nennt sich lesend", {t["name"] for t in w if t["annotations"]["readOnlyHint"]} == {"maschinen_status", "auftraege_lesen", "auftrag_lesen", "auf_maschine_warten", "boden_lesen", "gewicht_suchen", "rangliste_lesen", "logbuch_lesen", "lager_lesen", "fahrzeuge_status", "an_maschine_ansehen", "tauschangebote_lesen", "wetter_lesen", "rundenuhr_lesen", "leitung_lage", "spielauswahl_lesen", "regeln_lesen", "sperren_lesen"})
+    ok("Werkzeuge ohne Team-Parameter, Leitung fehlt", len(w) == 53 and not any({"team", "raum"} & set(t["inputSchema"]["properties"]) or "zurueck" in t["name"] for t in w if t["name"] not in LEITEND), [t["name"] for t in w])
+    ok("nur Lesendes nennt sich lesend", {t["name"] for t in w if t["annotations"]["readOnlyHint"]} == {"maschinen_status", "auftraege_lesen", "auftrag_lesen", "auf_maschine_warten", "boden_lesen", "gewicht_suchen", "rangliste_lesen", "logbuch_lesen", "lager_lesen", "fahrzeuge_status", "an_maschine_ansehen", "tauschangebote_lesen", "wetter_lesen", "rundenuhr_lesen", "leitung_lage", "spielauswahl_lesen", "regeln_lesen", "sperren_lesen", "chargen_lesen", "charge_lesen", "material_verwendung"})
     # ---- an der Maschine (RFC-0164): die Nummer kommt vom Ort und gibt kein Recht
     am = [t for t in w if t["name"].startswith("an_maschine_")]
     ok("genau die Werkzeuge am Ort verlangen eine Maschine", len(am) == 7 and all("maschine" in t["inputSchema"]["required"] for t in am) and not any("maschine" in t["inputSchema"]["properties"] for t in w if t not in am and t["name"] not in LEITEND))
@@ -513,7 +513,7 @@ def spielleitung():
     ok("jedes Werkzeug der Leitung lehnt Teilnehmer ab", all(not g and "nur die Spielleitung" in x for g, x in a), a)
     ok("und ohne Person auch", not tu(None, "leitung_lage")[0])
     g, x = leit("leitung_lage")
-    ok("Lage: fünf feste Profile, Personen je Team als Zahl, keine Namen und Codes", g and [p["name"] for p in x["profile"]] == ["Kennenlernen", "Gewinn", "Handel und Sonne", "Volle Fabrik", "Halle denkt mit"] and x["personen_je_team"]["Team 1"] == 1 and "Anna" not in json.dumps(x, ensure_ascii=False) and not re.search(r"[A-Z0-9]{6}", json.dumps(x)), x)
+    ok("Lage: sechs feste Profile, Personen je Team als Zahl, keine Namen und Codes", g and [p["name"] for p in x["profile"]] == ["Kennenlernen", "Gewinn", "Handel und Sonne", "Volle Fabrik", "Halle denkt mit", "Chargen"] and x["personen_je_team"]["Team 1"] == 1 and "Anna" not in json.dumps(x, ensure_ascii=False) and not re.search(r"[A-Z0-9]{6}", json.dumps(x)), x)
     c = dict(re.findall(r"<tr><td>(\d)</td><td><code>(\w{6})</code>", raumseiten()))
     tu("ute", "team_beitreten", code=c["5"])
     g, x = leit("spiel_vorbereiten", profil="Volle  fabrik", teams=4)
@@ -547,12 +547,12 @@ def spielleitung():
     m = maske(p)
     ok("Profilseite: bearbeiten zeigt alle Werte, auch Teams", "bearbeiten</h2>" in p and m["profil"] == "Mein <b>Spiel" and m["zonen"] == "H8:K9" and m["tempo"] == "3" and m["teams"] == "0" and m["auftraege"] == "5", m)
     p = sichern(**{**m, "auftraege": 6, "takte": 0, "teams": 3})
-    ok("derselbe Name ersetzt", "ersetzt." in p and len(leit("leitung_lage")[1]["profile"]) == 6 and leit("leitung_lage")[1]["profile"][-1]["teams"] == 3, p)
+    ok("derselbe Name ersetzt", "ersetzt." in p and len(leit("leitung_lage")[1]["profile"]) == 7 and leit("leitung_lage")[1]["profile"][-1]["teams"] == 3, p)
     m = maske(prof(vorlage="Volle Fabrik"))
     ok("festes Profil dient als Vorlage, der Name bleibt leer", m["profil"] == "" and m["vorzug"] == "1" and maske(prof(neu=1))["spiel"] == "stueck")
     nein = lambda wort, **w: wort in sichern(**{**m, "profil": "x", **w})
     ok("Unsinn wird mit Grund abgelehnt", nein("festes Profil", profil="gewinn") and nein("1 bis 40", profil=" ") and all(nein("Ein Spiel hat", auftraege=n, takte=k) for n, k in ((13, 0), (5, 15), ("", 0), ("²", 0)))
-       and nein("nur, wenn die Rangliste nach Gewinn", spiel="stueck") and nein("nur zusammen mit", weitermachen=1) and nein("So passen", grad="3-9") and nein("So passen", teams=7) and nein("A1 bis T20", zonen="Z9") and len(leit("leitung_lage")[1]["profile"]) == 6)
+       and nein("nur, wenn die Rangliste nach Gewinn", spiel="stueck") and nein("nur zusammen mit", weitermachen=1) and nein("So passen", grad="3-9") and nein("So passen", teams=7) and nein("A1 bis T20", zonen="Z9") and len(leit("leitung_lage")[1]["profile"]) == 7)
     ok("Profilseite nur für die Leitung", ruf("GET", "/profile", person="anna")[0] == 403 and "Profile" not in re.sub("<[^>]*>", " ", ruf("GET", "/", person="anna")[1]))
     schmal = {k: v for k, v in m.items() if k not in ("teams", "zonen", "tempo")}
     ok("ältere Seite ohne die neuen Felder geht noch", "gespeichert" in sichern(**{**schmal, "profil": "Alt"}) and "Profil gelöscht" in (form("/profil_loeschen", "lea", "keyuser", profil="Alt"), prof())[1])
@@ -817,9 +817,99 @@ def rest(modus, codes):
     ok("60 Befehle je Minute und Person", a.count(True) == 60 and not any(a[60:]), a.count(True))
 
 
+def akte_pruefen():
+    """Die Ablage allein: Nummern, Wiederholung, Aufräumen, kaputte Angaben."""
+    import chargen
+    from datetime import datetime, timezone
+    with tempfile.TemporaryDirectory() as d:
+        c, tag = chargen.Chargen(d), int(datetime(2026, 12, 29, 10, tzinfo=timezone.utc).timestamp() * 1000)
+        w = lambda runde=tag, auftrag=1009, lfd=1, **k: {"id": "x", "runde": runde, "auftrag": auftrag, "lfd": lfd, "team": 1, "menge": 30, "teil": "Flansch F8", "soll": 90, "ist": 30, "zeit": runde + 9000, "von": runde, "bis": runde + 8000, "wartezeit": 0, "stoerungen": 0, "kwh": 6.0,
+                                                          "teile": [{"nr": 1, "art": "R", "menge": 20, "los": 120, "da": runde}, {"nr": 3, "art": "R", "menge": 10, "los": 120, "da": runde}, {"nr": 2, "art": "K", "menge": 30, "los": 200, "da": runde}], **k}
+        nr = lambda k: c.per_code(k)[1]["nummer"]
+        a = c.nimm("a", w())
+        ok("Jörgs Beispiel: C-26122901-1009-01", nr(a) == "C-26122901-1009-01", nr(a))
+        ok("dieselbe Charge noch einmal ändert nichts", c.nimm("a", w()) == a and len(c.liste("a")) == 1 and c.verwendung(c.per_nummer("a", "M-1")[1])[0]["davon"] == 20)
+        ok("gleicher Auftrag im zweiten Raum und im nächsten Spiel: andere Spielnummer", [nr(c.nimm("b", w())), nr(c.nimm("a", w(tag + 60000)))] == ["C-26122902-1009-01", "C-26122903-1009-01"])
+        ok("nächster Tag beginnt bei 01, der Tag wechselt um Mitternacht hiesiger Zeit", chargen.ZONE is None or nr(c.nimm("c", w(tag + 13 * 3600000 + 1))) == "C-26123001-1009-01")
+        ok("kurze Nummer meint das neueste Spiel, die lange auch ältere", c.per_nummer("a", " 1009-1 ")[1]["nummer"] == "C-26122903-1009-01" and c.per_nummer("a", "c-26122901-1009-1")[1]["code"] == a and c.per_nummer("a", "C-26122902-1009-01") is None and c.per_nummer("a", "M-99") is None and c.per_nummer("a", "'; --") is None)
+        for i in range(2, 7):
+            c.nimm("a", w(tag + i * 60000))
+        ok("fünf Spiele bleiben, das älteste ist mit allem weg", len(c.spiele("a")) == 5 and c.per_code(a) is None and c.db.execute("SELECT COUNT(*) FROM verwendung").fetchone()[0] == 3 * c.db.execute("SELECT COUNT(*) FROM charge").fetchone()[0], len(c.spiele("a")))
+        ok("Nachzügler aus einem abgeräumten Spiel: nichts, und keine Nummer verbraucht den Platz", c.nimm("a", w()) is None and len(c.spiele("a")) == 5)
+        vorher = c.db.execute("SELECT nr FROM zaehler WHERE tag='261229'").fetchone()[0]
+        c.raum_weg("a")
+        neu = nr(c.nimm("a", w(tag + 999999)))
+        ok("nach dem Löschen eines Raums kehrt keine Nummer wieder", int(neu[8:10]) == vorher + 1, (neu, vorher))
+        schlecht_ = [w(menge=31), w(team=7), w(team=True), w(teil="x" * 41), w(teil=5), w(kwh="1"), w(teile=[]), w(lfd=0), w(auftrag="1"), w(ruesten={"von": "x"}), w(teile=[{"nr": 1, "art": "Z", "menge": 30, "los": 1, "da": 1}])]
+        n = 0
+        for x in schlecht_:
+            try:
+                c.nimm("a", x | {"lfd": x["lfd"] and 50})
+            except ValueError:
+                n += 1
+        ok("unvollständige Herkunft und falsche Werte kommen nicht in die Akte", n == len(schlecht_) and len(c.liste("a")) == 1, n)
+        c.db.execute("INSERT OR REPLACE INTO zaehler VALUES('261229', 99)")
+        ok("ab dem hundertsten Spiel eines Tages dreistellig, weiter lesbar", (x := nr(c.nimm("d", w(tag + 5)))) == "C-261229100-1009-01" and c.per_nummer("d", x), x)
+        c.db.close()
+
+
+def chargen_pruefen(c, daten):
+    akte_pruefen()
+    F = {"zeit": lambda s: re.search(r"\d\d\.\d\d\.\d{4} \d\d:\d\d", s)}
+    G = lambda pfad, wer="anna", rollen="user": ruf("GET", pfad, person=wer, rollen=rollen)
+    g, x = tu("anna", "chargen_lesen")
+    ok("aus: der Chat sagt, wer es einschaltet", not g and "Spielleitung schaltet sie ein" in x, x)
+    ok("aus: die Liste auch", "schreibt keine Chargen" in G("/chargen")[1] and "Chargen ansehen" not in G("/")[1])
+    form("/spiel", "lea", "keyuser", art="gewinn-tausch", chargen="1", sonne="1")
+    ok("Option steht in Lage, Maske und Profil", "Rückverfolgung" in G("/leitung?raum=elbfabrik&reiter=spiel", "lea", "keyuser")[1] and "Chargen" in json.dumps(tu("anna", "maschinen_status")[1], ensure_ascii=False) + G("/profile", "lea", "keyuser")[1])
+    tu("ben", "team_beitreten", code=c["2"])
+    a, b = [x["auftrag"] for x in tu("anna", "auftraege_lesen", status="offen")[1] if x["rest"] <= 90][:2]
+    with cf.ThreadPoolExecutor(2) as pool:
+        list(pool.map(lambda z: kette(*z), [("anna", 1, a), ("ben", 2, b)]))
+    g, l = tu("anna", "chargen_lesen")
+    mein = [z for z in l["chargen"] if z["team"] == 1]
+    ok("jede Rückmeldung eine Charge, Nummer mit Datum, Spiel, Auftrag", g and mein and {z["team"] for z in l["chargen"]} == {1, 2} and all(re.fullmatch(r"C-\d{6}01-\d{4}-\d\d", z["charge"]) for z in l["chargen"]), l)
+    ok("nur eigene, nur ein Auftrag", {z["team"] for z in tu("ben", "chargen_lesen", nur_eigenes_team=True)[1]["chargen"]} == {2} and {z["team"] for z in tu("ben", "chargen_lesen", auftrag=a)[1]["chargen"]} == {1})
+    z = [z["ergebnis"] for z in tu("anna", "logbuch_lesen", anzahl=50)[1]]
+    kurz = f"{a}-1"
+    g, p = tu("ben", "charge_lesen", charge=kurz)
+    ok("Chargenpass im Chat, auch von einem anderen Team des Raums", g and p["fertigung"]["team"] == 1 and sum(m["stueck"] for m in p["material"] if m["material"] == "Rohling") == p["menge"] and p["material"][0]["lieferant"] in ("Musterguss", "Beispielmetall") and p["chargenpass"].startswith("https://halle.example/charge?c="), p)
+    ok("keine Personen darin", not re.search(r"\b(anna|ben)\b|Müller", json.dumps(p, ensure_ascii=False), re.I), re.findall(r".{9}\b(?:anna|ben)\b|Müller", json.dumps(p, ensure_ascii=False), re.I))
+    g, x = tu("fremd", "charge_lesen", charge=kurz)
+    ok("ohne Team auch im Chat nur die öffentliche Sicht", g and x["material"] == p["material"] and not {"auftrag", "fertigung", "kosten_euro"} & set(x), x)
+    m = tu("anna", "material_verwendung", materialcharge=p["material"][0]["materialcharge"])[1]
+    ok("Materialcharge: beide Teams stecken darin", p["charge"] in [z["charge"] for z in m["chargen"]] and m["teams"] == [1, 2] and m["davon_in_gemeldeten_chargen_stueck"] == sum(z["davon_stueck"] for z in m["chargen"]) and any(z.get("eigene") for z in m["chargen"]), m)
+    ok("Unbekanntes sagt, wie es heißt", all(not g and "zum Beispiel" in x for g, x in (tu("anna", "charge_lesen", charge="77-7"), tu("anna", "charge_lesen", charge="M-1"), tu("anna", "material_verwendung", materialcharge="M-999"), tu("anna", "charge_lesen", charge=["x"]))))
+    weg = "/" + p["chargenpass"].split("/", 3)[3]
+    s, o = G(weg)
+    ok("öffentliche Sicht: Herkunft und Verbrauch, kein Team, keine Kosten", s == 200 and p["charge"] in o and "Woraus sie besteht" in o and "Spielwert" in o and "Team und Maschine" not in o and "Kosten" not in o and F["zeit"](o), o)
+    s, i = G(weg + "&sicht=intern")
+    ok("interne Sicht: dazu Fertigung und Kosten", s == 200 and "Team und Maschine" in i and "<h2>Kosten</h2>" in i and "Beginn" in i, i)
+    s, f = G(weg + "&sicht=intern", "fremd")
+    ok("wer nicht zum Raum gehört, sieht nur die öffentliche, auch wenn er die interne verlangt", s == 200 and p["charge"] in f and "Team und Maschine" not in f and "sicht=intern" not in f and "Zu den Chargen" not in f)
+    ok("die Leitung sieht die interne", "Team und Maschine" in G(weg + "&sicht=intern", "lea", "keyuser")[1])
+    los = html.unescape(re.search(r'href="(charge\?c=\w+&amp;sicht=intern)">M-', i)[1])
+    s, x = G("/" + los)
+    ok("von der Charge zum Material und zurück", s == 200 and "Worin sie steckt" in x and weg[1:].split("&")[0] in x and "<th>Team</th>" in x)
+    ok("Material öffentlich ohne Teams", "<th>Team</th>" not in G("/" + los, "fremd")[1])
+    s, x = G("/chargen?raum=elbfabrik&team=2")
+    ok("Liste je Team", s == 200 and f"-{b}-01" in x and f"-{a}-01" not in x and "Etiketten drucken" in x)
+    ok("Liste und Bogen: Fremde nicht, die Leitung mit Reitern", G("/chargen?raum=elbfabrik", "fremd")[0] == G("/etiketten?raum=elbfabrik", "fremd")[0] == 403 and 'aria-current="page">Chargen' in G("/chargen?raum=elbfabrik", "lea", "keyuser")[1] and G("/chargen", "fremd")[0] == 404)
+    s, x = G("/etiketten?raum=elbfabrik")
+    ok("Etiketten: eines je Charge, eines einzeln", s == 200 and x.count('class="e"') == len(l["chargen"]) and G("/etiketten?c=" + weg[-10:])[1].count('class="e"') == 1)
+    ok("Unsinn in der Adresse", [G(q)[0] for q in ("/charge", "/charge?c=x", "/charge?c=%27", "/etiketten?c=" + los.split("c=")[1][:10], "/chargen?raum=nix", "/chargen?raum=elbfabrik&spiel=x&team=9")] == [404] * 5 + [200])
+    ok("Mein Team verweist auf die eigenen Chargen", "Chargen Ihres Teams ansehen" in G("/")[1])
+    import sqlite3
+    d = sqlite3.connect(os.path.join(daten, "chargen.sqlite"))
+    ok("in der Ablage steht keine Person", not re.search("anna|ben|id-|Müller", " ".join(str(x) for t in ("charge", "los", "spiel") for x in d.execute(f"SELECT * FROM {t}")), re.I))
+    d.close()
+    form("/spiel", "lea", "keyuser", art="gewinn-tausch")
+    ok("ausgeschaltet: die alten bleiben lesbar", tu("anna", "charge_lesen", charge=kurz)[0] and "Zurzeit schreibt der Raum keine Chargen" in G("/chargen")[1])
+
+
 def alle():
     l = [(t, subprocess.Popen([sys.executable, "-X", "utf8", __file__, sys.argv[1], t], stdout=subprocess.PIPE, stderr=subprocess.STDOUT, text=True, encoding="utf-8")) for t in TEILE]
-    with cf.ThreadPoolExecutor(4) as pool:
+    with cf.ThreadPoolExecutor(5) as pool:
         for (t, p), text in zip(l, pool.map(lambda x: x[1].communicate()[0], l)):
             print(f"---- {t}\n{text}", flush=True)
     sys.exit(any(p.returncode for _, p in l))

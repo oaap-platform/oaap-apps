@@ -21,8 +21,8 @@ WEG = "Die Halle ist gerade nicht erreichbar. Es wurde nichts ausgeführt. Bitte
 class Halle:
     """Die Verbindung zum Broker für alle Räume."""
 
-    def __init__(self, host, port, user="", password="", thema="halle", raeume=lambda: [], bei_logbuch=None, bei_meldung=None):
-        self.thema, self.raeume, self.bei_logbuch, self.bei_meldung = thema + "/", raeume, bei_logbuch, bei_meldung
+    def __init__(self, host, port, user="", password="", thema="halle", raeume=lambda: [], bei_logbuch=None, bei_meldung=None, bei_charge=None):
+        self.thema, self.raeume, self.bei_logbuch, self.bei_meldung, self.bei_charge = thema + "/", raeume, bei_logbuch, bei_meldung, bei_charge
         self.neu = threading.Condition()
         self.stand, self.antworten, self.wartet, self.fehler = {}, {}, set(), "noch keine Verbindung"
         self.verbunden = False
@@ -38,7 +38,7 @@ class Halle:
         self.verbunden = not grund.is_failure
         self.fehler = "" if self.verbunden else f"Anmeldung abgelehnt ({grund})"
         if self.verbunden:
-            c.subscribe([(self.thema + "+/" + t, 1) for t in ("zustand/#", "ergebnis/+", "ereignis/logbuch", "ereignis/meldung")])
+            c.subscribe([(self.thema + "+/" + t, 1) for t in ("zustand/#", "ergebnis/+", "ereignis/logbuch", "ereignis/meldung", "ereignis/charge")])
             self.melde_raeume()
 
     def melde_raeume(self):
@@ -75,9 +75,13 @@ class Halle:
             elif art == "ergebnis" and isinstance(wert, dict) and (raum, wert.get("id")) in self.wartet:
                 self.antworten[raum, wert["id"]] = wert     # ein Thema je Team, die Nummer steht in der Antwort
             self.neu.notify_all()
-        bei = {"logbuch": self.bei_logbuch, "meldung": self.bei_meldung}.get(rest) if art == "ereignis" else None
+        bei = {"logbuch": self.bei_logbuch, "meldung": self.bei_meldung, "charge": self.bei_charge}.get(rest) if art == "ereignis" else None
         if bei and isinstance(wert, dict) and not m.retain:
             bei({**wert, "raum": raum})
+
+    def quittiere(self, raum, ids, marke=None):
+        """Chargen sind in der Akte. Geht das verloren, schickt die Halle sie noch einmal."""
+        self.c.publish(f"{self.thema}{raum}/befehl/quittung", json.dumps({"ids": ids, **({"marke": marke} if marke else {})}), qos=1)
 
     def raum(self, rid):
         return Raum(self, rid)

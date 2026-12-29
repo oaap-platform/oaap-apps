@@ -53,6 +53,7 @@ Ein Auftrag mit gemeldeter Menge bleibt an seiner Maschine, auch wenn das Team f
 - **+20 gefertigt** heißt: 20 Stück sind fertig, aber noch nicht gemeldet. Sie zählen erst nach der Meldung.
 - Mit Fahrzeugen kommen zwei Balken dazu: **Material** und **Fertig**. Mehr dazu unter [Fahrzeuge und Lager](fahrzeuge.md).
 - Eine **Glühbirne** zeigt eine Empfehlung der Halle, ein grünes Schild wie **3 Regeln**, was sie für das Team selbst erledigt, siehe [Regeln und Empfehlungen](regeln.md).
+- Ein **Code** neben der Maschine führt zum Pass der Charge, die das Team gerade gemeldet hat, siehe [Chargen und Chargenpass](chargen.md). Er verschwindet nach 45 Sekunden.
 - **nicht besetzt** heißt: In diesem Raum gibt es kein Team für diese Maschine.
 
 ## Ampel

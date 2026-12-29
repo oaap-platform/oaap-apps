@@ -5,7 +5,7 @@ in mehreren Räumen zugleich. Alles ist Spiel; es gibt keine echte Anlage dahint
 
 | Teil | Ordner | Wo er läuft |
 |---|---|---|
-| App: Räume, Teams, Zugänge, MCP-Werkzeuge | `app.py`, `ereignisse.py`, `halle.py`, `raeume.py`, `spielprofile.py`, `werkzeuge.py` | eigener Container |
+| App: Räume, Teams, Zugänge, MCP-Werkzeuge | `app.py`, `chargen.py`, `chargenpass.py`, `ereignisse.py`, `halle.py`, `raeume.py`, `spielprofile.py`, `werkzeuge.py` | eigener Container |
 | Flow: Boden, Regeln, Fahrzeuge | `flow/` → `content/halle-boden.json` | Node-RED des Mandanten, als eigener Reiter |
 | Einrichtung samt Assistent und Kacheln | `setup/halle-einrichten.json` | „Einrichten“ im Portal (RFC-0161) |
 | Assistent für die Spielleitung (CS 1373) | `setup/halle-spielleitung.json` | „Einrichten“ |
@@ -24,14 +24,17 @@ Ereignisdienst des Mandanten (`events/` sind ihre Schemata). Ohne Ereignisdienst
 **Hilfe:** `docs/` erklärt die Halle, `docs-elbfabrik/` das Vorbild aus öffentlichen Quellen; beide erscheinen in der App Hilfe
 (RFC-0094). Das Drehbuch zum Vorführen steht in `VORFUEHREN.md`, nicht in der Hilfe.
 
+**Chargen (RFC-0168 Stufe 1):** Der Schiedsrichter weiß, woraus eine Rückmeldung besteht, und schickt sie als `ereignis/charge`, alle zehn Sekunden
+wieder, bis die App mit `befehl/quittung` bestätigt. Die App gibt die Nummer und führt die Akte in `/data/chargen.sqlite` (letzte fünf Spiele je Raum).
+
 **Flow ändern:** `flow/funktionen/*.js` und `flow/halle.vue` ändern, `FASSUNG` in `flow/bauen.js` erhöhen, `node flow/bauen.js`.
 `content/halle-boden.json` nie von Hand ändern.
 
 | Prüfung | Aufruf |
 |---|---|
-| Regeln und Räume des Flows | `node flow/test/regeln.js`, `node flow/test/raeume.js` |
+| Regeln, Räume und Chargen des Flows | `node flow/test/regeln.js`, `node flow/test/raeume.js`, `node flow/test/chargen.js` |
 | App Ende zu Ende | `python test_app.py <ordner>`; braucht `paho-mqtt==2.1.0`, im Ordner `npm i aedes` |
-| Bild im echten Node-RED | `node flow/test/bild.js <ordner>`; dort `npm i node-red@5.0.10 @flowfuse/node-red-dashboard@1.39.0 aedes mqtt` |
+| Bild im echten Node-RED | `node flow/test/bild.js <ordner>`; mit `chargen` dahinter der Code an der Maschine. Einzeln laufen lassen, zwei Browser bremsen sich. Dort `npm i node-red@5.0.10 @flowfuse/node-red-dashboard@1.39.0 aedes mqtt` |
 | Räume auf einem Knoten | `python test_raeume.py http://<knoten>:<port> 6` |
 | Rezept und Inhalt gegen die Regeln der Plattform | `test/test_app_content.py` in `oaap-reference` |
 
