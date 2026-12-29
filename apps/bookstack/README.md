@@ -5,6 +5,13 @@ Gateway. Menschen melden sich über den Realm des Mandanten an, die Gruppen
 des Realms sind die Rollen im Wiki. Bilder und Anhänge sind geschützt wie
 ihre Seite.
 
+**0.4.1 (CS 1383):** Ein Regal gilt nur dann als Bereich eines Teams, wenn die
+Einrichtung es angelegt hat oder Besitzer und Rechte genau passen. Das
+Schlagwort `oaap-area` allein genügt nicht mehr; es kann jeder setzen, der
+Regale anlegen darf. Trägt ein anderes Regal es, meldet die Seite
+„Organisation“ das mit dem Namen des Regals. Dann das Schlagwort im Wiki
+entfernen und den Bereich noch einmal anlegen.
+
 ## Drei Container
 
 | Dienst | Was | Ordner |

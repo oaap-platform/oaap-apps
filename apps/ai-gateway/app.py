@@ -70,7 +70,7 @@ import ollamaprobe
 import parallel
 import points
 
-VERSION = "0.20.10"
+VERSION = "0.20.11"
 PORT = 8000
 
 DATA_DIR = os.environ.get("AIGW_DATA_DIR", "/data")
@@ -190,6 +190,7 @@ _FAILS = {}
 _FAILS_LOCK = threading.Lock()
 FAIL_WINDOW = 300
 FAIL_LIMIT = 5
+FAIL_ADDRESSES = 5000   # ab so vielen gemerkten Adressen fallen die alten heraus
 
 def error_bytes(message, code):
     return json.dumps({"error": {"message": message, "type": "invalid_request_error",
@@ -205,6 +206,9 @@ DENIED = {"error": {"message": "Kein gültiger API-Schlüssel.",
 def note_failure(addr):
     with _FAILS_LOCK:
         cutoff = time.monotonic() - FAIL_WINDOW
+        if len(_FAILS) >= FAIL_ADDRESSES:
+            for a in [a for a, ts in _FAILS.items() if ts[-1] <= cutoff]:
+                del _FAILS[a]
         hits = [t for t in _FAILS.get(addr, ()) if t > cutoff]
         hits.append(time.monotonic())
         _FAILS[addr] = hits
@@ -214,9 +218,7 @@ def note_failure(addr):
 def failing_hard(addr):
     with _FAILS_LOCK:
         cutoff = time.monotonic() - FAIL_WINDOW
-        hits = [t for t in _FAILS.get(addr, ()) if t > cutoff]
-        _FAILS[addr] = hits
-        return len(hits) >= FAIL_LIMIT
+        return len([t for t in _FAILS.get(addr, ()) if t > cutoff]) >= FAIL_LIMIT
 
 
 def ceiling_of(row):
@@ -2964,11 +2966,6 @@ class Handler(OriginGuard, BodyGuard, BaseHTTPRequestHandler):
         Freigabe des Chats (Art `client`); alles danach — Modellnamen, Ampel,
         pbD, Budget, Rate, Messzeile — läuft für sie genauso wie für einen
         Schlüssel."""
-        addr = self.client_addr()
-        if failing_hard(addr):
-            self.send_error_doc(429, "Zu viele Fehlversuche. Später erneut.",
-                                "too_many_requests", [("Retry-After", "60")])
-            return None
         client = self.platform_client() if value is None else ""
         if client:
             row = store.grant_of(DB, client)
@@ -2985,7 +2982,16 @@ class Handler(OriginGuard, BodyGuard, BaseHTTPRequestHandler):
             value = header[7:].strip() if header[:7].lower() == "bearer " else ""
         row = store.find(DB, value)
         if not row or row["revoked"]:
-            note_failure(addr)
+            # Erst der Schlüssel, dann die Bremse (CS 1383): hinter einer Adresse sitzen
+            # oft viele, und ein gültiger Schlüssel darf nie an den Fehlversuchen anderer
+            # hängen. Wer gar keinen schickt, rät nicht.
+            addr = self.client_addr()
+            if value and failing_hard(addr):
+                self.send_error_doc(429, "Zu viele Fehlversuche. Später erneut.",
+                                    "too_many_requests", [("Retry-After", "60")])
+                return None
+            if value:
+                note_failure(addr)
             self.send_json(403, DENIED)
             return None
         if store.expired(row):
@@ -3020,8 +3026,9 @@ class Handler(OriginGuard, BodyGuard, BaseHTTPRequestHandler):
                 return
         rest = PROBE.match(path)
         if rest is None:
-            # Aus, abgelaufen und falsches Geheimnis sehen gleich aus.
-            note_failure(self.client_addr())
+            # Aus, abgelaufen und falsches Geheimnis sehen gleich aus. Kein Fehlversuch
+            # (CS 1383): Diese Antwort hängt nicht an der Bremse, und ein beliebiger
+            # Pfad soll keinem Schlüssel hinter derselben Adresse schaden.
             self.send_error_doc(404, "Diesen Pfad kennt das Gateway nicht.", "unknown_path")
             return
         status, ctype, body = ollamaprobe.respond(method, rest, raw)

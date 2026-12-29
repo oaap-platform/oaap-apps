@@ -385,28 +385,25 @@ def find_section(text, name):
     if not want:
         raise Invalid("Welcher Abschnitt? section fehlt.")
     lines = text.split("\n")
-    hits = []
-    for idx, (lvl, title, ln) in enumerate(heads):
-        if title != want[-1]:
-            continue
-        # Elternkette prüfen
-        chain, cur = [title], lvl
-        for plvl, ptitle, _pln in reversed(heads[:idx]):
-            if plvl < cur:
-                chain.insert(0, ptitle)
-                cur = plvl
-        if chain[-len(want):] == want:
-            end = len(lines)
-            for lvl2, _t2, ln2 in heads[idx + 1:]:
-                if lvl2 <= lvl:
-                    end = ln2 - 1
-                    break
-            hits.append((ln - 1, end))
+    # Ein Durchlauf (CS 1383): `above` sind die offenen Abschnitte, höchstens einer je
+    # Ebene. Die nächste Überschrift gleicher oder höherer Ebene schließt einen Abschnitt.
+    hits, above = [], []
+    for lvl, title, ln in heads:
+        while above and above[-1][0] >= lvl:
+            hit = above.pop()[2]
+            if hit:
+                hit[1] = ln - 1
+        hit = None
+        if title == want[-1] and [t for _l, t, _h in above][len(above) + 1 - len(want):] == want[:-1] \
+                and len(above) + 1 >= len(want):
+            hit = [ln - 1, len(lines)]
+            hits.append(hit)
+        above.append((lvl, title, hit))
     if not hits:
         raise Invalid(f"Einen Abschnitt „{name}“ gibt es nicht (store_outline zeigt die Überschriften).")
     if len(hits) > 1:
         raise Invalid(f"„{name}“ steht {len(hits)}-mal; nenne ihn mit „Oben > {want[-1]}“.")
-    return hits[0]
+    return tuple(hits[0])
 
 
 def read_part(text, section=None, from_line=None, lines=None):

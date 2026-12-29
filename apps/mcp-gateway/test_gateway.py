@@ -639,6 +639,13 @@ check("Ampel gelb über einem grünen Schlüssel: dieselbe 401",
       rpc("alles", init, GRUEN, addr="198.51.100.6")[3] == bodies["ohne Schlüssel"][1])
 probes = [rpc("alles", init, "mcp-oaap-geraten", addr="198.51.100.7")[0] for _ in range(6)]
 check("fünf Fehlversuche von einer Adresse, dann 429", probes == [401] * 5 + [429], probes)
+# CS 1383: hinter einer Adresse sitzen viele -- die Bremse trifft nur falsche Schlüssel.
+check("ein gültiger Schlüssel hinter derselben Adresse geht weiter",
+      rpc("alles", init, VOLL, addr="198.51.100.7")[0] == 200)
+check("ohne Schlüssel weiter 401 (der Weg zur Anmeldung)", rpc("alles", init, addr="198.51.100.7")[0] == 401)
+check("gültig, aber nicht für diese Sicht: 401 und kein Fehlversuch",
+      [rpc("alles", init, LESER, addr="198.51.100.9")[0] for _ in range(7)] == [401] * 7
+      and rpc("alles", init, "mcp-oaap-geraten", addr="198.51.100.9")[0] == 401)
 check("ein ehrlicher Client von anderswo bleibt unberührt",
       rpc("alles", init, VOLL, addr="198.51.100.8")[0] == 200)
 admin("/server-save", name="papier", address=PAPER, auth="bearer", light="green")

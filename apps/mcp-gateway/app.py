@@ -70,7 +70,7 @@ from gwcore import report as greport
 from gwcore.vault import Vault, VaultError
 from authz_client import Authz
 
-VERSION = "0.66.0"
+VERSION = "0.66.1"
 PORT = 8000
 
 DATA_DIR = os.environ.get("MCPGW_DATA_DIR", "/data")
@@ -361,11 +361,15 @@ _FAILS = {}
 _FAILS_LOCK = threading.Lock()
 FAIL_WINDOW = 300
 FAIL_LIMIT = 5
+FAIL_ADDRESSES = 5000   # ab so vielen gemerkten Adressen fallen die alten heraus
 
 
 def note_failure(addr):
     with _FAILS_LOCK:
         cutoff = time.monotonic() - FAIL_WINDOW
+        if len(_FAILS) >= FAIL_ADDRESSES:
+            for a in [a for a, ts in _FAILS.items() if ts[-1] <= cutoff]:
+                del _FAILS[a]
         hits = [t for t in _FAILS.get(addr, ()) if t > cutoff]
         hits.append(time.monotonic())
         _FAILS[addr] = hits
@@ -374,9 +378,7 @@ def note_failure(addr):
 def failing_hard(addr):
     with _FAILS_LOCK:
         cutoff = time.monotonic() - FAIL_WINDOW
-        hits = [t for t in _FAILS.get(addr, ()) if t > cutoff]
-        _FAILS[addr] = hits
-        return len(hits) >= FAIL_LIMIT
+        return len([t for t in _FAILS.get(addr, ()) if t > cutoff]) >= FAIL_LIMIT
 
 
 # ------------------------------------------------------------- Server, Schutz
@@ -3503,6 +3505,20 @@ class Handler(OriginGuard, BodyGuard, BaseHTTPRequestHandler):
         self.send_bytes(401, "application/json; charset=utf-8", DENIED,
                         [("WWW-Authenticate", f'Bearer resource_metadata="{meta}"')])
 
+    def deny_key(self, key, value):
+        """Ablehnung eines Schlüssels. Erst der Schlüssel, dann die Bremse (CS 1383): Sie
+        trifft nur, wer einen falschen schickt -- nie einen gültigen hinter derselben
+        Adresse, nie den Client, der ohne Schlüssel nach dem Weg zur Anmeldung fragt."""
+        if value and not (key and not key["revoked"] and key["kind"] == "key"):
+            addr = self.client_addr()
+            if failing_hard(addr):
+                self.send_json(429, {"jsonrpc": "2.0", "id": None,
+                                     "error": {"code": -32000, "message": "Zu viele Fehlversuche."}},
+                               [("Retry-After", "60")])
+                return
+            note_failure(addr)
+        self.deny()
+
     def authorize(self, view_name):
         """Wie `_authorize`, dazu die Ampel des Gesprächs (RFC-0101 §2.2): erst wer, dann
         ob die Sicht für diese Ampel grün genug ist. Ohne Kopfzeile unverändert."""
@@ -3528,12 +3544,6 @@ class Handler(OriginGuard, BodyGuard, BaseHTTPRequestHandler):
         Token selbst (nur im Speicher, für Verfahren X).
         """
         self.person = None
-        addr = self.client_addr()
-        if failing_hard(addr):
-            self.send_json(429, {"jsonrpc": "2.0", "id": None,
-                                 "error": {"code": -32000, "message": "Zu viele Fehlversuche."}},
-                           [("Retry-After", "60")])
-            return None, None
         header = self.headers.get("Authorization", "")
         value = header[7:].strip() if header[:7].lower() == "bearer " else ""
         vrow = books.view_row(DB, view_name) if view_name else None
@@ -3554,7 +3564,8 @@ class Handler(OriginGuard, BodyGuard, BaseHTTPRequestHandler):
             try:
                 claims = signin.check(value, ISSUER_KEYS, ISSUER, AUDIENCE)
             except signin.Invalid:
-                note_failure(addr)
+                # Kein Fehlversuch: eine Unterschrift errät niemand, und abgelaufene Tokens
+                # sind Alltag -- der Client braucht die 401, um sich neu anzumelden.
                 self.deny()
                 return None, None
             person = {"iss": claims["iss"], "sub": claims["sub"], "token": value,
@@ -3570,8 +3581,7 @@ class Handler(OriginGuard, BodyGuard, BaseHTTPRequestHandler):
             return profile, vrow
         key = books.find(DB, value)
         if not key or key["revoked"] or key["kind"] != "key" or not entitled(key, vrow, "key"):
-            note_failure(addr)
-            self.deny()
+            self.deny_key(key, value)
             return None, None
         return key, vrow
 
@@ -4923,16 +4933,11 @@ class Handler(OriginGuard, BodyGuard, BaseHTTPRequestHandler):
         """GET /mcp/_client-config?target= mit dem Schlüssel (RFC-0107 §3.1): die Datei für
         dessen Sichten. Ein falscher oder widerrufener Schlüssel bekommt dieselbe 401 wie
         überall unter /mcp. Kein Aufruf eines Servers: Prüfspur, keine Messzeile."""
-        addr = self.client_addr()
-        if failing_hard(addr):
-            self.send_json(429, {"error": "Zu viele Fehlversuche."}, [("Retry-After", "60")])
-            return
         header = self.headers.get("Authorization", "")
         value = header[7:].strip() if header[:7].lower() == "bearer " else ""
         key = books.find(DB, value)
         if not key or key["revoked"] or key["kind"] != "key":
-            note_failure(addr)
-            self.deny()
+            self.deny_key(key, value)
             return
         query = dict(parse_qsl(self.path.partition("?")[2], keep_blank_values=True))
         target = query.get("target", "")

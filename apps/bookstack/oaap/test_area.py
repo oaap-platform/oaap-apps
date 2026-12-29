@@ -77,7 +77,7 @@ class Area(unittest.TestCase):
         self.w = FakeWiki()
 
     def test_door_names_kinds_and_fields(self):
-        st, doc = sd.get(self.w, "", "")
+        st, doc = sd.get(self.w, "", "", self.mem)
         self.assertEqual(doc["kinds"], ["role", "area"])
         self.assertEqual(doc["area_fields"], ["group", "owner_idp"])
 
@@ -97,7 +97,7 @@ class Area(unittest.TestCase):
         self.assertEqual(p["fallback_permissions"]["view"], False)
         self.assertEqual([x["role_id"] for x in p["role_permissions"]], [role["id"]])
         # Liste für die Seite
-        st, doc = sd.get(self.w, "area", "")
+        st, doc = sd.get(self.w, "area", "", self.mem)
         self.assertEqual(doc["items"][0]["id"], "pxx-vertrieb")
         self.assertEqual(doc["items"][0]["owners"], ["Anna"])
         self.assertEqual(doc["items"][0]["visibility"], "private")
@@ -161,6 +161,50 @@ class Area(unittest.TestCase):
         self.assertEqual(r["result"], "refused")
         self.assertIn("wieder entfernt", r["note"])
         self.assertEqual(self.w.shelves, {})
+
+    def tag_foreign(self, owner=42, roles=(), fallback=None):
+        """Jemand legt selbst ein Regal an und schreibt das Schlagwort daran."""
+        st, s = self.w.api("POST", "/api/shelves", {
+            "name": "Vertrieb", "tags": [{"name": "oaap-area", "value": "pxx-vertrieb"}]})
+        self.w.perms[s["id"]] = {"owner": {"id": owner, "name": "Bert"},
+                                 "role_permissions": [{"role_id": r, "view": True} for r in roles],
+                                 "fallback_permissions": fallback or {"inheriting": True}}
+        return s["id"]
+
+    def test_foreign_shelf_with_the_tag_is_conflict(self):
+        # CS 1383: das Schlagwort kann jeder setzen, der Regale anlegen darf.
+        self.tag_foreign()
+        n = len(self.w.calls)
+        for dry in (False, True):
+            msg = json.dumps({"v": 1, "items": [TEAM], "dry": dry}).encode()
+            r = sd.post(self.w, self.mem, msg, "pxx-admin", issuer=ISS)[1]["results"][0]
+            self.assertEqual(r["result"], "conflict", r)
+            self.assertIn("Schlagwort", r["note"])
+        self.assertFalse([c for c in self.w.calls[n:] if c[0] in ("POST", "PUT", "DELETE")])
+        self.assertIsNone(self.mem.get("area:pxx-vertrieb"))
+        self.assertEqual(sd.get(self.w, "area", "", self.mem)[1]["items"], [])
+        self.assertEqual(sd.get(self.w, "area", "pxx-vertrieb", self.mem)[1]["state"], "absent")
+
+    def test_right_owner_but_open_is_conflict(self):
+        self.tag_foreign(owner=41)
+        self.assertEqual(post(self.w, self.mem, [TEAM])[0]["result"], "conflict")
+
+    def test_foreign_shelf_beside_the_real_one_changes_nothing(self):
+        post(self.w, self.mem, [TEAM])
+        real = self.mem.get("area:pxx-vertrieb")["shelf"]
+        other = self.tag_foreign()
+        self.w.shelves = {k: self.w.shelves[k] for k in (other, real)}      # das fremde zuerst
+        r = post(self.w, self.mem, [TEAM])[0]
+        self.assertEqual(r["result"], "present")
+        self.assertIn(f"id {real})", r["note"])
+        self.assertEqual([i["shelf"] for i in sd.get(self.w, "area", "", self.mem)[1]["items"]], [real])
+
+    def test_lost_memory_finds_its_shelf_again(self):
+        post(self.w, self.mem, [TEAM])
+        real = self.mem.get("area:pxx-vertrieb")["shelf"]
+        self.mem.drop("area:pxx-vertrieb")
+        self.assertEqual(post(self.w, self.mem, [TEAM])[0]["result"], "present")
+        self.assertEqual(self.mem.get("area:pxx-vertrieb")["shelf"], real)
 
     def test_about_declares(self):
         import stores

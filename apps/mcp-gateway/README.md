@@ -1,5 +1,9 @@
 # MCP-Gateway
 
+**0.66.1 (CS 1383):** Die Bremse nach fünf Fehlversuchen trifft nur noch falsche Schlüssel. Ein gültiger hinter
+derselben Adresse geht weiter; ohne Schlüssel und mit abgelaufener Anmeldung kommt immer die `401` mit dem Weg zur
+Anmeldung. Abschnitte einer Ablage sucht das Gateway in einem Durchlauf (vorher Sekunden bei tausenden Überschriften).
+
 **0.66.0 (RFC-0160 Stufe 3, CS 1378):** Eine Kachel darf je Feld eine Auswahlliste nennen (`choices`, `oaap.ai.assistants` 0.21). Das Gateway prüft
 beim Speichern das Format; dass das Werkzeug nur liest, prüft der Chat ab 0.51.0 bei jedem Aufruf.
 

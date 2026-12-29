@@ -1624,6 +1624,20 @@ check("das App-Log schwärzt den Schlüssel",
       '"GET /ollama/***/api/tags HTTP/1.1" 200 -')
 app._FAILS.clear()
 
+print("\n-- CS 1383 Die Bremse trifft nur falsche Schlüssel")
+k_gut, _ = store.issue(app.DB, "bremse-gut", "test", ceiling="yellow", expires=_in(5))
+for _ in range(8):
+    call("/ollama/irgendwas/api/tags")
+check("beliebige /ollama/-Pfade zählen nicht", not app._FAILS.get("127.0.0.1"), app._FAILS)
+check("ohne Schlüssel: 403, kein Fehlversuch",
+      [call("/v1/models")[0] for _ in range(7)] == [403] * 7 and not app._FAILS.get("127.0.0.1"))
+got = [call("/v1/models", key="sk-oaap-geraten")[0] for _ in range(7)]
+check("fünf falsche, dann 429", got == [403] * 5 + [429] * 2, got)
+check("ein gültiger Schlüssel hinter derselben Adresse geht weiter",
+      call("/v1/models", key=k_gut)[0] == 200 and call(f"/ollama/{k_gut}/api/version")[0] == 200)
+check("ein falscher an der Ollama-Tür weiter 429", call("/ollama/sk-oaap-erfunden/api/tags")[0] == 429)
+app._FAILS.clear()
+
 print("\n-- 0.17 Messzugang Ollama-Attrappe")
 app._FAILS.clear()   # Fehlversuche früherer Abschnitte kommen von derselben Adresse
 status, _, _ = call("/ollama/irgendwas/api/tags")

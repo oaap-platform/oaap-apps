@@ -220,7 +220,9 @@ samt Schlüssel geht dabei einmal im Klartext los. Die Tür bildet genau das ab:
   begrenzt den Schaden. Für eine Schulung über mehrere Tage die Kohorte
   jeden Morgen „bis heute“ verlängern. Ohne Ende oder länger: `403` mit
   Code `ollama_not_allowed` und dem Grund. Unbekannt oder widerrufen:
-  dieselbe `403` wie an `/v1`, zählt als Fehlversuch.
+  dieselbe `403` wie an `/v1`, zählt als Fehlversuch. Nach fünf in fünf
+  Minuten bekommen weitere falsche Schlüssel dieser Adresse `429`; ein
+  gültiger geht immer weiter (0.20.11).
 - Das App-Log schwärzt den Pfad hinter `/ollama/`. Das Gateway-Log der
   Plattform schreibt den Pfad mit — dort muss die Plattform ihn noch
   schwärzen.
@@ -252,8 +254,8 @@ Ollama-Adresse gibt, und behält es den Pfad der Adresse?
   (NDJSON-Strom oder ein Objekt), dazu `/v1/models` und
   `/v1/chat/completions`. Statt eines Modells kommt ein fester Satz.
   Unbekannte Pfade: 404, stehen aber in der Mitschrift.
-- Aus, abgelaufen oder falsches Geheimnis: dieselbe 404, und ein
-  Fehlversuch zählt wie ein falscher Schlüssel. Ein neuer Start nach
+- Aus, abgelaufen oder falsches Geheimnis: dieselbe 404. Als Fehlversuch
+  zählt das nicht mehr (0.20.11). Ein neuer Start nach
   „Beenden“ erzeugt ein neues Geheimnis.
 - **Mitschrift ohne Inhalt:** Methode, Pfad hinter dem Geheimnis, Namen
   der Query-Parameter und Kopfzeilen, Werte nur von Werkzeug-Kopfzeilen

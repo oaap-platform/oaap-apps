@@ -4,6 +4,8 @@
 Die Nummern K1..K13 sind die Konformitätszeilen aus RFC-0121 §11, soweit Stufe 1 sie hat.
 Run: python3 apps/mcp-gateway/test_workspaces.py
 """
+import random
+import re
 import os
 import sys
 import tempfile
@@ -281,6 +283,43 @@ T0 = time.monotonic()
 check("Überschrift mit vielen Leerzeichen hält nichts an (CS 1360)", len(W.outline(H3)) == 1 and time.monotonic() - T0 < 2)
 check("Überschriften wie bisher", W.outline("# a\n## b ##\n###   c # d #  \n#x\n# \n####### z")
       == [(1, "a", 1), (2, "b", 2), (3, "c # d", 3), (1, "", 5)], W.outline("# a\n## b ##\n###   c # d #  \n#x\n# \n####### z"))
+
+# CS 1383: find_section in einem Durchlauf -- schnell, und dieselben Antworten wie vorher.
+
+
+def section_before(text, name):
+    heads, want = W.outline(text), [x.strip() for x in name.split(">")]
+    hits, lines = [], text.split("\n")
+    for idx, (lvl, title, ln) in enumerate(heads):
+        chain, cur = [title], lvl
+        for plvl, ptitle, _p in reversed(heads[:idx]):
+            if plvl < cur:
+                chain.insert(0, ptitle)
+                cur = plvl
+        if title == want[-1] and chain[-len(want):] == want:
+            hits.append((ln - 1, next((h[2] - 1 for h in heads[idx + 1:] if h[0] <= lvl), len(lines))))
+    return hits[0] if len(hits) == 1 else len(hits)
+
+
+def section_now(text, name):
+    try:
+        return W.find_section(text, name)
+    except W.Invalid as exc:
+        return 0 if "gibt es nicht" in str(exc) else int(re.search(r"steht (\d+)-mal", str(exc))[1])
+
+
+T0 = time.monotonic()
+check("16.000 gleiche Überschriften halten nichts an", section_now("# a\n" * 16000, "a") == 16000
+      and time.monotonic() - T0 < 1.5, time.monotonic() - T0)
+RND = random.Random(1383)
+bad = []
+for _ in range(3000):
+    doc = "\n".join(RND.choice(["Text", "#" * RND.randint(1, 6) + " " + RND.choice("abc")])
+                    for _i in range(RND.randint(0, 14)))
+    want = " > ".join(RND.choice("abc") for _i in range(RND.randint(1, 4)))
+    if section_before(doc, want) != section_now(doc, want):
+        bad.append((doc, want))
+check("3000 zufällige Dokumente: gleiche Antwort wie vorher", not bad, bad[:1])
 
 print(f"\n{PASSED[0]} passed, {len(FAILED)} failed")
 sys.exit(1 if FAILED else 0)

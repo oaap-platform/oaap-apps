@@ -37,8 +37,11 @@ Unternehmens oder eines Teams.
 - `owner_idp` ("<issuer> <sub>") nennt die Person: das Konto mit diesem
   `sub` wird Besitzer. Zugeordnet wird nie über Namen; wer sich noch nie im
   Wiki angemeldet hat, wird mit einem Satz abgewiesen.
-- Ein Regal mit dem Schlagwort ist `present` und wird nie geändert; die Tür
-  entfernt keine Bereiche.
+- `present` ist das Regal, das diese Tür angelegt hat, und eines mit dem
+  Schlagwort, dessen Besitzer und Rechte genau zum Auftrag passen. Das
+  Schlagwort allein beweist nichts: jeder, der Regale anlegen darf, kann es
+  setzen. Ein solches Regal ist `conflict` (0.4.1). Geändert wird keines;
+  die Tür entfernt keine Bereiche.
 
 Geprüft wird nur der Schlüssel (`Authorization: Bearer <OAAP_SETUP_KEY>`);
 Identitäts-Kopfzeilen liest diese Tür nie.
@@ -264,8 +267,23 @@ def _area_shelves(wiki):
         page += 1
 
 
-def _area_shelf(wiki, name):
-    return next((s for s, n in _area_shelves(wiki) if n == name), None)
+def _own_shelves(wiki, mem):
+    """Nur die Regale, die diese Tür als Bereich kennt (ihre Nummer steht in der Erinnerung)."""
+    return [(s, n) for s, n in _area_shelves(wiki)
+            if (mem.get(f"area:{n}") or {}).get("shelf") == s["id"]]
+
+
+def _fits(wiki, shelf, uid, role_id, private):
+    """Hat ein Regal, das die Tür nicht kennt, genau Besitzer und Rechte des Auftrags?"""
+    st, cp = wiki.api("GET", f"/api/content-permissions/bookshelf/{shelf['id']}")
+    if st != 200 or not isinstance(cp, dict) or (cp.get("owner") or {}).get("id") != uid:
+        return False
+    fb = cp.get("fallback_permissions") or {}
+    roles = [r.get("role_id") for r in cp.get("role_permissions") or []]
+    if not private:
+        return fb.get("inheriting") is True and not roles
+    return (fb.get("inheriting") is False and roles == [role_id] and role_id is not None
+            and not any(fb.get(k) for k in ("view", "create", "update", "delete")))
 
 
 def _area_row(wiki, shelf, name):
@@ -289,7 +307,9 @@ def _owner_uid(wiki, owner_idp, issuer):
 
 def _make_area(wiki, mem, it, dry, actor, issuer):
     name = it["id"]
-    found = _area_shelf(wiki, name)
+    tagged = [s for s, n in _area_shelves(wiki) if n == name]
+    made = (mem.get(f"area:{name}") or {}).get("shelf")
+    found = next((s for s in tagged if s["id"] == made), None)
     if found:
         return "present", f"Regal „{found.get('name')}“ (id {found['id']}) ist der Bereich {name}"
     uid, why = _owner_uid(wiki, it["owner_idp"], issuer)
@@ -298,6 +318,18 @@ def _make_area(wiki, mem, it, dry, actor, issuer):
     group = it.get("group") or ""
     private = it.get("visibility", "private") == "private" and bool(group)
     title = (it.get("title") or name).strip()
+    if tagged:
+        role = _role_for(wiki, group) if private else None
+        for s in tagged:
+            if _fits(wiki, s, uid, (role or {}).get("id"), private):
+                if not dry:
+                    mem.put(f"area:{name}", {"shelf": s["id"], "actor": actor, "at": now(),
+                                             "group": group, "owner": it["owner"]})
+                return "present", f"Regal „{s.get('name')}“ (id {s['id']}) ist der Bereich {name}"
+        s = tagged[0]
+        return "conflict", (f"Regal „{s.get('name')}“ (id {s['id']}) trägt schon das Schlagwort {AREA_TAG} = "
+                            f"{name}, hat aber nicht die Einrichtung angelegt, und Besitzer oder Rechte passen "
+                            "nicht -- bitte im Wiki das Schlagwort dort entfernen und noch einmal anlegen")
     if dry:
         return "would_make", (f"würde Regal „{title}“ für {it['owner']} anlegen"
                               + (f", nur für {group}" if private else ""))
@@ -336,7 +368,7 @@ def _make_area(wiki, mem, it, dry, actor, issuer):
 
 
 # --- die Tür --------------------------------------------------------------------------
-def get(wiki, kind, id_):
+def get(wiki, kind, id_, mem):
     if not kind:
         return 200, {"v": 1, "kinds": KINDS, "area_fields": AREA_FIELDS}
     if kind not in KINDS:
@@ -344,8 +376,8 @@ def get(wiki, kind, id_):
     if kind == "area":
         if not id_:
             return 200, {"v": 1, "kind": kind,
-                         "items": [_area_row(wiki, s, n) for s, n in _area_shelves(wiki)]}
-        s = _area_shelf(wiki, id_)
+                         "items": [_area_row(wiki, s, n) for s, n in _own_shelves(wiki, mem)]}
+        s = next((s for s, n in _own_shelves(wiki, mem) if n == id_), None)
         if s:
             return 200, {"v": 1, "kind": kind, "id": id_, "state": "present", "ready": True,
                          "note": f"Regal „{s.get('name')}“ (id {s['id']})"}

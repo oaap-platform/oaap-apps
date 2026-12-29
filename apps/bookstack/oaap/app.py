@@ -177,7 +177,7 @@ class Handler(BaseHTTPRequestHandler):
             if STATE["phase"] != "ready":
                 return self._send(503, {"v": 1, "error": f"der Dienst ist noch nicht bereit ({STATE['phase']})"})
             try:
-                code, doc = setup_door.get(wiki, (q.get("kind") or [""])[0], (q.get("id") or [""])[0])
+                code, doc = setup_door.get(wiki, (q.get("kind") or [""])[0], (q.get("id") or [""])[0], memory)
             except WikiError as e:
                 code, doc = 503, {"v": 1, "error": str(e)}
             return self._send(code, doc)

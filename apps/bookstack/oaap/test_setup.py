@@ -116,12 +116,12 @@ class Door(unittest.TestCase):
                 sd.post(self.w, self.mem, body, "t")
 
     def test_get(self):
-        self.assertEqual(sd.get(self.w, "", "")[1]["kinds"], ["role", "area"])
-        self.assertEqual(sd.get(self.w, "x", "")[0], 400)
+        self.assertEqual(sd.get(self.w, "", "", self.mem)[1]["kinds"], ["role", "area"])
+        self.assertEqual(sd.get(self.w, "x", "", self.mem)[0], 400)
         post(self.w, self.mem, {"v": 1, "items": [{"kind": "role", "id": "/a"}]})
-        self.assertTrue(sd.get(self.w, "role", "/A")[1]["ready"])
-        self.assertFalse(sd.get(self.w, "role", "/b")[1]["ready"])
-        self.assertEqual([i["id"] for i in sd.get(self.w, "role", "")[1]["items"]], ["/a"])
+        self.assertTrue(sd.get(self.w, "role", "/A", self.mem)[1]["ready"])
+        self.assertFalse(sd.get(self.w, "role", "/b", self.mem)[1]["ready"])
+        self.assertEqual([i["id"] for i in sd.get(self.w, "role", "", self.mem)[1]["items"]], ["/a"])
 
 
 if __name__ == "__main__":
