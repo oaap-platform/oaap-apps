@@ -54,7 +54,15 @@ zurück. Sie gilt nur, bis die Seite neu geladen wird.
 
 ### Maschinen
 
-Die Form der Maschine zeigt **nicht**, ob sie läuft. Aktuelle Werte zeigt im Chat **QR-Code erkennen** am Wandetikett.
+Führt eines der Ziele zu einem Ort im Chat und hat der Assistent dort eine Tafel, zeigt die Karte über der Maschine **aktuelle Werte**: groß und
+farbig den Zustand, einen Balken für „12 von 40“, darunter Auftrag, Material und was die Tafel sonst nennt. Es sind dieselben Werte wie unter
+**QR-Code erkennen** im Chat. Jeder sieht nur, was er dort auch sehen darf. Die KI wird dafür nicht gefragt.
+
+An der Maschine leuchtet die passende Lampe: **grün** für Produktion, **gelb** für Rüsten und Warten, **rot** für Störung. Bei allen anderen
+Zuständen bleiben die Lampen aus. Unten auf der Karte steht, wie alt die Werte sind. Ist die Verbindung gestört, gehen die Lampen aus und die
+Farbe wird grau; nach 30 Sekunden verschwinden die Werte. Ohne Tafel zeigt die Karte Titel und Typenschild, die Lampen bleiben dunkel.
+
+Karte und Lampen sind eine Auskunft, **keine Sicherheitseinrichtung**. Die Form ist ein Sinnbild und zeigt nicht, wie die Maschine wirklich aussieht.
 Die Kamerabilder bleiben auf dem Gerät.
 
 ## Drucken

@@ -13,6 +13,9 @@ import urllib.request
 
 from store import norm
 
+# Feste Sätze der Figur. Mit eigenem Ton spricht sie sie auch im Raum mit ihrer Stimme
+UNKNOWN = "Das weiß ich noch nicht."
+AWAY = "Diese Frage kann ich gerade nicht beantworten. Zu anderen Themen weiß ich aber etwas."
 LISTS = (("goals", "Ziele"), ("pains", "Frustrationen"), ("fears", "Ängste"), ("wishes", "Wünsche"),
          ("hobbies", "Hobbys"), ("habits", "Gewohnheiten"))
 TEXTS = (("circumstances", "Lebensumstände"), ("character", "Charakter"), ("dailyRoutine", "Alltag"),

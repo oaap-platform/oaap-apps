@@ -25,7 +25,7 @@ Auch Etiketten aus der App **Assets** erkennt die Kamera. Führt eines zu einem 
 woandershin, etwa zu einer Persona, zeigt die Tafel Bild und Typenschild und je Ziel einen Knopf, zum Beispiel **Sascha fragen**.
 
 Eine Maschine oder Figur **in 3D auf dem Boden** zeigt nicht der Chat, sondern **Im Raum ansehen**: das Bodenetikett mit der
-Kamera des Telefons in Chrome öffnen.
+Kamera des Telefons in Chrome öffnen. An einer Maschine stehen dort dieselben Werte wie auf der Tafel hier.
 
 ## Was die Anzeige sagt
 

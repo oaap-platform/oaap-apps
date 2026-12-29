@@ -1,6 +1,6 @@
 # Personas
 
-Erfundene Figuren, die man per QR-Code fragen kann (RFC-0157, Stufen 1 und 2). Version 0.5.0.
+Erfundene Figuren, die man per QR-Code fragen kann (RFC-0157, Stufen 1 und 2). Version 0.6.0.
 
 - **BDT modelliert**, die App hält eine eigene Fassung und läuft ohne BDT weiter: Schnittstelle `/sync/v1`
   (Revision je Objekt, Änderungsliste mit Zähler, Stapel mit Probelauf), beschrieben in `api/sync-openapi.json`.
@@ -10,6 +10,8 @@ Erfundene Figuren, die man per QR-Code fragen kann (RFC-0157, Stufen 1 und 2). V
 - **Wiki in beide Richtungen**, immer mit den Rechten der Person, die klickt: Seiten als Quelle freigeben (Abschrift mit
   Fassung und Datum, wörtlicher Ausschnitt mit Link); Einträge je Kategorie als Seite schreiben, Änderungen dort kommen
   als Vorschlag zurück.
+- **Feste Sätze** (ab 0.6.0): „Das weiß ich noch nicht“ und der Satz bei fehlendem Modell stehen mit unter den Texten, für die „Im Raum“ einen Ton erwartet.
+  Die Figur sagt sie dann mit ihrer Stimme. Was ein Modell frei formuliert, spricht weiter das Gerät.
 - **Mündlich fragen** (ab 0.5.0, RFC-0167 D13): `POST /c/<code>/raum/hoeren?ja=1` bringt eine Aufnahme über die Destination `sprache` zur App
   Spracherkennung und gibt Text und ähnliche Fragen zurück. Gefragt wird erst mit dem bestätigten Text (`/raum/frage`, `q`). Je Persona einschaltbar, anfangs aus.
 - **Auswertung** (ab 0.4.0): zählt je Eintrag, wie oft und auf welchem Weg gefragt wurde (Web-Seite, Liste im Raum, gesprochen) und was im Interview zu hören war, ohne Person; dazu die Fragen ohne Antwort. Der Raum meldet über `POST /c/<code>/raum/frage`.

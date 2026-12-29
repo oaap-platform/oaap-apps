@@ -63,9 +63,9 @@ export function gleite(ist, soll, dt, tau = .25) {
 export const inAnker = (S, A) => { const f = v => [G.punkt(v, A.x), G.punkt(v, A.y), G.punkt(v, A.z)]; return { t: f(G.minus(S.t, A.t)), vorn: f(S.vorn) }; };
 export const ausAnker = (S, A) => { const f = v => G.plus(G.plus(G.mal(A.x, v[0]), G.mal(A.y, v[1])), G.mal(A.z, v[2])); return { t: G.plus(f(S.t), A.t), vorn: G.norm(flach(f(S.vorn))) }; };
 // Karte: schaut immer zum Auge. wo = "oben": über der Maschine, "vorn": zwischen Maschine und Person, wandert also mit
-export function karte(S, hoehe, auge, wo) {
+export function karte(S, hoehe, auge, wo, seite = 1.5) {
   const w = flach(G.minus(auge, S.t)), hin = G.laenge(w) > .05 ? G.norm(w) : S.vorn, d = G.laenge(G.minus(auge, S.t));
-  const breite = Math.min(.8, Math.max(.16, d * .28)), h = breite / 1.5, steil = Math.min(1, Math.max(0, (auge[1] - S.t[1] - hoehe) / d));   // von oben gesehen rutscht die Karte sonst vor die Maschine
+  const breite = Math.min(.8, Math.max(.16, d * .28)), h = breite / seite, steil = Math.min(1, Math.max(0, (auge[1] - S.t[1] - hoehe) / d));   // von oben gesehen rutscht die Karte sonst vor die Maschine
   const t = wo === "vorn" ? G.plus(S.t, G.plus(G.mal(hin, hoehe * .62), [0, hoehe * .55 + h / 4, 0])) : G.plus(S.t, [0, hoehe * 1.04 + h / 2 + h * .6 * steil, 0]);
   const z = G.norm(G.minus(auge, t)), quer = G.kreuz(OBEN, z), x = G.laenge(quer) > .05 ? G.norm(quer) : G.kreuz(OBEN, hin);
   return { x, y: G.kreuz(z, x), z, t, breite, hoehe: h };

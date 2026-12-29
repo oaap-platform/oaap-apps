@@ -214,6 +214,10 @@ for url, want in (("https://personas.kix.knoten.example/c/sascha", True), ("http
     ok("Persona erkannt nur daneben: " + url, bool(views.persona_at(place, [("t", url)])) == want, views.persona_at(place, [("t", url)]))
 ok("… ohne Abfrage", views.persona_at(place, [("t", "https://personas.kix.knoten.example/c/sascha?g=1")]) == "https://personas.kix.knoten.example/c/sascha")
 
+K = "https://chat.kix.knoten.example"
+ok("Werte nur beim Chat daneben und nur zu einer Karte", [views.values_at(place, [("t", u)]) for u in (K + "/?karte=fk8p3cufwk", K + "?karte=FK8P3CUFWK", K + "/?karte=FK8P3CUFWK&x=1", K + "/a?karte=FK8P3CUFWK",
+   "https://boese.example/?karte=FK8P3CUFWK", "https://x@chat.kix.knoten.example/?karte=FK8P3CUFWK")] == [K + "/api/board/at/FK8P3CUFWK"] * 2 + [""] * 4)
+
 # ------------------------------------------- Boden: im Raum (Stufe 2)
 code, page, h = call("GET", f"/e/{floor['code']}", role="user", uid="g2")
 data = json.loads(html.unescape(re.search(r'data-asset="([^"]*)"', page)[1]))
@@ -224,6 +228,11 @@ ok("… ohne Persona liest die Seite nur bei sich", "connect-src" not in h["Cont
 ok("… Kamera und Raum nur für diese App, WebAssembly nur im Leser", "xr-spatial-tracking=(self)" in h["Permissions-Policy"] and "wasm" not in h["Content-Security-Policy"]
    and "wasm-unsafe-eval" in call("GET", "/static/raum/leser.js", role="user")[2]["Content-Security-Policy"])
 ok("nur die genannten Dateien", [call("GET", "/static/" + p)[0] for p in ("raum/raum.js", "raum/zxing_reader.wasm", "raum/ZXING-WASM-LICENSE", "../app.py", "raum/..%2f..%2fapp.py", "")] == [200, 200, 404, 404, 404, 404])
+mk = s.save("", doc("Fräse", [("Öffnen", K + "/?karte=FK8P3CUFWK")]), "k")
+mp = call("GET", f"/e/{s.for_print([mk], ['boden'], 'auto', '', False, False, 'k')[0]}", role="user")
+ok("Maschine mit Karte: liest nur beim Chat, kein Mikrofon", f"connect-src 'self' {K}" in mp[2]["Content-Security-Policy"] and "microphone=()" in mp[2]["Permissions-Policy"]
+   and json.loads(html.unescape(re.search(r'data-asset="([^"]*)"', mp[1])[1]))["werte"] == K + "/api/board/at/FK8P3CUFWK", mp[2])
+s.delete(mk, "k")
 evil = s.save("", doc('"><script>alert(1)</script>', kind="Ort", plate="</div>: '\""), "k")
 ev = s.for_print([evil], ["boden"], "auto", "", False, False, "k")[0]
 code, page, _ = call("GET", f"/e/{ev}", role="user")

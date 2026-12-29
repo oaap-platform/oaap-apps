@@ -54,7 +54,7 @@ export async function persona(wo) {
   const zeigeRecht = () => { if (!P.mic) return; $("arsagt").textContent = darf ? "Sprechen ist erlaubt. " + WAS : `Du kannst ${P.name.split(",")[0]} auch mündlich fragen. ` + WAS; $("arerl").textContent = darf ? "Zurücknehmen" : "Sprechen erlauben"; $("arwid").textContent = darf ? "Sprechen: erlaubt" : "Sprechen: aus"; };
   const frage = async text => { const n = ++runde; $("arverst").hidden = true; status(P.name.split(",")[0] + " überlegt …");
     try { const d = await sende("frage", JSON.stringify({ q: text, how: "voice", g: gespraech }), 60000); if (n !== runde || !offen) return; gespraech = d.g; const q = d.id && P.questions.find(x => x.id === d.id); if (q) return antworte(q, "");
-      const say = { text: d.text, mood: d.kind === "unknown" || d.kind === "away" ? P.lost : P.face, klein: d.basis || "" }; zeig(say, text); lies(say);
+      const say = { text: d.text, mood: d.kind === "unknown" || d.kind === "away" ? P.lost : P.face, klein: d.basis || "", tone: d.tone || "" }; zeig(say, text); lies(say);
     } catch (f) { if (n === runde) status(satz(f)); } };
   const verstanden = ({ text, near }) => { if (!text) return status("Ich habe nichts verstanden. Bitte noch einmal, näher am Mikrofon."); status("");
     const nah = near.map(i => P.questions.find(q => q.id === i)).filter(q => q && gleich(q.ask.text) !== gleich(text)), p = document.createElement("p"); p.textContent = `Ich habe verstanden: „${text}“`;
@@ -81,7 +81,7 @@ export async function persona(wo) {
     vor: () => {                                           // der Raum geht auf
       for (const i in tu) $(i).onclick = tu[i]; $("arsp").onpointerdown = e => { try { $("arsp").setPointerCapture(e.pointerId); } catch {} if (!darf) return klappe("arja", true); runde++; spiel?.halte(); V.still(); klappe(""); status(""); mikro.los(); }; for (const x of ["onpointerup", "onpointercancel"]) $("arsp")[x] = () => mikro.losgelassen(); $("arsp").oncontextmenu = () => false; $("arwid").hidden = !P.mic;
       $("arsk").oninput = () => { hoehe = +$("arsk").value; geschoben = performance.now(); schildAlt = true; }; $("arsk").onchange = () => groesse(+$("arsk").value);
-      vorgabe(); begruesst = false; offen = true; zeig(P.hello); status(""); if (P.voice) (async () => { for (const s of [P.hello, IV?.intro, ...P.questions.flatMap(q => [IV && q.ask, q.say]), IV?.end]) if (offen && s?.tone) await ton(s.tone).catch(() => {}); })(); },
+      vorgabe(); begruesst = false; offen = true; zeig(P.hello); status(""); if (P.voice) (async () => { for (const s of [P.hello, IV?.intro, ...P.questions.flatMap(q => [IV && q.ask, q.say]), IV?.end, ...(P.fixed || []).map(tone => ({ tone }))]) if (offen && s?.tone) await ton(s.tone).catch(() => {}); })(); },
     nach: () => { offen = false; runde++; mikro.verwirf(); klappe(""); $("arsp").hidden = true; spiel?.aus(); spiel = null; V.still(); status(""); $("ariv").hidden = true; },
     pause: () => performance.now() - geschoben < 400,
     wechsel: ({ steht }) => { for (const i of ["arfr", "arme"]) $(i).hidden = !steht; $("arsp").hidden = !steht || !P.mic; $("arziele").hidden = true; if (!steht) { klappe(""); return; }

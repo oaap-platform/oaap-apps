@@ -55,6 +55,8 @@ eines Besucher-QR-Codes dieser Persona. Auf der Seite der Persona stellen Gastge
 - **Mündlich fragen**: Besucher dürfen sprechen, nachdem sie zugestimmt haben. Anfangs aus. Dafür muss ein Administrator die App
   **Spracherkennung** an den Bedarf **sprache** dieser App binden. Aufnahmen werden nie gespeichert.
 - **Gesprochene Texte**: eine Datei mit fertigen Tönen laden. Ohne sie spricht die Stimme des Geräts.
+  Ist **Mündlich fragen** an, gehören auch zwei feste Sätze dazu: „Das weiß ich noch nicht.“ und der Satz, wenn die KI gerade nicht erreichbar
+  ist. Antworten, die die KI frei formuliert, spricht immer die Stimme des Geräts.
 
 Ein Ton gilt **nur für genau seinen Wortlaut**. Nach einer geänderten Antwort nennt die Seite den Text unter **Ohne Ton**, und dort spricht die
 Stimme des Geräts, bis eine neue Datei geladen ist.

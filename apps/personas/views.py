@@ -23,7 +23,7 @@ STATUS = {"open": ("offen", "warn"), "proposed": ("Vorschlag", "info"), "confirm
 ORIGIN = {"bdt-profile": "BDT, aus dem Steckbrief", "bdt-ai": "BDT, von einer KI", "bdt-user": "BDT, von Hand",
           "page": "Frage eines Besuchers", "expert": "Experte", "wiki": "Wiki"}
 KIND = {"visitor": "Besucher", "expert": "Experten"}
-UNKNOWN = "Das weiß ich noch nicht."
+UNKNOWN = ans.UNKNOWN
 
 STYLE = """
 .p-visit{max-width:44rem;margin:0 auto}

@@ -35,7 +35,7 @@ from httpbody import BodyGuard
 from store import Problem, Store, new_code_id, now
 from wiki import Way, WikiError
 
-VERSION = "0.5.0"
+VERSION = "0.6.0"
 APP = "Personas"
 MAX_FORM = 200 * 1024
 ROOM_HOUR = 600         # Meldungen aus dem Raum je Person und Stunde; dort kostet eine Frage kein Modell
@@ -399,7 +399,7 @@ class Handler(BodyGuard, BaseHTTPRequestHandler):
             return {"g": token, "id": a["entry"]["id"], "text": t["a"]}
         said = {"wiki": f"Aus dem Wiki: {t['basis']}", "profile": "Aus dem Steckbrief, von einer KI formuliert",
                 "unknown": "Die Frage ist notiert. Ein Experte kann sie beantworten."}
-        return {"g": token, "text": t["a"], "kind": t["kind"], "basis": said.get(t["kind"], "")}
+        return {"g": token, "text": t["a"], "kind": t["kind"], "basis": said.get(t["kind"], ""), "tone": room.tone(s, p, t["a"])}
 
     def in_room(self, seg):
         s = self.store
@@ -799,8 +799,7 @@ class Handler(BodyGuard, BaseHTTPRequestHandler):
         except ans.Unreachable as e:
             print(f"Modell nicht nutzbar: {e}", flush=True)
             return {"kind": "away", "entry": None, "basis": "", "model": False,
-                    "answer": "Diese Frage kann ich gerade nicht beantworten, weil das KI-Modell nicht verfügbar ist. Die "
-                              "Fragen, die schon beantwortet sind, gehen weiterhin."}
+                    "answer": ans.AWAY}
 
     def note(self, c, p, talk, text, a, how):
         """Eine beantwortete Frage zählen, merken und, wenn der Code es so will, speichern. Gilt für jeden Weg."""

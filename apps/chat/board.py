@@ -5,6 +5,7 @@ gespeicherte Assistent und die Karte. Gelesen wird als die Person, ohne Modell u
 Gespräch. Ohne HTTP; wer liest und was das Gateway sagt, steht in app.py.
 """
 import json
+import re
 import threading
 import time
 
@@ -67,6 +68,13 @@ def values(a, result):
         w = word(doc.get(f["key"]))
         out.append({"label": f["label"], "value": w, "unit": f.get("unit", "") if w != NONE else ""})
     return out
+
+
+def beside(names, origin):
+    """Eine andere App dieses Mandanten, <app>.<mandant>.<knoten>. Die Plattform nennt der App ihre Namen, den automatischen zuletzt."""
+    m = re.fullmatch(r"(https?://)[a-z0-9-]+((?:\.[a-z0-9-]+)+)(:\d+)?", names[-1].lower().rstrip("/")) if names else None
+    return bool(m and m[2].count(".") > 1 and re.fullmatch(re.escape(m[1]) + "[a-z0-9-]+" + re.escape(m[2]) + r"(:\d+)?", origin or "")
+                and (m[3] or not re.search(r":\d+$", origin)))
 
 
 class Memory:

@@ -314,13 +314,13 @@ def test_visit(c, srv):
     # Ohne Modell
     Gateway.status = 429
     s, a, _, _ = ask(c, ANNA, "eins", "Ganz neue Frage?")
-    ok("Modell weg: gesagt, nicht gemerkt", "nicht verfügbar" in a and "Ganz neue" not in json.dumps(
+    ok("Modell weg: gesagt, nicht gemerkt", app.ans.AWAY in a and "Ganz neue" not in json.dumps(
         c.api("GET", "/personas/pf-1/entries")[1], ensure_ascii=False), a)
     ok("Modell weg: Gespeichertes geht", "Früh los" in ask(c, ANNA, "eins", e="q-tag")[1])
     Gateway.status = 200
     srv.cfg.code_day = 1
     n = len(Gateway.seen)
-    ok("Tagesgrenze", "nicht verfügbar" in ask(c, ANNA, "eins", "Noch eine?")[1] and len(Gateway.seen) == n)
+    ok("Tagesgrenze", app.ans.AWAY in ask(c, ANNA, "eins", "Noch eine?")[1] and len(Gateway.seen) == n)
     srv.cfg.code_day = 1000
     ok("unbestätigter Eintrag nicht antippbar", ask(c, ANNA, "eins", e="q-ki")[0] == 404)
 
@@ -641,7 +641,19 @@ def test_room(c, srv):
     ok("mündlich gefragt: Vorschlag angetippt zählt auch so", tell({"e": "r-1", "how": "voice", "g": d["g"]})[0] == 200 and asks().get(("r-1", "voice")) == 2)
     for what, doc in (("Text als Liste", {"q": "Frage", "how": "list"}), ("beides", {"q": "x", "e": "r-1", "how": "voice"}), ("nichts", {"how": "voice"}), ("nur Leerraum", {"q": "  ", "how": "voice"})):
         ok("mündlich abgelehnt: " + what, tell(doc)[0] == 422)
+    import room
+    p1, fixed = s.persona("pf-1"), [("persona", t) for t in room.FIXED]
+    said = lambda: json.loads(tell({"q": "Ganz anderes Thema als sonst?", "how": "voice"})[1])      # noqa: E731
+    ok("feste Sätze: gehören mit Mikrofon zu den Texten, ohne Ton bleibt es bei der Gerätestimme", set(fixed) <= set(room.missing(s, p1)) and said()["tone"] == ""
+       and json.loads(look(ANNA, "/c/eins/raum")[1])["fixed"] == [])
+    room.add_sounds(s, p1, json.dumps(pack(list(room.FIXED))), "uid-h")
+    d = said()
+    ok("feste Sätze: der Raum bekommt den Ton dazu und kann ihn vorher laden", d["text"] in room.FIXED and d["tone"] == room.key("persona", d["text"])
+       and len(json.loads(look(ANNA, "/c/eins/raum")[1])["fixed"]) == 2 and not set(fixed) & set(room.missing(s, p1)), d)
+    ok("feste Sätze: ohne Fachwort", "Modell" not in app.ans.AWAY and "KI" not in app.ans.AWAY)
+    s.db.execute("DELETE FROM sounds")
     c.web(HUGO, "POST", "/p/pf-1/raum", {"turns": "1", "aloud": "1"})
+    ok("feste Sätze: ohne Mikrofon nicht verlangt", not set(fixed) & set(room.missing(s, p1)))
     srv.ear = quiet
     ok("mündlich: ohne Spracherkennung kein Mikrofon", (c.web(HUGO, "POST", "/p/pf-1/raum", {"mic": "1"}), json.loads(look(ANNA, "/c/eins/raum")[1])["mic"])[1] is False and speak()[0] == 403)
     c.web(HUGO, "POST", "/p/pf-1/raum", {"turns": "1", "aloud": "1"})

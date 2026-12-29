@@ -411,6 +411,29 @@ check("die Kameraseite: eigene Regeln, kein Rahmen, kein fremder Inhalt, der Nam
       and _c.count("http") == 2 and all(f"{x} 'self' https://*.vuebung.node.example;" in _c for x in ("connect-src", "img-src")) and "Anna &lt;b&gt;" in _t and "<script>" not in _t and _a.headers["Referrer-Policy"] == "no-referrer", (_c, dict(_a.headers)))
 check("Nachbarn nur mit einem Mandantennamen", [app.siblings(x) for x in ([], ["https://chat.example.org"], ["http://10.0.0.1:8123"], ["https://a.b"], ["https://x.y.z; script-src *"])] == ["", " https://*.example.org", "", "", ""],
       [app.siblings(x) for x in ([], ["https://chat.example.org"], ["http://10.0.0.1:8123"], ["https://a.b"], ["https://x.y.z; script-src *"])])
+# 0.58.0: dieselben Werte für die Raumansicht einer App daneben
+req("POST", "/api/cards/state", {"type": "card", "id": "p1", "state": "active"}, **P)        # noqa: F821
+NAMEN, app.OWN_ORIGINS[:] = list(app.OWN_ORIGINS), ["https://chat.example.org", "https://chat.vuebung.node.example"]      # noqa: F821
+
+
+def ort(code, origin="https://assets.vuebung.node.example", q="", **kopf):
+    h = {"X-OAAP-User-Id": "id-anna", "X-OAAP-User": "anna", "X-OAAP-Roles": "user", "X-OAAP-User-Assertion": f"ZS-anna-{time.time_ns()}", **kopf, **({"Origin": origin} if origin else {})}
+    try:
+        r = urllib.request.urlopen(urllib.request.Request(f"{BASE}/api/board/at/{code}{q}", headers={k: v for k, v in h.items() if v}))    # noqa: F821
+    except urllib.error.HTTPError as e:
+        r = e
+    return r.status, json.loads(r.read()), r.headers.get("Access-Control-Allow-Origin")
+
+
+s0, d0 = len(SCANS), len(DOOR)                                                     # noqa: F821
+st, r, wer = ort(neu)
+check("Raum: Titel der Tafel, Werte und Takt, nur für die fragende App lesbar", st == 200 and wer == "https://assets.vuebung.node.example" and r["assistant"] and r["refresh_s"] == 2 and r["values"][0]["label"], (st, r, wer))
+check("Raum: danach mit dem Assistenten, kein gezählter Scan", ort(neu.lower(), q="?a=" + r["assistant"])[0] == 200 and not [x for x in SCANS[s0:] if x.get("count")], SCANS[s0:])
+n = len(DOOR)
+check("Raum: fremde Seite, anderer Mandant, ohne Herkunft: nichts, auch nicht lesbar", all(ort(neu, o)[0] == 404 and ort(neu, o)[2] is None for o in ("https://boese.example", "https://assets.andere.node.example", "https://x.assets.vuebung.node.example", "http://assets.vuebung.node.example", "")) and len(DOOR) == n)
+check("Raum: ohne Person 401, unbekannter Code und fremder Assistent 404", ort(neu, **{"X-OAAP-User-Id": ""})[0] == 401 and ort("2222222222")[0] == 404 and ort(neu, q="?a=projekte")[0] == 404 and len(DOOR) == n)
+app.OWN_ORIGINS[:] = NAMEN
+
 js = open(os.path.join(HERE, "static", "look", "look.js"), encoding="utf-8").read()
 check("die Seite kennt nur zwei Wege zum Server und verpackt kein Bild", sorted(set(re_look.findall(r'post\("([^"]+)"', js))) == ["api/board/find", "api/board/read"]
       and js.count("fetch(") == 1 and js.count("inquire(") == 1 and not any(w in js for w in ("toBlob", "toDataURL", "sendBeacon", "XMLHttpRequest", "WebSocket", "location.search")), None)

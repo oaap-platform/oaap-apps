@@ -1,14 +1,16 @@
 // Ein Asset auf seinem Bodenetikett (RFC-0167 §5): Maschine als Grundform, sonst das Bild als Aufsteller, darüber ein Schild.
-// Erkennen und Hinstellen: raum.js. Kein Kamerabild und keine Lage verlässt das Gerät, hier wird nichts gesendet.
+// Erkennen und Hinstellen: raum.js. Kein Kamerabild und keine Lage verlässt das Gerät. Aktuelle Werte holt quelle.js beim Chat.
 import * as G from "./geometrie.mjs";
 import * as B from "./boden.mjs";
 import { mal4, raum, leser } from "./raum.js";
 import { figur, rand, kurz } from "./figur.mjs";
 import { persona } from "./persona.js";
+import * as W from "./werte.mjs";
+import { quelle } from "./quelle.js";
 const $ = i => document.getElementById(i), D = JSON.parse($("raum").dataset.asset), meter = h => h < 1 ? Math.round(h * 100) + " cm" : h.toFixed(2).replace(".", ",") + " m";
 const breite = t => t.toUpperCase().endsWith("/E/" + D.code) ? D.mm : 0;
 const WO = [["oben", "Schild: oben"], ["vorn", "Schild: vorn"], ["", "Schild: aus"]];
-let Pn = null, hoehe = D.hoehe, wo = 0, geschoben = -1e9, steuer = null, gemerkt = 0, L = null;
+let Pn = null, hoehe = D.hoehe, wo = 0, geschoben = -1e9, steuer = null, gemerkt = 0, L = null; const Q = D.werte ? quelle(D.werte) : null;
 const zahl = () => { $("armeter").textContent = meter(hoehe); };
 $("arsk").value = hoehe; zahl();
 const regler = () => { $("arsk").value = hoehe; $("arsk").oninput = () => { hoehe = +$("arsk").value; geschoben = performance.now(); }; $("arsk").onchange = zahl; }; regler();
@@ -29,18 +31,20 @@ const maleSchild = g => { const [b, h] = [900, 600], n = D.schild.length, miss =
     g.fillStyle = "#fff"; g.textAlign = "right"; g.fillText(kurz(w, miss, b - 140 - miss(links)), b - 55, y); g.textAlign = "left"; }); };
 
 const szene = Z => ({ gl, programm, textur, schatten }) => {
-  const schild = textur(900, 600, maleSchild); let K = null, F = null, modell, koerper, M;
+  const schild = Q ? textur(...W.GROSS) : textur(900, 600, maleSchild); let gemalt = "", jetzt = null, K = null, F = null, modell, koerper, M;
   const bild = Z && textur(Z.r.b, Z.r.h, g => g.drawImage(Z.c, -Z.r.x, -Z.r.y));
   if (D.form === "maschine") {
     koerper = programm("attribute vec3 p;attribute vec3 n;attribute vec3 f;uniform mat4 u;uniform mat4 m;varying vec3 c;uniform float g;void main(){vec3 w=normalize(mat3(m)*n);float l=.5+.4*max(0.,dot(w,normalize(vec3(.4,1.,.5))))+.15*max(0.,dot(w,normalize(vec3(-.7,.2,-.4))));c=g<0.?f*l:f*g;gl_Position=u*m*vec4(p,1.);}",
       "precision mediump float;varying vec3 c;uniform float a;void main(){gl_FragColor=vec4(min(c,1.)*a,a);}", ["p", "n", "f"]);
-    M = Object.entries(B.maschine()).map(([k, a]) => { const b = gl.createBuffer(); gl.bindBuffer(gl.ARRAY_BUFFER, b); gl.bufferData(gl.ARRAY_BUFFER, new Float32Array(a), gl.STATIC_DRAW); return { b, n: a.length / 9, g: ["rot", "gelb", "gruen"].includes(k) ? .3 : -1 }; });   // Lampen dunkel: Der Aufsteller weiß nichts vom Zustand der Maschine
+    M = Object.entries(B.maschine()).map(([k, a]) => { const b = gl.createBuffer(); gl.bindBuffer(gl.ARRAY_BUFFER, b); gl.bufferData(gl.ARRAY_BUFFER, new Float32Array(a), gl.STATIC_DRAW); return { b, n: a.length / 9, k, g: ["rot", "gelb", "gruen"].includes(k) ? .3 : -1 }; });   // Lampen dunkel, bis ein Zustand gelesen ist
   }
   return {
     je({ steht, S, auge, zeit }) {
       if (zeit - gemerkt > 125) { gemerkt = zeit; zahl(); }                                                  // Beschriften bei jedem Bild ließ ein Tablet abstürzen (xr-probe 0.5.1)
-      K = WO[wo][0] ? B.karte(steht, hoehe, auge, WO[wo][0]) : null; if (bild) F = figur(steht, hoehe, auge, Z.r);
-      modell = new Float32Array([...G.mal(S.x, hoehe), 0, ...G.mal(S.y, hoehe), 0, ...G.mal(S.z, hoehe), 0, ...S.t, 1]); return { karte: K, figur: F, hoehe };
+      if (Q && zeit - (jetzt?.um ?? -1e9) > 250) { jetzt = { um: zeit, ...W.lage(Q, performance.now(), D.schild) }; const { um, ...x } = jetzt, neu = JSON.stringify(x);   // neu gemalt wird nur, wenn sich etwas ändert
+        if (neu !== gemalt) { gemalt = neu; schild.neu(g => W.male(g, D.titel, jetzt, kurz)); for (const T of M || []) if (T.g >= 0) T.g = T.k === jetzt.lampe ? 1.7 : .3; } }
+      K = WO[wo][0] ? B.karte(steht, hoehe, auge, WO[wo][0], Q ? W.GROSS[0] / W.GROSS[1] : 1.5) : null; if (bild) F = figur(steht, hoehe, auge, Z.r);
+      modell = new Float32Array([...G.mal(S.x, hoehe), 0, ...G.mal(S.y, hoehe), 0, ...G.mal(S.z, hoehe), 0, ...S.t, 1]); return { karte: K, figur: F, hoehe, ...(jetzt ? { zustand: jetzt.zustand, lampe: jetzt.lampe, fuss: jetzt.fuss } : {}) };
     },
     koerper({ u, male, boden, deck }) {
       if (bild) { male(schatten, boden(.001), hoehe * .38, hoehe * .2, .6); male(bild, F, F.breite, F.hoehe); return; }
@@ -53,7 +57,7 @@ const szene = Z => ({ gl, programm, textur, schatten }) => {
   };
 };
 $("arstart").onclick = async () => {
-  $("are").textContent = ""; $("arstart").disabled = true; Pn?.vor();
+  $("are").textContent = ""; $("arstart").disabled = true; Pn?.vor(); Q?.an();
   try {
     L ??= leser(f => { $("are").textContent = "Der Leser antwortet nicht. Bitte noch einmal versuchen. (" + f + ")"; L = null; });
     const R = await raum({ overlay: $("ar"), leser: L, breite, name: D.titel, boden: "code", verblasst: false, pause: () => Pn ? Pn.pause() : performance.now() - geschoben < 400,
@@ -61,7 +65,7 @@ $("arstart").onclick = async () => {
       wechsel: w => { $("arsetz").hidden = !w.hand; if (Pn) Pn.wechsel(w); else for (const i of ["areinst", "arwo"]) $(i).hidden = !w.steht; }, szene: Pn ? Pn.szene : szene(bild) });
     if (!R.begangen.length) $("are").textContent = "Der Code am Boden wurde nicht erkannt. Mehr Licht hilft oft.";
   } catch (e) { $("are").textContent = e.name === "NotAllowedError" ? "Der Browser hat die Kamera nicht freigegeben." : "Der Raum ließ sich nicht öffnen: " + e.message; }
-  Pn?.nach(); steuer = null; $("arstart").disabled = false;
+  Pn?.nach(); Q?.aus(); steuer = null; $("arstart").disabled = false;
 };
 // Das Bild vorab laden: Der Raum darf nur aus dem Tippen heraus geöffnet werden, langes Warten dazwischen verfällt
 const kann = await navigator.xr?.isSessionSupported("immersive-ar").catch(() => false) || false;

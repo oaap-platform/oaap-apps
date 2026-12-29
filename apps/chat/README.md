@@ -691,6 +691,10 @@ kein WebRTC mehr und nichts, was ein frisches Fenster mitbringt: keine `<iframe>
 (Trusted Types). Ein Browser ohne Trusted Types zeigt statt der Ansicht einen Satz. Wer Ansichten baut: alles in eine
 Datei, Stil als `<style>`.
 
+**0.58.0 (RFC-0167 §5, CS 1415):** `GET /api/board/at/<code>` gibt die Tafel eines Ortes an eine App desselben Mandanten, damit deren Raumansicht dieselben
+Werte zeigt wie `/ansehen`. Gelesen wird als die Person; der `Origin` muss ein Name neben dem eigenen sein (`board.beside`), sonst klingt es wie ein unbekannter
+Code. Ohne `?a=` nimmt es den ersten Assistenten mit Tafel und nennt ihn samt Takt. Es zählt keinen Scan: Das Etikett hat `assets` schon gezählt.
+
 **0.57.0 (RFC-0167 Stufe 2, CS 1401):** Führt ein Etikett aus `assets` nicht in diesen Chat, zeigt die Kameraseite das Asset selbst: Bild, Art, Typenschild
 und seine Ziele als Knöpfe (Sascha: „Sascha fragen“). Vorher stand dort „unbekannt“. Bilder lädt sie von denselben Namen, die sie fragt (`img-src`). Braucht
 dafür `assets` ab 0.3.0; mit einer älteren bleibt es bei „unbekannt“. „Ort scannen“ nimmt weiter nur Orte dieses Chats.

@@ -20,6 +20,7 @@ MAX_PACK, MAX_SOUND, MAX_SOUNDS, MAX_QUESTIONS = 24 << 20, 2 << 20, 400, 60
 WHO = ("persona", "fragt")
 TEXTS, BUBBLES = ("klein", "mittel", "groß"), ("vorn", "oben")
 PROBE = "So klinge ich."
+FIXED = (ans.UNKNOWN, ans.AWAY)        # hört nur, wer frei fragen darf
 START = {"height": 165, "text": "mittel", "bubble": "vorn", "turns": True, "aloud": True, "hello": "", "helloMood": "happy",
          "on": False, "mic": False, "intro": "", "end": "", "pause": 1.2, "order": [], "moods": {}, "voices": {}}
 
@@ -62,11 +63,17 @@ def confirmed(store, pid):
 def spoken(store, p, d=None):
     """Was gesprochen wird: [(wer, Text)], jeder Wortlaut einmal."""
     d, rows = d or settings(store, p), confirmed(store, p["id"])
-    out = [("persona", d["hello"]), ("persona", PROBE)] + [("persona", r["answer"]) for r in rows]
+    out = [("persona", d["hello"]), ("persona", PROBE)] + [("persona", r["answer"]) for r in rows] + [("persona", t) for t in FIXED if d["mic"]]
     if d["on"]:
         by = {r["id"]: r for r in rows}
         out += [("fragt", t) for t in (d["intro"], *(by[i]["question"] for i in d["order"] if i in by), d["end"])]
     return list(dict.fromkeys((w, plain(t)) for w, t in out if plain(t)))
+
+
+def tone(store, p, text):
+    """Die Kennung des Tons zu genau diesem Wortlaut, sonst leer."""
+    k = key("persona", text)
+    return k if store.one("SELECT 1 FROM sounds WHERE persona=? AND id=?", p["id"], k) else ""
 
 
 def missing(store, p):
@@ -93,7 +100,7 @@ def shown(store, p, hears=False):
     mic = bool(hears and d["mic"])
     used = {q["say"]["mood"] for q in qs} | {hello["mood"], face("neutral")} | ({face("confused")} if mic else set())
     return {"name": p["name"], "hello": hello, "probe": say("persona", PROBE, "neutral"), "questions": qs,
-            "faces": {m: f"figur/{quote(m)}?v={faces[m]}" for m in sorted(used - {""})}, "face": face("neutral"), "mic": mic, "lost": face("confused"),
+            "faces": {m: f"figur/{quote(m)}?v={faces[m]}" for m in sorted(used - {""})}, "face": face("neutral"), "mic": mic, "lost": face("confused"), "fixed": [k for k in (tone(store, p, t) for t in FIXED) if k] if mic else [],
             "voice": d["voices"].get("persona", "") if have else "",
             "interview": {"order": order, "intro": say("fragt", d["intro"]), "end": say("fragt", d["end"]), "pause": d["pause"]}
             if d["on"] and order else None,

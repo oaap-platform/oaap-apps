@@ -111,6 +111,17 @@ def persona_at(store, goes):
     return ""
 
 
+def values_at(store, goes):
+    """Wo es die aktuellen Werte gibt: beim Chat desselben Mandanten, wenn ein Ziel eine Karte dort öffnet (0.6.0). Hat die Karte
+    keine Tafel oder darf die Person sie nicht sehen, sagt es die Karte im Raum."""
+    for _, url in goes:
+        p = urlparse(url)
+        m = re.fullmatch(r"karte=([0-9A-Za-z]{10})", p.query)
+        if m and p.path in ("", "/") and store.site.beside(f"{p.scheme}://{p.netloc}".lower()):
+            return f"{p.scheme}://{p.netloc}/api/board/at/{m[1].upper()}"
+    return ""
+
+
 def floor_page(store, a, lb):
     """Ein gescanntes Bodenetikett: „Im Raum ansehen“, wo der Browser es kann, und die Ziele. Kann er es nicht, sagt die
     Seite, womit es geht, und bietet auf Android Chrome an (0.3.0; vorher sprang sie weiter, und niemand erfuhr davon)."""
@@ -121,6 +132,7 @@ def floor_page(store, a, lb):
             "bild": f"/a/{a['id']}/bild?v={a['picture']}" if form == "bild" else "", "verhaeltnis": a["ratio"] or 1}
     spoken = persona_at(store, goes) if form == "bild" else ""
     data["spricht"] = spoken
+    data["werte"] = values_at(store, goes) if form == "maschine" else ""
     buttons = "".join(f'<button type="button" data-ziel="{esc(u)}">{esc(t)}</button>' for t, u in goes)
     return (f'<div class="a-one">{af.pagehead(a["title"])}<p class="a-note">{esc(a["kind"])}</p>'
             f'<div id="raum" data-asset="{esc(json.dumps(data, ensure_ascii=False))}"><div class="a-go">'
@@ -129,6 +141,7 @@ def floor_page(store, a, lb):
             '<div id="arnein" hidden><p id="arweil"></p><div class="a-row" id="archrome" hidden><a class="oaap-btn" id="arlink" href="#">In Chrome öffnen</a>'
             '<button type="button" id="arkopie">Adresse kopieren</button></div></div><p id="are" role="status"></p>'
             f'{TALK_ALLOW if spoken else ""}'
+            + ('<p class="a-note">Im Raum stehen die aktuellen Werte an der Maschine. Sie sind eine Auskunft, keine Sicherheitseinrichtung.</p>' if data["werte"] else "") +
             '<p class="a-note" id="arstumm" hidden>Die Persona ist gerade nicht zu erreichen. Im Raum steht nur ihr Bild.</p></div>'
             + card(a, store.usable) +
             '</div><div id="ar"><p id="arm" role="status">Gerät langsam bewegen, bis der Raum erkannt ist.</p><p id="arton" role="status" hidden></p><div id="arleiste">'

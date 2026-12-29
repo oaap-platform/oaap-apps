@@ -17,8 +17,10 @@ Dinge und ihre Etiketten für Wand und Boden (RFC-0167, Stufen 1 und 2). Version
   Speichern und noch einmal beim Scannen.
 
 - **Bodenetikett:** Es öffnet immer die Seite, weil dort „Im Raum ansehen“ steht. Kann der Browser keinen Raum, sagt
-  die Seite das und bietet auf Android „In Chrome öffnen“ an (`intent:`-Adresse) und „Adresse kopieren“. Der Code gilt als Boden, seine Breite kommt aus dem Etikett. Art „Maschine“ zeigt eine Grundform mit dunklen
-  Lampen (der Zustand ist hier nicht bekannt), sonst steht das Bild als Aufsteller.
+  die Seite das und bietet auf Android „In Chrome öffnen“ an (`intent:`-Adresse) und „Adresse kopieren“. Der Code gilt als Boden, seine Breite kommt aus dem Etikett. Art „Maschine“ zeigt eine Grundform, sonst steht das Bild als Aufsteller.
+- **Werte an der Maschine** (ab 0.6.0, braucht `chat` ab 0.58.0): Führt ein Ziel zu `https://<chat>/?karte=<code>` daneben, liest `raum/quelle.js` im Raum
+  `GET /api/board/at/<code>` mit der Anmeldung der Person; `connect-src` nennt genau diese eine App. `raum/werte.mjs` deutet die Beschriftung: „Zustand“ oder „Status“ gibt
+  Farbe und Lampe, „12 von 40“ den Balken. Ein unbekanntes Wort bekommt keine Farbe.
 - **`/e/<kennung>?ziel=1`** beantwortet einer anderen App des Mandanten, ob ein Etikett zu ihr führt (`Origin`). Dann nennt es die Adresse,
   sonst Titel, Art, Typenschild, Bild und Ziele, also was jeder Angemeldete auf der Seite des Assets sieht (ab 0.3.0). Lesen darf die Antwort nur eine
   App desselben Mandanten; allen anderen klingt jede Absage gleich. Der Chat erkennt damit diese Etiketten in seiner Kamera (ab 0.56.0, die zweite Art ab 0.57.0).

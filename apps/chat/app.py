@@ -63,7 +63,7 @@ import wait
 import workspace
 from sameorigin import OriginGuard
 
-VERSION = "0.57.0"
+VERSION = "0.58.0"
 PORT = int(os.environ.get("PORT", "8000"))
 DATA = os.environ.get("CHAT_DATA_DIR", "/data")
 CLIENT_KEY = (os.environ.get("OAAP_MCP_CLIENT_KEY") or "").strip()
@@ -2248,6 +2248,9 @@ class Handler(OriginGuard, BaseHTTPRequestHandler):
                              # 0.45.0: ?karte=, ?frage= und ?login_hint= gingen sonst als Referer der
                              # Skripte ins Protokoll des Gateways (gemessen auf oaap-test)
                              [("Content-Security-Policy", page_csp()), ("Referrer-Policy", "strict-origin")])
+        at = re.match(r"^/api/board/at/([0-9A-Za-z]{1,20})$", path)
+        if at:
+            return self.board_at(at[1].upper())
         if path == "/manifest.webmanifest":
             return self.send(200, "application/manifest+json; charset=utf-8",
                              json.dumps(web_manifest(), ensure_ascii=False))
@@ -2673,54 +2676,84 @@ class Handler(OriginGuard, BaseHTTPRequestHandler):
         hit, bad = self.place_scan(body, assertion, body.get("seen") is not True)
         if bad:
             return self.json(*bad)
-        home = Home(assertion)
-        mine = [a for a in (home.find(x["id"], who)[0] for x in hit["assistants"]) if a]
-        if not mine:                    # klingt wie ein unbekannter Code
+        boards = self.boards_of(hit, who, assertion)
+        if boards is None:              # klingt wie ein unbekannter Code
             return self.json(404, {"error": UNKNOWN_CODE})
         SEEN.put((who.uid, str(body.get("card") or "").strip().upper()), hit)
-        return self.json(200, {"title": hit["card"]["title"], "boards": [
-            {"id": a["id"], "title": a["title"], "refresh_s": board.refresh(a)}
-            for a in mine if a.get("board") and a.get("view") and not store.problems(clean(a))]})
+        return self.json(200, {"title": hit["card"]["title"], "boards": boards})
 
-    def board_read(self, body, person, who, assertion):
-        """Die Werte einer Tafel. Aus der Anfrage zählen nur Code und Assistent, sonst nichts."""
+    def boards_of(self, hit, who, assertion):
+        """Die Tafeln der Assistenten einer Karte; None, wenn die Person keinen davon benutzen darf."""
+        home = Home(assertion)
+        mine = [a for a in (home.find(x["id"], who)[0] for x in hit["assistants"]) if a]
+        return [{"id": a["id"], "title": a["title"], "refresh_s": board.refresh(a)}
+                for a in mine if a.get("board") and a.get("view") and not store.problems(clean(a))] if mine else None
+
+    def board_doc(self, body, person, who, assertion):
+        """(Status, Antwort): die Werte einer Tafel. Aus der Anfrage zählen nur Code und Assistent, sonst nichts."""
         code, aid = str(body.get("card") or "").strip().upper(), str(body.get("assistant") or "")[:48]
         key, over = (who.uid, code), (404, {"error": UNKNOWN_CODE, "ended": True})
         hit = SEEN.get(key)
         if hit:                         # gilt die Karte noch, mit diesem Code und dieser Fassung?
             st, doc = gw_cards("POST", "/_check", assertion, {"id": hit["card"]["id"], "assistant": aid, "code": code})
             if st != 200:
-                return self.json(502, {"error": place.UNSURE.replace("dieses Gesprächs ", "")})
+                return 502, {"error": place.UNSURE.replace("dieses Gesprächs ", "")}
             if doc.get("ok") is not True:
                 SEEN.drop(key)
-                return self.json(*over)
+                return over
             if doc.get("rev", hit["card"]["rev"]) != hit["card"]["rev"]:
                 hit = None
         if not hit:
             hit, bad = self.place_scan(body, assertion, False)
             if bad:
-                return self.json(*(over if bad[0] == 404 else bad))
+                return over if bad[0] == 404 else bad
             SEEN.put(key, hit)
         if aid not in [x["id"] for x in hit["assistants"]]:
-            return self.json(*over)
+            return over
         try:
             known = READER.get((who.uid, aid))
             if not known:
                 a = self.assistant_for({"assistant": aid}, who)
                 if isinstance(a, str) or not a.get("board") or not a.get("view"):
-                    return self.json(*over)
+                    return over
                 known = READER.put((who.uid, aid), (a, McpWay(person, assertion, a).tools()))
             a, tools = known
             args, why = board.arguments(a, place.keep(hit), tools)
             if why:
-                return self.json(409, {"error": why})
+                return 409, {"error": why}
             result = McpWay(person, assertion, a).look(a["board"]["tool"], args)
         except Stop as exc:
-            return self.json(502, {"error": loop._plain(exc.text, 200)})
+            return 502, {"error": loop._plain(exc.text, 200)}
         if result.get("isError"):
             text = next((c.get("text") for c in result.get("content") or [] if isinstance(c, dict) and c.get("type") == "text"), "")
-            return self.json(502, {"error": loop._plain(text or "Das Werkzeug meldet einen Fehler.", 200)})
-        return self.json(200, {"values": board.values(a, result)})
+            return 502, {"error": loop._plain(text or "Das Werkzeug meldet einen Fehler.", 200)}
+        return 200, {"values": board.values(a, result)}
+
+    def board_at(self, code):
+        """0.58.0 (RFC-0167 §5): Die Raumansicht einer App desselben Mandanten fragt mit der Anmeldung der Person nach den Werten
+        eines Ortes. Dieselben Regeln wie auf /ansehen; der Scan zählt dort, wo gescannt wurde. Fremde Seiten erfahren nichts."""
+        asks = (self.headers.get("Origin") or "").strip().lower()
+        if not board.beside(OWN_ORIGINS, asks):
+            return self.json(404, {"error": UNKNOWN_CODE})
+        person, who, assertion = self.person(), self.who(), self.headers.get(ASSERTION, "").strip()
+        said = [("Access-Control-Allow-Origin", asks), ("Access-Control-Allow-Credentials", "true"), ("Vary", "Origin")]
+        if not person or not assertion:
+            return self.json(401, {"error": NO_ASSERTION}, said)
+        aid, more = (url_qs(url_parse(self.path).query).get("a") or [""])[0], {}
+        if not aid:
+            key = (who.uid, code)
+            hit = SEEN.get(key)
+            if not hit:
+                hit, bad = self.place_scan({"card": code}, assertion, False)
+                if bad:
+                    return self.json(*bad, said)
+                SEEN.put(key, hit)
+            boards = self.boards_of(hit, who, assertion)
+            if not boards:              # ohne Assistenten klingt es wie ein unbekannter Code
+                return self.json(404, {"error": UNKNOWN_CODE if boards is None else "Zu diesem Ort gibt es keine Tafel."}, said)
+            aid, more = boards[0]["id"], {"assistant": boards[0]["id"], "refresh_s": boards[0]["refresh_s"]}
+        st, doc = self.board_doc({"card": code, "assistant": aid}, person, who, assertion)
+        return self.json(st, {**doc, **more}, said)
 
     def cards_post(self, path, body, assertion):
         """Pflege der Kontextkarten: durchgereicht, das Gateway entscheidet, wer darf."""
@@ -2908,7 +2941,7 @@ class Handler(OriginGuard, BaseHTTPRequestHandler):
         if path == "/api/board/find":
             return self.board_find(body, who, assertion)
         if path == "/api/board/read":
-            return self.board_read(body, person, who, assertion)
+            return self.json(*self.board_doc(body, person, who, assertion))
         if path == "/api/place":
             # 0.45.0 (RFC-0164 §3): ein Etikett nachschlagen -- was sich damit öffnen lässt, und das
             # letzte eigene Gespräch an diesem Ort
