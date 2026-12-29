@@ -10,7 +10,7 @@ Für die Rollen `keyuser` und `admin`. Die App zeigt dann oben **Räume** und **
 | **Eingreifen** | mitten im Spiel handeln | Störung, Eilauftrag, Rückruf, Maschine oder Auftrag freigeben, Fahrzeuge, Gefahrenzonen, Boden leeren |
 | **Aufträge** | zusehen | Aufträge und Logbuch, erneuert sich von selbst |
 | **Chargen** | zurückverfolgen | alle [Chargen](chargen.md) je Spiel und Team, Etiketten |
-| **Teams** | Personen | Zugänge mit QR-Codes, Team-Codes, wer in welchem Team ist |
+| **Teams** | Personen | Zugänge mit QR-Codes, Team-Codes, wer in welchem Team ist, [Abrechnungen](bon.md) aller Teams |
 | **Raum** | verwalten | Name, Zahl der Teams, letzter Tag, zurücksetzen, löschen |
 
 ## Vor dem Workshop
@@ -56,6 +56,8 @@ Alles Weitere steht unter **Eingreifen**:
 - **Eilauftrag einwerfen**, wenn „Vorziehen und Eilaufträge“ an ist. Etwa alle drei Minuten kommt auch von selbst einer.
 - **Rückruf auslösen**, wenn „Chargenführung und Rückruf“ an ist: Die Teams haben zwei Minuten zum Sperren, siehe [Rückruf](rueckruf.md).
 - **Zone sperren**, zum Beispiel `H8:K12`. Fahrzeuge fahren außen herum. **Zone aufheben** entfernt auch Flächen, die Teams gesperrt haben.
+
+Für die Nachbesprechung stehen im Reiter **Teams** die Abrechnungen aller Teams, solange keine neue Runde begonnen hat.
 
 Der Reiter **Lage** zeigt je Team, wie oft es nachgefragt hat und welche Regeln an sind.
 

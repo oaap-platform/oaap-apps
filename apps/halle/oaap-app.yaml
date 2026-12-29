@@ -3,7 +3,7 @@ oaap_manifest: "0.38"
 app:
   id: halle
   name: Workshop-Halle
-  version: 0.29.0
+  version: 0.30.0
   type: native
   class: frontend
   description: "Teams steuern eine simulierte Fabrikhalle, in mehreren Räumen zugleich, über den KI-Chat: LED-Boden, Maschinen, Aufträge und Sprechblasen als MCP-Werkzeuge. Die App ordnet Personen ihrem Team zu und reicht Befehle über MQTT an die Halle in Node-RED weiter; ob ein Befehl gilt, entscheidet nur die Halle."
@@ -228,6 +228,7 @@ docs:
       tipps.md: howto
       fahrzeuge.md: concept
       gewinn-und-tauschen.md: howto
+      bon.md: howto
       strom-und-sonne.md: howto
       fahrten-kosten.md: howto
       vorziehen.md: howto

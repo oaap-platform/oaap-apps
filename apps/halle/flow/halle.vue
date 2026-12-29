@@ -9,7 +9,7 @@
         <div class="menge"><span>{{ m.auftrag ? m.material + ' · ' + m.ist + ' von ' + m.soll : '–' }}</span><span v-if="m.ungemeldet">+{{ m.ungemeldet }} gefertigt</span></div></div></div></div></section>
     <section class="mitte">
       <div class="tafel auftraege"><h2 class="paar"><span>Offene Aufträge</span><span v-if="offene.length > 6" class="stapel">+{{ offene.length - 6 }} weitere im Stapel</span></h2><p v-if="!offene.length" class="leer">Alle Aufträge sind vergeben.</p>
-        <div class="karten"><div v-for="a in offene.slice(0, 6)" :key="a.nummer" :class="['karte', { eilig: a.eil }]"><div class="kk"><b>{{ a.nummer }}</b><span v-if="a.eil" class="eilt">⏱ {{ frist(a.eil) }} · +{{ euro(a.eil.aufschlag) }}</span><span v-else-if="a.hinweis" class="eilt">{{ a.hinweis }}</span><span>{{ a.material }}</span></div>
+        <div class="karten"><div v-for="a in offene.slice(0, 6)" :key="a.nummer" :class="['karte', { eilig: a.eil }]"><div class="kk"><b>{{ a.nummer }}</b><span v-if="a.eil" class="eilt">⏱ {{ frist(a.eil) }} · +{{ euro(a.eil.aufschlag) }}</span><span v-else-if="a.kunde" class="eilt kunde">Kunde · +{{ euro(bonus(a.kunde)) }}</span><span>{{ a.material }}</span></div>
           <div class="km"><div class="kl"><svg viewBox="-50 -50 100 100" class="polar"><circle r="48" class="rund"/><path v-for="(k, i) in a.karte" :key="k.art" :d="stueck(i, k.sterne)" :class="k.zaehlt ? 'a-' + k.art : 'a-grau'"/></svg><span><b>{{ a.soll }}</b> Stück</span><span class="klein">{{ a.ist ? a.ist + ' gemeldet' : 'höchstens ' + a.hoechst }}</span></div>
             <div class="kr"><div v-for="k in a.karte" :key="k.art" :class="['kz', k.zaehlt ? 'a-' + k.art : 'a-grau']"><span>{{ k.name }}</span><span class="st"><b>{{ '★'.repeat(k.sterne) }}</b>{{ '★'.repeat(5 - k.sterne) }}</span><span class="wert">{{ k.wert || '–' }}</span></div></div></div></div></div></div>
       <svg viewBox="-1 -1 21.3 21.3" class="boden"><rect x="0" y="0" width="20" height="20" fill="#11161c"/>
@@ -99,6 +99,7 @@ export default {
     melde () { if (this.code) this.send({ anzeige: this.code }) },
     leer () { return { rueckruf: {}, maschinen: [], auftraege: [], angebote: [], log: [], kg: {}, punkte: [], fertig: [] } },
     frist (e) { const s = Math.max(0, Math.ceil((e.steht ?? e.bis - this.nun - this.versatz) / 1000)); return Math.floor(s / 60) + ':' + String(s % 60).padStart(2, '0') },
+    bonus (k) { return Math.round(k.bonus * Math.max(0, k.steht ?? k.bis - this.nun - this.versatz) / k.dauer) },
     anteil (a, b) { return (b ? Math.min(100, 100 * a / b) : 0) + '%' },
     euro (n) { return n.toLocaleString('de-DE').replace('-', '−') + ' €' },
     uhr (t) { return new Date(t).toLocaleTimeString('de-DE') },

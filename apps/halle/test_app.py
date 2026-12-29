@@ -15,6 +15,7 @@ import threading
 import time
 from urllib.parse import quote, urlencode
 
+import bon
 import werkzeuge
 
 H = os.path.dirname(os.path.abspath(__file__))
@@ -295,8 +296,8 @@ def pruefe(modus):
     with open(os.path.join(H, "setup", "halle-einrichten.json"), encoding="utf-8") as f:
         a = next(i for st in json.load(f)["steps"] for i in st.get("items") or [] if i.get("kind") == "assistant")
     ok("Der Chat nimmt das Bedienfeld aus dem Rezept an, jede Kachel hat ein Werkzeug", not assistants.check_panel(a["panel"]) and {k["tool"] for g in a["panel"]["groups"] for k in g["tiles"]} <= {t["name"] for t in w}, assistants.check_panel(a["panel"]))
-    ok("Werkzeuge ohne Team-Parameter, Leitung fehlt", len(w) == 58 and not any({"team", "raum"} & set(t["inputSchema"]["properties"]) or "zurueck" in t["name"] for t in w if t["name"] not in LEITEND), [t["name"] for t in w])
-    ok("nur Lesendes nennt sich lesend", {t["name"] for t in w if t["annotations"]["readOnlyHint"]} == {"maschinen_status", "auftraege_lesen", "auftrag_lesen", "auf_maschine_warten", "boden_lesen", "gewicht_suchen", "rangliste_lesen", "logbuch_lesen", "lager_lesen", "fahrzeuge_status", "an_maschine_ansehen", "tauschangebote_lesen", "wetter_lesen", "rundenuhr_lesen", "leitung_lage", "spielauswahl_lesen", "regeln_lesen", "sperren_lesen", "chargen_lesen", "charge_lesen", "material_verwendung", "rueckruf_ansehen"})
+    ok("Werkzeuge ohne Team-Parameter, Leitung fehlt", len(w) == 60 and not any({"team", "raum"} & set(t["inputSchema"]["properties"]) or "zurueck" in t["name"] for t in w if t["name"] not in LEITEND), [t["name"] for t in w])
+    ok("nur Lesendes nennt sich lesend", {t["name"] for t in w if t["annotations"]["readOnlyHint"]} == {"maschinen_status", "auftraege_lesen", "auftrag_lesen", "auftrag_analysieren", "abrechnung_ansehen", "auf_maschine_warten", "boden_lesen", "gewicht_suchen", "rangliste_lesen", "logbuch_lesen", "lager_lesen", "fahrzeuge_status", "an_maschine_ansehen", "tauschangebote_lesen", "wetter_lesen", "rundenuhr_lesen", "leitung_lage", "spielauswahl_lesen", "regeln_lesen", "sperren_lesen", "chargen_lesen", "charge_lesen", "material_verwendung", "rueckruf_ansehen"})
     # ---- an der Maschine (RFC-0164): die Nummer kommt vom Ort und gibt kein Recht
     am = [t for t in w if t["name"].startswith("an_maschine_")]
     ok("genau die Werkzeuge am Ort verlangen eine Maschine", len(am) == 7 and all("maschine" in t["inputSchema"]["required"] for t in am) and not any("maschine" in t["inputSchema"]["properties"] for t in w if t not in am and t["name"] not in LEITEND))
@@ -509,7 +510,23 @@ def denken(c):
 LEITEND = {"spielauswahl_lesen", "leitung_lage", "spiel_vorbereiten", "spiel_starten", "spiel_anhalten", "stoerung_ausloesen", "eilauftrag_einwerfen", "auftraege_dazuwuerfeln", "maschine_freigeben", "rueckruf_ausloesen"}
 
 
+def bon_pruefen():
+    """Der Bon ohne Halle: geht auf, Hinweise nur mit Grund."""
+    b = {"r": 320, "f": 90, "s": 54, "n": 2, "d": 160, "sm": 18, "leer": 95000, "halt": 5000, "weg": 0, "plus": 324, "entg": 0, "sonne": True}
+    x = {"nummer": 1002, "material": "Flansch F8", "ist": 90, "soll": 90, "maschine": 1, "status": "erledigt", "umsatz": 1404, "kosten": 464, "bon": b}
+    d = bon.auftrag(x)
+    ok("Bon: Beträge, Anteile, Summe", [(z["position"], z["betrag"], z["anteil_der_kosten"]) for z in d["bon"]] == [("Umsatz", "1.080 €", ""), ("Aufschlag oder Bonus", "324 €", ""), ("Rüsten, 2 mal", "−320 €", "69 %"), ("Fertigen", "−90 €", "19 %"), ("Strom", "−54 €", "12 %"), ("Kosten zusammen", "−464 €", "100 %"), ("Gewinn", "940 €", "")], d)
+    ok("Sparhinweise: Rüsten, Strom, Warten; Kurzes nicht", [(z["wo"], z["betrag"]) for z in d["einsparungen"]] == [("Mehrfach gerüstet", "160 €"), ("Strom zu teuer", "bis zu 36 €"), ("Maschine wartete auf ein Kommando", "1:35 Minuten")], d["einsparungen"])
+    ok("Regeln: Hinweis auf die Leitung nur, wenn sie aus sind", "Leitung" in d["einsparungen"][2]["wie"] and "Leitung" not in bon.auftrag(x, True)["einsparungen"][2]["wie"])
+    ok("Ohne Posten geht der Bon trotzdem auf, ohne Kosten gibt es keinen", bon.auftrag({**x, "bon": {**b, "r": 0}})["bon"][-3]["position"] == "Vor der Umstellung auf Bons" and bon.auftrag({**x, "kosten": 0, "bon": None}) is None)
+    ok("Anteile ergeben immer 100", bon.anteile([160, 90, 90]) == ["47 %", "27 %", "26 %"] and all(sum(int(a[:-2]) for a in bon.anteile(w)) == 100 for w in ([1, 1, 1], [7], [1, 998, 1, 3, 5, 11])) and bon.anteile([0]) == [""], bon.anteile([160, 90, 90]))
+    ok("Nichts zu sparen", bon.auftrag({**x, "bon": {**b, "d": 0, "sm": 54, "leer": 0}})["ergebnis"] == bon.SAUBER)
+    k = werkzeuge.kundensicht({"nummer": 1, "soll": 60, "ist": 0, "hoechst": 30, "maschine": 0, "ruest_s": 6, "kunde": {"bis": 0, "steht": 200000, "dauer": 300000, "bonus": 108}}, {"nr": 1, "auftrag": 7, "ungemeldet": 0})["kunde_wartet"]
+    ok("Kunde wartet: Bonus jetzt und was beim Fertigwerden bleibt", (k["bonus_jetzt_euro"], k["schmilzt_je_minute_euro"], k["braucht_noch_etwa_sekunden"], k["davon_bleiben_euro"]) == (72, 22, 66, 48), k)
+
+
 def spielleitung():
+    bon_pruefen()
     """Profile und die Werkzeuge der Spielleitung (CS 1373); hinterlässt den Raum, wie er war."""
     def leit(werkzeug, rollen="user,keyuser", **args):
         x = json.loads(ruf("POST", "/mcp", json.dumps({"jsonrpc": "2.0", "id": 1, "method": "tools/call", "params": {"name": werkzeug, "arguments": args}}), "lea", rollen, **{"Content-Type": "application/json"})[1])["result"]
@@ -699,11 +716,12 @@ def runde():
     L("/freigeben", maschine=1)
     # ---- Gewinn und Tauschen (0.14.0): n ist offen und hat schon gemeldete Menge
     ok("Tauschen ist aus, bis die Leitung es einschaltet", tu("anna", "tauschangebote_lesen")[1]["tauschen"] == "ausgeschaltet" and "ausgeschaltet" in tu("anna", "tausch_annehmen", angebot=1)[1] and "gemeldeten Stück" in tu("anna", "rangliste_lesen")[1]["zaehlt_nach"])
+    ok("Kein Bon beim Zählen nach Stück", all("nach Gewinn" in tu("anna", w)[1] for w in ("auftrag_analysieren", "abrechnung_ansehen")) and "<h2>Abrechnung</h2>" not in ruf("GET", "/", person="anna")[1])
     ok("Leitung stellt auf Gewinn mit Tauschen", "Rangliste nach Gewinn, Tauschen an" in L("/spiel", art="gewinn-tausch") and "So passen die Einstellungen nicht" in L("/spiel", art="unfug"))
     s = raumseiten()
     ok("Leitungsseite zeigt Gewinn, Umsatz, Kosten, Angebote und die gewählte Regel", all(x in s for x in ("<th>Gewinn</th>", "<th>Umsatz</th>", "<th>Kosten</th>", "Tauschangebote", 'value="gewinn" selected', 'name="tausch" value="1" checked')), s[-3000:])
     x = tu("anna", "auftrag_lesen", auftrag=n)[1]
-    ok("Auftrag nennt Umsatz und Kosten, Energie zählt noch nicht", x["umsatz_wenn_fertig_euro"] > 0 and x["kosten_bisher_euro"] == 0 and x["gewinn_wenn_fertig_euro"] == x["umsatz_wenn_fertig_euro"] - 8 * x["ruesten_sekunden"] - x["rest"] and x["zaehlt_noch_nicht"] == ["Energie"] and 5 <= x["ruesten_sekunden"] <= 24, x)
+    ok("Auftrag nennt Umsatz und Kosten, Energie zählt noch nicht", x["umsatz_wenn_fertig_euro"] > 0 and x["kosten_bisher_euro"] == 0 and x["gewinn_wenn_fertig_euro"] == x["umsatz_wenn_fertig_euro"] - 8 * x["ruesten_sekunden"] - x["rest"] and x["hinweis"] == "" and x["zaehlt_noch_nicht"] == ["Energie"] and 5 <= x["ruesten_sekunden"] <= 24, x)
     k = tu("anna", "maschine_ruesten", auftrag=n)[1]
     ok("Rüsten nennt die Kosten", k["kosten_euro"] == 8 * x["ruesten_sekunden"], k)
     while tu("anna", "auf_maschine_warten")[1]["noch_beschaeftigt"]:
@@ -715,6 +733,15 @@ def runde():
     ok("der Anbieter kann nicht selbst annehmen", "richtet sich an Team 2" in tu("anna", "tausch_annehmen", angebot=o["angebot"])[1])
     y = tu("ben", "tausch_annehmen", angebot=o["angebot"])
     ok("angenommen: Auftrag und Kosten sind bei Team 2", y[0] and tu("ben", "auftrag_lesen", auftrag=n)[1]["maschine"] == 2 and {r["team"]: r["gewinn_euro"] for r in tu("ben", "rangliste_lesen")[1]["rangliste"]}[2] <= -k["kosten_euro"], y)
+    # ---- Kassenbon (0.30.0)
+    d, r = tu("ben", "auftrag_analysieren", auftrag=n)[1], tu("ben", "abrechnung_ansehen")[1]
+    zeile = lambda d, p: next(z for z in d["bon"] if z["position"].startswith(p))
+    ok("Bon im Chat: Umsatz oben, Anteile, Gewinn unten, Tausch genannt", d["bon"][0]["position"] == "Umsatz" and d["bon"][-1] == {"position": "Bisher", "betrag": bon.euro(-k["kosten_euro"]), "anteil_der_kosten": ""} and zeile(d, "Rüsten") == {"position": "Rüsten", "betrag": bon.euro(-k["kosten_euro"]), "anteil_der_kosten": "100 %"} and "von Team 1" in d["im_tausch_uebernommen"], d)
+    ok("Abrechnung des Teams endet beim Gewinn der Rangliste", r["bon"][-1]["betrag"] == bon.euro({x["team"]: x["gewinn_euro"] for x in tu("ben", "rangliste_lesen")[1]["rangliste"]}[2]) and "Kosten" in r["davon_fuer_laufende_auftraege"], r)
+    f, g_ = tu("anna", "auftrag_analysieren", auftrag=n), tu("anna", "auftrag_analysieren", auftrag=9999)
+    ok("Fremde Aufträge: kein Bon, derselbe Satz wie bei erfundenen", not f[0] and not g_[0] and f[1].replace(str(n), "X") == g_[1].replace("9999", "X"), (f, g_))
+    s, z = ruf("GET", "/", person="ben")[1], raumseiten()
+    ok("Mein Team zeigt Abrechnung und Aufträge, die Leitung alle Teams", "<h2>Abrechnung</h2>" in s and f"<summary>Auftrag {n}," in s and "Analysiere unseren letzten Auftrag" in s and "<h2>Abrechnungen</h2>" in z and "<summary>Team 6: 0 €" in z, s[-1500:])
     # ---- Strom und Sonne (0.15.0)
     ok("Strom und Sonne ist aus, bis die Leitung es einschaltet; ohne Gewinn geht es nicht", "ausgeschaltet" in tu("anna", "wetter_lesen")[1]["strom_und_sonne"] and "nur, wenn die Rangliste nach Gewinn" in L("/spiel", art="stueck", sonne=1) and "Strom und Sonne an" in L("/spiel", art="gewinn", sonne=1))
     w = tu("ben", "wetter_lesen")[1]

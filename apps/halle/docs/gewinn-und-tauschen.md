@@ -10,7 +10,7 @@ Gewinn ist der Umsatz fertiger Aufträge minus Kosten.
 | Was | Wann es zählt | Betrag |
 |---|---|---|
 | **Umsatz** | erst, wenn der Auftrag fertig ist | steht auf der Karte |
-| **Aufschlag** | wenn ein Eilauftrag rechtzeitig fertig ist | nur mit [Vorziehen und Eilaufträgen](vorziehen.md) |
+| **Aufschlag, Bonus** | wenn ein Eilauftrag rechtzeitig fertig ist oder ein Kunde wartet | nur mit [Vorziehen und Eilaufträgen](vorziehen.md) |
 | **Rüsten** | sofort | 8 € je Sekunde, die Sekunden stehen auf der Karte |
 | **Fertigen** | wenn ein Vorgang fertig ist | 1 € je Stück |
 | **Strom** | wenn ein Vorgang fertig ist | nur mit [Strom und Sonne](strom-und-sonne.md) |
@@ -19,6 +19,7 @@ Gewinn ist der Umsatz fertiger Aufträge minus Kosten.
 Beispiel Flansch F8, 90 Stück: 1080 € Umsatz − 160 € Rüsten − 90 € Fertigen = 830 € Gewinn. Vor der letzten Meldung steht das Team im Minus,
 das ist normal.
 
+- Jeden Posten einzeln zeigt der [Bon](bon.md).
 - Das Rüsten dauert je nach Teil 5 bis 24 Sekunden.
 - Wer einen Auftrag unterbricht und später zurückkehrt, rüstet und zahlt noch einmal.
 - Wird ein Auftrag wieder offen, weil noch nichts gemeldet war oder die Leitung ihn freigibt, bleiben die Kosten beim bisherigen Team.

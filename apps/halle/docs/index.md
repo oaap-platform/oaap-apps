@@ -12,6 +12,7 @@ Chat sagen, was geschehen soll. Es ist ein Spiel: Dahinter steht keine echte Anl
 | den Boden färben oder für Fahrzeuge sperren | [Boden färben und sperren](boden.md) |
 | Fahrzeuge und Lager verstehen | [Fahrzeuge und Lager](fahrzeuge.md) |
 | Gewinn machen und Aufträge tauschen | [Gewinn und Tauschen](gewinn-und-tauschen.md) |
+| sehen, was ein Auftrag gebracht hat und wo Geld verloren ging | [Auftrag analysieren und abrechnen](bon.md) |
 | Fahrten bezahlen und Eilfahrten bestellen | [Fahrten kosten](fahrten-kosten.md) |
 | einen Eilauftrag vorziehen, die Maschine anhalten | [Vorziehen und Eilaufträge](vorziehen.md) |
 | wissen, wie lange die Runde noch dauert | [Die Rundenuhr](rundenuhr.md) |

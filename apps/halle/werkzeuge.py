@@ -12,6 +12,7 @@ import threading
 import time
 from urllib.parse import unquote
 
+import bon
 import chargenpass
 import mcpdoor
 import rueckruf
@@ -270,6 +271,19 @@ def eilsicht(x, m=None, alle=()):
     return {"eilauftrag": aus}
 
 
+def kundensicht(x, m=None):
+    """0.30.0: Kunde wartet. Der Bonus schmilzt vom Erscheinen an gleichmäßig auf null; gezahlt wird, was beim Melden der letzten Menge übrig ist."""
+    if not (k := x.get("kunde")):
+        return {}
+    rest = max(0, k["steht"] if k["steht"] is not None else k["bis"] - time.time() * 1000) / 1000
+    wert = lambda s: round(k["bonus"] * max(0, s) * 1000 / k["dauer"])
+    aus = {"bonus_jetzt_euro": wert(rest), "schmilzt_je_minute_euro": round(k["bonus"] * 60000 / k["dauer"]), "bonus_weg_in_sekunden": int(rest), "regel": "Es zählt, was beim Melden der letzten Menge noch übrig ist. Danach gilt der normale Umsatz, keine Strafe."}
+    if m and x["maschine"] in (0, m["nr"]):
+        noch = dauer(x, m, m["auftrag"] != x["nummer"])
+        aus |= {"braucht_noch_etwa_sekunden": noch, "davon_bleiben_euro": wert(rest - noch)}
+    return {"kunde_wartet": aus}
+
+
 def nach_gewinn(halle_):
     """halle_: der Stand zustand/halle; ältere Flows kennen das Feld nicht."""
     return halle_.get("spiel") == "gewinn"
@@ -421,7 +435,35 @@ def bauen(version, halle, raeume, logbuch, profile, akte, basis, rueckrufe):
         rest = max(0, x["soll"] - x["ist"])
         return {"auftrag": x["nummer"], "material": x["material"], "soll": x["soll"], "gemeldet": x["ist"], "rest": rest,
                 "hoechstmenge_je_vorgang": x["hoechst"], "vorgaenge_noch": -(-rest // x["hoechst"]), "status": x["status"],
-                "maschine": x["maschine"] or None, "hinweis": x["hinweis"], **kartensicht(x), **eilsicht(x, m, alle), **endesicht(x, m, u)}
+                "maschine": x["maschine"] or None, "hinweis": x["hinweis"], **kartensicht(x), **eilsicht(x, m, alle), **kundensicht(x, m), **endesicht(x, m, u)}
+
+    def bonlage(who):
+        rid, t = platz(who)
+        h = halle(rid)
+        if not nach_gewinn(h.lies("halle")):
+            raise Refused("Einen Bon gibt es nur, wenn die Rangliste nach Gewinn zählt. Das stellt die Leitung ein.")
+        return h, t, bool(h.lies("halle").get("regeln"))
+
+    @liest("auftrag_analysieren", "Auftrag analysieren", "Der Kassenbon eines Auftrags: Umsatz, jeder Kostenposten mit seinem Anteil, Gewinn, und wo es günstiger gegangen wäre. Ohne Nummer der Auftrag auf der eigenen Maschine, sonst der zuletzt fertige. Teams sehen nur eigene Aufträge. Ändert nichts.",
+           {"auftrag": {**ZAHL, "title": "Auftrag", "description": "Auftragsnummer, sonst der letzte eigene"}})
+    def _(a, who):
+        h, t, regeln = bonlage(who)
+        alle = h.lies("auftraege")
+        n = nummer(a["auftrag"]) if a.get("auftrag") else bon.letzter(alle, h.maschine(t)) if t else 0
+        x = next((x for x in alle if x["nummer"] == n), None)
+        if not n:
+            raise Refused("Euer Team hat noch keinen Auftrag begonnen." if t else "Welcher Auftrag? Die Nummer nennen.")
+        if not x or t and x["maschine"] != t:       # derselbe Satz, ob es ihn gibt oder nicht
+            raise Refused(f"Auftrag {n} gehört nicht eurem Team. Einen Bon gibt es nur für eigene Aufträge.")
+        return bon.auftrag(x, regeln) or {"auftrag": n, "ergebnis": "Dieser Auftrag hat noch nichts gekostet."}
+
+    @liest("abrechnung_ansehen", "Abrechnung ansehen", "Der Kassenbon des eigenen Teams für diese Runde: Umsatz, alle Kosten mit ihrem Anteil, Gewinn, und wo es günstiger gegangen wäre. Ändert nichts.")
+    def _(a, who):
+        h, t, regeln = bonlage(who)
+        if not t:
+            raise Refused("Die Abrechnung gehört zu einem Team. Zuerst einem Team beitreten.")
+        z = next((x for x in h.lies("rangliste") if x["team"] == t), None)
+        return z and bon.team(z, h.lies("zaehler"), regeln) or {"ergebnis": "Die Halle schreibt noch keine Bons. Die Verwaltung spielt in Node-RED den neuen Stand der Workshop-Halle ein."}
 
     @aendert("maschine_ruesten", "Maschine rüsten", "Bereitet die eigene Maschine auf einen Auftrag vor. Das dauert einige Sekunden; danach ist sie bereit zum Start.",
              {"auftrag": {**ZAHL, "title": "Auftrag", "description": "Auftragsnummer"}}, ["auftrag"])

@@ -15,6 +15,17 @@ Beispiel `⏱ 3:10 · +540 €`. Nimmt ihn ein Team, läuft die Zeit auf der kle
   Mit [Rundenuhr](rundenuhr.md) kommt er in jedem zweiten Takt, und keine Frist reicht über das Ende der Runde hinaus.
 - **Tauschen:** Die Frist wandert mit. Den Aufschlag bekommt das Team, das rechtzeitig fertig wird.
 
+## Kunde wartet
+
+Auf manchen Karten steht `Kunde · +324 €`. Hier gibt es keine Frist, sondern einen Bonus, der schmilzt.
+
+- **Bonus:** anfangs 30 % des Umsatzes. Er schmilzt gleichmäßig und ist nach fünf Minuten weg. In der Pause steht er still.
+- **Es zählt der Rest**, wenn die letzte Menge gemeldet wird. Danach gilt der normale Umsatz, eine Strafe gibt es nicht.
+- **Ab wann:** sobald der Auftrag erscheint, nicht erst, wenn ihr ihn nehmt. Etwa jeder vierte gewürfelte Auftrag gehört dazu.
+- **Im Chat:** „Bei welchem Auftrag wartet ein Kunde, und was bleibt vom Bonus übrig?“
+
+Die Kosten bleiben bei beiden gleich. Ohne „Vorziehen und Eilaufträge“ gibt es weder das eine noch das andere, und auf den Karten steht nichts davon.
+
 ## Einen Vorgang anhalten
 
 „Halt unseren laufenden Vorgang an.“ Die Maschine hört sofort auf.

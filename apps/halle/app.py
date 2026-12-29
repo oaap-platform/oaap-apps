@@ -18,6 +18,7 @@ import mcpdoor
 from httpbody import BodyGuard
 from sameorigin import OriginGuard
 
+import bon
 import chargen
 import chargenpass
 import ereignisse
@@ -29,7 +30,7 @@ import zwilling
 from halle import Halle
 from raeume import HOECHSTENS, VORGABE, Raeume, einstellungen
 
-VERSION, NAME = "0.29.0", "Workshop-Halle"
+VERSION, NAME = "0.30.0", "Workshop-Halle"
 NUMMERN = range(1, 7)
 DATEN = os.environ.get("HALLE_DATEN", "/data")
 LEITUNG = werkzeuge.LEITUNG
@@ -145,6 +146,7 @@ UHR = ["Wie lange geht die Runde noch? Schaffen wir unseren Auftrag?"]
 RUECKRUF = ["Ab jetzt führen wir Chargen je Meldung.", "Welche unserer Chargen betrifft der Rückruf? Sperr genau die."]
 REGELN = ["Welche Regeln gibt es? Schalte für uns „Nachschub“ ein.", "Was empfiehlt die Halle gerade?"]
 EILIG = ["Gibt es einen Eilauftrag? Lohnt es sich, ihn vorzuziehen?", "Halt unseren laufenden Vorgang an und melde, was fertig ist."]
+BON = ["Analysiere unseren letzten Auftrag. Wo hätten wir sparen können?"]
 SONNE = ["Wie wird das Wetter? Lohnt es sich, mit dem nächsten Vorgang zu warten?"]
 TAUSCH = ["Gibt es Tauschangebote für uns? Lohnt sich eines?", "Biete Team 2 unseren angefangenen Auftrag {nr} zum Tausch an."]
 FAHRT = "Halte unsere Lager in Ordnung: Bestell rechtzeitig Material und lass Fertigteile abholen, am besten beides zusammen."
@@ -205,11 +207,11 @@ def seite(who, leitung, code=""):
     b = rueckrufkarte(rid, t) if t else ""
     b += af.card("Mein Team", wo + chat + knopf("beitreten", "Team wechseln" if t else "Beitreten", feld))
     offen = next((x["nummer"] for x in stand(rid, "auftraege", []) if x["status"] == "offen"), 1000)
-    b += af.card("Das können Sie im Chat sagen", "<ul>" + "".join(f"<li>{esc(a.format(nr=offen))}</li>" for a in AUFGABEN + ([FAHRT] if stand(rid, "fahrzeuge", {}).get("grad", 0) > 1 else []) + (TAUSCH if stand(rid, "halle", {}).get("tausch") else []) + (SONNE if stand(rid, "halle", {}).get("sonne") else []) + (UHR if (stand(rid, "halle", {}).get("uhr") or {}).get("an") else []) + (EILIG if stand(rid, "halle", {}).get("vorzug") else []) + (REGELN if stand(rid, "halle", {}).get("regeln") else []) + (RUECKRUF if stand(rid, "halle", {}).get("rueckruf") else []) + (FAHRGELD if stand(rid, "fahrzeuge", {}).get("preise") else [])) + "</ul>")
+    b += af.card("Das können Sie im Chat sagen", "<ul>" + "".join(f"<li>{esc(a.format(nr=offen))}</li>" for a in AUFGABEN + ([FAHRT] if stand(rid, "fahrzeuge", {}).get("grad", 0) > 1 else []) + (TAUSCH if stand(rid, "halle", {}).get("tausch") else []) + (SONNE if stand(rid, "halle", {}).get("sonne") else []) + (UHR if (stand(rid, "halle", {}).get("uhr") or {}).get("an") else []) + (EILIG if stand(rid, "halle", {}).get("vorzug") else []) + (REGELN if stand(rid, "halle", {}).get("regeln") else []) + (RUECKRUF if stand(rid, "halle", {}).get("rueckruf") else []) + (BON if werkzeuge.nach_gewinn(stand(rid, "halle", {})) else []) + (FAHRGELD if stand(rid, "fahrzeuge", {}).get("preise") else [])) + "</ul>")
     if t and (stand(rid, "halle", {}).get("chargen") or CHARGEN.spiele(rid)):
         b += fuehrkarte(rid, t) + af.card("Chargen", f'<p>Jede Rückmeldung ist eine Charge mit Chargenpass. <a href="chargen?raum={rid}&amp;team={t}">Chargen Ihres Teams ansehen</a></p>')
     if rid:
-        b += af.card("Rangliste", rangtabelle(rid, r["teams"], t))
+        b += (abrechnungskarte(rid, t) if t else "") + af.card("Rangliste", rangtabelle(rid, r["teams"], t))
     return zeige(who, NAME, b, leitung, "./", rid=rid, skript=(CHATSKRIPT if t else "") + (RUFSKRIPT if t and stand(rid, "halle", {}).get("rueckruf") else ""))
 
 
@@ -253,8 +255,29 @@ def rueckrufkarte(rid, t):
                    + "</form><p><small>Gesperrtes verliert seinen Umsatz. Betroffenes, das am Ende nicht gesperrt ist, kostet das Dreifache.</small></p>")
 
 
-def euro(n):
-    return f"{n:,} €".replace(",", ".").replace("-", "−")
+euro = bon.euro
+
+
+def bonblock(d):
+    """Ein Bon als HTML, mit denselben Zeilen wie im Chat."""
+    if not d:
+        return "<p>Noch keine Kosten.</p>"
+    kopf = ", ".join(str(d[k]) for k in ("im_tausch_uebernommen", "davon_fuer_laufende_auftraege") if d.get(k))
+    b = f"<p>{esc(kopf)}</p>" if kopf else ""
+    b += af.table(af_th("Position", "Betrag", "Anteil der Kosten"), [f'<tr><td>{esc(z["position"])}</td><td>{esc(z["betrag"])}</td><td>{esc(z["anteil_der_kosten"])}</td></tr>' for z in d["bon"]])
+    if l := d.get("einsparungen"):
+        return b + "<h3>Hier ging Geld oder Zeit verloren</h3>" + af.table(af_th("Wo", "Wie viel", "Was hilft"), [f'<tr><td>{esc(z["wo"])}</td><td>{esc(z["betrag"])}</td><td>{esc(z["wie"])}</td></tr>' for z in l])
+    return b + f'<p>{esc(d["ergebnis"])}</p>'
+
+
+def abrechnungskarte(rid, t):
+    """Mein Team: die Runde als Bon, darunter je Auftrag einer zum Aufklappen, der neueste zuerst."""
+    p = stand(rid, "halle", {})
+    z = next((x for x in stand(rid, "rangliste", []) if x["team"] == t), None) if werkzeuge.nach_gewinn(p) else None
+    if not z or not (d := bon.team(z, None, bool(p.get("regeln")))):
+        return ""
+    l = sorted((x for x in stand(rid, "auftraege", []) if x["maschine"] == t), key=lambda x: -x.get("fertig_um", 1e15))
+    return af.card("Abrechnung", bonblock(d) + "".join(f'<details><summary>Auftrag {x["nummer"]}, {esc(x["material"])}, {"fertig" if x["status"] == "erledigt" else "noch nicht fertig"}</summary>{bonblock(bon.auftrag(x, bool(p.get("regeln"))))}</details>' for x in l))
 
 
 def rangtabelle(rid, teams, eigenes=0):
@@ -320,6 +343,8 @@ def fahrzeugblock(rid):
 
 
 def eilhinweis(x):
+    if k := werkzeuge.kundensicht(x).get("kunde_wartet"):
+        return f', noch {euro(k["bonus_jetzt_euro"])} Bonus'
     e = werkzeuge.eilsicht(x).get("eilauftrag")
     return "" if not e else ", " + e if isinstance(e, str) and x["hinweis"] else e if isinstance(e, str) else f', noch {e["frist_noch_sekunden"] // 60}:{e["frist_noch_sekunden"] % 60:02d} min, {euro(e["aufschlag_wenn_rechtzeitig_euro"])} Aufschlag'
 
@@ -518,6 +543,13 @@ def rueckrufeingriff(rid, p, k):
     return af.card("Rückruf", b)
 
 
+def teambons(rid, teams):
+    """Für die Nachbesprechung: alle Teams nebeneinander zum Aufklappen."""
+    p = stand(rid, "halle", {})
+    l = [(z["team"], bon.team(z, None, bool(p.get("regeln")))) for z in stand(rid, "rangliste", [])[:teams]] if werkzeuge.nach_gewinn(p) else []
+    return af.card("Abrechnungen", "<p>Stand beim Öffnen dieser Seite.</p>" + "".join(f"<details><summary>Team {t}: {d['bon'][-1]['betrag']}</summary>{bonblock(d)}</details>" for t, d in l if d)) if any(d for _, d in l) else ""
+
+
 def reiter_teams(rid, r, p, k):
     b = af.card("Zugänge", f'<p>Links und QR-Codes für Bildschirm und Teams: <a href="zugaenge?raum={rid}">Zugänge dieses Raums</a></p>'
                 + af.table(af_th("Team", "Code"), [f"<tr><td>{n}</td><td><code>{esc(c)}</code></td></tr>" for n, c in sorted(r["codes"].items())])
@@ -525,7 +557,7 @@ def reiter_teams(rid, r, p, k):
                 + k("anzeige_neu", "Neuer Link für den Bildschirm", frage="Alle Bildschirme mit dem alten Link zeigen dann nichts mehr. Erzeugen?"))
     l = sorted(RAEUME.personen(rid).items(), key=lambda x: (x[1]["team"], x[1]["name"].lower()))
     return b + af.card(f"Teilnehmer ({len(l)})", af.table(af_th("Name", "Team"), [
-        f'<tr><td>{esc(v["name"])}</td><td>{k("zuordnen", "Übernehmen", verdeckt("person", pid) + auswahl("team", v["team"], "kein Team", r["teams"]) + " ")}</td></tr>' for pid, v in l], "Noch niemand ist beigetreten."))
+        f'<tr><td>{esc(v["name"])}</td><td>{k("zuordnen", "Übernehmen", verdeckt("person", pid) + auswahl("team", v["team"], "kein Team", r["teams"]) + " ")}</td></tr>' for pid, v in l], "Noch niemand ist beigetreten.")) + teambons(rid, r["teams"])
 
 
 def reiter_raum(rid, r, p, k):
