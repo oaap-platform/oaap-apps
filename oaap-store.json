@@ -320,7 +320,7 @@
       "id": "chat",
       "name": "Chat",
       "type": "native",
-      "version": "0.54.0",
+      "version": "0.55.0",
       "released": "2026-12-28",
       "package": {
         "git": "https://github.com/oaap-platform/oaap-apps",
@@ -558,7 +558,7 @@
       "name": "Desktop im Browser (Webtop)",
       "type": "wrapped",
       "version": "0.2.1",
-      "released": "2026-12-29",
+      "released": "2026-11-06",
       "package": {
         "git": "https://github.com/oaap-platform/oaap-apps",
         "path": "apps/webtop"
@@ -995,8 +995,8 @@
       "id": "vorgaenge",
       "name": "Vorgänge",
       "type": "native",
-      "version": "0.45.4",
-      "released": "2026-12-29",
+      "version": "0.46.0",
+      "released": "2026-12-28",
       "package": {
         "git": "https://github.com/oaap-platform/oaap-apps",
         "path": "apps/vorgaenge"
@@ -1488,7 +1488,7 @@
       "id": "halle",
       "name": "Workshop-Halle",
       "type": "native",
-      "version": "0.24.0",
+      "version": "0.25.0",
       "released": "2026-12-29",
       "package": {
         "git": "https://github.com/oaap-platform/oaap-apps",

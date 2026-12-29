@@ -220,6 +220,10 @@ Seit 0.45.4 zählt die feste Kennung der Instanz (`X-OAAP-Source-Id`, Plattform 
 Namen einer entfernten bekommt für deren Vorgänge `404`. Nach dem Umbenennen behält die App ihre Vorgänge und bekommt die Ereignisse unter
 dem neuen Namen. Bei Vorgängen von früher ohne Kennung müssen Name und App übereinstimmen.
 
+**Seit 0.46.0 (RFC-0166 §6):** `app.vorgaenge.case.progressed.v1` geht bei jedem Statuswechsel, jeder Entscheidung und jedem Prozessende an den
+Mandanten: Nummer, Anlass (`status`, `decision`, `end`) und neuer Status, nie Titel, Text oder Personen. Der Chat gibt damit Bescheid, wenn die
+Verwaltung es ihm auf der Portalseite „Ereignisse“ freigibt.
+
 **Wer darf an den Vorgängen einer App was (seit 0.37.0, RFC-0153 §8):** `{"op": "access",
 "user": <Benutzer-ID>, "number"?}` antwortet `{"access": {"V-…": ["read", "comment", "triage",
 "move", "close", "work"]}}` – nur Vorgänge, die diese App angelegt hat, und nur die, die die

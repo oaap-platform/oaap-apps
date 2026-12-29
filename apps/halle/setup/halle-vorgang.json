@@ -1,0 +1,59 @@
+{
+ "recipe": "oaap.tenant-recipe/1",
+ "id": "halle-vorgang",
+ "version": "1.0.0",
+ "title": "Workshop-Halle: Vorgang je fertigem Auftrag (Beispiel)",
+ "description": "Zeigt, wie andere Apps auf die Halle reagieren (RFC-0166). Legt einen kleinen Flow nach Node-RED: Ist ein Auftrag fertig, eröffnet er einen Vorgang, ohne KI und ohne dass jemand nachfragt. Vorher gibt die Verwaltung das Ereignis für diese Node-RED-Instanz frei; der erste Schritt sagt, wo. Der Flow enthält eigenen Programmcode und ist zum Ändern gedacht. Ihn beenden: den Reiter „Halle: Vorgang je Auftrag“ in Node-RED ausschalten.",
+ "needs": {
+  "source": {
+   "app": "halle",
+   "label": "Workshop-Halle",
+   "min_version": "0.25.0"
+  },
+  "flows": {
+   "app": "node-red",
+   "label": "Node-RED (Flows)",
+   "min_version": "0.7.0"
+  },
+  "cases": {
+   "app": "vorgaenge",
+   "label": "Vorgänge"
+  }
+ },
+ "params": {
+  "eingang": {
+   "kind": "word",
+   "default": "eingang",
+   "label": "Kennung des Bereichs, in dem die Vorgänge landen"
+  },
+  "geaendert": {
+   "kind": "word",
+   "default": "stop",
+   "label": "Wenn jemand den Flow von Hand geändert hat: stop (anhalten), keep (so lassen) oder beside (die neue Fassung ausgeschaltet daneben legen)"
+  }
+ },
+ "steps": [
+  {
+   "id": "ereignis",
+   "type": "manual",
+   "text": "Zwei Freigaben im Portal, danach hier bestätigen:\n1. Seite der Node-RED-Instanz, Reiter „Netz“, Karte „Rechte je Instanz“, Abschnitt „Ereignis empfangen“: Typ app.halle.order.finished.v1, Wozu „Vorgang je fertigem Auftrag“, dann „Vergeben“. Die Instanz startet einmal neu.\n2. Seite „Ereignisse“, bei der Node-RED-Instanz in der Zeile app.halle.order.finished.v1: „Freigeben“.\nAuf dem Knoten geht dasselbe mit „oaap app rights <instanz> grant subscribe app.halle.order.finished.v1 --why …“ und „oaap events grant <instanz> app.halle.order.finished.v1“.",
+   "done_when": "confirmed"
+  },
+  {
+   "id": "flow",
+   "type": "app.setup",
+   "name": "{flows}",
+   "items": [
+    {
+     "kind": "content",
+     "type": "nodered-flow",
+     "id": "halle-vorgang",
+     "params": {
+      "EINGANG": "{eingang}"
+     },
+     "changed": "{geaendert}"
+    }
+   ]
+  }
+ ]
+}

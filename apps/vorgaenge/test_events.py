@@ -46,7 +46,12 @@ def backend_case(s, obj=None):
 
 
 def rows(s):
-    return s.event_outbox_due(now=10 ** 12)
+    return [r for r in s.event_outbox_due(now=10 ** 12) if r["addressee"]]
+
+
+def progress(s):
+    """0.46.0: was an den ganzen Mandanten geht."""
+    return [json.loads(r["doc"]) for r in s.event_outbox_due(now=10 ** 12) if not r["addressee"]]
 
 
 print("\n=== Wann sich der Ausgang fuellt ===")
@@ -91,6 +96,23 @@ s.set_status(s.get(c["number"]), "u1", "Bea", "answered")
 ok("jeder weitere Wechsel ein weiteres Ereignis, in Reihenfolge",
    [json.loads(x["doc"])["data"]["to"] for x in rows(s)] == ["in_progress", "answered"])
 
+print("\n=== 0.46.0 (RFC-0166 §6): ein neuer Stand, an den Mandanten ===")
+p = progress(s)
+ok("jeder Wechsel meldet einmal den neuen Stand, das Anlegen und ein abgelehnter Wechsel nicht",
+   [x["data"] for x in p] == [{"case": c["number"], "what": "status", "to": t} for t in ("in_progress", "answered")], p)
+ok("ohne Empfaenger, Subjekt ist die Nummer", all(x["type"] == s.PROGRESS_TYPE and x["subject"] == c["number"]
+                                                  and "oaapto" not in x for x in p))
+ok("nichts von Titel und Personen", not any(w in json.dumps(p) for w in ("Auftrag 17", "Bea", "u1")))
+ok("auch ein Vorgang ohne Backend, den die adressierte Meldung nicht kennt", len(progress(s2)) == 2)
+ok("ohne Ereignisschluessel nichts", progress(s3) == [])
+with s.lock, s.db:
+    for kind in ("decisiontaken", "stepcompleted", "processended"):
+        s._process_event(c["id"], {"key": "p", "version": 1}, kind, "a", {"steps": {"a": {"name": "A"}}})
+ok("eine Entscheidung und das Prozessende sind auch ein neuer Stand, ein erledigter Schritt allein nicht",
+   [x["data"] for x in progress(s) if x["type"] == s.PROGRESS_TYPE][2:] == [{"case": c["number"], "what": w} for w in ("decision", "end")], progress(s))
+with s.db:
+    s.db.execute("DELETE FROM event_outbox WHERE addressee = ''")
+
 print("\n=== Der Ausgang und die Tuer ===")
 answers = iter([("sent", ""), ("retry", "HTTP 503")])
 app.flush_events(s, send=lambda raw: next(answers))
@@ -114,6 +136,10 @@ ok("Manifest ab 0.21 erklaert den Typ adressiert, Schema liegt im Paket",
    int(m["oaap_manifest"].split(".")[1]) >= 21 and pub["audience"] == "addressed"
    and pub["type"] == store.Store.EVENT_TYPE and os.path.isfile(os.path.join(HERE, pub["schema"])))
 sch = json.load(open(os.path.join(HERE, pub["schema"]), encoding="utf-8"))
+pg = next(x for x in m["events"]["publishes"] if x["type"] == store.Store.PROGRESS_TYPE)
+ps = json.load(open(os.path.join(HERE, pg["schema"]), encoding="utf-8"))
+ok("der neue Stand geht an den Mandanten, sein Schema nimmt alles Gesendete", pg["audience"] == "tenant"
+   and all(set(ps["required"]) <= set(x["data"]) <= set(ps["properties"]) and x["data"]["what"] in ps["properties"]["what"]["enum"] for x in p))
 ok("das Schema verlangt Nummer und Ziel, sonst nichts", sch["required"] == ["case", "to"]
    and sch["additionalProperties"] is False)
 

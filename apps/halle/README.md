@@ -5,10 +5,11 @@ in mehreren Räumen zugleich. Alles ist Spiel; es gibt keine echte Anlage dahint
 
 | Teil | Ordner | Wo er läuft |
 |---|---|---|
-| App: Räume, Teams, Zugänge, MCP-Werkzeuge | `app.py`, `halle.py`, `raeume.py`, `spielprofile.py`, `werkzeuge.py` | eigener Container |
+| App: Räume, Teams, Zugänge, MCP-Werkzeuge | `app.py`, `ereignisse.py`, `halle.py`, `raeume.py`, `spielprofile.py`, `werkzeuge.py` | eigener Container |
 | Flow: Boden, Regeln, Fahrzeuge | `flow/` → `content/halle-boden.json` | Node-RED des Mandanten, als eigener Reiter |
 | Einrichtung samt Assistent und Kacheln | `setup/halle-einrichten.json` | „Einrichten“ im Portal (RFC-0161) |
 | Assistent für die Spielleitung (CS 1373) | `setup/halle-spielleitung.json` | „Einrichten“ |
+| Beispiel: fertiger Auftrag eröffnet einen Vorgang (RFC-0166 Stufe 3) | `setup/halle-vorgang.json` → `content/halle-vorgang.json` | „Einrichten“; der Flow läuft in Node-RED |
 | Assistent an der Maschine, spricht erst nach einem Scan (RFC-0164), mit Tafel (RFC-0165) | `setup/halle-maschinenkarten.json`, Karten in `karten.json` | „Einrichten“, danach die Karten im Chat einlesen |
 
 Ob ein Befehl gilt, entscheidet allein der Schiedsrichter im Flow. App und Flow sprechen über den MQTT-Bereich, den die
@@ -16,6 +17,9 @@ Plattform der App gibt (RFC-0162).
 
 **Warten (RFC-0166 Stufe 2):** `auf_maschine_warten` und `an_maschine_ansehen` (mit `sekunden`) melden `weiter_warten` und tragen `_meta["oaap/wait"]`. Mit MCP-Gateway ab
 0.68.0 und Chat ab 0.54.0 wartet der Chat damit bis zu fünf Minuten, ohne das Modell zu fragen. Mit älteren Versionen fragt die KI wie bisher nach.
+
+**Ereignisse (RFC-0166 Stufe 3):** Der Schiedsrichter meldet auf `ereignis/meldung`, `ereignisse.py` macht daraus drei dünne Ereignisse auf dem
+Ereignisdienst des Mandanten (`events/` sind ihre Schemata). Ohne Ereignisdienst auf dem Knoten geschieht nichts.
 
 **Hilfe:** `docs/` erklärt die Halle, `docs-elbfabrik/` das Vorbild aus öffentlichen Quellen; beide erscheinen in der App Hilfe
 (RFC-0094). Das Drehbuch zum Vorführen steht in `VORFUEHREN.md`, nicht in der Hilfe.

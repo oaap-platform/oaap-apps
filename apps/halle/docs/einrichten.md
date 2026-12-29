@@ -18,6 +18,11 @@ Bildschirm ohne Anmeldung laufen, öffnet jemand danach das Dashboard der Node-R
 Ein zweites Rezept legt den Assistenten **An der Maschine** an, der erst nach einem Scan spricht. Die Schritte stehen unter
 [Der Code an der Maschine](maschinenkarten.md).
 
+## Andere Apps reagieren lassen
+
+Ein viertes Rezept ist ein Beispiel: Ein fertiger Auftrag der Halle eröffnet einen Vorgang, siehe
+[Andere Apps erfahren, was in der Halle passiert](nach-aussen.md).
+
 ## Der Assistent für die Spielleitung
 
 Ein drittes Rezept, „Workshop-Halle: Assistent für die Spielleitung“, legt den Assistenten **Spielleitung** an, siehe

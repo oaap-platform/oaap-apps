@@ -87,7 +87,7 @@ def addressee(n):
     ST.db.execute("DELETE FROM event_outbox")
     with ST.lock, ST.db:
         ST._entry(c["id"], "x", "X", "status", "", {"from": "new", "to": "triage"})
-    return [(r["addressee"], json.loads(r["doc"])["oaapto"]) for r in ST.db.execute("SELECT * FROM event_outbox")]
+    return [(r["addressee"], json.loads(r["doc"])["oaapto"]) for r in ST.db.execute("SELECT * FROM event_outbox WHERE addressee != ''")]
 
 
 ok("Ereignis geht an den heutigen Namen", addressee(num) == [("karriere", "instance:karriere")], addressee(num))

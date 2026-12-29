@@ -2544,6 +2544,167 @@ check("0.54.0: Warten zählt nicht zu den sechs Schritten, aber nicht endlos", l
       and loop.model_turns_since_user(_turn(16, True), wait.FREE_TURNS) == 6 and loop.model_turns_since_user(_turn(6, False), wait.FREE_TURNS) == 6, None)
 check("0.54.0: nur gleicher Wert und gleiche Art gelten als fertig", wait.goes_on({"until": {"a": False}}, {"structuredContent": {"a": 0}})
       and not wait.goes_on({"until": {"a": False}}, {"structuredContent": {"a": False}}), None)
+# ------------------------------------------------- 0.55.0 (RFC-0166 §6): Bescheid geben, wenn niemand hinsieht
+print("\n-- Bescheid geben")
+import hashlib as _hl  # noqa: E402
+import hmac as _hm  # noqa: E402
+import bescheid  # noqa: E402
+_wn = lambda at=0: time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime(time.time() + at))
+FEED = {"events": [], "asked": [], "code": 200}
+
+
+class FeedDoor(BaseHTTPRequestHandler):
+    def log_message(self, *a):
+        pass
+
+    def do_GET(self):
+        FEED["asked"].append((self.path, self.headers.get("Authorization")))
+        since = self.path.partition("since=")[2]
+        ids = [e["id"] for e in FEED["events"]]
+        bad = since and since not in ids
+        out = json.dumps({"events": [] if bad else FEED["events"][ids.index(since) + 1 if since else 0:]}).encode()
+        self.send_response(400 if bad else 200)
+        self.send_header("Content-Length", str(len(out)))
+        self.end_headers()
+        self.wfile.write(out)
+
+
+feed = ThreadingHTTPServer(("127.0.0.1", 0), FeedDoor)
+threading.Thread(target=feed.serve_forever, daemon=True).start()
+app.NOTES = NT = bescheid.Post(os.path.join(DATA, "bescheide.json"), f"http://127.0.0.1:{feed.server_port}/platform/events", "ek", "geheim", app.deliver_notice)
+VT = "app.vorgaenge.case.progressed.v1"
+
+
+def push(ev, secret="geheim", at=0, person=None):
+    raw, t = json.dumps(ev).encode(), int(time.time()) + at
+    sig = _hm.new(secret.encode(), f"{t}.".encode() + raw, _hl.sha256).hexdigest()
+    q = urllib.request.Request(BASE + "/oaap/events", raw, {"Content-Type": "application/cloudevents+json", "X-OAAP-Signature": f"t={t},v1={sig}"})
+    try:
+        with urllib.request.urlopen(q, timeout=10) as r:
+            return r.status
+    except urllib.error.HTTPError as e:
+        return e.code
+
+
+def talk(text, *results, person="anna"):
+    """Ein Gespräch, in dem ein Werkzeug schon geantwortet hat."""
+    _, c = req("POST", "/api/conv", {"assistant": "projekte"}, person=person)
+    d = app.load_conv("id-" + person, c["id"])
+    d["messages"] = [{"role": "user", "content": text, "at": _wn()}] + [x for i, t in enumerate(results) for x in (
+        {"role": "assistant", "content": "", "tool_calls": [{"id": f"v{i}", "type": "function", "function": {"name": "get_case", "arguments": "{}"}}]},
+        {"role": "tool", "tool_call_id": f"v{i}", "name": "get_case", "content": t})]
+    d["messages"].append({"role": "assistant", "content": "So steht es.", "at": _wn()})
+    app.save_conv("id-" + person, d)
+    return c["id"]
+
+
+def conv(cid, person="anna"):
+    return app.load_conv("id-" + person, cid)
+
+
+ask_ = lambda cid, n, person="anna": NT.ask("id-" + person, conv(cid, person), {"vorgang": n})
+a = talk("Wie steht V-2026-0051?", '{"number": "V-2026-0051", "status": "in_progress"}')
+app.step("id-anna", "anna", "ZS-anna-1", app.CONFIGURED[0], conv(a), None)
+check("0.55.0: geht es um einen Vorgang, bekommt das Modell das Werkzeug des Chats", MODEL[-1]["tools"][-1]["function"]["name"] == "bescheid_geben", None)
+b = talk("Hallo", "nichts")
+app.step("id-anna", "anna", "ZS-anna-1", app.CONFIGURED[0], conv(b), None)
+check("0.55.0: sonst nicht", "bescheid_geben" not in json.dumps(MODEL[-1].get("tools") or []), None)
+check("0.55.0: nie anstelle eines gleichnamigen Werkzeugs der Sicht, nie ohne Sicht", not bescheid.offered(conv(a), [{"name": "bescheid_geben"}]) and not bescheid.offered(conv(a), []), None)
+
+d = conv(a)
+d["tells"] = True
+d["messages"] += [{"role": "user", "content": "Sag mir Bescheid", "at": _wn()}, {"role": "assistant", "content": "", "tool_calls": [
+    {"id": "b1", "type": "function", "function": {"name": "bescheid_geben", "arguments": '{"vorgang": "V-2026-0051"}'}}]}]
+app.save_conv("id-anna", d)
+calls = len(DOOR)
+_, r = req("POST", f"/api/conv/{a}/step", {})
+_t = next(m for m in r["messages"] if m.get("tool_call_id") == "b1")
+check("0.55.0: der Aufruf bleibt im Chat, ohne Bestätigung, und sagt ehrlich, was er kann", len(DOOR) == calls and _t["content"].startswith("Vermerkt") and "Keine Mail" in _t["content"]
+      and "noch nie so ein Ereignis" in _t["content"] and r["watching"][0]["subject"] == "V-2026-0051", (_t, r.get("watching")))
+check("0.55.0: Köder: eine Nummer, die nur die Person oder das Modell nennt, wird nicht beobachtet", ask_(a, "V-2026-0099").startswith("Nicht vermerkt")
+      and ask_(talk("Sag Bescheid zu V-2026-0051"), "V-2026-0051").startswith("Nicht vermerkt") and ask_(talk("V-2026-0051", "Fehler: V-2026-0051 gibt es nicht"), "V-2026-0051").startswith("Nicht vermerkt")
+      and ask_(a, "alles").startswith("Fehler"), None)
+ask_(a, "v-2026-0051")
+check("0.55.0: zweimal gebeten, einmal vermerkt", len(NT.of("id-anna")) == 1, NT.of("id-anna"))
+c2 = talk("V-2026-0051", "V-2026-0051 offen", person="bert")
+ask_(c2, "V-2026-0051", "bert")
+
+E1 = {"id": "01A", "type": VT, "subject": "V-2026-0051", "time": _wn(1), "data": {"case": "V-2026-0051", "to": "GEHEIMER-STAND"}}
+check("0.55.0: Köder: ohne, mit falscher und mit alter Unterschrift kommt nichts an", [push(E1, "falsch"), push(E1, at=-900)] == [401, 401]
+      and req("POST", "/oaap/events", E1)[0] == 401 and not NT._load()["came"], None)
+push(dict(E1, id="00A", time=_wn(-600)))
+push(dict(E1, id="00B", subject="V-2026-0052"))
+push(dict(E1, id="00C", type="app.fremd.x.v1"))
+NT.hand_out()
+check("0.55.0: Älteres, ein anderer Vorgang und ein anderer Typ zählen nicht", not conv(a).get("notices") and len(NT.of("id-anna")) == 1, None)
+models, before = len(MODEL), conv(a)
+app.conv_lock("id-anna", a).acquire()
+st = push(E1)
+left = NT.hand_out()
+check("0.55.0: läuft gerade eine Runde, bleibt der Bescheid liegen, bert bekommt seinen", st == 200 and left == 1 and not conv(a).get("notices") and conv(c2, "bert")["news"] is True, (st, left))
+app.conv_lock("id-anna", a).release()
+push(E1), push(dict(E1, id="01B"))
+NT.hand_out(), NT.hand_out()
+d = conv(a)
+check("0.55.0: danach ein fester Satz und die Markierung, einmal, ohne Modell und ohne Einzelheiten", [x["text"] for x in d["notices"]] == ["V-2026-0051 hat einen neuen Stand."] and d["news"] is True
+      and len(MODEL) == models and d["messages"] == before["messages"] and "GEHEIMER" not in json.dumps(d) and "GEHEIMER" not in open(NT.path, encoding="utf-8").read(), d.get("notices"))
+check("0.55.0: mit dem ersten Ereignis endet der Vermerk", NT.of("id-anna") == [], None)
+_, s = req("GET", "/api/state")
+_, n = req("GET", "/api/news")
+check("0.55.0: die Leiste zeigt die Markierung", [x["news"] for x in s["conversations"] if x["id"] == a] == [True] and n == {"news": [a], "watching": 0}, n)
+check("0.55.0: Köder: bert sieht nur seine", req("GET", "/api/news", person="bert")[1]["news"] == [c2], None)
+_, r = req("GET", f"/api/conv/{a}")
+check("0.55.0: geöffnet: der Satz steht da, die Markierung ist weg, die Reihenfolge bleibt", r["notices"][0]["after"] == len(r["messages"]) - 1 and req("GET", "/api/news")[1]["news"] == []
+      and conv(a)["updated"] == d["updated"], r["notices"])
+_, r = req("POST", f"/api/conv/{a}/send", {"text": "Was ist neu?"})
+check("0.55.0: der Satz geht nie ans Modell", len(MODEL) > models and "hat einen neuen Stand" not in json.dumps(MODEL[-1]["messages"], ensure_ascii=False), (r.get("state"), r.get("error"), len(MODEL) - models, MODEL[-1]["messages"][1:]))
+check("0.55.0: kam schon einmal etwas an, entfällt die Warnung", "noch nie" not in ask_(a, "V-2026-0051"), None)
+
+_, r = req("POST", f"/api/conv/{a}/quiet", {"subject": "V-2026-0051"}, person="bert")
+check("0.55.0: Köder: bert beendet annas Vermerk nicht", len(NT.of("id-anna")) == 1, r)
+_, r = req("POST", f"/api/conv/{a}/quiet", {"subject": "V-2026-0051"})
+check("0.55.0: „Kein Bescheid mehr“", r == {"watching": []} and NT.of("id-anna") == [], r)
+ask_(a, "V-2026-0051")
+req("POST", f"/api/conv/{a}/delete", {})
+check("0.55.0: mit dem Gespräch endet sein Vermerk", NT.of("id-anna") == [], None)
+
+a = talk("V-2026-0060", "V-2026-0060 offen " + " ".join(f"V-2026-1{i:03}" for i in range(12)))
+_m = [ask_(a, f"V-2026-1{i:03}") for i in range(12)]
+check("0.55.0: höchstens zehn je Gespräch", sum(x.startswith("Vermerkt") for x in _m) == 10 and _m[-1].startswith("Nicht vermerkt"), _m[-1])
+NT.drop("id-anna", a)
+ask_(a, "V-2026-0060")
+doc_ = NT._load()
+doc_["watch"][-1]["at"] -= 31 * 86400
+NT._save(doc_)
+check("0.55.0: nach 30 Tagen ist Schluss", NT.of("id-anna") == [], None)
+ask_(a, "V-2026-0060")
+app.step("id-anna", "anna", "ZS-anna-1", app.CONFIGURED[0], conv(a), None)
+_o = MODEL[-1]["tools"][-1]["function"]["description"]
+NT.drop("id-anna", a)
+app.step("id-anna", "anna", "ZS-anna-1", app.CONFIGURED[0], conv(a), None)
+check("0.55.0: das Modell erfährt, was noch aussteht, damit es nach einem Bescheid neu vermerkt", "Gerade vermerkt: V-2026-0060." in _o
+      and "Gerade vermerkt: nichts." in MODEL[-1]["tools"][-1]["function"]["description"], _o)
+ask_(a, "V-2026-0060")
+FEED["events"] = [dict(E1, id="02A", subject="V-2026-0060"), dict(E1, id="02B", subject="V-2026-0061")]
+got = [NT.feed(), NT.feed()]
+NT.hand_out()
+check("0.55.0: was der Push nicht brachte, liest der Feed nach und merkt sich die Stelle", got == [2, 0] and len(conv(a)["notices"]) == 1
+      and FEED["asked"][-1] == ("/platform/events/feed?since=02B", "Bearer ek"), (got, FEED["asked"]))
+FEED["events"] = FEED["events"][:1]
+NT.feed()
+check("0.55.0: ist die Stelle dem Dienst zu alt, von vorn, ohne doppelten Bescheid", NT._load()["cursor"] == "" and NT.feed() == 1 and NT.hand_out() == 0 and len(conv(a)["notices"]) == 1, None)
+check("0.55.0: ohne Ereignisdienst kein Angebot", not bescheid.Post("x", "", "", "", None).on, None)
+ask_(a, "V-2026-0060")
+threading.Thread(target=lambda: NT.run(retry=.05), daemon=True).start()
+time.sleep(.3)
+push(dict(E1, id="03A", subject="V-2026-0060"))
+for _ in range(40):
+    if len(conv(a)["notices"]) == 2:
+        break
+    time.sleep(.05)
+check("0.55.0: im Betrieb kommt er von selbst ins Gespräch", len(conv(a)["notices"]) == 2, None)
+check("0.55.0: die Seite setzt den Satz als Text ein und fragt nur nach, wenn etwas aussteht", 'el("b", "", x.text)' in _pg and "S.watching ||" in _pg, None)
+feed.shutdown()
 srv.shutdown()
 fake.shutdown()
 shutil.rmtree(DATA, ignore_errors=True)

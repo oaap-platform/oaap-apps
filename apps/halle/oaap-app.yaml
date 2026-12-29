@@ -3,7 +3,7 @@ oaap_manifest: "0.38"
 app:
   id: halle
   name: Workshop-Halle
-  version: 0.24.0
+  version: 0.25.0
   type: native
   class: frontend
   description: "Teams steuern eine simulierte Fabrikhalle, in mehreren Räumen zugleich, über den KI-Chat: LED-Boden, Maschinen, Aufträge und Sprechblasen als MCP-Werkzeuge. Die App ordnet Personen ihrem Team zu und reicht Befehle über MQTT an die Halle in Node-RED weiter; ob ein Befehl gilt, entscheidet nur die Halle."
@@ -28,6 +28,25 @@ mcp:
 # RFC-0162: eigener Themenbaum am Broker des Knotens, Schlüssel und Weg kommen von der Plattform (OAAP_MQTT_*).
 # Node-RED kommt mit einer Freigabe hinein: mqtt-read und mqtt-write auf diese Instanz.
 mqtt: true
+
+# RFC-0166 §8: drei dünne Ereignisse für andere Apps des Mandanten, ohne Personen. Wer sie bekommt, gibt die Verwaltung frei.
+events:
+  publishes:
+    - type: app.halle.order.chosen.v1
+      title: "Ein Team hat einen Auftrag gewählt"
+      subject: order
+      schema: events/order-chosen.json
+      audience: tenant
+    - type: app.halle.order.finished.v1
+      title: "Ein Auftrag der Halle ist fertig"
+      subject: order
+      schema: events/order-finished.json
+      audience: tenant
+    - type: app.halle.round.ended.v1
+      title: "Eine Runde der Halle ist zu Ende"
+      subject: room
+      schema: events/round-ended.json
+      audience: tenant
 
 # RFC-0161: Flow und Einrichtung kommen mit. Der Flow ist ein Inhalt für Node-RED,
 # die Einrichtung führt „Einrichten“ aus, sobald der Betreiber sie freigegeben hat.
@@ -58,6 +77,7 @@ docs:
       vorziehen.md: howto
       rundenuhr.md: howto
       regeln.md: howto
+      nach-aussen.md: howto
       faq.md: faq
       leiten.md: howto
       spielleitung.md: howto

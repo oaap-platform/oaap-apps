@@ -691,6 +691,11 @@ kein WebRTC mehr und nichts, was ein frisches Fenster mitbringt: keine `<iframe>
 (Trusted Types). Ein Browser ohne Trusted Types zeigt statt der Ansicht einen Satz. Wer Ansichten baut: alles in eine
 Datei, Stil als `<style>`.
 
+**0.55.0 (RFC-0166 Stufe 4, CS 1391):** Bescheid geben, wenn niemand hinsieht. Das Modell ruft `bescheid_geben`, ein Werkzeug des Chats, und `bescheid.py` merkt
+sich Person, Gespräch und Vorgangsnummer. Kommt `app.vorgaenge.case.progressed.v1` (Push an `/oaap/events`, Nachlesen im Feed), stehen ein fester Satz und eine
+Markierung im Gespräch. Kein Modell, keine Einzelheiten. Beobachtet wird nur eine Nummer, die in diesem Gespräch aus einem Werkzeug kam. Der Satz liegt in
+`notices` neben dem Verlauf und geht nie ans Modell.
+
 **0.54.0 (RFC-0166 Stufe 2, CS 1389):** Warten ohne KI. Sagt ein lesendes Werkzeug über das MCP-Gateway (ab 0.68.0), dass es wartet (`oaap/wait`), wiederholt der Browser den
 Aufruf über `POST /api/conv/<id>/wait`, höchstens fünf Minuten, und fragt das Modell erst mit dem Ergebnis (`wait.py`). Das Gespräch ist dabei nicht gesperrt: **Abbrechen**
 (`/stop`) oder eine neue Nachricht beenden das Warten sofort. Auch eine Kachel wartet so zu Ende, dann ganz ohne Modell. Reines Warten zählt nicht zu den sechs Schritten (bis zehnmal).

@@ -1,0 +1,5 @@
+{"type": "object", "required": ["case", "what"], "additionalProperties": false,
+ "properties": {
+   "case": {"type": "string", "maxLength": 20, "description": "Nummer des Vorgangs, V-JJJJ-NNNN"},
+   "what": {"type": "string", "enum": ["status", "decision", "end"], "description": "Status gewechselt, Entscheidung im Prozess, Prozess am Ende"},
+   "to": {"type": "string", "maxLength": 40, "description": "Der neue Status, wenn er gewechselt hat"}}}

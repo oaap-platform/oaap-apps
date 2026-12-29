@@ -345,6 +345,9 @@ dialog .rate{margin:.6rem 0 0}
 .casemark .acc button{font-size:.78rem;padding:.2rem .6rem}
 .casemark textarea{width:min(32rem,80vw);min-height:3.5rem;font:inherit;font-size:.82rem}
 /* 0.14.0 (RFC-0103 D8): ein Punkt je Gespräch mit Vorgang -- rot = du bist dran */
+.newsmark{display:inline-block;margin-right:.35rem;padding:0 .35rem;border-radius:.6rem;background:#1d4ed8;color:#fff;font-size:.72rem;font-weight:600}
+.conv.news{font-weight:600}
+.notice{align-self:flex-start;display:flex;gap:.6rem;align-items:baseline;padding:.45rem .7rem;border-left:3px solid #1d4ed8;background:var(--me);border-radius:.3rem}
 .dot{display:inline-block;width:.55rem;height:.55rem;border-radius:50%;margin-right:.35rem;vertical-align:middle}
 .dot.red{background:#dc2626} .dot.green{background:#16a34a} .dot.yellow{background:#eab308} .dot.grey{background:#9ca3af}
 /* 0.15.0 (RFC-0103 D9): die Ansicht „Vorgänge“ -- nur die eigenen Meldungen */
@@ -1207,6 +1210,23 @@ document.addEventListener("visibilitychange", async () => {
   if (document.hidden || GONE || Date.now() - LASTASK < 30000) return;
   const why = await whyGone(); if (why) showGone(why);
 });
+// 0.55.0 (RFC-0166 §6): Kam in einem Gespräch ein Bescheid an? Beim Zurückkommen, und solange die Seite offen
+// ist und noch einer aussteht. Das offene Gespräch zeigt ihn gleich, die anderen bekommen ihre Markierung.
+let NEWSAT = 0;
+async function lookForNews(){
+  if (document.hidden || GONE || !S || !(S.watching || S.conversations.some(c => c.news)) || Date.now() - NEWSAT < 3000) return;
+  NEWSAT = Date.now();
+  let r; try { r = await net("api/news"); if (!r.ok) return; r = await r.json(); } catch (e) { return; }
+  if (r.watching === S.watching && !r.news.some(id => !(S.conversations.find(c => c.id === id) || {}).news)) return;
+  if (C && r.news.includes(C.id) && VIEW === "chat") {
+    if (busy || WAIT) return;                   // die laufende Runde bringt ihn mit
+    const id = C.id, c = await api("GET", "api/conv/" + id);
+    if (c.id && C && C.id === id && !busy) { C = c; render(); }
+  }
+  await refreshState();
+}
+document.addEventListener("visibilitychange", lookForNews);
+setInterval(lookForNews, 15000);
 async function api(method, path, body){
   let r;
   try { r = await net(path, {method, headers: {"Content-Type": "application/json"},
@@ -1928,6 +1948,7 @@ const TREES = [
      return [...g].map(([k, cs]) => ({key: k, label: k, open: !FOLD.has("assistant:" + k), convs: cs}));
    }},
 ];
+const hasNews = n => n.convs ? n.convs.some(c => c.news) : n.children.some(hasNews);     // 0.55.0: auch zugeklappt sichtbar
 const countOf = n => n.convs ? n.convs.length : n.children.reduce((s, x) => s + countOf(x), 0);
 function isOpen(key, dflt, q){ return q ? true : key in OPEN ? OPEN[key] : dflt; }
 function flip(key, now){ OPEN[key] = !now; keep("chat.tree", OPEN); renderSide(); }
@@ -1935,11 +1956,12 @@ function convBtn(c, small, depth){
   const on = !!(C && C.id === c.id), row = el("div", "citem" + (on ? " on" : ""));
   const b = el("button", "conv"); b.type = "button";
   b.style.paddingLeft = (1.6 + (depth - 1) * .8) + "rem";
+  if (c.news) { b.classList.add("news"); b.appendChild(el("span", "newsmark", "Neu")); }
   const dot = CONVDOT[c.id];
   if (dot) b.appendChild(el("span", "dot " + dot.color));
   b.appendChild(document.createTextNode(c.title + " "));
   b.appendChild(el("small", "", small(c)));
-  b.title = c.title + " — " + titleOf(c) + (dot ? " · Vorgang " + dot.number + ": " + dot.label + " (" + DOTWORD[dot.color] + ")" : "");
+  b.title = c.title + " — " + titleOf(c) + (c.news ? " · Bescheid angekommen" : "") + (dot ? " · Vorgang " + dot.number + ": " + dot.label + " (" + DOTWORD[dot.color] + ")" : "");
   b.onclick = () => { closeDrawer(); openConv(c.id); };
   if (on) b.setAttribute("aria-current", "true");
   row.append(b, ctxButton("Funktionen: " + c.title, CONV_ACTIONS, c));
@@ -1950,7 +1972,8 @@ function drawNodes(box, nodes, path, depth, small, q){
     const key = path + "/" + n.key, open = isOpen(key, n.open, q);
     const h = el("button", "grp-h"); h.type = "button"; h.setAttribute("aria-expanded", String(open));
     h.style.paddingLeft = (.4 + depth * .8) + "rem";
-    h.append(el("span", "chev"), el("span", "", n.label), el("span", "n", String(countOf(n))));
+    h.append(el("span", "chev"), el("span", "", n.label)); if (!open && hasNews(n)) h.append(el("span", "newsmark", "Neu"));
+    h.append(el("span", "n", String(countOf(n))));
     h.onclick = () => flip(key, open); box.appendChild(h);
     if (!open) continue;
     if (n.children) drawNodes(box, n.children, key, depth + 1, small, q);
@@ -2185,8 +2208,12 @@ function render(status){
     if (status) tail.appendChild(status);
     return;
   }
-  if (SHOWN.id !== C.id || C.messages.length < SHOWN.n) { msgs.textContent = ""; SHOWN = {id: C.id, n: 0}; dropFrames(); }
-  for (let i = SHOWN.n; i < C.messages.length; i++) for (const node of msgNodes(C.messages[i], i)) msgs.appendChild(node);
+  const told = C.notices || [], late = told.slice(SHOWN.told || 0).some(x => x.after < SHOWN.n - 1);
+  if (SHOWN.id !== C.id || C.messages.length < SHOWN.n || late) { msgs.textContent = ""; SHOWN = {id: C.id, n: 0}; dropFrames(); }
+  const tellAt = i => { for (const x of told.slice(SHOWN.told || 0)) if (x.after === i) msgs.appendChild(noticeNode(x)); };
+  tellAt(SHOWN.n - 1);          // kam an, während das Gespräch offen war
+  for (let i = SHOWN.n; i < C.messages.length; i++) { for (const node of msgNodes(C.messages[i], i)) msgs.appendChild(node); tellAt(i); }
+  SHOWN.told = told.length;
   SHOWN.n = C.messages.length;
   tail.textContent = "";
   if (C.confirm && !busy) { const k = C.confirm; tail.appendChild(confirmCard(k, "", (ok, grant) => decide(k.call, ok, grant))); }
@@ -2199,6 +2226,7 @@ function render(status){
   if (C.waiting && !busy) tail.appendChild(waitCard(C.waiting));
   else if (C.unfinished && !busy && !status && !PENDING) tail.appendChild(goOnCard());
   if (C.saving && !busy && !status) tail.appendChild(savingCard(C.saving));
+  if (!busy) for (const w of C.watching || []) tail.appendChild(watchCard(w));
   if (PENDING) tail.appendChild(el("div", "msg user pending", PENDING));
   if (LIGHT && !lightOk() && !busy) tail.appendChild(lightWarn());
   if (status) tail.appendChild(status);
@@ -2446,6 +2474,21 @@ function waitCard(w){
   b("Abbrechen", async () => { WAIT = null; const r = await api("POST", "api/conv/" + C.id + "/stop", {}); if (r.error) toast(r.error); else if (C && C.id === r.id) C = r; render(); });
   return d;
 }
+// 0.55.0 (RFC-0166 §6): der feste Satz, immer als Text, und was noch aussteht
+function noticeNode(x){
+  const d = el("div", "notice"); d.append(el("b", "", x.text), el("small", "", when(x.at))); return d;
+}
+function watchCard(w){
+  const d = el("div", "waiting"), b = el("button", "", "Kein Bescheid mehr"), id = C.id; b.type = "button";
+  d.append(el("span", "", "Bescheid hier, sobald " + w.subject + " einen neuen Stand hat, längstens bis " + new Date(w.until).toLocaleDateString("de-DE") + "."), b);
+  b.onclick = async () => {
+    const r = await api("POST", "api/conv/" + id + "/quiet", {subject: w.subject});
+    if (r.error) return toast(r.error);
+    if (C && C.id === id) { C.watching = r.watching; render(); }
+    refreshState();
+  };
+  return d;
+}
 function goOnCard(){          // die Seite ging mittendrin zu: Dem Modell fehlt noch ein Zug
   const d = el("div", "waiting"), b = el("button", "", "Weitermachen"); b.type = "button";
   b.onclick = () => drive("api/conv/" + C.id + "/step", {}, "Das Modell denkt …");
@@ -2582,7 +2625,8 @@ async function openConv(id){
   showView("chat");
   const c = await api("GET", "api/conv/" + id);
   if (c.gone || c.offline) { if (c.offline) showGone("offline"); return; }   // das offene Gespräch bleibt stehen
-  C = c; SHOWN = {id: null, n: 0}; render(); renderSide(); loadCommands(); loadLight(); loadCaseStatus();
+  C = c; SHOWN = {id: null, n: 0}; for (const x of S.conversations || []) if (x.id === id) x.news = false;
+  render(); renderSide(); loadCommands(); loadLight(); loadCaseStatus();
 }
 function startDraft(aid, wsid, card){
   showView("chat");
@@ -4181,9 +4225,10 @@ function tile(title, sub, icon, color, onclick, menu){
 }
 function convTile(c, withStatus){
   const a = assistant(c.assistant) || {}, lp = lpOf("assistants", c.assistant), s = statusOf(c);
-  const sub = (withStatus ? STATUS[s].word + " · " : "") + (a.title || "Assistent nicht verfügbar")
+  const sub = (c.news ? "Bescheid angekommen · " : "") + (withStatus ? STATUS[s].word + " · " : "") + (a.title || "Assistent nicht verfügbar")
             + (c.workspace ? " · " + (c.workspace.title || c.workspace.id) : "") + " · " + when(c.updated);
   const t = tile(c.title, sub, lp.icon || "chat", lp.color, () => openConv(c.id), {items: statusItems(x => x.id), target: c});
+  if (c.news) t.querySelector(".tt b").prepend(el("span", "newsmark", "Neu"));
   t.style.setProperty("--tc", STATUS[s].color);   // bei Gesprächen zeigt der Streifen den Status
   return t;
 }

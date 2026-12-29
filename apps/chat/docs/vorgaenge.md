@@ -34,5 +34,22 @@ Bei einem beantworteten Vorgang stehen zwei Knöpfe: **Lösung passt** und
 **Passt nicht**. Deine Antwort geht an den Vorgang und zählt in der
 Auswertung des Assistenten.
 
+## Bescheid, wenn ein Vorgang weitergeht
+
+Du musst nicht nachsehen, ob sich etwas getan hat. Lass Dir den Vorgang im Gespräch zeigen und schreib dann zum Beispiel:
+„Sag mir Bescheid, wenn V-2026-0051 weitergeht.“ Der Assistent muss dafür Vorgänge lesen können.
+
+Unter dem Gespräch steht danach „Bescheid hier, sobald V-2026-0051 einen neuen Stand hat“. Du kannst die Seite schließen.
+Kommt der neue Stand, trägt das Gespräch in der Leiste die Markierung **Neu**, und darin steht „V-2026-0051 hat einen neuen
+Stand.“ Was sich geändert hat, steht dort nicht. Frag danach oder öffne den Vorgang.
+
+- Der Bescheid kommt einmal. Für den nächsten bittest Du noch einmal.
+- Nach 30 Tagen ohne neuen Stand endet er. **Kein Bescheid mehr** beendet ihn sofort.
+- Es gibt keine Mail und keine Nachricht aufs Telefon, und es läuft keine KI.
+
+Voraussetzung: Die Verwaltung gibt dem Chat im Portal auf der Seite **Ereignisse** einmal
+`app.vorgaenge.case.progressed.v1` frei. Der Chat kann nicht sehen, ob das geschehen ist. Er sagt es dazu, solange noch nie ein
+Bescheid ankam.
+
 Vorgänge, die **Dir zum Bearbeiten** zugewiesen sind, stehen nicht hier –
 die bearbeitest Du in der App Vorgänge.

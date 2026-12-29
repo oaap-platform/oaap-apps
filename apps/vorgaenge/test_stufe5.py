@@ -256,7 +256,15 @@ def step(who, num, sid, **vals):
 
 def events(kind=None):
     out = [json.loads(r["doc"]) for r in S.event_outbox_due()]
-    return [e for e in out if kind is None or e["type"] == f"app.vorgaenge.process.{kind}.v1"]
+    return [e for e in out if (kind is None and ".process." in e["type"]) or e["type"] == f"app.vorgaenge.process.{kind}.v1"]
+
+
+def news_matches():
+    """0.46.0: jede Entscheidung und jedes Prozessende meldet genau einen neuen Stand."""
+    out = [json.loads(r["doc"]) for r in S.event_outbox_due()]
+    want = {f"app.vorgaenge.process.{k}.v1": w for k, w in (("decisiontaken", "decision"), ("processended", "end"))}
+    return (sorted((e["subject"], e["data"]["what"]) for e in out if e["type"] == S.PROGRESS_TYPE and e["data"]["what"] != "status"),
+            sorted((e["subject"], want[e["type"]]) for e in out if e["type"] in want))
 
 
 # A: Bestellung -- Kind mit Prozess, Dienst, Kind ohne Prozess
@@ -338,6 +346,7 @@ ok("Kind beantwortet: schließt sich selbst (zurückgegeben)",
 ok("Eltern: Antwort des Kinds im Verlauf, Prozess am Ende, Vorgang geschlossen",
    any(e["data"].get("event") == "returned" and "Liefertermin KW 3 bestätigt." in e["text"] for e in c["entries"])
    and c["tech"]["process"]["done"] and c["status"] == "closed", (c["status"], c["tech"]["process"]))
+ok("0.46.0: neuer Stand je Entscheidung und Prozessende", news_matches()[0] == news_matches()[1] and news_matches()[0], news_matches())
 ok("Ereignisse: alle passen zum Schema (child, error, …)",
    all(set(e["data"]) <= {"case", "process", "version", "step", "name", "option", "by", "role", "child", "error"}
        for e in events()))

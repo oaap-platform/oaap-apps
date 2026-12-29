@@ -1,0 +1,100 @@
+{
+ "content": "oaap.content/1",
+ "type": "nodered-flow",
+ "id": "halle-vorgang",
+ "version": "1.0.0",
+ "title": "Workshop-Halle: Vorgang je fertigem Auftrag",
+ "summary": "Hört auf das Ereignis „Ein Auftrag der Halle ist fertig“ und legt dafür einen Vorgang an.",
+ "params": {
+  "EINGANG": {
+   "kind": "word",
+   "label": "Bereich der Vorgänge",
+   "default": "eingang"
+  }
+ },
+ "body": {
+  "label": "Halle: Vorgang je Auftrag",
+  "info": "Beispiel der App Workshop-Halle. Jeder fertige Auftrag wird ein Vorgang; zum Ändern gedacht.",
+  "nodes": [
+   {
+    "id": "v-ein",
+    "type": "oaap event in",
+    "name": "Auftrag fertig",
+    "x": 140,
+    "y": 80,
+    "wires": [
+     [
+      "v-text"
+     ]
+    ],
+    "eventType": "app.halle.order.finished.v1",
+    "every": 5
+   },
+   {
+    "id": "v-text",
+    "type": "function",
+    "name": "Vorgang daraus",
+    "x": 360,
+    "y": 80,
+    "wires": [
+     [
+      "v-aus"
+     ]
+    ],
+    "func": "// Ein Ereignis der Halle wird ein Vorgang. msg.event ist das ganze Ereignis, msg.payload sind seine Daten.\nconst e = msg.event || {}, d = msg.payload || {}, gesehen = context.get('gesehen') || [];\nif (e.type !== 'app.halle.order.finished.v1' || !e.id || gesehen.includes(e.id)) return null;     // zweimal zugestellt, einmal angelegt\ncontext.set('gesehen', [...gesehen, e.id].slice(-200));\nconst euro = d.revenue_euro === undefined ? '' : `\\nUmsatz ${d.revenue_euro} €, Kosten ${d.cost_euro} €`;\nreturn { payload: { title: `Auftrag ${d.order} fertig: ${d.quantity} Stück, Team ${d.team}`, queue: env.get('EINGANG') || 'eingang', object: { kind: 'halle-auftrag', id: e.subject },\n    body: `Raum ${d.room}, Team ${d.team}\\nAuftrag ${d.order}, ${d.quantity} Stück${euro}\\nFertig: ${e.time}\\n\\nAngelegt durch einen Flow in Node-RED, ohne KI.` } };\n",
+    "outputs": 1,
+    "timeout": 0,
+    "noerr": 0,
+    "initialize": "",
+    "finalize": "",
+    "libs": []
+   },
+   {
+    "id": "v-aus",
+    "type": "oaap case",
+    "name": "Vorgang eröffnen",
+    "x": 580,
+    "y": 80,
+    "wires": [
+     []
+    ],
+    "mode": "submit",
+    "title": "",
+    "queue": ""
+   },
+   {
+    "id": "v-fehler",
+    "type": "catch",
+    "name": "nicht angelegt",
+    "x": 360,
+    "y": 140,
+    "wires": [
+     [
+      "v-sag"
+     ]
+    ],
+    "scope": [
+     "v-aus"
+    ],
+    "uncaught": false
+   },
+   {
+    "id": "v-sag",
+    "type": "debug",
+    "name": "Grund ins Protokoll",
+    "x": 580,
+    "y": 140,
+    "wires": [],
+    "active": true,
+    "tosidebar": true,
+    "console": true,
+    "tostatus": false,
+    "complete": "error",
+    "targetType": "msg",
+    "statusVal": "",
+    "statusType": "auto"
+   }
+  ],
+  "configs": []
+ }
+}

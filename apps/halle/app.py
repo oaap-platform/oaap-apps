@@ -18,13 +18,14 @@ import mcpdoor
 from httpbody import BodyGuard
 from sameorigin import OriginGuard
 
+import ereignisse
 import qr
 import spielprofile
 import werkzeuge
 from halle import Halle
 from raeume import HOECHSTENS, VORGABE, Raeume, einstellungen
 
-VERSION, NAME = "0.24.0", "Workshop-Halle"
+VERSION, NAME = "0.25.0", "Workshop-Halle"
 NUMMERN = range(1, 7)
 DATEN = os.environ.get("HALLE_DATEN", "/data")
 LEITUNG = werkzeuge.LEITUNG
@@ -68,10 +69,11 @@ def verbinden():
     if not (host and baum and port.isdecimal()):
         return None, ("Diese App braucht den MQTT-Broker des Knotens. Der Betreiber schaltet ihn ein (oaap node add-profile broker) "
                       "und ruft danach „oaap app mqtt <instanz> renew“ auf. Voraussetzung ist die Plattform 0.1.555.")
-    return Halle(host, int(port), env("OAAP_MQTT_USER"), env("OAAP_MQTT_PASSWORD"), baum, RAEUME.liste, LOG.dazu), ""
+    return Halle(host, int(port), env("OAAP_MQTT_USER"), env("OAAP_MQTT_PASSWORD"), baum, RAEUME.liste, LOG.dazu, AUSGANG.nimm), ""
 
 
 LOG, RAEUME, PROFILE = Logbuch(DATEN), Raeume(DATEN), spielprofile.Profile(DATEN)
+AUSGANG = ereignisse.Ausgang(env("OAAP_EVENTS_URL"), env("OAAP_EVENTS_KEY"))
 HALLE, FEHLT = verbinden()
 if HALLE:
     RAEUME.geaendert = HALLE.melde_raeume

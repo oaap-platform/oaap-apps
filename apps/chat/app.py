@@ -46,6 +46,7 @@ from datetime import datetime, timezone
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 
 import authz_client
+import bescheid
 import board
 import codes
 import documents
@@ -62,7 +63,7 @@ import wait
 import workspace
 from sameorigin import OriginGuard
 
-VERSION = "0.54.0"
+VERSION = "0.55.0"
 PORT = int(os.environ.get("PORT", "8000"))
 DATA = os.environ.get("CHAT_DATA_DIR", "/data")
 CLIENT_KEY = (os.environ.get("OAAP_MCP_CLIENT_KEY") or "").strip()
@@ -74,6 +75,9 @@ KI_URL = (os.environ.get("OAAP_DESTINATION_KI_URL") or "").strip()
 AI_CLIENT_KEY = (os.environ.get("OAAP_AI_CLIENT_KEY") or "").strip()
 AI_CLIENT_URL = (os.environ.get("OAAP_AI_CLIENT_URL") or "").strip()
 AI_GATEWAY = (os.environ.get("CHAT_AI_GATEWAY") or "").strip()
+# 0.55.0 (RFC-0166 §6): der Ereignisdienst des Mandanten; ohne ihn bietet der Chat kein Bescheidgeben an
+EVENTS = {k: (os.environ.get("OAAP_EVENTS_" + k) or "").strip() for k in ("URL", "KEY", "SECRET")}
+EVENTS_PATH = "/oaap/events"
 SANDBOX_ORIGINS = [o.strip() for o in (os.environ.get("OAAP_UI_SANDBOX_ORIGINS") or "").split(",")
                    if o.strip()]
 OWN_ORIGINS = [o.strip() for o in (os.environ.get("OAAP_INSTANCE_NAMES") or "").split(",") if o.strip()]
@@ -400,8 +404,41 @@ def list_convs(person):
                             "created": c.get("created", ""), "workspace": c.get("workspace"),
                             "private": bool(c.get("private")), "status": conv_status(c),
                             "card": {k: c["card"][k] for k in ("id", "title")} if c.get("card") else None,
+                            "news": bool(c.get("news")),
                             "hours": active_hours(c)})
     return sorted(out, key=lambda c: c["updated"], reverse=True)
+
+
+def deliver_notice(person, cid, text):
+    """0.55.0 (RFC-0166 §6): der feste Satz und die Markierung. Läuft gerade eine Runde, später noch einmal."""
+    lock = conv_lock(person, cid)
+    if not lock.acquire(blocking=False):
+        return False
+    try:
+        conv = load_conv(person, cid)
+        if conv is None:
+            return None
+        conv["notices"] = (conv.get("notices") or [])[-49:] + [{"text": text, "at": now(), "after": len(conv["messages"]) - 1}]
+        conv["news"] = True
+        save_conv(person, conv)
+        return True
+    finally:
+        lock.release()
+
+
+def seen_news(person, cid):
+    """Die Person hat das Gespräch geöffnet: Die Markierung geht weg, die Reihenfolge der Leiste bleibt."""
+    lock = conv_lock(person, cid)
+    if lock.acquire(timeout=2):
+        try:
+            conv = load_conv(person, cid)
+            if conv and conv.pop("news", None):
+                save_conv(person, conv, touch=False)
+        finally:
+            lock.release()
+
+
+NOTES = bescheid.Post(os.path.join(DATA, "bescheide.json"), EVENTS["URL"], EVENTS["KEY"], EVENTS["SECRET"], deliver_notice)
 
 
 def now():
@@ -878,7 +915,9 @@ def step(person, person_name, assertion, assistant, conv, decision):
         grant = (find_grant(person, conv, name, destructive)
                  if eff not in (None, "read") and not bad and c.get("by") != "chat" and not decided
                  and not scan else None)
-        if eff is None:
+        if conv.get("tells") and name == bescheid.NAME:
+            result, note = "Fehler: " + bad if bad else NOTES.ask(person, conv, args), {}    # 0.55.0: ein Werkzeug des Chats
+        elif eff is None:
             result, note = f"Fehler: Ein Werkzeug {name} gibt es in dieser Sicht nicht.", {}
         elif bad:
             result, note = "Fehler: " + bad, {}
@@ -946,6 +985,9 @@ def step(person, person_name, assertion, assistant, conv, decision):
         listed = []          # 0.18.0 (RFC-0116 D9): ohne Sicht keine Werkzeuge, kein Gateway
     conv["bound"] = place.bound(assistant, conv.get("card"), listed)
     tools, effects_now = loop.tools_for_model(place.for_round(listed, conv["bound"]))
+    conv["tells"] = NOTES.on and bescheid.offered(conv, listed)
+    if conv["tells"]:
+        tools.append(bescheid.tool([w["subject"] for w in NOTES.of(person, conv["id"])]))
     effects.clear()
     effects.update(effects_now)
     conv["destructive"] = sorted(t["name"] for t in listed if isinstance(t, dict) and isinstance(t.get("name"), str)
@@ -2130,7 +2172,7 @@ def view_of(conv):
             "usage": kipunkte.of_conversation(conv["messages"]), "model": conv.get("model") or "",
             "saving": saving if saving.get("model") and not saving.get("dismissed") else None,
             "assistant": conv.get("assistant"), "messages": shown, "confirm": conv.get("confirm"),
-            "waiting": wait.shown(conv), "unfinished": unfinished(conv),
+            "notices": conv.get("notices") or [], "watching": NOTES.of(None, conv["id"]), "waiting": wait.shown(conv), "unfinished": unfinished(conv),
             "light": conv_light(conv), "stars": conv.get("stars"),
             "rateable": any(rateable(m) for m in conv["messages"]),
             "cases": conv.get("cases") or [],
@@ -2281,7 +2323,10 @@ class Handler(OriginGuard, BaseHTTPRequestHandler):
                 else who.grants is not None,
                 "client": bool(CLIENT_KEY and CLIENT_URL), "model": model_ready(),
                 "sandbox_origins": SANDBOX_ORIGINS, "default_light": DEFAULT_LIGHT,
-                "conversations": list_convs(person)})
+                "watching": len(NOTES.of(person)), "conversations": list_convs(person)})
+        if path == "/api/news":
+            # 0.55.0: für die offene Seite -- in welchen Gesprächen gibt es etwas Neues?
+            return self.json(200, {"news": [c["id"] for c in list_convs(person) if c["news"]], "watching": len(NOTES.of(person))})
         if path == "/api/models":
             models, err = ki_models(self.headers.get(ASSERTION, "").strip())
             return self.json(200, {"models": models, "error": err})
@@ -2417,6 +2462,8 @@ class Handler(OriginGuard, BaseHTTPRequestHandler):
             if not conv:
                 return self.json(404, {"error": "Kein solches Gespräch."})
             if not m.group(2):
+                if conv.get("news"):
+                    seen_news(person, m.group(1))
                 return self.json(200, view_of(conv))
             if m.group(2) == "/unhappy":
                 raw = (self.path.split("index=", 1)[1].split("&")[0] if "index=" in self.path else "")
@@ -2726,6 +2773,8 @@ class Handler(OriginGuard, BaseHTTPRequestHandler):
 
     def do_POST(self):
         path = self.path.split("?")[0]
+        if path == EVENTS_PATH:
+            return self.event_push()
         person = self.person()
         if not person:
             return self.json(401, {"error": "Keine angemeldete Person."})
@@ -2935,12 +2984,15 @@ class Handler(OriginGuard, BaseHTTPRequestHandler):
                 gw_name = ""
             doc, err = unhappy_case(conv, a, gw_name, body, person_dir(person))
             return self.json(400, {"error": err}) if doc is None else self.json(200, {"case": doc})
-        m = re.match(r"^/api/conv/([a-z0-9]{12})/(send|step|press|delete|rename|light|rate|keep|case|status|model|place|wait|stop)$", path)
+        m = re.match(r"^/api/conv/([a-z0-9]{12})/(send|step|press|delete|rename|light|rate|keep|case|status|model|place|wait|stop|quiet)$", path)
         if not m:
             return self.send(404, "text/plain", "nicht hier")
         cid, action = m.groups()
         if action == "wait":
             return self.wait_round(person, who, cid, body)
+        if action == "quiet":                   # 0.55.0: kein Bescheid mehr zu diesem Vorgang
+            NOTES.drop(person, cid, str(body.get("subject") or ""))
+            return self.json(200, {"watching": NOTES.of(person, cid)})
         lock = conv_lock(person, cid)
         if not (lock.acquire(timeout=5) if action == "stop" else lock.acquire(blocking=False)):
             return self.json(409, {"error": "In diesem Gespräch läuft schon eine Runde."})
@@ -2948,9 +3000,11 @@ class Handler(OriginGuard, BaseHTTPRequestHandler):
             conv = load_conv(person, cid)
             if conv is None:
                 return self.json(404, {"error": "Kein solches Gespräch."})
+            conv.pop("news", None)              # wer hier etwas tut, hat es gesehen
             if action == "delete":
                 os.remove(conv_path(person, cid))
                 images.drop(person_dir(person), cid)
+                NOTES.drop(person, cid)
                 return self.json(200, {"deleted": cid})
             if action == "status":
                 # 0.27.0: nur die Person setzt ihn; „letzte Änderung“ bleibt die letzte Arbeit
@@ -3033,6 +3087,20 @@ class Handler(OriginGuard, BaseHTTPRequestHandler):
             return self.round(person, who, conv, action, body)
         finally:
             lock.release()
+
+    def event_push(self):
+        """0.55.0 (RFC-0127 §7): der Push der Plattform, signiert, ohne Person. Angenommen heißt aufgeschrieben;
+        ins Gespräch kommt es gleich danach."""
+        length = self.headers.get("Content-Length") or ""
+        body = self.rfile.read(min(int(length), 256 * 1024)) if length.isdigit() else b""
+        if not NOTES.signed(self.headers.get("X-OAAP-Signature"), body):
+            return self.json(401, {"error": "Signatur fehlt oder passt nicht."})
+        try:
+            ev = json.loads(body)
+        except ValueError:
+            return self.json(400, {"error": "Ein Ereignis als JSON erwartet."})
+        NOTES.take(ev)
+        return self.json(200, {"ok": True})
 
     def image_post(self, person, cid, doc=False):
         """0.41.0 (RFC-0102 §3): ein Bild als rohe Bytes, seit 0.42.0 auch der Text eines Dokuments
@@ -3307,6 +3375,8 @@ def sweep_files():
 def main():
     os.makedirs(DATA, exist_ok=True)
     sweep_files()
+    if NOTES.on:
+        threading.Thread(target=NOTES.run, daemon=True).start()
     srv = ThreadingHTTPServer(("0.0.0.0", PORT), Handler)
     print(f"oaap-chat {VERSION} auf {PORT}; MCP-Client: {'ja' if CLIENT_KEY and CLIENT_URL else 'nein'}; "
           f"Modell: {'Destination ki' if KI_URL else ('KI-Gateway über die Plattform' + (' ' + AI_GATEWAY if AI_GATEWAY else '') if model_ready() else 'nein')}; Berechtigungen: "

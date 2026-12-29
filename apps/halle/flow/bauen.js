@@ -1,9 +1,9 @@
-// Baut ../content/halle-boden.json (RFC-0161): node bauen.js. Bei jeder Änderung FASSUNG erhöhen, sonst sieht niemand „neuer Stand“.
+// Baut ../content/halle-boden.json und den Beispiel-Flow halle-vorgang.json (RFC-0161): node bauen.js. Bei jeder Änderung FASSUNG erhöhen, sonst sieht niemand „neuer Stand“.
 // Weg und Schlüssel zum Broker nimmt Node-RED aus seiner Umgebung (OAAP_MQTT_*, RFC-0162); THEMA ist beim Einrichten der Name
 // der Hallen-App, die Einrichtungstür von Node-RED macht daraus ihren Themenbaum. Die Tests bekommen mit alsListe() einen
 // gewöhnlichen Flow mit festem Baum.
 const fs = require("fs"), path = require("path"), lies = n => fs.readFileSync(path.join(__dirname, n), "utf8").replace(/\r\n/g, "\n");
-const FASSUNG = "1.8.0", THEMA = "${THEMA}", Z = "halle", k = (id, type, name, x, y, wires, rest = {}) => ({ id, type, z: Z, name, x, y, wires, ...rest });
+const FASSUNG = "1.9.0", THEMA = "${THEMA}", Z = "halle", k = (id, type, name, x, y, wires, rest = {}) => ({ id, type, z: Z, name, x, y, wires, ...rest });
 const fn = (id, name, func, x, y, wires) => k(id, "function", name, x, y, wires, { func, outputs: wires.length, timeout: 0, noerr: 0, initialize: "", finalize: "", libs: [] });
 const takt = (id, name, y, sek, wires) => k(id, "inject", name, 140, y, wires, { props: [{ p: "takt", v: "true", vt: "bool" }], repeat: String(sek), crontab: "", once: true, onceDelay: 0.5, topic: "" });
 // Dieselben Regeln je Raum: schiedsrichter.js und vorfuehrung.js sehen nur flow und env ihres Raums.
@@ -38,7 +38,19 @@ const inhalt = {
   body: { label: "Halle", info: "Kommt mit der App Workshop-Halle. Von Hand geändert, wird dieser Reiter nie mehr ersetzt.", mqtt_trees: { THEMA: ["read", "write"] },
     nodes: nodes.filter(n => n.z).map(({ z, ...n }) => n), configs: nodes.filter(n => !n.z) },
 };
+// RFC-0166 §8, das Beispiel: Ein fertiger Auftrag der Halle eröffnet einen Vorgang. Niemand fragt danach, keine KI läuft mit.
+const beispiel = {
+  content: "oaap.content/1", type: "nodered-flow", id: "halle-vorgang", version: "1.0.0", title: "Workshop-Halle: Vorgang je fertigem Auftrag",
+  summary: "Hört auf das Ereignis „Ein Auftrag der Halle ist fertig“ und legt dafür einen Vorgang an.",
+  params: { EINGANG: { kind: "word", label: "Bereich der Vorgänge", default: "eingang" } },
+  body: { label: "Halle: Vorgang je Auftrag", info: "Beispiel der App Workshop-Halle. Jeder fertige Auftrag wird ein Vorgang; zum Ändern gedacht.",
+    nodes: [k("v-ein", "oaap event in", "Auftrag fertig", 140, 80, [["v-text"]], { eventType: "app.halle.order.finished.v1", every: 5 }),
+      fn("v-text", "Vorgang daraus", lies("funktionen/vorgang.js"), 360, 80, [["v-aus"]]),
+      k("v-aus", "oaap case", "Vorgang eröffnen", 580, 80, [[]], { mode: "submit", title: "", queue: "" }),
+      k("v-fehler", "catch", "nicht angelegt", 360, 140, [["v-sag"]], { scope: ["v-aus"], uncaught: false }),
+      k("v-sag", "debug", "Grund ins Protokoll", 580, 140, [], { active: true, tosidebar: true, console: true, tostatus: false, complete: "error", targetType: "msg", statusVal: "", statusType: "auto" })].map(({ z, ...n }) => n), configs: [] },
+};
 const alsListe = (baum, ordner) => [{ id: Z, type: "tab", label: "Halle", env: [{ name: "THEMA", value: baum, type: "str" }, { name: "ORDNER", value: ordner, type: "str" }] },
   ...nodes.map(({ credentials, ...n }) => n.topic ? { ...n, topic: n.topic.replace("${THEMA}", baum) } : { ...n })];
-module.exports = { verteiler, vorfuehrung, inhalt, alsListe };
-if (require.main === module) fs.writeFileSync(path.join(__dirname, "../content/halle-boden.json"), JSON.stringify(inhalt, null, 1) + "\n");
+module.exports = { verteiler, vorfuehrung, inhalt, beispiel, alsListe };
+if (require.main === module) for (const i of [inhalt, beispiel]) fs.writeFileSync(path.join(__dirname, `../content/${i.id}.json`), JSON.stringify(i, null, 1) + "\n");

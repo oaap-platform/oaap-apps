@@ -812,6 +812,7 @@ class Store:
         self.db.execute("UPDATE cases SET updated=? WHERE id=?", (_now(), cid))
         if self.events and typ == "status" and (data or {}).get("to"):
             self._status_event(cid, data)
+            self._progress_event(cid, "status", data["to"])
         # 0.31.0 (Stufe 5, §7): ein Kind-Vorgang, der fertig ist, gibt sein Ergebnis zurück;
         # ein Eltern-Vorgang, der endet, sagt es seinen offenen Kindern
         if typ == "status" and (data or {}).get("to") in ("answered",) + ENDED \
@@ -826,6 +827,19 @@ class Store:
                             {"event": "question", "child": k["number"]}, internal=True)
 
     EVENT_TYPE = "app.vorgaenge.case.statuschanged.v1"
+
+    # 0.46.0 (RFC-0166 §6): „der Vorgang hat einen neuen Stand“, an den Mandanten. Ein Typ für alles, damit
+    # die Verwaltung nur einen freigibt. Nur Nummer, Anlass und Status, nie Titel, Personen oder Text.
+    PROGRESS_TYPE = "app.vorgaenge.case.progressed.v1"
+
+    def _progress_event(self, cid, what, to=""):
+        c = self.db.execute("SELECT number FROM cases WHERE id=?", (cid,)).fetchone() if self.events else None
+        if not c:
+            return
+        doc = {"type": self.PROGRESS_TYPE, "subject": c["number"],
+               "data": dict({"case": c["number"], "what": what}, **({"to": _clip(to, 40)} if to else {}))}
+        self.db.execute("INSERT INTO event_outbox (case_id, addressee, doc, created) VALUES (?,?,?,?)",
+                        (cid, "", json.dumps(doc, ensure_ascii=False), _now()))
 
     def _status_event(self, cid, data):
         """RFC-0127 D12, erstes Paar: nur ein Vorgang aus dem Backend einer App
@@ -2320,6 +2334,8 @@ class Store:
         doc = {"type": f"app.vorgaenge.process.{kind}.v1", "subject": c["number"], "data": data}
         self.db.execute("INSERT INTO event_outbox (case_id, addressee, doc, created) VALUES (?,?,?,?)",
                         (cid, "", json.dumps(doc, ensure_ascii=False), _now()))
+        if kind in ("decisiontaken", "processended"):
+            self._progress_event(cid, "decision" if kind == "decisiontaken" else "end")
 
     # ------------------------------------------- Rollen nach Einheit (0.28.0, Stufe 2)
     def _assign(self, cid, model, s, ctx):

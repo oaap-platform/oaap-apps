@@ -4,12 +4,14 @@ Die beiden Kettenaufgaben laufen gleichzeitig, dazwischen die übrigen Prüfunge
 import concurrent.futures as cf
 import html
 import http.client
+import http.server
 import json
 import os
 import re
 import subprocess
 import sys
 import tempfile
+import threading
 import time
 from urllib.parse import quote, urlencode
 
@@ -112,7 +114,51 @@ def kette(person, team, auftrag, ort=False):
     return schritte
 
 
+class Dienst(http.server.BaseHTTPRequestHandler):
+    """Steht für den Ereignisdienst der Plattform. Die erste Anfrage lehnt er ab, als wäre er noch nicht da."""
+    da, schlecht = [], 1
+
+    def log_message(self, *a):
+        pass
+
+    def do_POST(self):
+        d = json.loads(self.rfile.read(int(self.headers["Content-Length"])))
+        s = 401 if self.headers.get("Authorization") != "Bearer probe" else 503 if Dienst.schlecht else 202
+        Dienst.schlecht = 0
+        if s == 202:
+            Dienst.da.append(d)
+        self.send_response(s)
+        self.send_header("Content-Length", "0")
+        self.end_headers()
+
+
+def ereignisse_pruefen():
+    """RFC-0166 §8: Was gespielt wurde, kam draußen an, einmal je Auftrag und nach dem Schema im Paket."""
+    import ereignisse
+    for _ in range(50):
+        if any(e["type"].endswith("finished.v1") for e in Dienst.da):
+            break
+        time.sleep(.2)
+    fertig = [e for e in Dienst.da if e["type"] == "app.halle.order.finished.v1"]
+    ok("fertige Aufträge gehen hinaus, auch wenn der Dienst erst nicht antwortet", fertig and all(e["subject"] == f"elbfabrik/{e['data']['order']}" and e["data"]["team"] and e["data"]["quantity"] for e in fertig), Dienst.da[:3])
+    ok("jeder genau einmal, davor die Wahl des Auftrags", len({e["subject"] for e in fertig}) == len(fertig) and {e["subject"] for e in fertig} <= {e["subject"] for e in Dienst.da if e["type"] == "app.halle.order.chosen.v1"}, [(e["type"], e["subject"]) for e in Dienst.da])
+    ok("nichts Persönliches darin", not re.search("anna|ben|carl|dora|Müller", json.dumps(Dienst.da, ensure_ascii=False), re.I))
+    e = ereignisse.ereignis
+    ok("Runde zu Ende: nur Zahlen je Team", e("r", {"art": "runde_zu_ende", "teams": [{"team": 1, "auftraege": 2, "stueck": 60, "gewinn": -5, "name": "x"}]}) == {"type": "app.halle.round.ended.v1", "subject": "r", "data": {"room": "r", "teams": [{"team": 1, "orders": 2, "pieces": 60, "profit_euro": -5}]}})
+    ok("Unbekanntes und Unvollständiges geht nicht hinaus", [e("r", w) for w in ({"art": "x"}, {"art": "erledigt"}, {"art": ["erledigt"][0], "auftrag": "1"}, {})] == [None] * 4)
+    a, raus = ereignisse.Ausgang("", ""), []
+    a.nimm({"raum": "r", "id": "1", "art": "erledigt", "auftrag": 1})
+    ok("ohne Schlüssel geschieht nichts", not a.an and not a.offen)
+    a = ereignisse.Ausgang("http://x", "k", lambda x: raus.append(x["subject"]) or "ja")
+    for i, n in (("1", 1), ("1", 1), ("2", 2)):
+        a.nimm({"raum": "r", "id": i, "art": "erledigt", "auftrag": n})
+    time.sleep(.3)
+    ok("zweimal zugestellt, einmal gemeldet", raus == ["r/1", "r/2"], raus)
+
+
 def main():
+    dienst = http.server.ThreadingHTTPServer(("127.0.0.1", 0), Dienst)
+    threading.Thread(target=dienst.serve_forever, daemon=True).start()
     tmp = tempfile.TemporaryDirectory()
     b = subprocess.Popen(["node", os.path.join(H, "test_halle.js"), sys.argv[1], str(BP)], stdin=subprocess.PIPE, stdout=subprocess.PIPE, text=True, encoding="utf-8")
     assert b.stdout.readline().strip() == "bereit"
@@ -120,7 +166,8 @@ def main():
         b.stdin.write(m + "\n")
         b.stdin.flush()
         b.stdout.readline()
-    umgebung = {**os.environ, "PORT": str(AP), "HALLE_DATEN": tmp.name, "OAAP_MQTT_HOST": "127.0.0.1", "OAAP_MQTT_PORT": str(BP), "OAAP_MQTT_TREE": "oaap-app/t1/halle", "HALLE_ANZEIGE": "https://halle.example/dashboard/halle"}
+    umgebung = {**os.environ, "PORT": str(AP), "HALLE_DATEN": tmp.name, "OAAP_MQTT_HOST": "127.0.0.1", "OAAP_MQTT_PORT": str(BP), "OAAP_MQTT_TREE": "oaap-app/t1/halle", "HALLE_ANZEIGE": "https://halle.example/dashboard/halle",
+                "OAAP_EVENTS_URL": f"http://127.0.0.1:{dienst.server_port}/platform/events", "OAAP_EVENTS_KEY": "probe"}
     def start():
         p = subprocess.Popen([sys.executable, os.path.join(H, "app.py")], env=umgebung)
         for _ in range(50):
@@ -140,6 +187,7 @@ def main():
         form("/codes", "lea", "admin")
         if TEIL == "regeln":
             pruefe(modus)
+            ereignisse_pruefen()
         else:
             c = dict(re.findall(r"<tr><td>(\d)</td><td><code>(\w{6})</code>", raumseiten()))
             tu("anna", "team_beitreten", code=c["1"])

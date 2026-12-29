@@ -1,0 +1,8 @@
+{"type": "object", "required": ["room", "team", "order", "quantity"], "additionalProperties": false,
+ "properties": {
+   "room": {"type": "string", "maxLength": 40, "description": "Kennung des Raums"},
+   "team": {"type": "integer", "minimum": 1, "maximum": 6},
+   "order": {"type": "integer", "minimum": 1, "description": "Nummer des Auftrags; eindeutig nur im Raum und in der Runde"},
+   "quantity": {"type": "integer", "minimum": 1},
+   "revenue_euro": {"type": "integer", "description": "nur, wenn die Rangliste nach Gewinn zählt"},
+   "cost_euro": {"type": "integer", "description": "nur, wenn die Rangliste nach Gewinn zählt"}}}
