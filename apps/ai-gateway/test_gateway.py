@@ -49,6 +49,7 @@ class Fake:
     """Zählt Aufrufe, sieht die Kopfzeilen, kann auf Ansage scheitern."""
     calls = []
     fail_times = 0
+    whole = False         # ignoriert `stream` und schickt ein ganzes Dokument
     support_usage = True
     chunk_delay = 0.0
     silent = False
@@ -109,7 +110,7 @@ class FakeHandler(BaseHTTPRequestHandler):
             self.end_headers()
             self.wfile.write(payload)
             return
-        if body.get("stream"):
+        if body.get("stream") and not Fake.whole:
             self.send_response(200)
             self.send_header("Content-Type", "text/event-stream")
             self.send_header("Transfer-Encoding", "chunked")
@@ -457,6 +458,45 @@ check("nach Token-Zahlen wurde gefragt", Fake.calls[0]["body"].get("stream_optio
 rows = store.recent(app.DB, limit=1)
 check("Token-Zahlen aus dem letzten Stück", (rows[0]["in_tokens"], rows[0]["out_tokens"]) == (11, 5),
       dict(rows[0]))
+
+print("\n-- 0.20.12: `stream` umgeht die Zählung nicht")
+key_emb, _ = store.issue(app.DB, "emb-budget", "test", ceiling="yellow", budget_tokens=40)
+Fake.calls.clear()
+Fake.whole = True
+got = [call("/v1/embeddings", "POST", key=key_emb,
+            body={"model": "chat-default", "input": ["a"], "stream": True, "stream_options": {}})[0] for _ in range(4)]
+check("Embeddings mit stream: gezählt, dann Budget erschöpft", got == [200, 200, 200, 429], got)
+check("... die Quelle bekommt kein stream", all("stream" not in c["body"] and "stream_options" not in c["body"]
+                                                for c in Fake.calls), Fake.calls)
+status, body, _ = call("/v1/chat/completions", "POST", key=KEY, body={"model": "chat-default", "stream": True, "messages": []})
+rows = store.recent(app.DB, limit=1)
+check("eine Quelle, die den Strom ignoriert: Dokument kommt an und zählt", status == 200 and json.loads(body)["id"] == "x"
+      and (rows[0]["in_tokens"], rows[0]["out_tokens"], rows[0]["outcome"]) == (11, 5, "ok"), (status, body[:120], dict(rows[0])))
+Fake.whole = False
+seen = []
+real_totals, store.totals = store.totals, lambda db, key_id=None: (seen.append(key_id), real_totals(db, key_id))[1]
+status, body, _ = call("/v1/usage", key=key_emb)
+check("Verbrauch: nur der eigene Schlüssel wird summiert", status == 200 and json.loads(body)["input_tokens"] == 33
+      and seen and None not in seen, (body, seen))
+store.totals = real_totals
+check("... dieselben Zahlen wie in der Summe über alle", all(dict(real_totals(app.DB, k)[k]) == dict(v)
+                                                            for k, v in real_totals(app.DB).items()))
+kid = [r for r in store.keys(app.DB) if r["label"] == "emb-budget"][0]["id"]
+sums, counted = app.Sums(), []
+store.totals = lambda db, key_id=None: (counted.append(1), time.sleep(0.05), real_totals(db, key_id))[2]
+got = [sums.of(kid, "2026-12-01T00:00:00Z") for _ in range(5)]
+check("... dauert das Zählen lange, zählt es einmal für mehrere Fragen", len(counted) == 1
+      and got[0][0]["in_tokens"] == 33, counted)
+store.totals = lambda db, key_id=None: (counted.append(1), real_totals(db, key_id))[1]
+sums, counted[:] = app.Sums(), []
+sums.SLOW = 5
+[sums.of(kid, "2026-12-01T00:00:00Z") for _ in range(3)]
+check("... geht es schnell, ist jede Antwort frisch", len(counted) == 3, counted)
+store.totals = real_totals
+old_rate, app.USAGE_RATE = app.USAGE_RATE, 2
+got = [call("/v1/usage", key=key_emb)[0] for _ in range(3)]
+check("... und nicht beliebig oft", got == [200, 429, 429], got)
+app.USAGE_RATE = old_rate
 
 print("\n-- Strom bei einer Quelle ohne stream_options: einmal ohne, ehrlich vermerkt")
 Fake.support_usage = False

@@ -56,13 +56,17 @@ es den Vertrag `oaap.work.shortlinks`:
 | `GET /stats?day=JJJJ-MM-TT` | wer die Area verantwortet (`area=`), die Plattform ihre | je Link eines Tages: Aufrufe, geschätzte Besucher, Herkunft (nur Host), Geräteklasse, Kampagne, Kanal, Besitzer; Aufrufe und Besucher ohne Automaten, die zählt `bots` (seit 0.8.2) |
 | `GET /links?updated_since=` | wie `GET /links` | nur seitdem geänderte Links |
 | `GET /follow`, `PUT /follow` | nur die Plattform selbst (nicht im Namen einer App) | die Hosts, zu denen der Rücklauf geht: `{"hosts": [...]}`, höchstens 500 (seit 0.9, Vertrag 0.2) |
+| `GET /owners`, `PUT /owners` | nur die Plattform selbst | welche Instanz heute hinter welchem Namen steht: `{"owners": {"<Name>": "<Kennung>"}}` (seit 0.10.6, Vertrag 0.4) |
 
 Die Area der Plattform ist für niemanden sonst offen und speichert auf der
 Stufe **anonymous**: Herkunft, Gerät und Browser, aber keine Adresse, keinen
 User-Agent und keine Sprache. Verschiedene Besucher je Tag werden über einen
 Tages-Salz geschätzt, der am nächsten Tag ersetzt wird. Ruft eine App über die
 Plattform, nennt das Gateway die App als **Besitzer** des Links; sie sieht und
-ändert nur ihre eigenen Links.
+ändert nur ihre eigenen Links. Seit 0.10.6 hängt ein Link an der festen
+Kennung der Instanz, nicht nur an ihrem Namen: Wer später denselben Namen
+bekommt, sieht und ändert die Links der entfernten App nicht, und nach einem
+Umbenennen behält die App ihre Links.
 
 **Rücklauf (seit 0.9).** Die Plattform teilt mit, welche Hosts dem Mandanten
 gehören (`PUT /follow`). Führt ein Link der Plattform-Area mit Kampagne per

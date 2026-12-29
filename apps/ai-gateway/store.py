@@ -377,7 +377,10 @@ def answered_without_counts(db, key_id, supplier, model, since):
             and row["time"] >= since)
 
 
-def totals(db):
+def totals(db, key_id=None):
+    """Summen je Schlüssel. Mit `key_id` nur die dieses einen: Eine Zählung über alle hält
+    währenddessen jede andere Anfrage an (0.20.12)."""
+    where, args = ("WHERE key_id=? ", (key_id,)) if key_id is not None else ("", ())
     return {r["key_id"]: r for r in db.execute(
         "SELECT key_id, COUNT(*) AS calls, "
         "COALESCE(SUM(COALESCE(in_tokens,0)),0) AS in_tokens, "
@@ -386,7 +389,7 @@ def totals(db):
         "COALESCE(SUM(COALESCE(bytes_down,0)),0) AS bytes_down, "
         "COALESCE(SUM(points),0) AS points, "
         "SUM(CASE WHEN points IS NULL THEN 1 ELSE 0 END) AS calls_without_points, "
-        "MAX(time) AS last FROM usage GROUP BY key_id")}
+        f"MAX(time) AS last FROM usage {where}GROUP BY key_id", args)}
 
 
 def points_since(db, key_id, since):

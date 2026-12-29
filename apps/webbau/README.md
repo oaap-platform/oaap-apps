@@ -196,7 +196,9 @@ Formular), `/data/history/` (die letzten 20 veröffentlichten Fassungen, mit `_v
 `/data/undo.json` (Rückgängig/Wiederholen), `/data/voices.json` (Stimmen vor der Freigabe),
 `/data/outbox/`
 (Nachrichten, die noch kein Vorgang werden konnten; `*.rejected` = von den Vorgängen
-dauerhaft abgelehnt).
+dauerhaft abgelehnt; der Editor nennt ihre Zahl). Seit 0.13.5 sagt das Prozessformular dem
+Besucher gleich, wenn seine Angaben zusammen über 10.000 Zeichen lang sind, und eine zu große
+Meldung hält die dahinter nicht mehr auf.
 
 ## Einrichten
 

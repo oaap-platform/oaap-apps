@@ -893,7 +893,7 @@ check("Eine Person mit gefälschter Quell-Kopfzeile sieht den Link nicht", s == 
 # ---------------------------------------------- RFC-0144 §4 / D5: der Rücklauf (Vertrag 0.2)
 print("\nRücklauf mit utm_campaign/utm_source (0.9)")
 s, h, b = call("GET", "/api/v1/about", PLATFORM)
-check("about nennt Vertrag 0.3", j(b).get("contract_version") == "0.3", b[:200])
+check("about nennt Vertrag 0.4", j(b).get("contract_version") == "0.4", b[:200])
 for who_, name in ((USER, "Benutzer"), (ADMIN, "Admin"), (VIA_A, "App über ihre Tür")):
     s, h, b = call("PUT", "/api/v1/follow", who_, body={"hosts": ["example.org"]})
     check(f"follow setzen: {name} nicht", s == 403, s)
@@ -1060,6 +1060,49 @@ s, h, b = call("POST", f"/r/{P1['key']}", form={"pin": "8888", "action": "go"})
 check("richtige PIN im fünften Versuch: offen, keine Sperre bleibt", s == 302, s)
 row = app.DB.one("SELECT pin_failures, lock_count, locked_until FROM links WHERE id=?", (P1["id"],))
 check("... Zähler auf null", tuple(row) == (0, 0, None), tuple(row))
+
+print("\nEin Link gehört der Instanz, nicht ihrem Namen (0.10.6)")
+ID1, ID2, ID3 = "a" * 32, "b" * 32, "c" * 32
+
+
+def via(name, iid):
+    return dict(PLATFORM, **{"X-OAAP-Source-Instance": name, "X-OAAP-Source-Id": iid})
+
+
+def ids(who):
+    return {x["id"] for x in j(call("GET", "/api/v1/links", who)[2])["links"]}
+
+
+s, h, b = call("PUT", "/api/v1/links/ref/alt", via("plakat", "-"), body={"target_url": "https://example.org/alt"})
+OLD = j(b)["link"]["id"]
+s, h, b = call("PUT", "/api/v1/links/ref/neu", via("plakat", ID1), body={"target_url": "https://example.org/neu"})
+NEW = j(b)["link"]["id"]
+check("die Kennung steht nicht in der Antwort", s == 201 and "owner_id" not in j(b)["link"], b[:200])
+check("vor der Zuordnung: der Name gilt nur für Links ohne Kennung",
+      ids(via("plakat", ID1)) == {OLD, NEW} and ids(via("plakat", ID2)) == {OLD})
+for who, want in ((ADMIN, 403), (USER, 403), (via("plakat", ID1), 403)):
+    s, h, b = call("PUT", "/api/v1/owners", who, body={"owners": {"plakat": ID2}})
+    check("Zuordnen darf nur die Plattform selbst", s == want, s)
+s, h, b = call("PUT", "/api/v1/owners", PLATFORM, body={"owners": {"plakat": "-"}})
+check("... und nur echte Kennungen", s == 422, s)
+s, h, b = call("PUT", "/api/v1/owners", PLATFORM, body={"owners": {"plakat": ID1, "shop": ID3}})
+check("erste Zuordnung: der Link von früher gehört jetzt der Kennung", s == 200 and ids(via("plakat", ID1)) == {OLD, NEW}
+      and ids(via("plakat", ID2)) == set() and ids(via("plakat", "-")) == set())
+s, h, b = call("PUT", "/api/v1/owners", PLATFORM, body={"owners": {"aushang": ID1}})
+check("umbenannt: die Links ziehen mit", ids(via("aushang", ID1)) == {OLD, NEW}
+      and store.get_link(app.DB, OLD)["owner"] == "aushang")
+s, h, b = call("PUT", "/api/v1/links/ref/alt", via("aushang", ID1), body={"target_url": "https://example.org/alt2"})
+check("... und das Etikett findet sie wieder", s == 200 and j(b)["link"]["id"] == OLD, b[:200])
+s, h, b = call("PUT", "/api/v1/owners", PLATFORM, body={"owners": {"aushang": ID2}})
+check("entfernt, Name neu vergeben: kein Link für die neue Instanz", ids(via("aushang", ID2)) == set()
+      and store.get_link(app.DB, OLD)["owner"] == "" and store.get_link(app.DB, OLD)["deleted_at"] is None)
+s, h, b = call("PATCH", f"/api/v1/links/{OLD}", via("aushang", ID2), body={"target_url": "https://boese.example/"})
+check("... und umlenken kann sie keinen", s == 404 and store.get_link(app.DB, OLD)["target_url"].endswith("/alt2"), s)
+s, h, b = call("PUT", "/api/v1/links/ref/alt", via("aushang", ID2), body={"target_url": "https://example.org/eigen"})
+check("... ihr eigenes Etikett darf gleich heißen", s == 201 and j(b)["link"]["id"] != OLD, s)
+s, h, b = call("GET", "/api/v1/stats", via("aushang", ID2))
+check("... ihre Zahlen auch nur ihre", s == 200 and OLD not in {x["id"] for x in j(b)["links"]})
+check("der Mandant sieht den alten Link weiter", OLD in {x["id"] for x in j(call("GET", "/api/v1/links", PLATFORM)[2])["links"]})
 
 server.shutdown()
 shutil.rmtree(TMP, ignore_errors=True)

@@ -313,6 +313,22 @@ def hook_confirm(con, p, user, given):
     return ""
 
 
+def hook_error(hook):
+    """Warum diese Adresse kein Deploy-Hook ist, oder ''. Leer ist erlaubt."""
+    try:
+        if (hook or "").strip():
+            deployer.hook_urls(hook)
+    except deployer.DeployError as e:
+        return str(e)
+    return ""
+
+
+def good_hook(p):
+    """Die Hook-Adresse für Briefing und Zettel; eine unbrauchbare von früher zählt als keine."""
+    hook = (p["hook_url"] or "").strip()
+    return "" if hook_error(hook) else hook
+
+
 def hook_ask(p):
     """Der Haken beim Token-Feld. Er trägt die Adresse, die hier steht."""
     hook = (p["hook_url"] or "").strip()
@@ -499,7 +515,7 @@ def project_tabs(p, active):
                    base + active)
 
 
-VERSION = "0.9.6"
+VERSION = "0.9.7"
 
 # Seit 0.7 (RFC-0118) lädt jede Seite Kit und Rahmenskript der Plattform
 # (/platform/theme.css, /platform/app.js) -- beide vom eigenen Namen der
@@ -1389,7 +1405,7 @@ def deployment_sheet(p, token=""):
     nicht ab (RFC-0019, Entscheidung 8).
     """
     instance = (p["instance"] or "").strip() or "<instanz>"
-    hook = (p["hook_url"] or "").strip()
+    hook = good_hook(p)
     test_url = (p["test_url"] or "").strip()
     artifact_way = (p["deploy_way"] or "git") == "artifact"
     tok = token or TOKEN_PLACEHOLDER
@@ -2337,7 +2353,7 @@ def briefing(p):
 
     repo = (p["repo_url"] or "").strip()
     repo_line = repo or "_noch nicht angelegt — bitte beim Auftraggeber erfragen_"
-    hook = (p["hook_url"] or "").strip()
+    hook = good_hook(p)
     instance = (p["instance"] or "").strip() or "<instanz>"
     test_url = (p["test_url"] or "").strip()
 
@@ -3010,6 +3026,8 @@ class Handler(BodyGuard, BaseHTTPRequestHandler):
         if not v["name"]:
             return self.send_html(new_page(v, user, roles_label,
                                            "Bitte einen Namen für das Vorhaben angeben."))
+        if hook_error(v["hook_url"]):
+            return self.send_html(new_page(v, user, roles_label, hook_error(v["hook_url"])))
         base = slugify(v["name"]) or "vorhaben"
         pid, n = base, 2
         while con.execute("SELECT 1 FROM projects WHERE id = ?", (pid,)).fetchone():
@@ -3031,6 +3049,10 @@ class Handler(BodyGuard, BaseHTTPRequestHandler):
             merged = dict(p)
             merged.update(v)
             return self.send_html(object_page(merged, user, roles_label, error="Bitte einen Namen angeben."))
+        if v["hook_url"] != (p["hook_url"] or "") and hook_error(v["hook_url"]):
+            merged = dict(p)
+            merged.update(v)
+            return self.send_html(object_page(merged, user, roles_label, error=hook_error(v["hook_url"])))
         stamp = now()
         con.execute(
             f"UPDATE projects SET {', '.join(f + ' = ?' for f in FIELDS)},"

@@ -425,3 +425,8 @@ zeigen Paketseite und Zettel, von wem sie stammt, und verlangen einmal je
 Adresse einen Haken; ohne ihn verlässt der Token das Studio nicht. Das Paket
 geht nur an den Ort des Hooks, auch wenn die Antwort eine andere Adresse nennt.
 Die Größe eines Pakets wird geprüft, bevor das Studio einen Eintrag entpackt.
+
+Seit 0.9.7 nimmt das Studio nur eine Hook-Adresse der Form
+`https://<knoten>/deploy/<instanz>` an, ohne Abfrage, Anker oder Benutzer. Vorher
+konnte ein keyuser darüber beliebige Adressen im Netz des Studios aufrufen lassen.
+Eine unbrauchbare Adresse von früher bleibt stehen, wird aber nicht mehr benutzt.

@@ -44,7 +44,7 @@ def ok(label, cond, detail=""):
 
 
 away, um = srv("fremd"), srv("um")
-URL = f"http://127.0.0.1:{um.server_port}"
+URL = f"http://127.0.0.1:{um.server_port}/deploy/app-test"
 good, st, data = deployer.status(URL, "GEHEIM")
 ok("Nachsehen: 302 ist eine Absage", not good and st == 302, (st, data))
 good, st, data = deployer.announce(URL, "GEHEIM", "m", "0" * 64, 1)

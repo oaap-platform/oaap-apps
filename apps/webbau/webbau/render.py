@@ -309,6 +309,9 @@ def queue_chip(ctx, b, label):
                  f'nachgereicht, sobald es geht.</p>')
     if c and c.get("waiting"):
         where += f'<p class="wb-edit-warn">{c["waiting"]} Meldung(en) warten auf Weitergabe an die Vorgänge.</p>'
+    if c and c.get("rejected"):
+        where += (f'<p class="wb-edit-warn">{c["rejected"]} Meldung(en) haben die Vorgänge abgelehnt. Sie liegen noch '
+                  'in dieser App; der Betreiber findet sie unter <code>/data/outbox</code> (<code>*.rejected</code>).</p>')
     return where
 
 

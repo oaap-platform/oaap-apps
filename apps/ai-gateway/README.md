@@ -516,7 +516,9 @@ benutzen darf. Deshalb funktioniert jeder OpenAI-kompatible Client
 ohne Anpassung — und der Anwender erfährt nie, wer geantwortet hat.
 
 Eigener Verbrauch: `GET /v1/usage` mit demselben Schlüssel. Jeder
-sieht seinen eigenen und nur seinen eigenen.
+sieht seinen eigenen und nur seinen eigenen. Seit 0.20.12 höchstens 240
+Abfragen je Minute und Schlüssel, danach `429`; bei Schlüsseln mit sehr
+vielen Aufrufen sind die Summen einige Sekunden alt.
 
 ## Die Regel, die alles trägt
 

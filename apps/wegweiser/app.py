@@ -46,7 +46,7 @@ import qr
 import store
 import ui
 
-VERSION = "0.10.5"
+VERSION = "0.10.6"
 PORT = 8000
 
 DATA_DIR = os.environ.get("WEGWEISER_DATA_DIR", "/data")
@@ -63,10 +63,11 @@ PLATFORM_HOSTS = store.normalize_hosts(os.environ.get("OAAP_INSTANCE_NAMES", "")
 # Doppelpunkt, den kein Mensch tragen kann (Benutzernamen sind a-z0-9._-) und
 # den nur die Plattform anlegt. Er darf genau eine Area: die der Plattform.
 CONTRACT = "oaap.work.shortlinks"
-CONTRACT_VERSION = "0.3"
+CONTRACT_VERSION = "0.4"
 PLATFORM_PRINCIPAL = "platform:shortlinks"
 PLATFORM_AREA_CHOICES = ("k", "oaap-k")
 OWNER_RE = re.compile(r"^[a-z0-9][a-z0-9-]{0,62}$")
+SOURCE_ID_RE = re.compile(r"^[a-z0-9][a-z0-9-]{7,63}$")
 DAY_RE = re.compile(r"^\d{4}-\d{2}-\d{2}$")
 
 try:
@@ -116,6 +117,10 @@ class Who:
         # sind dann zu sehen. Ohne die Kopfzeile spricht die Plattform selbst.
         self.source = ((headers.get("X-OAAP-Source-Instance", "") or "").strip().lower()
                        if self.is_platform else "")
+        # 0.10.6: die feste Kennung dazu (Plattform ab 0.1.587). Ein Name wird
+        # nach dem Entfernen wieder frei, die Kennung nie.
+        sid = (headers.get("X-OAAP-Source-Id", "") or "").strip().lower()
+        self.source_id = sid if self.source and SOURCE_ID_RE.match(sid) else ""
         self.is_admin = "admin" in self.roles and not self.is_platform
         self.is_keyuser = (self.is_admin or "keyuser" in self.roles) and not self.is_platform
 
@@ -136,9 +141,17 @@ class Who:
             return bool(area["active"]) and self.manages(area)
         return area["active"] and (self.manages(area) or area["open_for_users"])
 
+    def owns(self, link):
+        """Gehört der Link der Instanz, die über ihre Tür kommt? Die Kennung
+        zählt. Nur ein Link von früher ohne Kennung geht noch nach dem Namen --
+        bis die Plattform die Namen einmal zugeordnet hat (`owners`)."""
+        if link.get("owner_id"):
+            return link["owner_id"] == self.source_id
+        return (link.get("owner") or "") == self.source and not store.owners_bound(DB)
+
     def may_see(self, link, area):
         if self.source:
-            return self.manages(area) and (link.get("owner") or "") == self.source
+            return self.manages(area) and self.owns(link)
         return link["created_by"] == self.id or self.manages(area)
 
     def may_edit_campaign(self, campaign):
@@ -317,11 +330,13 @@ def prepare_link(who, area, data, existing=None):
     if who.source:
         if existing is None:
             fields["owner"] = who.source if OWNER_RE.match(who.source) else ""
+            fields["owner_id"] = who.source_id
     elif who.is_platform and ("owner" in data or existing is None):
         owner = str(data.get("owner") or "").strip().lower()
         if owner and not OWNER_RE.match(owner):
             errors.append("owner: Name einer Instanz (a-z, 0-9, '-')")
         fields["owner"] = owner if OWNER_RE.match(owner) else ""
+        fields["owner_id"] = store.get_owners(DB).get(fields["owner"], "")
     return fields, key, pin, errors
 
 
@@ -336,10 +351,10 @@ def ref_holder(who, fields, existing=None):
     if not ref:
         return None
     if existing is not None:
-        owner, creator = existing.get("owner") or "", existing["created_by"]
+        owner, creator, oid = existing.get("owner") or "", existing["created_by"], existing.get("owner_id") or ""
     else:
-        owner, creator = fields.get("owner") or "", who.id
-    other = store.find_by_ref(DB, ref, owner, creator)
+        owner, creator, oid = fields.get("owner") or "", who.id, fields.get("owner_id") or ""
+    other = store.find_by_ref(DB, ref, owner, creator, oid)
     return other if other and (existing is None or other["id"] != existing["id"]) else None
 
 
@@ -451,7 +466,7 @@ def link_json(link, bases, area=None):
     """`bases`: die öffentlichen Ursprünge (Handler.bases()); `url` nutzt den ersten, `urls` alle."""
     if isinstance(bases, str):
         bases = [bases]
-    out = {k: v for k, v in link.items() if k not in ("key_norm", "pin_failures", "lock_count")}
+    out = {k: v for k, v in link.items() if k not in ("key_norm", "pin_failures", "lock_count", "owner_id")}
     out["url"] = f"{bases[0]}/{link['area']}/{link['key']}"
     out["urls"] = [f"{b}/{link['area']}/{link['key']}" for b in bases]
     out["type"] = area["type"] if area else None
@@ -932,6 +947,24 @@ class Handler(OriginGuard, BodyGuard, BaseHTTPRequestHandler):
                 return
             raise ApiError(405, "GET oder PUT", "method")
 
+        if head == "owners" and len(parts) == 1:
+            # Vertrag 0.4: {Name: Kennung} der Instanzen des Mandanten. Der erste
+            # Ruf ordnet Links von früher zu, jeder weitere zieht Umbenennungen
+            # nach. Wie `follow` nur für die Plattform selbst.
+            if not who.is_platform or who.source:
+                raise ApiError(403, "Nur die Plattform nennt die Instanzen ihres Mandanten", "forbidden")
+            if method == "PUT":
+                given = self.read_json().get("owners")
+                if not isinstance(given, dict) or len(given) > 2000 or not all(
+                        isinstance(k, str) and OWNER_RE.match(k) and isinstance(v, str) and SOURCE_ID_RE.match(v)
+                        for k, v in given.items()):
+                    raise ApiError(422, "owners: {Name der Instanz: Kennung}", "validation")
+                store.set_owners(DB, given)
+            elif method != "GET":
+                raise ApiError(405, "GET oder PUT", "method")
+            self.send_json(200, {"owners": store.get_owners(DB)})
+            return
+
         if head == "stats" and len(parts) == 1 and method == "GET":
             # W3: ein Ruf je Tag für alle Links einer Area, mit Kampagne und Kanal.
             slug = platform_area_slug() if who.is_platform else str(self.query.get("area") or "")
@@ -947,7 +980,7 @@ class Handler(OriginGuard, BodyGuard, BaseHTTPRequestHandler):
             camps = {c["id"]: c for c in store.list_campaigns(DB)}
             links = []
             for link in store.list_links(DB, area=area["slug"], include_deleted=True):
-                if link["id"] not in per or (who.source and (link.get("owner") or "") != who.source):
+                if link["id"] not in per or (who.source and not who.owns(link)):
                     continue
                 c = camps.get(link.get("campaign_id"))
                 links.append(dict(per[link["id"]], id=link["id"], key=link["key"],
@@ -1055,7 +1088,7 @@ class Handler(OriginGuard, BodyGuard, BaseHTTPRequestHandler):
                         links = store.list_links(DB, area=platform_area_slug() or "-",
                                                  updated_since=str(self.query.get("updated_since") or "") or None)
                         if who.source:
-                            links = [l for l in links if (l.get("owner") or "") == who.source]
+                            links = [l for l in links if who.owns(l)]
                     else:
                         links = store.list_links(DB) if who.is_admin and self.query.get("all") else store.list_links(DB, who.id)
                     ref = str(self.query.get("ref") or "")
@@ -1074,7 +1107,7 @@ class Handler(OriginGuard, BodyGuard, BaseHTTPRequestHandler):
                 ref = parts[2]
                 if not store.valid_ref(ref):
                     raise ApiError(422, "ref: 1 bis 100 Zeichen aus A-Z, a-z, 0-9 und : . _ -", "validation")
-                link = store.find_by_ref(DB, ref, who.source or "", who.id)
+                link = store.find_by_ref(DB, ref, who.source or "", who.id, who.source_id)
                 area = store.get_area(DB, link["area"]) if link else None
                 if link is not None and (area is None or not who.may_see(link, area)):
                     link = None

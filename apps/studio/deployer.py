@@ -27,6 +27,7 @@ in einer Logdatei.
 
 import json
 import os
+import re
 import urllib.error
 import urllib.request
 from urllib.parse import urlsplit
@@ -81,6 +82,11 @@ def _request(method, url, headers, body, timeout, length=None):
     return status, data
 
 
+# Genau die Form, die das Portal zeigt: Knoten, /deploy/, Name der Instanz. Mit einem `?`
+# oder einem anderen Pfad riefe das Studio sonst jede Adresse in seinem Netz auf (0.9.7).
+HOOK_RE = re.compile(r"https?://[^\s/?#@\\]+/deploy/[A-Za-z0-9][A-Za-z0-9._-]{0,99}")
+
+
 def hook_urls(hook_url):
     """Aus der Hook-Adresse die drei Adressen des Ablaufs."""
     base = (hook_url or "").strip().rstrip("/")
@@ -89,6 +95,9 @@ def hook_urls(hook_url):
     if not base.startswith(("http://", "https://")):
         raise DeployError("Die Hook-Adresse muss mit http:// oder https:// "
                           "beginnen.")
+    if not HOOK_RE.fullmatch(base):
+        raise DeployError("Die Hook-Adresse hat die Form https://<knoten>/deploy/<instanz>, "
+                          "so wie sie im Portal auf der Instanzseite steht.")
     return {"deploy": base, "announce": f"{base}/announce",
             "artifact": f"{base}/artifact", "status": f"{base}/status"}
 

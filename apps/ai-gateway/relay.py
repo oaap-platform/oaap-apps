@@ -367,6 +367,23 @@ def pump(up, write, on_usage=None, drain=False, hide_usage=False):
     return in_tokens, out_tokens
 
 
+def whole(up, write, on_usage=None):
+    """Die Quelle antwortet trotz `stream` mit einem ganzen Dokument (0.20.12): durchreichen und die
+    Token-Zahlen daraus lesen. Ist der Client schon weg, zählen sie trotzdem."""
+    raw = up.resp.read()
+    doc = _safe_json(raw)
+    counts = usage_of(doc)
+    if counts != (None, None) and on_usage:
+        changed = on_usage(counts[0], counts[1], doc)
+        if changed is not None:
+            raw = json.dumps(changed, ensure_ascii=False).encode("utf-8")
+    try:
+        write(raw)
+    except OSError:
+        pass
+    return counts
+
+
 def usage_of(doc):
     """`prompt_tokens` / `completion_tokens`, wenn die Quelle sie nennt."""
     if not isinstance(doc, dict):

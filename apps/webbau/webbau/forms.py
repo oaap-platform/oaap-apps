@@ -33,6 +33,11 @@ OVERALL = (60, 3600)
 LINKS_MAX = 3
 OUTBOX_MAX = 500
 RETRY_EVERY = 300
+BODY_MAX = 10000            # so lang darf der Text eines Vorgangs sein (vorgaenge, BODY_MAX)
+CASE_BYTES = 64 * 1024      # so groß darf er über die Tür gehen (vorgaenge, BODY_LIMIT)
+FIELD_MAX = {"number": 40, "date": 10}     # was im Prozess keine eigene Grenze hat
+# Diese Antworten gelten dem Inhalt: Noch einmal schicken ändert nichts.
+FOR_GOOD = (400, 413, 415, 422)
 
 
 class Refused(ValueError):
@@ -133,12 +138,13 @@ def check_process(form, fields):
         label = f.get("label") or f["name"]
         v = (fields.get("f_" + f["name"]) or "").replace("\r\n", "\n").replace("\r", "\n").strip()
         t = f.get("type")
+        longest = int(f.get("max") or 200) if t in ("text", "person", "unit") else FIELD_MAX.get(t)
         if not v:
             if f.get("required"):
                 out.append(f"Bitte füllen Sie „{label}“ aus.")
             continue
-        if t in ("text", "person", "unit") and len(v) > int(f.get("max") or 200):
-            out.append(f"„{label}“ ist zu lang (höchstens {f.get('max') or 200} Zeichen).")
+        if longest and len(v) > longest:
+            out.append(f"„{label}“ ist zu lang (höchstens {longest} Zeichen).")
         elif t == "number":
             if not NUMBER_RE.match(v):
                 out.append(f"„{label}“: bitte eine Zahl.")
@@ -180,6 +186,9 @@ def case_of_process(site, page, block, vals):
     fallback = {"kind": "question", "title": title[:200], "queue": block.get("queue") or "", "object": obj,
                 "body": "\n".join(lines + ["", f"Der Prozess „{form['key']}“ (Version {form.get('version')}) "
                                             "hat das Formular nicht angenommen; darum ein Vorgang ohne Prozess."])}
+    over = len(fallback["body"]) - BODY_MAX
+    if over > 0:        # sagen, solange der Besucher noch da ist (0.13.5)
+        raise Refused(f"Ihre Angaben sind zusammen zu lang. Bitte kürzen Sie um mindestens {over} Zeichen.")
     return case, fallback
 
 
@@ -321,8 +330,12 @@ class Cases:
         return bool(self.url and self.key)
 
     def _call(self, data=None, timeout=15):
-        req = urllib.request.Request(self.url, method="POST" if data is not None else "GET",
-                                     data=json.dumps(data).encode() if data is not None else None,
+        raw = json.dumps(data, ensure_ascii=False).encode("utf-8", "replace") if data is not None else None
+        if raw and len(raw) > CASE_BYTES:
+            # Die Tür läse es nicht zu Ende: Das sähe aus wie „nicht erreichbar“ und würde
+            # ewig wiederholt.
+            raise urllib.error.HTTPError(self.url, 413, "zu groß", None, None)
+        req = urllib.request.Request(self.url, method="POST" if data is not None else "GET", data=raw,
                                      headers={"Authorization": f"Bearer {self.key}",
                                               "Content-Type": "application/json"})
         with urllib.request.urlopen(req, timeout=timeout) as r:
@@ -348,7 +361,7 @@ class Cases:
                     v = {"ok": False, "why": "Die Vorgänge sind gerade nicht erreichbar"
                                              + (f" ({code})." if code else ".")}
             self._info = {"at": now, "v": v}
-        return dict(v, waiting=self.waiting())
+        return dict(v, waiting=self.waiting(), rejected=self.rejected())
 
     def submit(self, case, fallback=None):
         """True = als Vorgang angelegt, False = wartet im Ausgang. `fallback` (0.11.0): der
@@ -382,8 +395,7 @@ class Cases:
     def park(self, case):
         with self.lock:
             os.makedirs(self.dir, exist_ok=True)
-            names = sorted(os.listdir(self.dir))
-            if len(names) >= OUTBOX_MAX:
+            if self.waiting() >= OUTBOX_MAX:       # Abgelehnte halten keinen Platz besetzt
                 raise Busy("Die Nachricht kann gerade nicht angenommen werden. Bitte versuchen Sie es "
                               "später noch einmal.")
             name = f"{time.strftime('%Y%m%d-%H%M%S', time.gmtime())}-{os.urandom(4).hex()}.json"
@@ -392,11 +404,18 @@ class Cases:
                 json.dump(case, f, ensure_ascii=False)
             os.replace(tmp, os.path.join(self.dir, name))
 
-    def waiting(self):
+    def _count(self, end):
         try:
-            return sum(1 for n in os.listdir(self.dir) if n.endswith(".json") and not n.startswith("."))
+            return sum(1 for n in os.listdir(self.dir) if n.endswith(end) and not n.startswith("."))
         except OSError:
             return 0
+
+    def waiting(self):
+        return self._count(".json")
+
+    def rejected(self):
+        """Von den Vorgängen endgültig abgelehnt; die Dateien liegen noch im Ausgang."""
+        return self._count(".rejected")
 
     def flush(self):
         """Reicht nach, was wartet; hört beim ersten Fehler auf. → Anzahl weitergegeben."""
@@ -416,12 +435,12 @@ class Cases:
                     fallback = case.pop("_fallback", None)
                     self._call(case)
                 except urllib.error.HTTPError as e:
-                    if e.code != 400:
+                    if e.code not in FOR_GOOD:
                         break
                     try:
                         self._call(fallback or dict(case, queue=""))
                     except urllib.error.HTTPError as e2:
-                        if e2.code != 400:
+                        if e2.code not in FOR_GOOD:
                             break
                         # Die Tür lehnt den Inhalt dauerhaft ab: beiseitelegen, nicht
                         # alles dahinter aufhalten (bleibt in /data/outbox lesbar).

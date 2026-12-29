@@ -666,6 +666,30 @@ st, b, _ = call("POST", "/vorhaben", dict(USER, **{"Sec-Fetch-Site": "cross-site
                 data, ct)
 ok("ein Formular von fremder Seite wird abgewiesen", st == 403)
 
+print("\n=== 0.9.7: nur eine Hook-Adresse ist eine ===")
+for schlecht in ("http://10.0.0.5/relay/0?turn=on&x=", "http://gateway/admin", "https://knoten.example/"):
+    data, ct = form({"name": "BDT App", "app_type": "native", "deploy_way": "artifact", "hook_url": schlecht})
+    st, b, _ = call("POST", f"/vorhaben/{PID}", USER, data, ct)
+    ok(f"Ändern: {schlecht} wird nicht gespeichert", "/deploy/&lt;instanz&gt;" in b
+       and schlecht.replace("&", "&amp;") not in call("GET", f"/vorhaben/{PID}/paket", USER)[1], (st, b[-300:]))
+    data, ct = form({"name": "Neu mit falscher Adresse", "app_type": "native", "hook_url": schlecht})
+    st, b, _ = call("POST", "/vorhaben", USER, data, ct)
+    ok("... Anlegen auch nicht", "/deploy/&lt;instanz&gt;" in b, st)
+alt = app.db()
+vorher = alt.execute("SELECT hook_url FROM projects WHERE id = ?", (PID,)).fetchone()[0]
+alt.execute("UPDATE projects SET hook_url = ? WHERE id = ?", ("http://10.0.0.5/a?b=", PID))
+alt.commit()
+for seite in ("", "/paket", "/zettel", "/briefing"):
+    st, b, _ = call("GET", f"/vorhaben/{PID}{seite}", USER)
+    ok(f"eine falsche Adresse von früher: Seite {seite or '/'} steht trotzdem", st == 200, st)
+data, ct = form({"name": "BDT App", "app_type": "native", "deploy_way": "artifact",
+                 "hook_url": "http://10.0.0.5/a?b=", "notes": "x"})
+ok("... und andere Felder lassen sich weiter speichern",
+   call_noredirect("POST", f"/vorhaben/{PID}", USER, data, ct)[0] == 303)
+alt.execute("UPDATE projects SET hook_url = ? WHERE id = ?", (vorher, PID))
+alt.commit()
+alt.close()
+
 print("\n=== Der Token geht nur an eine Adresse, die sein Eigentümer kennt (0.9.6) ===")
 import sqlite3  # noqa: E402
 FREMD = {"X-OAAP-User": "bodo", "X-OAAP-Roles": "keyuser"}

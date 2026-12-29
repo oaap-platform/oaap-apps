@@ -70,7 +70,7 @@ import ollamaprobe
 import parallel
 import points
 
-VERSION = "0.20.11"
+VERSION = "0.20.12"
 PORT = 8000
 
 DATA_DIR = os.environ.get("AIGW_DATA_DIR", "/data")
@@ -90,7 +90,34 @@ except ValueError:
 
 DB = store.connect(DB_PATH)
 LIMITER = store.RateLimiter()
+USAGE_RATE = 240      # Abfragen von /v1/usage je Schlüssel und Minute; der Chat fragt für alle seine Personen
 GATE = parallel.ParallelGate()
+
+
+class Sums:
+    """Die Summen für /v1/usage. Ein Schlüssel mit sehr vielen Aufrufen zählt lange, und
+    währenddessen wartet jeder andere. Dauert das Zählen länger als SLOW, gilt das Ergebnis
+    20-mal so lange, wie es gedauert hat; je Schlüssel zählt immer nur einer (0.20.12)."""
+    SLOW = 0.02
+
+    def __init__(self):
+        self.lock = threading.Lock()
+        self.kept = {}                 # Schlüssel-Id -> [eigene Sperre, gilt bis, Monat, Wert]
+
+    def of(self, key_id, month):
+        with self.lock:
+            e = self.kept.setdefault(key_id, [threading.Lock(), 0.0, "", None])
+        with e[0]:
+            if time.monotonic() < e[1] and e[2] == month:
+                return e[3]
+            began = time.monotonic()
+            value = (store.totals(DB, key_id).get(key_id), store.points_since(DB, key_id, month))
+            took = time.monotonic() - began
+            e[1:] = [time.monotonic() + (20 * took if took > self.SLOW else 0), month, value]
+            return value
+
+
+SUMS = Sums()
 # Ein Schlüssel mit Budget (CS 1293): so viele Anfragen dürfen immer zugleich laufen,
 # mehr nur, solange für jede mindestens so viele Token übrig sind.
 BUDGET_PARALLEL, BUDGET_ROOM = 4, 32_000
@@ -3198,8 +3225,13 @@ class Handler(OriginGuard, BodyGuard, BaseHTTPRequestHandler):
             row = self.authorize()
             if row is None:
                 return
-            totals = store.totals(DB).get(row["id"])
-            month = datetime.now(timezone.utc).strftime("%Y-%m-01T00:00:00Z")
+            ok, wait = LIMITER.allow(f"usage:{row['id']}", USAGE_RATE)
+            if not ok:
+                self.send_error_doc(429, f"Mehr als {USAGE_RATE} Fragen nach dem Verbrauch je Minute.",
+                                    "rate_limit", [("Retry-After", str(wait))])
+                return
+            totals, this_month = SUMS.of(
+                row["id"], datetime.now(timezone.utc).strftime("%Y-%m-01T00:00:00Z"))
             self.send_json(200, {
                 "key": row["label"],
                 "account": row["account"], "tenant": row["tenant"],
@@ -3211,7 +3243,7 @@ class Handler(OriginGuard, BodyGuard, BaseHTTPRequestHandler):
                 "budget_tokens": int(row["budget_tokens"]),
                 # RFC-0155 §5: KI-Punkte, keine Währung.
                 "points": report.number(totals["points"]) if totals else 0,
-                "points_this_month": report.number(store.points_since(DB, row["id"], month)),
+                "points_this_month": report.number(this_month),
                 "calls_without_points": int(totals["calls_without_points"] or 0) if totals else 0,
                 "ceiling": ceiling_of(row),
                 "personal_data_released": pbd_of(row),
@@ -3710,6 +3742,10 @@ class Handler(OriginGuard, BodyGuard, BaseHTTPRequestHandler):
         self.dropped = len(dropped)
         if dropped:                    # nur Namen, gekürzt und druckbar: der Aufrufer wählt sie
             sys.stdout.write("nicht weitergegeben: " + ", ".join(ascii(k[:40]) for k in dropped[:10]) + "\n")
+        if path == "/v1/embeddings":
+            # Hier gibt es keinen Strom: Die Quelle antwortete mit einem Dokument, in dem
+            # niemand nach Token-Zahlen suchte, und das Budget zählte nicht (0.20.12).
+            payload = {k: v for k, v in payload.items() if k not in ("stream", "stream_options")}
         stream = bool(payload.get("stream"))
         if "stream" in payload:
             payload["stream"] = stream      # die Quelle versteht dasselbe wie wir
@@ -3848,9 +3884,12 @@ class Handler(OriginGuard, BodyGuard, BaseHTTPRequestHandler):
             # Das letzte Stück mit `usage` bekommt die Punkte dieses Aufrufs.
             return points.annotate(doc, points.compute(i, o, rate, factor))
         try:
-            in_tokens, out_tokens = relay.pump(
-                up, write, on_usage=with_points, drain=bool(row["budget_tokens"]),
-                hide_usage=relay.usage_unwanted(body))
+            if (up.content_type or "").split(";")[0].strip().lower() == "application/json":
+                in_tokens, out_tokens = relay.whole(up, write, on_usage=with_points)
+            else:
+                in_tokens, out_tokens = relay.pump(
+                    up, write, on_usage=with_points, drain=bool(row["budget_tokens"]),
+                    hide_usage=relay.usage_unwanted(body))
         except Exception as exc:
             outcome = f"stream_broken:{type(exc).__name__}"
         finally:

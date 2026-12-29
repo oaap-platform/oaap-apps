@@ -11,6 +11,7 @@ import os
 import sys
 import tempfile
 import threading
+import time
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from urllib.parse import urlencode
 
@@ -211,6 +212,32 @@ FAKE["down"] = False
 check("Ausgang: nachgereicht mit Prozess, ohne den Rückfall im Inhalt",
       app.CASES.flush() == 1 and FAKE["cases"][-1].get("process") == "anfrage"
       and "_fallback" not in FAKE["cases"][-1], FAKE["cases"][-1])
+
+# --- 0.13.5: zu lang sagt es gleich, und eine unzustellbare Meldung hält keine andere auf
+n, FAKE["down"] = len(FAKE["cases"]), False
+st, _, b = send(dict(GOOD, f_betrag="9" * 32600), {"X-Forwarded-For": "10.0.0.6"})
+check("Zahl mit 32600 Ziffern: abgelehnt", st == 400 and "höchstens 40 Zeichen" in b.decode(), (st, b.decode()[-300:]))
+long_form = {"key": "anfrage", "name": "Anfrage", "version": 1,
+             "fields": [{"name": f"t{i}", "type": "text", "max": 2000} for i in range(6)]}
+vals = forms.check_process(long_form, dict({f"f_t{i}": "ü" * 1900 for i in range(6)}, consent="1"))
+for keep, want in ((6, True), (5, False)):
+    try:
+        case, fb = forms.case_of_process({}, {"slug": "", "title": "S"}, {"id": "b", "form": long_form},
+                                                {k: v for k, v in vals.items() if int(k[1]) < keep})
+        said = ""
+    except forms.Refused as e:
+        said = str(e)
+    check(f"{keep} volle Felder: " + ("zusammen zu lang, der Besucher erfährt es" if want else "gehen durch"),
+          ("zusammen zu lang" in said) == want, said)
+check("... und passt durch die Tür der Vorgänge", len(json.dumps(case, ensure_ascii=False).encode()) < forms.CASE_BYTES)
+app.CASES.park({"kind": "question", "title": "alt", "body": "9" * 70000, "fields": {}, "_fallback":
+                {"kind": "question", "title": "alt", "body": "9" * 70000}})
+time.sleep(1.1)
+app.CASES.park({"kind": "question", "title": "danach", "body": "echt"})
+check("zu große Meldung von früher: beiseite, die nächste geht hinaus",
+      app.CASES.flush() == 1 and FAKE["cases"][-1]["title"] == "danach" and app.CASES.waiting() == 0
+      and app.CASES.rejected() == 1, (app.CASES.waiting(), app.CASES.rejected()))
+check("der Editor nennt die abgelehnte", app.CASES.info().get("rejected") == 1)
 
 # --- Neue Version beim Prozess: Ampel gelb bis neu veröffentlicht
 FAKE["version"] = 2

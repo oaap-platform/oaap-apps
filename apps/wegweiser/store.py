@@ -179,7 +179,9 @@ LINK_COLUMNS_ADDED = (("campaign_id", "TEXT"), ("channel", "TEXT NOT NULL DEFAUL
                       # 0.10 (Vertrag 0.3): das Etikett des Anlegenden zum Wiederfinden
                       # und die Seite, auf die eine Weiterleitung vor Beginn und
                       # nach Ablauf führt.
-                      ("ref", "TEXT NOT NULL DEFAULT ''"), ("fallback_url", "TEXT"))
+                      ("ref", "TEXT NOT NULL DEFAULT ''"), ("fallback_url", "TEXT"),
+                      # 0.10.6 (Vertrag 0.4): die feste Kennung zu `owner`.
+                      ("owner_id", "TEXT NOT NULL DEFAULT ''"))
 ACCESS_COLUMNS_ADDED = (("visitor", "TEXT"),)
 
 AREA_INT_FIELDS = ("open_for_users", "active", "key_length", "custom_keys",
@@ -483,7 +485,7 @@ def create_link(db, secret, area, user_id, user_name, fields, key=None, pin=None
         "max_downloads": fields.get("max_downloads"),
         "state": "waiting" if area["type"] == "upload_once" else None,
         "campaign_id": fields.get("campaign_id"), "channel": fields.get("channel") or "",
-        "owner": fields.get("owner") or "",
+        "owner": fields.get("owner") or "", "owner_id": fields.get("owner_id") or "",
         "ref": fields.get("ref") or "", "fallback_url": fields.get("fallback_url"),
     }
     row["updated_at"] = row["created_at"]
@@ -527,16 +529,50 @@ def valid_ref(ref):
     return bool(REF_RE.match(ref or ""))
 
 
-def find_by_ref(db, ref, owner="", created_by=None):
-    """Der lebende Link mit diesem Etikett im Bereich des Anlegenden, oder None."""
+def find_by_ref(db, ref, owner="", created_by=None, owner_id=""):
+    """Der lebende Link mit diesem Etikett im Bereich des Anlegenden, oder None.
+    Mit Kennung zählt sie; der Name nur bei Links, die noch keine haben."""
     if not ref:
         return None
     if owner:
-        row = db.one("SELECT * FROM links WHERE ref=? AND owner=? AND deleted_at IS NULL", (ref, owner))
+        row = db.one("SELECT * FROM links WHERE ref=? AND owner_id=? AND deleted_at IS NULL",
+                     (ref, owner_id)) if owner_id else None
+        if row is None and not owners_bound(db):
+            row = db.one("SELECT * FROM links WHERE ref=? AND owner=? AND owner_id='' AND deleted_at IS NULL",
+                         (ref, owner))
     else:
-        row = db.one("SELECT * FROM links WHERE ref=? AND owner='' AND created_by=? AND deleted_at IS NULL",
+        row = db.one("SELECT * FROM links WHERE ref=? AND owner='' AND owner_id='' AND created_by=? AND deleted_at IS NULL",
                      (ref, created_by or ""))
     return link_row(row)
+
+
+def get_owners(db):
+    """{Name: Kennung} der Instanzen, wie die Plattform sie zuletzt nannte."""
+    return json.loads(get_setting(db, "owners", "") or "{}")
+
+
+def owners_bound(db):
+    """Hat die Plattform die Namen schon einmal zugeordnet? Danach gibt ein
+    Name allein kein Recht mehr an einem Link."""
+    return bool(get_setting(db, "owners", ""))
+
+
+def set_owners(db, owners):
+    """Der heutige Stand der Instanzen. Beim ersten Mal bekommen Links von
+    früher die Kennung ihres Namens. Danach folgt der Name der Kennung, und wo
+    ihn inzwischen eine andere Instanz trägt, steht keiner mehr am Link."""
+    first, names = not owners_bound(db), {v: k for k, v in owners.items()}
+    for r in db.q("SELECT id, owner, owner_id FROM links WHERE owner!='' OR owner_id!=''", ()):
+        name, oid = r["owner"], r["owner_id"]
+        if not oid and first:
+            oid = owners.get(name, "")
+        if oid in names:
+            name = names[oid]
+        elif name in owners:
+            name = ""
+        if (name, oid) != (r["owner"], r["owner_id"]):
+            db.x("UPDATE links SET owner=?, owner_id=?, updated_at=? WHERE id=?", (name, oid, now_iso(), r["id"]))
+    set_setting(db, "owners", json.dumps(owners, sort_keys=True))
 
 
 def update_link(db, link_id, fields):

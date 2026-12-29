@@ -117,7 +117,11 @@ ok("aus der Hook-Adresse werden die drei Adressen",
    u["announce"].endswith("/deploy/app-test/announce")
    and u["artifact"].endswith("/deploy/app-test/artifact")
    and u["status"].endswith("/deploy/app-test/status"), str(u))
-for bad, why in (("", "leer"), ("knoten.example/deploy/x", "ohne Schema")):
+for bad, why in (("", "leer"), ("knoten.example/deploy/x", "ohne Schema"),
+                 ("http://10.0.0.5/relay/0?turn=on&x=", "mit Abfrage"), ("http://10.0.0.5/admin", "mit anderem Pfad"),
+                 ("https://k.example/deploy/x?y=", "mit Abfrage am Ende"), ("https://k.example/deploy/x#y", "mit Anker"),
+                 ("https://a@k.example/deploy/x", "mit Benutzer"), ("https://k.example/deploy/../x", "mit .."),
+                 ("https://k.example/deploy/x/y", "mit Unterpfad")):
     try:
         deployer.hook_urls(bad)
         ok(f"Hook-Adresse {why} wird abgelehnt", False)

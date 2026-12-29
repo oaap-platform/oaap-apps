@@ -58,7 +58,7 @@
       "id": "studio",
       "name": "Studio",
       "type": "native",
-      "version": "0.9.6",
+      "version": "0.9.7",
       "released": "2026-12-29",
       "package": {
         "git": "https://github.com/oaap-platform/oaap-apps",
@@ -211,7 +211,7 @@
       "id": "ai-gateway",
       "name": "KI-Gateway",
       "type": "native",
-      "version": "0.20.11",
+      "version": "0.20.12",
       "released": "2026-12-29",
       "package": {
         "git": "https://github.com/oaap-platform/oaap-apps",
@@ -608,8 +608,8 @@
       "id": "wegweiser",
       "name": "Wegweiser",
       "type": "native",
-      "version": "0.10.5",
-      "released": "2026-12-28",
+      "version": "0.10.6",
+      "released": "2026-12-29",
       "package": {
         "git": "https://github.com/oaap-platform/oaap-apps",
         "path": "apps/wegweiser"

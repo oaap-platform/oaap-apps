@@ -80,16 +80,16 @@ Die Struktur ist absichtlich dieselbe wie in `oaap-store`: kompatibel zu
 
 | App                                | Was es tut                                                 | Version |
 | ---------------------------------- | ---------------------------------------------------------- | ------- |
-| [Studio](apps/studio/)             | Vorhaben, KI-Briefings, Pakete prüfen und ausrollen        | 0.9.6   |
+| [Studio](apps/studio/)             | Vorhaben, KI-Briefings, Pakete prüfen und ausrollen        | 0.9.7   |
 | [FleetView](apps/fleetview/)       | Lesende Übersicht über Knoten, Instanzen, Auffälligkeiten  | 1.2.5   |
 | [Store Editor](apps/store-editor/) | Store-Listen gegen Format und Manifeste prüfen und pflegen | 0.4.2   |
 | [LiveKit](apps/livekit/)           | WebRTC-Medienserver (wrapped) — Referenz Echtzeit-Medien   | 0.2.0   |
 | [Keycloak](apps/keycloak/)         | Anmeldedienst (OIDC), ein Realm je Mandant — RFC-0041      | 0.3.0   |
-| [KI-Gateway](apps/ai-gateway/)     | OpenAI-kompatibler Endpunkt: Aliasse, API-Keys, Verbrauch; seit 0.20.0 KI-Punkte je Bezugsquelle (RFC-0155) | 0.20.11   |
+| [KI-Gateway](apps/ai-gateway/)     | OpenAI-kompatibler Endpunkt: Aliasse, API-Keys, Verbrauch; seit 0.20.0 KI-Punkte je Bezugsquelle (RFC-0155) | 0.20.12   |
 | [MCP-Gateway](apps/mcp-gateway/)  | MCP-Server je Sicht: Bündel, Anmeldung, Freigabe, Klassen, Schutz, Verbrauch, Vorlagen für Werkzeuge, Systemlandschaft und Multi-System-Sichten; seit 0.56.0 der Name der Quelle an jedem Werkzeug (RFC-0154), seit 0.57.0 Wiki lesbar per „Für den Chat freigeben“, seit 0.60.0 Bedienfeld am Assistenten (RFC-0160) | 0.68.1   |
 | [Chat](apps/chat/)                 | Plattform-Chat: Assistenten (privat/Team/Mandant), Werkzeuge als die Person, Zustimmung vor dem Schreiben — RFC-0074; seit 0.31.0 „Feedback“ und Schreibtisch „Vorgänge“ (RFC-0138); seit 0.32.0 legt „Neu…“ auch in einer Organisation an (RFC-0131); seit 0.33.0 Bestätigungskarte statt JSON, seit 0.34.0 mit Satzvorlagen der Quellen (RFC-0154); seit 0.36.0 KI-Punkte und „Mein Verbrauch“ (RFC-0155); seit 0.39.0 Bedienfeld mit Kacheln und Formularen ohne KI (RFC-0160); seit 0.42.0 Codes, Bilder, Fotos und Dokumente je Assistent (RFC-0102), seit 0.43.0 als Anlagen in einen Vorgang, seit 0.44.0 Teile einer Antwort als Datei | 0.55.0   |
 | [Recherche](apps/recherche/)       | Websuche (SearXNG hinter einer Destination) und Webseiten als lesende MCP-Quelle; startet rot — RFC-0116; seit 0.4.0 PDF und Markdown, lange Seiten in Teilen, nie ein leerer Erfolg | 0.4.2   |
-| [Wegweiser](apps/wegweiser/)       | Kurzlinks, Zählpixel, Einmal-Übergaben unter eigener Domain; REST-API, QR-Code, Kampagnen | 0.10.5  |
+| [Wegweiser](apps/wegweiser/)       | Kurzlinks, Zählpixel, Einmal-Übergaben unter eigener Domain; REST-API, QR-Code, Kampagnen | 0.10.6  |
 | [Paketkatalog](apps/package-catalog/) | Freigegebene ZIP-Pakete mit Versionsverlauf; Store-Quelle des Knotens (RFC-0050); Spiegel eines Marketplace-Feeds (RFC-0077) | 0.5.2   |
 | [Marketplace](apps/marketplace/)   | Digitale Assets mit Kanälen, Sichtbarkeit und Berechtigungen; Schaufenster mit Suche, Facetten, Bildern, Freischalt-Anfragen; Einchecken per API, Feed für Paketkataloge (RFC-0077 Stufen 1–2); Einträge von Urhebern mit Fassungen, per REST gepflegt, ohne Anmeldung lesbar; Freigaben gesammelt, Qualitätsprüfung, Fehler melden; Showroom mit klickbaren Entwürfen; seit 0.9.0 Ideen im Chat finden und als Karten zeigen (RFC-0158); seit 0.11.1 Kommentare und Stimmen | 0.12.3   |
 | [Ollama-Modelle](apps/ollama-models/) | Modelle sehen, holen, löschen; Anschluss ans KI-Gateway    | 0.2.3   |

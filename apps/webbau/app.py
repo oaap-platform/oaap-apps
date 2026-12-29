@@ -49,7 +49,7 @@ from webbau import feeds, forms, helpdoc, indexnow, model, office, outlet, rende
 
 APP_NAME = "Webbaukasten"
 APP_ID = "webbau"
-VERSION = "0.13.4"
+VERSION = "0.13.5"
 PORT = int(os.environ.get("PORT", "8000"))
 DATA = os.environ.get("WEBBAU_DATA_DIR", "/data")
 HERE = os.path.dirname(os.path.abspath(__file__))
@@ -882,10 +882,10 @@ class Handler(OriginGuard, BodyGuard, BaseHTTPRequestHandler):
             if f.get("website"):
                 return self.send(303, "", extra={"Location": thanks, "Cache-Control": "no-store"})
             vals = forms.check_process(block.get("form"), f)
+            case, fallback = forms.case_of_process(site, page, block, vals)
             LIMITER.hit(self.sender())
             if MODE == "outlet" and OUTLET.role() == "test":      # RFC-0151 D4
                 return self.send(303, "", extra={"Location": thanks + "&t=1", "Cache-Control": "no-store"})
-            case, fallback = forms.case_of_process(site, page, block, vals)
             ok = CASES.submit(case, fallback)
             print(f"Prozessformular {page['slug'] or '-'}/{block['id']} ({case['process']} "
                   f"V{case['version']}): " + ("an die Vorgänge" if ok else "wartet im Ausgang"), flush=True)
