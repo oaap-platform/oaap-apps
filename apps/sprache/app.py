@@ -20,7 +20,7 @@ import appframe as af
 from engine import Bad, Busy, Engine
 from httpbody import BodyGuard
 
-VERSION = "0.1.0"
+VERSION = "0.1.1"
 APP = "Spracherkennung"
 MAX_BODY, LONGEST = 2 << 20, 20      # Bytes, Sekunden
 CSP = ("default-src 'self'; img-src 'self' data:; style-src 'self' 'unsafe-inline'; object-src 'none'; base-uri 'none'; "
