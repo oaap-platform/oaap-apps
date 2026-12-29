@@ -321,7 +321,7 @@
       "name": "Chat",
       "type": "native",
       "version": "0.55.0",
-      "released": "2026-12-28",
+      "released": "2026-12-29",
       "package": {
         "git": "https://github.com/oaap-platform/oaap-apps",
         "path": "apps/chat"
@@ -558,7 +558,7 @@
       "name": "Desktop im Browser (Webtop)",
       "type": "wrapped",
       "version": "0.2.1",
-      "released": "2026-11-06",
+      "released": "2026-12-29",
       "package": {
         "git": "https://github.com/oaap-platform/oaap-apps",
         "path": "apps/webtop"
@@ -996,7 +996,7 @@
       "name": "Vorgänge",
       "type": "native",
       "version": "0.46.0",
-      "released": "2026-12-28",
+      "released": "2026-12-29",
       "package": {
         "git": "https://github.com/oaap-platform/oaap-apps",
         "path": "apps/vorgaenge"
