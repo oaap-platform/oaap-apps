@@ -4,6 +4,7 @@ import threading
 import time
 
 RATE = 16000
+SLOW = 10                   # so viele Sekunden darf das Lesen einer Aufnahme dauern
 
 
 class Bad(Exception):
@@ -14,14 +15,28 @@ class Busy(Exception):
     pass
 
 
+def kind(data):
+    """Das Format an den ersten Bytes. Nur diese vier: Sich selbst überlassen, nimmt FFmpeg auch Dateien, die bloß auf anderes
+    verweisen, und öffnet dann Netzverbindungen oder Dateien dieses Containers (0.1.1)."""
+    if data[:4] == b"\x1aE\xdf\xa3":
+        return "matroska"
+    if data[:4] == b"OggS":
+        return "ogg"
+    if data[:4] == b"RIFF" and data[8:12] == b"WAVE":
+        return "wav"
+    if data[4:8] == b"ftyp":
+        return "mov"
+    raise Bad("Dieses Format ist keine Aufnahme eines Browsers.")
+
+
 def decode(data, longest):
     """Aufnahme eines Browsers (WebM, Ogg, MP4, WAV) → Töne mit 16 kHz. Bricht ab, sobald sie zu lang ist: Eine kleine
     Datei kann stundenlang sein."""
     import av
     import numpy as np
-    parts, n = [], 0
+    parts, n, form, end = [], 0, kind(data), time.monotonic() + SLOW
     try:
-        with av.open(io.BytesIO(data), mode="r", metadata_errors="ignore") as box:
+        with av.open(io.BytesIO(data), mode="r", format=form, metadata_errors="ignore") as box:
             if not box.streams.audio:
                 raise Bad("In der Aufnahme ist kein Ton.")
             tone = av.AudioResampler(format="s16", layout="mono", rate=RATE)
@@ -32,6 +47,8 @@ def decode(data, longest):
                     parts.append(a)
                 if n > longest * RATE:
                     raise Bad(f"Die Aufnahme ist länger als {longest} Sekunden.")
+                if time.monotonic() > end:
+                    raise Bad("Die Aufnahme lässt sich nicht schnell genug lesen.")
     except Bad:
         raise
     except Exception as e:  # noqa: BLE001 -- fremde Daten: Jeder Fehler hier heißt, sie sind nicht lesbar
