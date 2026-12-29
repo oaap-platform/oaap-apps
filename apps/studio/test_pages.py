@@ -666,6 +666,51 @@ st, b, _ = call("POST", "/vorhaben", dict(USER, **{"Sec-Fetch-Site": "cross-site
                 data, ct)
 ok("ein Formular von fremder Seite wird abgewiesen", st == 403)
 
+print("\n=== Der Token geht nur an eine Adresse, die sein Eigentümer kennt (0.9.6) ===")
+import sqlite3  # noqa: E402
+FREMD = {"X-OAAP-User": "bodo", "X-OAAP-Roles": "keyuser"}
+LOC = "Location"
+
+
+def versuche(user, **extra):
+    d, c = multipart_body({"action": "deployen", "token": "richtiger-token", **extra},
+                          "h.zip", package("0.305.77"))
+    s, b_, h_ = call_noredirect("POST", f"/vorhaben/{PID}/paket", user, d, c)
+    return s, urllib.parse.unquote(h_.get(LOC, "") or "")
+
+
+save_project()
+ok("wer die Adresse selbst eingetragen hat, wird nicht gefragt",
+   'name="hook_ok"' not in call("GET", f"/vorhaben/{PID}/paket", USER)[1])
+data, ct = form({"name": "BDT App", "app_type": "native", "deploy_way": "artifact",
+                 "hook_url": STUMM})
+call_noredirect("POST", f"/vorhaben/{PID}", FREMD, data, ct)
+st, b, _ = call("GET", f"/vorhaben/{PID}/paket", USER)
+ok("nach der Änderung durch bodo: Haken, Adresse und Name stehen da",
+   'name="hook_ok"' in b and "bodo" in b and STUMM in b)
+st, loc = versuche(USER)
+ok("ohne Haken geht der Token nicht hinaus", st == 303 and "nicht weitergegeben" in loc, loc)
+st, loc = versuche(USER, hook_ok=HOOK)
+ok("ein Haken für eine andere Adresse zählt nicht", "nicht weitergegeben" in loc, loc)
+data, ct = form({"token": "richtiger-token"})
+st, b, _ = call("POST", f"/vorhaben/{PID}/zettel", USER, data, ct)
+ok("auch der Zettel trägt den Token dann nicht",
+   st == 409 and "richtiger-token" not in b and "nicht weitergegeben" in b, st)
+data, ct = form({"name": "BDT App", "app_type": "native", "deploy_way": "artifact",
+                 "hook_url": STUMM, "notes": "nur Notiz"})
+call_noredirect("POST", f"/vorhaben/{PID}", USER, data, ct)
+ok("wer nur etwas anderes speichert, hat die Adresse nicht übernommen",
+   "nicht weitergegeben" in versuche(USER)[1])
+st, loc = versuche(USER, hook_ok=STUMM)
+ok("mit dem Haken geht der Versuch hinaus", "nicht erreichbar" in loc, loc)
+ok("… und die Bestätigung gilt weiter", "nicht erreichbar" in versuche(USER)[1])
+con = sqlite3.connect(os.path.join(DATA, "studio.db"))
+con.execute("UPDATE projects SET hook_by = '', hook_at = ''")
+con.execute("DELETE FROM hook_ok")
+con.commit()
+con.close()
+ok("ein Vorhaben aus der Zeit davor fragt einmal", "nicht weitergegeben" in versuche(USER)[1])
+
 print("\n=== Was in den Protokollen landen darf ===")
 roh = open(os.path.join(DATA, "studio.db"), "rb").read()
 ok("kein Token in der Datenbank", b"richtiger-token" not in roh)

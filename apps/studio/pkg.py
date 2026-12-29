@@ -197,10 +197,6 @@ def read_package(path, max_bytes):
     findings = []
     try:
         with zipfile.ZipFile(path) as zf:
-            bad = zf.testzip()
-            if bad is not None:
-                raise PackageError(
-                    f"Das Archiv ist beschädigt (fehlerhafter Eintrag: {bad}).")
             infos = _entries(zf)
             if len(infos) > MAX_ENTRIES:
                 raise PackageError(
@@ -212,6 +208,11 @@ def read_package(path, max_bytes):
                     f"Entpackt wären das {uncompressed / (1024 ** 3):.1f} GiB "
                     f"— das Studio liest höchstens "
                     f"{MAX_UNCOMPRESSED // (1024 ** 3)} GiB.")
+            # Erst jetzt: `testzip` entpackt jeden Eintrag (CS 1386).
+            bad = zf.testzip()
+            if bad is not None:
+                raise PackageError(
+                    f"Das Archiv ist beschädigt (fehlerhafter Eintrag: {bad}).")
 
             absolute, traversal, links = _unsafe_entries(infos)
             for group, text in (

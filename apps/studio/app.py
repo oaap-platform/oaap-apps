@@ -211,6 +211,10 @@ LATER_COLUMNS = {
     # aus 0.2 muss angefasst werden.
     "node_url": "TEXT NOT NULL DEFAULT ''",
     "prod_instance": "TEXT NOT NULL DEFAULT ''",
+    # CS 1386: wer die Hook-Adresse zuletzt gesetzt hat und wann. Leer =
+    # aus der Zeit davor, also unbekannt.
+    "hook_by": "TEXT NOT NULL DEFAULT ''",
+    "hook_at": "TEXT NOT NULL DEFAULT ''",
 }
 
 
@@ -266,8 +270,60 @@ def db():
             phase      TEXT NOT NULL DEFAULT '',
             message    TEXT NOT NULL DEFAULT ''
         )""")
+    # Welche Hook-Adresse eine Person für ihren Token bestätigt hat.
+    con.execute("""
+        CREATE TABLE IF NOT EXISTS hook_ok (
+            project_id TEXT NOT NULL,
+            user       TEXT NOT NULL,
+            hook_url   TEXT NOT NULL,
+            at         TEXT NOT NULL,
+            PRIMARY KEY (project_id, user, hook_url)
+        )""")
     con.commit()
     return con
+
+
+def hook_known(con, p, user):
+    """Darf der Token dieser Person ohne Rückfrage an die Hook-Adresse?
+
+    Nur wenn sie die Adresse selbst eingetragen oder schon bestätigt hat.
+    Jeder keyuser darf ein Vorhaben ändern — der Token aber gehört der
+    Person, die ihn eingibt (CS 1386)."""
+    hook = (p["hook_url"] or "").strip()
+    if not hook or p["hook_by"] == user:
+        return True
+    return con.execute("SELECT 1 FROM hook_ok WHERE project_id = ? AND user = ? AND hook_url = ?",
+                       (p["id"], user, hook)).fetchone() is not None
+
+
+def hook_confirm(con, p, user, given):
+    """Die Bestätigung aus dem Formular: Sie gilt der Adresse, die auf der
+    Seite stand — nicht der, die inzwischen eingetragen ist. -> "" oder der
+    Satz, warum der Token nicht weitergegeben wird."""
+    if hook_known(con, p, user):
+        return ""
+    hook = (p["hook_url"] or "").strip()
+    if (given or "").strip() != hook:
+        who = f"von {p['hook_by']} " if p["hook_by"] else ""
+        return (f"Der Token wurde nicht weitergegeben. Die Hook-Adresse {hook} wurde {who}"
+                "eingetragen, nicht von Dir. Prüfe sie, bestätige sie mit dem Haken beim "
+                "Token und gib den Token noch einmal ein.")
+    con.execute("INSERT OR REPLACE INTO hook_ok VALUES (?, ?, ?, ?)", (p["id"], user, hook, now()))
+    con.commit()
+    return ""
+
+
+def hook_ask(p):
+    """Der Haken beim Token-Feld. Er trägt die Adresse, die hier steht."""
+    hook = (p["hook_url"] or "").strip()
+    who = (f"zuletzt gesetzt von <b>{esc(p['hook_by'])}</b> am {esc(p['hook_at'])}"
+           if p["hook_by"] else "wer sie gesetzt hat, ist nicht bekannt")
+    return f"""<div class="oaap-card oaap-danger">
+  <p>Dein Token geht an <code>{esc(hook)}</code> — {who}. Wer ihn dort empfängt,
+  kann damit auf Deine Instanz ausrollen.</p>
+  <label><input type="checkbox" name="hook_ok" value="{esc(hook)}" style="width:auto">
+    Ich habe die Adresse geprüft: Sie gehört zum Knoten meiner Instanz.</label>
+</div>"""
 
 
 def now():
@@ -443,7 +499,7 @@ def project_tabs(p, active):
                    base + active)
 
 
-VERSION = "0.9.5"
+VERSION = "0.9.6"
 
 # Seit 0.7 (RFC-0118) lädt jede Seite Kit und Rahmenskript der Plattform
 # (/platform/theme.css, /platform/app.js) -- beide vom eigenen Namen der
@@ -1106,7 +1162,7 @@ def deployments_card(rows):
 </div>"""
 
 
-def package_page(p, rep, deploys, user, roles, msg="", error="", node=None):
+def package_page(p, rep, deploys, user, roles, msg="", error="", node=None, known=True):
     hook = (p["hook_url"] or "").strip()
     inst = (p["instance"] or "").strip()
     node = node or {"base": "", "host": "", "remote": False,
@@ -1169,6 +1225,7 @@ def package_page(p, rep, deploys, user, roles, msg="", error="", node=None):
   <p class="hint">Das Studio läuft damit genau den Weg, den auch die KI geht:
   anmelden, Freigabe abholen, hochladen. Es bekommt dafür
   <b>kein Sonderrecht</b> — der Token ist das Recht, und der gehört Dir.</p>
+  {"" if known else hook_ask(p)}
   <label>Deploy-Token oder Anlege-Erlaubnis
     <input type="password" name="token" autocomplete="off" autocapitalize="off"
            spellcheck="false" placeholder="wird nicht gespeichert">
@@ -1236,7 +1293,7 @@ wieder gebraucht.</p>"""
     return page("Deployment", body, user, roles, "projects")
 
 
-def sheet_page(p, text, user, roles, with_token=False):
+def sheet_page(p, text, user, roles, with_token=False, known=True, error=""):
     warn = ("""<div class="oaap-card oaap-danger">
   <h2>Dieses Blatt enthält den Token</h2>
   <p>Er steht hier <b>einmalig</b> — das Studio hat ihn nicht gespeichert.
@@ -1246,7 +1303,7 @@ def sheet_page(p, text, user, roles, with_token=False):
   darin wandert sonst durch Verzeichnisse, in denen sie nichts zu suchen
   hat.</p>
 </div>""" if with_token else "")
-    token_form = ("" if with_token else """
+    token_form = ("" if with_token else f"""
 <div class="oaap-card">
   <h2>Token mit aufnehmen (einmalig)</h2>
   <p class="hint">Die KI braucht den Deploy-Token, um selbst ausrollen zu
@@ -1255,6 +1312,7 @@ def sheet_page(p, text, user, roles, with_token=False):
   Seite. Ohne Eingabe steht im Blatt ein Platzhalter, und Du übergibst den
   Token getrennt.</p>
   <form method="post" action="./zettel">
+    {"" if known else hook_ask(p)}
     <label>Deploy-Token
       <input type="password" name="token" autocomplete="off" spellcheck="false"
              placeholder="optional — wird nicht gespeichert"></label>
@@ -1268,6 +1326,7 @@ def sheet_page(p, text, user, roles, with_token=False):
   <a class="oaap-btn primary" href="/vorhaben/{esc(p['id'])}/zettel.md" download>Zettel als Datei herunterladen</a>
 </div>
 {project_tabs(p, "/zettel")}
+{af.msg(error, error=True)}
 {warn}
 <div class="oaap-card">
   <h2>Wofür das Blatt ist</h2>
@@ -2665,7 +2724,8 @@ class Handler(BodyGuard, BaseHTTPRequestHandler):
                                         f'attachment; filename="{p["id"]}-briefing.md"')])
                 if sub == "/zettel":
                     return self.send_html(
-                        sheet_page(p, deployment_sheet(p), user, roles_label))
+                        sheet_page(p, deployment_sheet(p), user, roles_label,
+                                   known=hook_known(con, p, user)))
                 if sub == "/zettel.md":
                     # Bewusst ohne Token: eine Datei mit einem Schlüssel darin
                     # wandert durch Verzeichnisse, in denen sie nichts zu
@@ -2685,7 +2745,8 @@ class Handler(BodyGuard, BaseHTTPRequestHandler):
                         p, rep, deploys, user, roles_label,
                         (query.get("msg") or [""])[0],
                         (query.get("fehler") or [""])[0],
-                        target_node(p, portal_base(self.headers.get("Host", "")))))
+                        target_node(p, portal_base(self.headers.get("Host", ""))),
+                        known=hook_known(con, p, user)))
                 if sub == "/loeschen":
                     if "admin" not in roles:
                         return self.send_html("<p>Löschen ist Administratoren vorbehalten.</p>",
@@ -2752,6 +2813,10 @@ class Handler(BodyGuard, BaseHTTPRequestHandler):
                 # ist die einzige Stelle, an der er auftaucht, und sie
                 # entsteht genau einmal, aus der Eingabe des Anwenders.
                 token = (form.get("token") or "").strip()
+                why = hook_confirm(con, p, user, form.get("hook_ok")) if token else ""
+                if why:
+                    return self.send_html(sheet_page(p, deployment_sheet(p, ""), user, roles_label,
+                                                     known=False, error=why), status=409)
                 print(f"deployment sheet rendered: {p['id']} by {user}"
                       f" (mit Token: {'ja' if token else 'nein'})", flush=True)
                 return self.send_html(sheet_page(
@@ -2767,6 +2832,7 @@ class Handler(BodyGuard, BaseHTTPRequestHandler):
                         return self.send_html("<p>Löschen ist Administratoren vorbehalten.</p>",
                                               status=403)
                     con.execute("DELETE FROM projects WHERE id = ?", (p["id"],))
+                    con.execute("DELETE FROM hook_ok WHERE project_id = ?", (p["id"],))
                     con.commit()
                     print(f"project deleted: {p['id']} by {user}", flush=True)
                     return self.redirect("../../?msg=Vorhaben+gel%C3%B6scht")
@@ -2867,6 +2933,9 @@ class Handler(BodyGuard, BaseHTTPRequestHandler):
                     "auf der Instanzseite erzeugt und hier bei jedem Upload "
                     "einzeln eingegeben. Gibt es die Instanz noch nicht, "
                     "gehört hier die Anlege-Erlaubnis aus dem Portal hinein."))
+            why = hook_confirm(con, p, user, fields.get("hook_ok"))
+            if why:
+                return self.redirect("paket?fehler=" + quote(why))
             if not result["deployable"]:
                 return self.redirect("paket?fehler=" + quote(
                     "Nicht ausgerollt: Das Paket hat Fehler, an denen der "
@@ -2948,8 +3017,9 @@ class Handler(BodyGuard, BaseHTTPRequestHandler):
         stamp = now()
         con.execute(
             f"INSERT INTO projects (id, {', '.join(FIELDS)}, created_at, created_by,"
-            f" updated_at, updated_by) VALUES (?{', ?' * (len(FIELDS) + 4)})",
-            (pid, *[v[f] for f in FIELDS], stamp, user, stamp, user))
+            f" updated_at, updated_by, hook_by, hook_at) VALUES (?{', ?' * (len(FIELDS) + 6)})",
+            (pid, *[v[f] for f in FIELDS], stamp, user, stamp, user,
+             *((user, stamp) if v["hook_url"] else ("", ""))))
         con.commit()
         print(f"project created: {pid} by {user}", flush=True)
         # relative to POST /vorhaben, whose base is "/" — hence the prefix
@@ -2961,10 +3031,14 @@ class Handler(BodyGuard, BaseHTTPRequestHandler):
             merged = dict(p)
             merged.update(v)
             return self.send_html(object_page(merged, user, roles_label, error="Bitte einen Namen angeben."))
+        stamp = now()
         con.execute(
             f"UPDATE projects SET {', '.join(f + ' = ?' for f in FIELDS)},"
+            " hook_by = CASE WHEN hook_url = ? THEN hook_by ELSE ? END,"
+            " hook_at = CASE WHEN hook_url = ? THEN hook_at ELSE ? END,"
             " updated_at = ?, updated_by = ? WHERE id = ?",
-            (*[v[f] for f in FIELDS], now(), user, p["id"]))
+            (*[v[f] for f in FIELDS], v["hook_url"], user, v["hook_url"], stamp,
+             stamp, user, p["id"]))
         con.commit()
         print(f"project updated: {p['id']} by {user}", flush=True)
         return self.redirect(f"./{p['id']}?msg=Gespeichert")

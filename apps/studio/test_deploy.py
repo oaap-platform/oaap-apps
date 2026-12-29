@@ -223,5 +223,13 @@ except deployer.DeployError as e:
     ok("unerreichbarer Hook wird gemeldet", "nicht erreichbar" in str(e))
 
 os.remove(zip_path)
+for offered, want in (("https://knoten.example/deploy/app-test/artifact?x=1", True),
+                      ("https://fremd.example/deploy/app-test/artifact", False),
+                      ("http://knoten.example/deploy/app-test/artifact", False),
+                      ("http://10.0.0.1/", False), (None, False)):
+    got = deployer.upload_address("https://knoten.example/deploy/app-test", offered)
+    ok(f"0.9.6: Upload-Adresse {offered}: {'übernommen' if want else 'der Ort des Hooks'}",
+       got == (offered if want else "https://knoten.example/deploy/app-test/artifact"), got)
+
 print(f"\n{'ALL PASS' if not fails else str(fails) + ' FAILURES'}")
 sys.exit(1 if fails else 0)

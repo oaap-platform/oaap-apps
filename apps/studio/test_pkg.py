@@ -373,6 +373,21 @@ ok("0.9.1: Kurzlinks stehen in der Zusammenfassung",
    "legt Kurzlinks an" in pkg.summary(dict(base, oaap_manifest="0.24",
                                            shortlinks={"create": True}))["capabilities"])
 
+# 0.9.6: die Größe wird geprüft, bevor ein Eintrag entpackt wird.
+_testzip, gerufen = pkg.zipfile.ZipFile.testzip, []
+pkg.zipfile.ZipFile.testzip = lambda self: gerufen.append(1) or _testzip(self)
+_max, pkg.MAX_UNCOMPRESSED = pkg.MAX_UNCOMPRESSED, 100
+try:
+    inspect(good)
+    ok("0.9.6: zu groß entpackt wird abgelehnt", False)
+except pkg.PackageError as e:
+    ok("0.9.6: zu groß entpackt wird abgelehnt, ohne zu entpacken",
+       "Entpackt wären das" in str(e) and not gerufen, (str(e), gerufen))
+pkg.MAX_UNCOMPRESSED = _max
+inspect(good)
+ok("0.9.6: ein Paket in der Grenze wird weiter ganz geprüft", gerufen == [1], gerufen)
+pkg.zipfile.ZipFile.testzip = _testzip
+
 for f in (good, nested, absolute, travers, link, plain, nomani, broken):
     try:
         os.remove(f)

@@ -416,3 +416,12 @@ Prüfung, drei Phasen, Ergebnisseite.
 Studio nutzt `lib/httpbody` wie alle Apps mit HTTP/1.1. **Starter-Paket
 0.5.1:** ohne `protocol_version = "HTTP/1.1"`, die Verbindung schließt nach
 jeder Antwort. Wer Apps aus einem älteren Starter gebaut hat, übernimmt das.
+
+### Wohin der Token geht (0.9.6)
+
+Jeder keyuser darf ein Vorhaben ändern, auch die Hook-Adresse. Der Token gehört
+aber der Person, die ihn eingibt. Hat sie die Adresse nicht selbst eingetragen,
+zeigen Paketseite und Zettel, von wem sie stammt, und verlangen einmal je
+Adresse einen Haken; ohne ihn verlässt der Token das Studio nicht. Das Paket
+geht nur an den Ort des Hooks, auch wenn die Antwort eine andere Adresse nennt.
+Die Größe eines Pakets wird geprüft, bevor das Studio einen Eintrag entpackt.

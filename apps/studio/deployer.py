@@ -29,6 +29,7 @@ import json
 import os
 import urllib.error
 import urllib.request
+from urllib.parse import urlsplit
 
 DEFAULT_TIMEOUT = 60
 USER_AGENT = "oaap-studio"
@@ -90,6 +91,14 @@ def hook_urls(hook_url):
                           "beginnen.")
     return {"deploy": base, "announce": f"{base}/announce",
             "artifact": f"{base}/artifact", "status": f"{base}/status"}
+
+
+def upload_address(hook_url, offered):
+    """Wohin das Paket geht: die Adresse aus der Antwort nur, wenn sie am
+    selben Ort liegt wie der Hook — sonst die des Hooks (CS 1386)."""
+    own = hook_urls(hook_url)["artifact"]
+    a, b = urlsplit(own), urlsplit(str(offered or ""))
+    return offered if (a.scheme, a.netloc) == (b.scheme, b.netloc) else own
 
 
 def announce(hook_url, token, manifest_text, sha256, size, version="",
@@ -200,7 +209,7 @@ def deploy(hook_url, token, manifest_text, sha256, path, version="",
     if not ok:
         return {"ok": False, "steps": steps, "result": data}
 
-    url = data.get("upload_url") or hook_urls(hook_url)["artifact"]
+    url = upload_address(hook_url, data.get("upload_url"))
     ok, st, data = upload(url, data["upload_token"], path, timeout, request)
     steps.append({"phase": UPLOAD, "status": st, "ok": ok,
                   "message": data.get("message", ""),
