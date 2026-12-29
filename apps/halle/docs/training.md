@@ -35,6 +35,7 @@ neue Runde unterbrochen hat, steht als „abgebrochen“ da.
 - Ein Team, zwei Runden: erst alles von Hand im Chat, dann mit den [Regeln](regeln.md) „Fertig melden“ und „Weitermachen“.
 - Zwei Teams, eine Runde: das eine fertigt sofort, das andere wartet auf [Sonne](strom-und-sonne.md).
 - Ändere zwischen den Versuchen nur eine Sache. Bei anderer Uhr oder anderer Zahl von Aufträgen warnt der Vergleich.
+- Sind Maschinen frei, setzt die Leitung dort [Computerspieler](computerspieler.md) hin.
 - Bevor ihr es selbst versucht: [die Strategie durchrechnen](strategie.md) lassen.
 
 Beim zweiten Mal kennt ihr die Liste schon. Ein Teil des Gewinns kommt dann vom Üben.

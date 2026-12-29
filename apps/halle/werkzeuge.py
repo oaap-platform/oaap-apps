@@ -125,7 +125,7 @@ def arbeitet(m):
 def maschinensicht(m, eigene):
     return {"maschine": m["nr"], "eigene": m["nr"] == eigene, "status": m["status"], "hinweis": m["text"], "auftrag": m["auftrag"],
             "material": m["material"], "soll": m["soll"], "gemeldet": m["ist"], "hoechstmenge_je_vorgang": m["hoechst"],
-            "gefertigt_noch_nicht_gemeldet": m["ungemeldet"], **lagersicht(m), **(regelsicht(m) if m["nr"] == eigene else {})}
+            "gefertigt_noch_nicht_gemeldet": m["ungemeldet"], **({"gespielt_von": "Computer"} if m.get("computer") else {}), **lagersicht(m), **(regelsicht(m) if m["nr"] == eigene else {})}
 
 
 def lagersicht(m):
@@ -173,18 +173,23 @@ def kartensicht(x):
 
 def logsicht(z):
     text = "hat eine Sprechblase gezeigt" if z.get("aktion") == "sagen" and z.get("ok") else z.get("kommando")
-    return {"vor_sekunden": max(0, int(time.time() - z["zeit"] / 1000)), "team": z.get("team") or "Leitung",
+    return {"vor_sekunden": max(0, int(time.time() - z["zeit"] / 1000)), "team": z.get("team") or "Leitung", **({"gespielt_von": "Computer"} if z.get("computer") else {}),
             "ergebnis": "ausgeführt" if z.get("ok") else "abgelehnt", "kommando": text}
 
 
-def rangliste(punkte, gewinn=False):
-    """Nach Stück oder Gewinn, dann nach fertigen Aufträgen; bei Gleichstand derselbe Platz."""
+def rangliste(punkte, gewinn=False, computer_zaehlt=True):
+    """Nach Stück oder Gewinn, dann nach fertigen Aufträgen; bei Gleichstand derselbe Platz. Zählen Computerspieler nicht, stehen sie ohne Platz am Ende."""
     aus, nach = [], "gewinn_euro" if gewinn else "stueck"
-    for i, x in enumerate(sorted(punkte, key=lambda x: (-x["gewinn" if gewinn else "punkte"], -x.get("auftraege", 0), x["team"]))):
+    ohne = lambda x: bool(x.get("computer")) and not computer_zaehlt
+    for i, x in enumerate(sorted(punkte, key=lambda x: (ohne(x), -x["gewinn" if gewinn else "punkte"], -x.get("auftraege", 0), x["team"]))):
         v = aus[-1] if aus else None
         z = {"platz": i + 1, "team": x["team"], **({"gewinn_euro": x["gewinn"]} if gewinn else {}), **({"fahrten": x["fahrten"], "fahrtkosten_euro": x["fahrtkosten"]} if gewinn and "fahrten" in x else {}), **({"chargenfuehrung_euro": x["fuehrungskosten"], "rueckrufe_euro": x["rueckrufkosten"]} if gewinn and "fuehrungskosten" in x else {}), "stueck": x["punkte"], "auftraege": x.get("auftraege", 0)}
         if v and (v[nach], v["auftraege"]) == (z[nach], z["auftraege"]):
             z["platz"] = v["platz"]
+        if x.get("computer"):
+            z["gespielt_von"] = "Computer"
+        if ohne(x):
+            z["platz"] = "außer Wertung"
         aus.append(z)
     return aus
 
@@ -379,7 +384,7 @@ def bauen(version, halle, raeume, logbuch, profile, akte, basis, rueckrufe):
              {"code": {**TEXT, "title": "Team-Code", "description": "Team-Code mit sechs Zeichen"}}, ["code"])
     def _(a, who):
         rid, t = raeume.beitreten(person(who), unquote(who["display_name"]) or who["user"], a.get("code") or "")
-        return {"raum": raeume.raum(rid)["titel"], "team": t, "eigene_maschine": t}
+        return {"raum": raeume.raum(rid)["titel"], "team": t, "eigene_maschine": t, **({"hinweis": "Der Computer hat die Maschine übergeben. Sie steht da, wie er sie verlassen hat, auch mit seinen eingeschalteten Regeln."} if strategie.uebernimm(halle(rid), t) else {})}
 
     @liest("maschinen_status", "Maschinen ansehen", "Zeigt das eigene Team und alle sechs Maschinen: Status (frei, ruesten, bereit, produktion, fertig, stoerung), Auftrag, Soll und gemeldete Menge.")
     def _(a, who):
@@ -707,7 +712,7 @@ def bauen(version, halle, raeume, logbuch, profile, akte, basis, rueckrufe):
     def _(a, who):
         rid, t = platz(who)
         g = nach_gewinn(halle(rid).lies("halle"))
-        return {"eigenes_team": t or None, "zaehlt_nach": ("Gewinn: Umsatz fertiger Aufträge minus Kosten" + "".join(w for k, w in (("sonne", ", auch für Strom"), ("fahrgeld", ", auch für Fahrten")) if halle(rid).lies("halle").get(k))) if g else "gemeldeten Stück", "rangliste": rangliste(halle(rid).lies("rangliste")[:raeume.raum(rid)["teams"]], g)}
+        return {"eigenes_team": t or None, "zaehlt_nach": ("Gewinn: Umsatz fertiger Aufträge minus Kosten" + "".join(w for k, w in (("sonne", ", auch für Strom"), ("fahrgeld", ", auch für Fahrten")) if halle(rid).lies("halle").get(k))) if g else "gemeldeten Stück", "rangliste": rangliste(halle(rid).lies("rangliste")[:raeume.raum(rid)["teams"]], g, halle(rid).lies("halle").get("computerzaehlt", True))}
 
     @liest("logbuch_lesen", "Logbuch lesen", "Die letzten Kommandos aller Teams, neueste zuerst.",
            {"anzahl": {**ZAHL, "title": "Anzahl", "minimum": 1, "maximum": 50, "description": "sonst 10"}, "nur_eigenes_team": {"title": "Nur eigenes Team", "type": "boolean"}})
@@ -896,7 +901,8 @@ def bauen(version, halle, raeume, logbuch, profile, akte, basis, rueckrufe):
                 **({"training": {"liste": p["liste"], "versuche_bisher": len({x["nr"] for x in training.versuche(h.lies("versuche"))[1]})}} if p.get("liste") else {}),
                 "auftraege_offen": sum(x["status"] == "offen" for x in l), "auftraege_erledigt": sum(x["status"] == "erledigt" for x in l),
                 "maschinen": [{k: m[k] for k in ("nr", "status", "auftrag")} for m in (h.maschine(n) for n in range(1, r["teams"] + 1))],
-                "rangliste": rangliste(h.lies("rangliste")[:r["teams"]], nach_gewinn(p)),
+                "rangliste": rangliste(h.lies("rangliste")[:r["teams"]], nach_gewinn(p), p.get("computerzaehlt", True)),
+                **({"computerspieler": strategie.liste(strategie.sitzen(h)) or "keine", "freie_maschinen": strategie.freie(raeume, rid)} if p.get("training") else {}),
                 **({"rueckruf": ruflage(rid), "chargenfuehrung_je_team": {f"Team {n}": rueckruf.NAME.get(h.maschine(n).get("fuehrung")) for n in range(1, r["teams"] + 1)}} if p.get("rueckruf") else {}),
                 "profile": [{"name": x["name"], **spielprofile.worte(x)} for x, _ in profile.alle()]}
 
@@ -966,6 +972,24 @@ def bauen(version, halle, raeume, logbuch, profile, akte, basis, rueckrufe):
         rid = leitet(a, who)
         bremse(who)
         return {"raum": raeume.raum(rid)["titel"], **rueckrufe.loese_aus(rid, a.get("materialcharge") or "")}
+
+    @aendert("computerspieler_setzen", "Computer mitspielen lassen", "Nur für die Spielleitung, nur im Training: setzt Computerspieler an freie Maschinen, also an solche, zu deren Team niemand gehört. Ein Computerspieler ist ein Programm mit fester Strategiekarte, keine KI. Tritt ein Mensch dem Team bei, übernimmt er die Maschine.",
+             {"karte": {**TEXT, "title": "Karte", "enum": [*strategie.FERTIG, strategie.GEMISCHT], "description": "Einsteiger langsam und ohne Regeln, Solide ordentlich, Fuchs schnell und gerechnet; gemischt: reihum"},
+              "maschine": {**ZAHL, "title": "Maschine", "minimum": 1, "maximum": 6, "description": "sonst alle freien"}, **RAUM}, ["karte"])
+    def _(a, who):
+        rid = leitet(a, who)
+        bremse(who)
+        if a.get("karte") not in (*strategie.FERTIG, strategie.GEMISCHT):
+            raise Refused("Die Karte heißt " + ", ".join(strategie.FERTIG) + f" oder {strategie.GEMISCHT}.")
+        return {"raum": raeume.raum(rid)["titel"], "computerspieler": strategie.liste(strategie.besetze(halle(rid), raeume, rid, a.get("maschine") or 0, a["karte"]))}
+
+    @aendert("computerspieler_wegnehmen", "Computer wegnehmen", "Nur für die Spielleitung: Der Computerspieler hört auf, die Maschine bleibt, wie sie ist. Ohne Maschine hören alle auf.",
+             {"maschine": {**ZAHL, "title": "Maschine", "minimum": 1, "maximum": 6, "description": "sonst alle"}, **RAUM})
+    def _(a, who):
+        n = a.get("maschine") or 0
+        if isinstance(n, bool) or not isinstance(n, int) or not 0 <= n <= 6:
+            raise Refused("Diese Maschine gibt es in diesem Raum nicht.")
+        return leite(a, who, "computer_weg", {"team": n})
 
     @tuer.tool("maschine_freigeben", "Maschine freigeben", "Nur für die Spielleitung: hilft einem Team, das feststeckt. Der Auftrag der Maschine wird wieder offen, nicht gemeldete Stück verfallen. Nur auf ausdrücklichen Wunsch der Person.",
                {"maschine": {**ZAHL, "title": "Maschine", "minimum": 1, "maximum": 6}, **RAUM}, ["maschine"], read_only=False, destructive=True)

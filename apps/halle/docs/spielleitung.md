@@ -42,6 +42,7 @@ Praktisch am Telefon, wenn Du vor der Gruppe stehst. Per Satz oder Kachel:
 - „Neues Spiel mit Profil Gewinn für 4 Teams.“ Der Chat fragt vorher nach, weil Punkte und Aufträge gelöscht werden.
 - „Los geht’s.“, „Pause.“, „Wie steht es?“
 - „Löse eine Störung an Maschine 3 aus.“, „Wirf einen Eilauftrag ein.“, „Würfle zwei Aufträge dazu.“, „Gib Maschine 2 frei.“, „Löse einen Rückruf aus.“
+- Im Training: „Lass an den freien Maschinen Computer mitspielen.“, siehe [Computerspieler](computerspieler.md).
 
 In den Kacheln wählst Du **Profil** (auch eigene) und **Raum** aus einer Liste. Der Raum ist nur bei mehreren Räumen nötig.
 

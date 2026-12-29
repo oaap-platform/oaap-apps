@@ -180,6 +180,16 @@ class Raeume:
                 self.d["personen"].pop(person, None)
             self._sichern()
 
+    def loese_alle(self, rid):
+        """Nimmt alle Personen eines Raums aus ihren Teams, zum Beispiel vor dem nächsten Workshop. → wie viele"""
+        with self.schloss:
+            self.raum(rid)
+            weg = [k for k, p in self.d["personen"].items() if p["raum"] == rid]
+            for k in weg:
+                del self.d["personen"][k]
+            self._sichern()
+            return len(weg)
+
     def beitreten(self, person, name, eingabe):
         """→ (Raum, Team)"""
         with self.schloss:

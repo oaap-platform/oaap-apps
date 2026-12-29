@@ -30,7 +30,7 @@ def ereignis(raum, wert):
         return {"type": art, "subject": f"{raum}/{wert['nummer']}", "data": {"room": raum, "lot": wert["nummer"], "material": wert["material"], "supplier": wert["lieferant"], "teams": wert["teams"]}}
     daten = {"room": raum, **_zahlen(wert, ZAHLEN)}
     if wert["art"] == "runde_zu_ende":
-        daten = {"room": raum, "teams": [_zahlen(t, JE_TEAM) for t in wert.get("teams") or [] if isinstance(t, dict)][:6]}
+        daten = {"room": raum, "teams": [{**_zahlen(t, JE_TEAM), **({"computer": True} if t.get("computer") is True else {})} for t in wert.get("teams") or [] if isinstance(t, dict)][:6]}
     elif "order" not in daten:
         return None
     if wert["art"] == "charge":

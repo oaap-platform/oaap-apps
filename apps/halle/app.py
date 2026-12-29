@@ -32,7 +32,7 @@ import zwilling
 from halle import Halle
 from raeume import HOECHSTENS, VORGABE, Raeume, einstellungen
 
-VERSION, NAME = "0.32.0", "Workshop-Halle"
+VERSION, NAME = "0.33.0", "Workshop-Halle"
 NUMMERN = range(1, 7)
 DATEN = os.environ.get("HALLE_DATEN", "/data")
 LEITUNG = werkzeuge.LEITUNG
@@ -283,7 +283,7 @@ def abrechnungskarte(rid, t):
     return af.card("Abrechnung", bonblock(d) + "".join(f'<details><summary>Auftrag {x["nummer"]}, {esc(x["material"])}, {"fertig" if x["status"] == "erledigt" else "noch nicht fertig"}</summary>{bonblock(bon.auftrag(x, bool(p.get("regeln"))))}</details>' for x in l))
 
 
-KOPF = {"versuch": "Versuch", "team": "Team", "stand": "Stand", "gewinn": "Gewinn", "stueck": "Stück", "auftraege": "Fertige Aufträge", "dauer": "Dauer", "ruesten": "Rüsten", "strom": "Strom", "maschine_wartete": "Maschine wartete", "regeln": "Regeln", "nachfragen": "Nachfragen"}
+KOPF = {"versuch": "Versuch", "team": "Team", "gespielt_von": "Gespielt von", "stand": "Stand", "gewinn": "Gewinn", "stueck": "Stück", "auftraege": "Fertige Aufträge", "dauer": "Dauer", "ruesten": "Rüsten", "strom": "Strom", "maschine_wartete": "Maschine wartete", "regeln": "Regeln", "nachfragen": "Nachfragen"}
 
 
 def versuchskarte(rid, t=0):
@@ -307,7 +307,7 @@ def simulationsblock(d):
         return f'<p id="simuliert">{af.badge("Simulation", "warn")} {esc(worauf)}: {esc(d["stand"])}. {esc(d.get("grund", ""))}</p>'
     l = [{"karte": f'Karte „{z["karte"]}“', **{k: v for k, v in z.items() if k != "karte"}} for z in d["karten"]]
     if e := d.get("euer_versuch"):
-        l.append({"karte": f'Team selbst, Versuch {e["versuch"]}', **{k: v for k, v in e.items() if k not in ("versuch", "regeln")}})
+        l.append({"karte": f'{"Mit Computer gespielt" if e.get("gespielt_von") else "Team selbst"}, Versuch {e["versuch"]}', **{k: v for k, v in e.items() if k not in ("versuch", "regeln", "gespielt_von")}})
     spalten = [k for k in SIMKOPF if any(k in z for z in l)]
     return (f'<p>{af.badge("Simulation", "info")} {esc(worauf)}</p>' + af.table(af_th(*(SIMKOPF[k] for k in spalten)), ["<tr>" + "".join(f"<td>{esc(str(z.get(k, '–')))}</td>" for k in spalten) + "</tr>" for z in l])
             + (f'<p><b>{esc(d["vergleich"])}</b></p>' if d.get("vergleich") else "") + f'<p><small>{esc(d["hinweis"])}</small></p>')
@@ -350,12 +350,34 @@ def simulationen(rid, teams):
     return af.card("Simulationen der Teams", "".join(f"<h3>Team {t}</h3>" + simulationsblock(d) for t, d in l)) if l else ""
 
 
+def computerkarte(rid, r, p, k):
+    """Leitung, nur im Training: Computerspieler an freie Maschinen setzen."""
+    if "computer" not in p or not p.get("training"):
+        return ""
+    je, frei, teams = collections.Counter(v["team"] for v in RAEUME.personen(rid).values()), strategie.freie(RAEUME, rid), r["teams"]
+    try:
+        sitzt, eigene = strategie.sitzen(halle(rid)), strategie.karten_der_teams(halle(rid), teams)
+    except mcpdoor.Refused:
+        return ""
+    b = "<p>Ein Computerspieler ist ein Programm mit einer Strategiekarte, keine KI. Er spielt mit denselben Regeln wie die Teams. Tritt ein Mensch dem Team bei, übernimmt er die Maschine, wie sie ist.</p>"
+    b += af.table(af_th("Maschine", "Personen", "Computer", ""), [
+        f'<tr><td>{n}</td><td>{je[n]}</td><td>{esc(sitzt[f"Team {n}"]) if f"Team {n}" in sitzt else "–"}</td><td>{k("computer_weg", "Wegnehmen", verdeckt("team", n)) if f"Team {n}" in sitzt else ""}</td></tr>' for n in range(1, teams + 1)])
+    if frei:
+        karten = [(strategie.GEMISCHT, strategie.GEMISCHT), *((n, n) for n in strategie.FERTIG), *((f'Team {t}: {x["name"]}', wert) for wert, (t, x) in eigene.items())]
+        b += k("computer", "Computer spielen lassen", f'<p><label>Maschine {wahlfeld("team", [("alle freien", 0), *((str(n), n) for n in frei)], 0)}</label> <label>Karte {wahlfeld("karte", karten, strategie.GEMISCHT)}</label></p>')
+        b += "<p><small>Einsteiger: der Reihe nach, 15 Sekunden Reaktion, keine Regeln. Solide: höchster Umsatz, 8 Sekunden, mit Regeln. Fuchs: höchster Gewinn je Minute, 3 Sekunden, mit Regeln. Gemischt: reihum.</small></p>"
+    else:
+        b += "<p>Keine Maschine ist frei, zu jedem Team gehört noch jemand. Sind das Personen vom letzten Mal: oben unter „Teilnehmer“ „kein Team“ wählen oder „Alle Zuordnungen lösen“.</p>"
+    z = p.get("computerzaehlt", True)
+    return af.card("Computerspieler", b + f'<p>In der Rangliste zählen sie {"mit" if z else "nicht mit"}, erkennbar sind sie immer.</p>' + k("computer_zaehlt", "Nicht mitzählen" if z else "Mitzählen", verdeckt("an", int(not z))))
+
+
 def rangtabelle(rid, teams, eigenes=0):
     g = werkzeuge.nach_gewinn(stand(rid, "halle", {}))
     f = g and stand(rid, "halle", {}).get("fahrgeld")
     return af.table(af_th("Platz", "Team", *(["Gewinn"] if g else []), *(["Fahrten"] if f else []), "Stück", "Fertige Aufträge"), [
-        f'<tr><td>{r["platz"]}</td><td>{r["team"]}{" " + af.badge("Ihr Team", "info") if r["team"] == eigenes else ""}</td>{"<td>" + euro(r["gewinn_euro"]) + "</td>" if g else ""}{"<td>" + str(r.get("fahrten", 0)) + " für " + euro(r.get("fahrtkosten_euro", 0)) + "</td>" if f else ""}<td>{r["stueck"]}</td><td>{r["auftraege"]}</td></tr>'
-        for r in werkzeuge.rangliste(stand(rid, "rangliste", [])[:teams], g)], "Unbekannt, die Halle meldet sich nicht.")
+        f'<tr><td>{r["platz"]}</td><td>{r["team"]}{" " + af.badge("Ihr Team", "info") if r["team"] == eigenes else ""}{" " + af.badge("Computer") if r.get("gespielt_von") else ""}</td>{"<td>" + euro(r["gewinn_euro"]) + "</td>" if g else ""}{"<td>" + str(r.get("fahrten", 0)) + " für " + euro(r.get("fahrtkosten_euro", 0)) + "</td>" if f else ""}<td>{r["stueck"]}</td><td>{r["auftraege"]}</td></tr>'
+        for r in werkzeuge.rangliste(stand(rid, "rangliste", [])[:teams], g, stand(rid, "halle", {}).get("computerzaehlt", True))], "Unbekannt, die Halle meldet sich nicht.")
 
 
 WORTE = werkzeuge.WORTE
@@ -389,7 +411,7 @@ def maschinenblock(rid):
                   ("Teams", af.badge("Pause", "warn") if p.get("pause") else af.badge("dürfen arbeiten", "ok")), *([("Wetter", esc(wetterwort(rid)))] if p.get("sonne") else []), *([("Rundenuhr", uhrwort(p["uhr"]))] if (p.get("uhr") or {}).get("an") else [])])
     m = [x for x in (stand(rid, f"maschine/{n}", None) for n in range(1, teams + 1)) if x]
     b += "<h3>Maschinen</h3>" + af.table(af_th("Maschine", "Personen", "Status", "Hinweis", "Auftrag", "Gemeldet"), [
-        f'<tr><td>{x["nr"]}</td><td>{je[x["nr"]]}</td><td>{af.badge(*WORTE.get(x["status"], (x["status"], "")))}</td><td>{esc(x["text"])}</td><td>{x["auftrag"] or "–"}</td><td>{str(x["ist"]) + " von " + str(x["soll"]) if x["auftrag"] else "–"}</td></tr>' for x in m], "Unbekannt.")
+        f'<tr><td>{x["nr"]}</td><td>{af.badge("Computer") if x.get("computer") else je[x["nr"]]}</td><td>{af.badge(*WORTE.get(x["status"], (x["status"], "")))}</td><td>{esc(x["text"])}</td><td>{x["auftrag"] or "–"}</td><td>{str(x["ist"]) + " von " + str(x["soll"]) if x["auftrag"] else "–"}</td></tr>' for x in m], "Unbekannt.")
     z = stand(rid, "zaehler", {})
     b += "<h3>Rangliste</h3>" + rangtabelle(rid, teams)
     if p.get("rueckruf"):
@@ -428,7 +450,7 @@ def auftragsblock(rid):
         b += "<h3>Tauschangebote</h3>" + af.table(af_th("Angebot", "Von Team", "An Team", "Auftrag", "Gegen Auftrag"), [
             f'<tr><td>{o["nr"]}</td><td>{o["von"]}</td><td>{o["an"]}</td><td>{o["auftrag"]}</td><td>{o["gegen"] or "–"}</td></tr>' for o in stand(rid, "angebote", [])], "Gerade keine.")
     b += "<h3>Logbuch</h3>" + af.table(af_th("Zeit", "Team", "Kommando"), [
-        f'<tr><td><time data-ms="{int(x["zeit"])}">{time.strftime("%H:%M:%S", time.gmtime(x["zeit"] / 1000))} UTC</time></td><td>{x.get("team") or "Leitung"}</td><td>{esc(str(x.get("kommando")))}{"" if x.get("ok") else " " + af.badge("abgelehnt", "err")}</td></tr>' for x in LOG(rid)[:20]], "Noch nichts da.")
+        f'<tr><td><time data-ms="{int(x["zeit"])}">{time.strftime("%H:%M:%S", time.gmtime(x["zeit"] / 1000))} UTC</time></td><td>{x.get("team") or "Leitung"}{" " + af.badge("Computer") if x.get("computer") else ""}</td><td>{esc(str(x.get("kommando")))}{"" if x.get("ok") else " " + af.badge("abgelehnt", "err")}</td></tr>' for x in LOG(rid)[:20]], "Noch nichts da.")
     return b
 
 
@@ -631,7 +653,8 @@ def reiter_teams(rid, r, p, k):
                 + k("anzeige_neu", "Neuer Link für den Bildschirm", frage="Alle Bildschirme mit dem alten Link zeigen dann nichts mehr. Erzeugen?"))
     l = sorted(RAEUME.personen(rid).items(), key=lambda x: (x[1]["team"], x[1]["name"].lower()))
     return b + af.card(f"Teilnehmer ({len(l)})", af.table(af_th("Name", "Team"), [
-        f'<tr><td>{esc(v["name"])}</td><td>{k("zuordnen", "Übernehmen", verdeckt("person", pid) + auswahl("team", v["team"], "kein Team", r["teams"]) + " ")}</td></tr>' for pid, v in l], "Noch niemand ist beigetreten.")) + versuchskarte(rid) + simulationen(rid, r["teams"]) + teambons(rid, r["teams"])
+        f'<tr><td>{esc(v["name"])}</td><td>{k("zuordnen", "Übernehmen", verdeckt("person", pid) + auswahl("team", v["team"], "kein Team", r["teams"]) + " ")}</td></tr>' for pid, v in l], "Noch niemand ist beigetreten.")
+                       + (k("alle_loesen", "Alle Zuordnungen lösen", frage="Niemand gehört dann mehr zu einem Team. Wer mitspielt, tritt mit dem Team-Code neu bei. Lösen?") if l else "")) + computerkarte(rid, r, p, k) + versuchskarte(rid) + simulationen(rid, r["teams"]) + teambons(rid, r["teams"])
 
 
 def reiter_raum(rid, r, p, k):
@@ -717,7 +740,7 @@ def handeln(pfad, w, who, leitung):
     ganz = lambda k: int(w.get(k)) if re.fullmatch(r"[0-9]{1,4}", w.get(k, "")) else -1
     if pfad == "/beitreten":
         rid, t = RAEUME.beitreten(who["user_id"], unquote(who["display_name"]) or who["user"], w.get("code", ""))
-        return f"Willkommen in Team {t}, Raum {RAEUME.raum(rid)['titel']}.", "./"
+        return f"Willkommen in Team {t}, Raum {RAEUME.raum(rid)['titel']}." + (" Der Computer hat Ihnen die Maschine übergeben." if strategie.uebernimm(halle(rid), t) else ""), "./"
     if pfad in ("/fuehrung", "/sperren", "/strategie", "/strategie_weg", "/durchrechnen"):       # als eigenes Team, auch wenn die Person zugleich leitet
         rid, t = RAEUME.platz(who["user_id"])
         if not t:
@@ -791,10 +814,18 @@ def handeln(pfad, w, who, leitung):
         if not p or zahl("team") not in range(r["teams"] + 1):
             raise mcpdoor.Refused("Diese Person oder dieses Team gibt es nicht.")
         RAEUME.setze(w["person"], p["name"], rid, zahl("team"))
+        if zahl("team"):
+            strategie.uebernimm(halle(rid), zahl("team"))
         return f"{p['name']}: " + (f"Team {zahl('team')}" if zahl("team") else "kein Team"), hier
+    if pfad == "/alle_loesen":
+        n = RAEUME.loese_alle(rid)
+        return f"{n} {'Zuordnung' if n == 1 else 'Zuordnungen'} gelöst.", hier
+    if pfad == "/computer":
+        x = strategie.besetze(halle(rid), RAEUME, rid, zahl("team"), w.get("karte", "")[:40])
+        return "Computer spielen mit: " + ", ".join(f"{t} „{n}“" for t, n in x.items()) + ".", hier
     if pfad == "/blase":
         return halle(rid).befehl(f"maschine/{zahl('maschine')}", 0, "sagen", {"text": ""})["ergebnis"], hier
-    aktion, werte = {"/vorfuehrung": ("vorfuehrung", {"an": False}), "/zuruecksetzen": ("zuruecksetzen", {}),
+    aktion, werte = {"/computer_weg": ("computer_weg", {"team": zahl("team")}), "/computer_zaehlt": ("computer_zaehlt", {"an": w.get("an") == "1"}), "/vorfuehrung": ("vorfuehrung", {"an": False}), "/zuruecksetzen": ("zuruecksetzen", {}),
                      "/stoerung": ("stoerung", {"maschine": zahl("maschine"), "text": w.get("text", "")[:60]}), "/pause": ("pause", {"an": w.get("an") == "1"}),
                      "/wuerfeln": ("wuerfeln", {"anzahl": int(w["anzahl"]) if re.fullmatch(r"\d{1,2}", w.get("anzahl", "")) else 0, "dazu": w.get("dazu") == "1", "takte": int(w["takte"]) if re.fullmatch(r"\d{1,2}", w.get("takte", "")) else 0, **({"liste": int(w["liste"])} if re.fullmatch(r"[0-9]{1,5}", w.get("liste", "")) else {})}),
                      "/freigeben": ("freigeben", {"maschine": zahl("maschine")}), "/auftrag_freigeben": ("auftrag_freigeben", {"auftrag": int(w["auftrag"]) if re.fullmatch(r"[0-9]{1,6}", w.get("auftrag", "")) else 0}), "/boden_leeren": ("boden_leeren", {}), "/eilauftrag": ("eilauftrag", {}),
@@ -804,7 +835,7 @@ def handeln(pfad, w, who, leitung):
 
 class Handler(OriginGuard, BodyGuard, BaseHTTPRequestHandler):
     server_version, protocol_version = "halle", "HTTP/1.1"
-    WEGE = {"/strategie", "/strategie_weg", "/durchrechnen", "/fuehrung", "/sperren", "/rueckruf_ausloesen", "/aufdecken", "/vorbereiten", "/einstellen", "/profil_sichern", "/profil_loeschen", "/eilauftrag", "/fahrzeug", "/zone", "/raum_oeffnen", "/raum_aendern", "/raum_loeschen", "/anzeige_neu", "/beitreten", "/codes", "/zuordnen", "/blase", "/vorfuehrung", "/zuruecksetzen", "/stoerung", "/pause", "/wuerfeln", "/freigeben", "/auftrag_freigeben", "/boden_leeren"}
+    WEGE = {"/alle_loesen", "/computer", "/computer_weg", "/computer_zaehlt", "/strategie", "/strategie_weg", "/durchrechnen", "/fuehrung", "/sperren", "/rueckruf_ausloesen", "/aufdecken", "/vorbereiten", "/einstellen", "/profil_sichern", "/profil_loeschen", "/eilauftrag", "/fahrzeug", "/zone", "/raum_oeffnen", "/raum_aendern", "/raum_loeschen", "/anzeige_neu", "/beitreten", "/codes", "/zuordnen", "/blase", "/vorfuehrung", "/zuruecksetzen", "/stoerung", "/pause", "/wuerfeln", "/freigeben", "/auftrag_freigeben", "/boden_leeren"}
 
     def log_message(self, *a):      # kein Zugriffslog mit Personen
         pass

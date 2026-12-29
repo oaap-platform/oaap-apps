@@ -27,8 +27,8 @@ def vergleich(v, team=0):
                 continue
             zeilen.append({"versuch": x["nr"], **({} if team else {"team": t["team"]}), "stand": x["ende"], **({"gewinn": bon.euro(t["gewinn"])} if geld else {}), "stueck": t["stueck"], "auftraege": t["auftraege"],
                            "dauer": dauer(x["sekunden"] if t["sekunden"] is None else t["sekunden"]), **({"ruesten": bon.euro(t["ruesten"]), "strom": bon.euro(t["strom"])} if geld else {}),
-                           "maschine_wartete": dauer(t["wartezeit"]), "regeln": ", ".join(t["regeln"]) or "keine", "nachfragen": t["nachfragen"]})
-            if x["ende"] == "fertig":
+                           "maschine_wartete": dauer(t["wartezeit"]), "regeln": ", ".join(t["regeln"]) or "keine", "nachfragen": t["nachfragen"], **({"gespielt_von": "Computer"} if t.get("computer") else {})})
+            if x["ende"] == "fertig" and not t.get("computer"):
                 zahl.setdefault(t["team"], []).append((t["gewinn"] if geld else t["stueck"], -(t["sekunden"] or 0), x["nr"]))
     if not zeilen:
         return None

@@ -9,10 +9,19 @@ const spiele = (r, m) => {
     raus[0].push(...x[0] || []); if (x[1]) raus[1].push({ raum: r.id, payload: x[1].payload });
     for (const l of x[2] || []) raus[2].push({ ...l, raum: r.id }); if (x[3]) raus[3].push(x[3]);
 };
+// Computerspieler (RFC-0169): nach jedem Takt eine Entscheidung je Computer, mit derselben Funktion wie in der Simulation. Beim Hinsetzen und in jeder neuen Runde stellt er zuerst seine Regeln ein.
+const spieleComputer = (r, zeit) => { const S = r.spiel.S; if (!S || !S.liste || S.demo || S.vorf) return;
+    for (const [i, c] of (S.computer || []).entries()) { if (!c) continue; if (i >= r.teams) { S.computer[i] = null; continue; }
+        const t = i + 1, da = () => r.spiel.S.computer[i] === c && !r.spiel.S.vorbei && !(S.uhr && S.uhr.aus); let n = 0;
+        const tu = (aktion, werte = {}) => spiele(r, { ...zeit, computer: true, topic: `${BASIS}${r.id}/befehl/maschine/${t}`, payload: { id: `computer-${t}-${zeit.jetzt || Date.now()}-${++n}`, team: t, aktion, werte } });
+        if (!da()) continue;
+        if (c.runde !== S.runde) { c.runde = S.runde; c.g = {}; for (const regel of ['melden', 'weitermachen']) { const an = c.karte.regeln.includes(regel) && S.regelnan && (regel !== 'weitermachen' || S.weiteran); if (an !== !!S.schalter[i][regel] && S.regelnan) tu('regel', { regel, an }); } }
+        if (S.pause) { c.g = {}; continue; }      // nach der Pause sieht er neu hin
+        const b = spieler(spiel({ ...zeit, sicht: t }, { get: k => r.spiel[k], set () {} }, { get: k => ({ PRAEFIX: BASIS + r.id + '/', TEAMS: r.teams })[k] }), c.karte, c.g); if (b) tu(...b); } };
 const rechne = (() => { SIMULATION })();
 const gib = () => raus.map(l => l.length ? l : null);
 
-if (msg.takt) { for (const r of Object.values(R)) spiele(r, msg); rechne(); return gib(); }
+if (msg.takt) { for (const r of Object.values(R)) { spiele(r, msg); spieleComputer(r, msg.jetzt ? { jetzt: msg.jetzt } : {}); } rechne(); return gib(); }
 if (msg.geladen !== undefined) { if (Object.hasOwn(R, msg.raum)) spiele(R[msg.raum], msg); return gib(); }
 
 if (msg.topic === BASIS + 'raeume') {

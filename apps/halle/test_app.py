@@ -15,6 +15,7 @@ import threading
 import time
 from urllib.parse import quote, urlencode
 
+import ereignisse
 import strategie
 import training
 import bon
@@ -298,7 +299,7 @@ def pruefe(modus):
     with open(os.path.join(H, "setup", "halle-einrichten.json"), encoding="utf-8") as f:
         a = next(i for st in json.load(f)["steps"] for i in st.get("items") or [] if i.get("kind") == "assistant")
     ok("Der Chat nimmt das Bedienfeld aus dem Rezept an, jede Kachel hat ein Werkzeug", not assistants.check_panel(a["panel"]) and {k["tool"] for g in a["panel"]["groups"] for k in g["tiles"]} <= {t["name"] for t in w}, assistants.check_panel(a["panel"]))
-    ok("Werkzeuge ohne Team-Parameter, Leitung fehlt", len(w) == 64 and not any({"team", "raum"} & set(t["inputSchema"]["properties"]) or "zurueck" in t["name"] for t in w if t["name"] not in LEITEND), [t["name"] for t in w])
+    ok("Werkzeuge ohne Team-Parameter, Leitung fehlt", len(w) == 66 and not any({"team", "raum"} & set(t["inputSchema"]["properties"]) or "zurueck" in t["name"] for t in w if t["name"] not in LEITEND), [t["name"] for t in w])
     ok("nur Lesendes nennt sich lesend", {t["name"] for t in w if t["annotations"]["readOnlyHint"]} == {"maschinen_status", "auftraege_lesen", "auftrag_lesen", "auftrag_analysieren", "abrechnung_ansehen", "versuche_vergleichen", "strategie_lesen", "strategie_durchrechnen", "auf_maschine_warten", "boden_lesen", "gewicht_suchen", "rangliste_lesen", "logbuch_lesen", "lager_lesen", "fahrzeuge_status", "an_maschine_ansehen", "tauschangebote_lesen", "wetter_lesen", "rundenuhr_lesen", "leitung_lage", "spielauswahl_lesen", "regeln_lesen", "sperren_lesen", "chargen_lesen", "charge_lesen", "material_verwendung", "rueckruf_ansehen"})
     # ---- an der Maschine (RFC-0164): die Nummer kommt vom Ort und gibt kein Recht
     am = [t for t in w if t["name"].startswith("an_maschine_")]
@@ -509,7 +510,7 @@ def denken(c):
     ok("Leitung stoppt alles mit einem Schalter", 'name="regeln" value="1"' in s and 'name="regeln" value="1" checked' not in s and "ausgeschaltet" in tu("anna", "regeln_lesen")[1]["regeln"])
 
 
-LEITEND = {"spielauswahl_lesen", "leitung_lage", "spiel_vorbereiten", "spiel_starten", "spiel_anhalten", "stoerung_ausloesen", "eilauftrag_einwerfen", "auftraege_dazuwuerfeln", "maschine_freigeben", "rueckruf_ausloesen"}
+LEITEND = {"spielauswahl_lesen", "leitung_lage", "spiel_vorbereiten", "spiel_starten", "spiel_anhalten", "stoerung_ausloesen", "eilauftrag_einwerfen", "auftraege_dazuwuerfeln", "maschine_freigeben", "rueckruf_ausloesen", "computerspieler_setzen", "computerspieler_wegnehmen"}
 
 
 def strategien_pruefen(leit, seite):
@@ -535,6 +536,7 @@ def strategien_pruefen(leit, seite):
     ok("Simulation auf der Seite, ohne Vergleich", z["fertig"] and "Karte „Langsam“" in (p := mein()) and "zehn zufällige Listen</option>" in p and "von 10 Listen besser" not in p, z)
     ok("ein anderes Team sieht davon nichts", "Langsam" not in mein("ute") and "ergebnis" in tu("ute", "strategie_lesen")[1] and not tu("ute", "strategie_durchrechnen", karte="Plan A")[0] and "Langsam" not in json.dumps(tu("ute", "logbuch_lesen", anzahl=50)[1], ensure_ascii=False))
     ok("die Leitung sieht das Ergebnis im Reiter Teams", "Simulationen der Teams" in seite("teams") and "Karte „Langsam“" in seite("teams"))
+    computer_pruefen(leit, seite)
     form("/strategie_weg", "anna", "user", name="Langsam")
     ok("Karte löschen", [k["name"] for k in tu("anna", "strategie_lesen", nur_karten=True)[1]] == ["Plan A"])
     ok("ohne Team kein Stand", ruf("GET", "/strategie/stand", person="niemand")[0] == 403)
@@ -546,6 +548,55 @@ def strategien_pruefen(leit, seite):
     ok("eigene Liste: der eigene Versuch steht daneben", (d := strategie.ergebnis(j))["liste"] == 12 and d["euer_versuch"]["gewinn"] == "300 €" and d["karten"][0]["gewinn"] == "700 €", d)
     ok("Vorschlag aus dem letzten beendeten Versuch", strategie.vorschlag({"alle": [{"ende": "fertig", "teams": [{"team": 1, "wartezeit": 65, "griffe": 5, "regeln": ["Fertig melden"]}]}, {"ende": "abgebrochen", "teams": [{"team": 1, "wartezeit": 1, "griffe": 1, "regeln": []}]}]}, 1) == {"regeln": ["Fertig melden"], "sekunden": 13, "reaktion": "ruhig (15 s)"} and strategie.vorschlag(None, 1) == {})
     ok("älterer Flow ohne Strategien", strategie.eigene(None, 3) == ([], None) and strategie.ergebnis(None) is None)
+
+
+def computer_pruefen(leit, seite):
+    """RFC-0169 Stufe 2: Computer an freien Maschinen; ein Mensch übernimmt."""
+    L = lambda pfad, **w: form(pfad, "lea", "keyuser", raum="elbfabrik", reiter="teams", **w)
+    sitzt = lambda: "keine" if (l := leit("leitung_lage")[1]["computerspieler"]) == "keine" else {f'Team {x["maschine"]}': x["karte"] for x in l}
+    warte = lambda f: next((True for _ in range(80) if f() or time.sleep(.1)), False)
+    frei = leit("leitung_lage")[1]["freie_maschinen"]
+    voll = next(t for t in range(1, 7) if t not in frei)
+    ok("Karte „Computerspieler“ nur für die Leitung; freie Maschinen zur Wahl, besetzte nicht", "Computer spielen lassen</button>" in (s := seite("teams")) and f'<option value="{frei[0]}">{frei[0]}</option>' in (a := s.split("Computer spielen lassen</button>")[0].split('name="team"')[-1]) and f'value="{voll}"' not in a and "Team 1: Plan A" in s and "Computerspieler</h2>" not in ruf("GET", "/", person="anna")[1], (frei, voll))
+    ok("nur die Leitung darf es", not tu("anna", "computerspieler_setzen", karte="Fuchs")[0] and form("/computer", "anna", "user", raum="elbfabrik", team=0, karte="Fuchs")[0] == 403 and sitzt() == "keine", sitzt())
+    g, x = leit("computerspieler_setzen", karte="gemischt")
+    ok("alle freien, reihum gemischt", g and [y["maschine"] for y in x["computerspieler"]] == frei and [y["karte"] for y in x["computerspieler"]] == [["Einsteiger", "Solide", "Fuchs"][i % 3] for i in range(len(frei))], x)
+    ok("besetzte Maschine, falsche Karte, falsche Maschine: abgelehnt mit Grund", "gehör" in leit("computerspieler_setzen", karte="Fuchs", maschine=voll)[1] and not leit("computerspieler_setzen", karte="Plan A")[0] and not leit("computerspieler_setzen", karte="Fuchs", maschine=7)[0] and not leit("computerspieler_setzen", karte="Fuchs", maschine=True)[0])
+    L("/computer", team=frei[-1], karte="1:Plan A")
+    ok("Karte eines Teams an eine freie Maschine, nur die Leitung sieht, welche", sitzt().get(f"Team {frei[-1]}") == "Plan A (Karte von Team 1)" and "Plan A" not in json.dumps([tu("ute", n)[1] for n in ("maschinen_status", "rangliste_lesen", "logbuch_lesen")], ensure_ascii=False), sitzt())
+    L("/computer", team=frei[0], karte="2:Plan A")
+    ok("eine Karte, die es nicht gibt", "gibt es nicht" in seite("teams") and sitzt()[f"Team {frei[0]}"] == "Einsteiger")
+    ok("überall gekennzeichnet", warte(lambda: sum(r.get("gespielt_von") == "Computer" for r in tu("anna", "rangliste_lesen")[1]["rangliste"]) == len(frei)) and {m["maschine"] for m in tu("anna", "maschinen_status")[1]["maschinen"] if m.get("gespielt_von")} == set(frei) and ">Computer</span>" in ruf("GET", "/", person="anna")[1])
+    L("/computer_zaehlt", an=0)
+    ok("nicht mitgezählt: ohne Platz am Ende, die Menschen haben Platz 1 bis n", warte(lambda: [r["platz"] == "außer Wertung" for r in tu("anna", "rangliste_lesen")[1]["rangliste"]] == [False] * (6 - len(frei)) + [True] * len(frei)) and "Mitzählen</button>" in seite("teams"), tu("anna", "rangliste_lesen")[1]["rangliste"])
+    L("/computer_zaehlt", an=1)
+    codes = dict(re.findall(r"<tr><td>(\d)</td><td><code>(\w{6})</code>", seite("teams")))
+    g, x = tu("nina", "team_beitreten", code=codes[str(frei[0])])
+    ok("Beitritt im Chat: Der Computer steht auf, die Antwort sagt es", g and "übergeben" in x.get("hinweis", "") and f"Team {frei[0]}" not in sitzt() and frei[0] not in leit("leitung_lage")[1]["freie_maschinen"], x)
+    ok("ein zweiter Beitritt sagt nichts davon", "hinweis" not in tu("nora", "team_beitreten", code=codes[str(frei[0])])[1])
+    if len(frei) > 1:
+        form("/beitreten", "nora", "user", code=codes[str(frei[1])])
+        ok("Beitritt auf der Seite ebenso", "übergeben" in ruf("GET", "/", person="nora")[1] and f"Team {frei[1]}" not in (sitzt() or {}))
+    if len(frei) > 2:
+        L("/zuordnen", person="id-nora", team=frei[2])
+        ok("Zuordnen durch die Leitung ebenso", f"Team {frei[2]}" not in sitzt(), sitzt())
+    if sitzt() != "keine":
+        ok("Wegnehmen: alle", leit("computerspieler_wegnehmen")[0] and sitzt() == "keine", sitzt())
+    ok("Wegnehmen, wo keiner ist, und falsche Werte", not leit("computerspieler_wegnehmen")[0] and not leit("computerspieler_wegnehmen", maschine=9)[0] and not leit("computerspieler_wegnehmen", maschine=True)[0])
+    for wer in ("nina", "nora"):
+        L("/zuordnen", person="id-" + wer, team=0)
+    ok("Alle Zuordnungen lösen: nur die Leitung", form("/alle_loesen", "anna", "user", raum="elbfabrik")[0] == 403 and tu("anna", "maschinen_status")[1]["eigenes_team"] and "Alle Zuordnungen lösen</button>" in seite("teams"))
+    L("/alle_loesen")
+    ok("danach sind alle Maschinen frei", leit("leitung_lage")[1]["freie_maschinen"] == [1, 2, 3, 4, 5, 6] and not tu("anna", "maschinen_status")[1]["eigenes_team"])
+    for n, w in (("1", "anna"), ("2", "ute")):
+        tu(w, "team_beitreten", code=codes[n])
+    # Auswertung ohne Halle
+    r = [{"team": 1, "punkte": 5, "gewinn": 10}, {"team": 2, "punkte": 9, "gewinn": 90, "computer": True}, {"team": 3, "punkte": 5, "gewinn": 10}]
+    ok("Rangliste: mit und ohne Computer", [(x["team"], x["platz"]) for x in werkzeuge.rangliste(r, True)] == [(2, 1), (1, 2), (3, 2)] and [(x["team"], x["platz"]) for x in werkzeuge.rangliste(r, True, False)] == [(1, 1), (3, 1), (2, "außer Wertung")])
+    t = {"team": 1, "wartezeit": 9, "griffe": 3, "regeln": [], "stueck": 5, "gewinn": 700, "auftraege": 1, "sekunden": None, "ruesten": 1, "strom": 1, "nachfragen": 0}
+    v = {"liste": 5, "alle": [{"liste": 5, "nr": 1, "ende": "fertig", "spiel": "gewinn", "sonne": True, "takte": 10, "je": 4, "sekunden": 900, "teams": [{**t, "computer": True}]}, *({"liste": 5, "nr": n, "ende": "fertig", "spiel": "gewinn", "sonne": True, "takte": 10, "je": 4, "sekunden": 900, "teams": [{**t, "gewinn": 100 * n}]} for n in (2, 3))]}
+    ok("Versuche eines Computers sind gekennzeichnet und nie der beste des Teams, auch kein Vorschlag", (d := training.vergleich(v, 1))["versuche"][0]["gespielt_von"] == "Computer" and d["bester_versuch"] == 3 and strategie.vorschlag({"alle": v["alle"][:1]}, 1) == {}, d)
+    ok("Ereignis zum Rundenende kennzeichnet Computer", (e := ereignisse.ereignis("elbfabrik", {"art": "runde_zu_ende", "teams": [{"team": 1, "stueck": 2}, {"team": 2, "stueck": 3, "computer": True}]}))["data"]["teams"][1].get("computer") is True and "computer" not in e["data"]["teams"][0], e)
 
 
 def training_pruefen():
