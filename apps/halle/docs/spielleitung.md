@@ -12,6 +12,7 @@ Gefahrenzonen, Rundenuhr, Zahl der Aufträge und auf Wunsch die Zahl der Teams. 
 | **Halle denkt mit** | Gewinn | Fahrten kosten, [Regeln und Empfehlungen](regeln.md), Weitermachen | auf Bestellung | 15 Minuten |
 | **Chargen** | Gewinn | Strom und Sonne, [Chargen](chargen.md) | fahren von selbst | 15 Minuten |
 | **Rückruf** | Gewinn | [Chargen](chargen.md), [Chargenführung und Rückruf](rueckruf.md) | fahren von selbst | 15 Minuten |
+| **Training** | Gewinn | [gleiche Aufträge für alle](training.md), Strom und Sonne, Regeln und Empfehlungen, Weitermachen | keine | 15 Minuten |
 
 ## Auf der Seite der Leitung
 
@@ -27,7 +28,7 @@ Bei weniger Teams als vorher verlieren die Personen der übrigen Teams ihre Zuor
 
 Oben auf **Profile** klicken. Die Liste zeigt alle Profile mit ihren Einstellungen.
 
-- **Als Vorlage** öffnet eines der sieben mitgelieferten. Gib einen eigenen Namen ein, ändere, was Du brauchst, und klicke **Profil speichern**. Die
+- **Als Vorlage** öffnet eines der acht mitgelieferten. Gib einen eigenen Namen ein, ändere, was Du brauchst, und klicke **Profil speichern**. Die
   mitgelieferten bleiben, wie sie sind.
 - **Bearbeiten** und **Löschen** gibt es bei eigenen Profilen. **Neues Profil** beginnt mit den Werten von „Kennenlernen“.
 - **Teams** kann auf „wie im Raum“ stehen. Dann bleibt es bei der Zahl des Raums.

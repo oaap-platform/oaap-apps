@@ -10,7 +10,7 @@ Für die Rollen `keyuser` und `admin`. Die App zeigt dann oben **Räume** und **
 | **Eingreifen** | mitten im Spiel handeln | Störung, Eilauftrag, Rückruf, Maschine oder Auftrag freigeben, Fahrzeuge, Gefahrenzonen, Boden leeren |
 | **Aufträge** | zusehen | Aufträge und Logbuch, erneuert sich von selbst |
 | **Chargen** | zurückverfolgen | alle [Chargen](chargen.md) je Spiel und Team, Etiketten |
-| **Teams** | Personen | Zugänge mit QR-Codes, Team-Codes, wer in welchem Team ist, [Abrechnungen](bon.md) aller Teams |
+| **Teams** | Personen | Zugänge mit QR-Codes, Team-Codes, wer in welchem Team ist, [Abrechnungen](bon.md) aller Teams, im [Training](training.md) alle Versuche |
 | **Raum** | verwalten | Name, Zahl der Teams, letzter Tag, zurücksetzen, löschen |
 
 ## Vor dem Workshop
@@ -25,7 +25,7 @@ Für die Rollen `keyuser` und `admin`. Die App zeigt dann oben **Räume** und **
 
 ## Einzelne Einstellungen ändern
 
-Unter **Spiel**, Abschnitt **Nur in diesem Raum ändern**, stehen alle Einstellungen in sechs Gruppen. Dieselbe Maske hat jedes Profil.
+Unter **Spiel**, Abschnitt **Nur in diesem Raum ändern**, stehen alle Einstellungen in sieben Gruppen. Dieselbe Maske hat jedes Profil.
 
 | Gruppe | Einstellungen |
 |---|---|
@@ -33,6 +33,7 @@ Unter **Spiel**, Abschnitt **Nur in diesem Raum ändern**, stehen alle Einstellu
 | **Zusätzlich, nur mit Gewinn** | Tauschen, [Strom und Sonne](strom-und-sonne.md), [Fahrten kosten](fahrten-kosten.md), [Vorziehen und Eilaufträge](vorziehen.md) |
 | **Die Halle denkt mit** | [Regeln und Empfehlungen](regeln.md), dazu Weitermachen |
 | **Rückverfolgung** | [Chargen](chargen.md): jede Rückmeldung bekommt eine Nummer und einen Chargenpass; dazu auf Wunsch [Chargenführung und Rückruf](rueckruf.md) |
+| **Training** | [gleiche Aufträge für alle](training.md), zum Üben und Vergleichen |
 | **Fahrzeuge und Wege** | Zahl und Betrieb der [Fahrzeuge](fahrzeuge.md), Tempo, Gefahrenzonen |
 | **Runde** | Zahl der Aufträge, [Rundenuhr](rundenuhr.md) |
 

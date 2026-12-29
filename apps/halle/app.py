@@ -25,6 +25,7 @@ import ereignisse
 import qr
 import rueckruf
 import spielprofile
+import training
 import werkzeuge
 import zwilling
 from halle import Halle
@@ -147,6 +148,7 @@ RUECKRUF = ["Ab jetzt führen wir Chargen je Meldung.", "Welche unserer Chargen 
 REGELN = ["Welche Regeln gibt es? Schalte für uns „Nachschub“ ein.", "Was empfiehlt die Halle gerade?"]
 EILIG = ["Gibt es einen Eilauftrag? Lohnt es sich, ihn vorzuziehen?", "Halt unseren laufenden Vorgang an und melde, was fertig ist."]
 BON = ["Analysiere unseren letzten Auftrag. Wo hätten wir sparen können?"]
+TRAINING = ["Vergleiche unsere Versuche mit dieser Liste. Was hat den Unterschied gemacht?"]
 SONNE = ["Wie wird das Wetter? Lohnt es sich, mit dem nächsten Vorgang zu warten?"]
 TAUSCH = ["Gibt es Tauschangebote für uns? Lohnt sich eines?", "Biete Team 2 unseren angefangenen Auftrag {nr} zum Tausch an."]
 FAHRT = "Halte unsere Lager in Ordnung: Bestell rechtzeitig Material und lass Fertigteile abholen, am besten beides zusammen."
@@ -206,12 +208,12 @@ def seite(who, leitung, code=""):
     chat = f'<p id="zumchat" data-assistent="{esc(ASSISTENT)}" hidden><a class="oaap-btn primary" style="display:inline-flex;align-items:center" href="#">Zum Chat</a></p>' if t else ""
     b = rueckrufkarte(rid, t) if t else ""
     b += af.card("Mein Team", wo + chat + knopf("beitreten", "Team wechseln" if t else "Beitreten", feld))
-    offen = next((x["nummer"] for x in stand(rid, "auftraege", []) if x["status"] == "offen"), 1000)
-    b += af.card("Das können Sie im Chat sagen", "<ul>" + "".join(f"<li>{esc(a.format(nr=offen))}</li>" for a in AUFGABEN + ([FAHRT] if stand(rid, "fahrzeuge", {}).get("grad", 0) > 1 else []) + (TAUSCH if stand(rid, "halle", {}).get("tausch") else []) + (SONNE if stand(rid, "halle", {}).get("sonne") else []) + (UHR if (stand(rid, "halle", {}).get("uhr") or {}).get("an") else []) + (EILIG if stand(rid, "halle", {}).get("vorzug") else []) + (REGELN if stand(rid, "halle", {}).get("regeln") else []) + (RUECKRUF if stand(rid, "halle", {}).get("rueckruf") else []) + (BON if werkzeuge.nach_gewinn(stand(rid, "halle", {})) else []) + (FAHRGELD if stand(rid, "fahrzeuge", {}).get("preise") else [])) + "</ul>")
+    offen = next((x["nummer"] for x in stand(rid, "auftraege", []) if x["status"] == "offen" and x.get("fuer") in (None, t)), 1000)
+    b += af.card("Das können Sie im Chat sagen", "<ul>" + "".join(f"<li>{esc(a.format(nr=offen))}</li>" for a in AUFGABEN + ([FAHRT] if stand(rid, "fahrzeuge", {}).get("grad", 0) > 1 else []) + (TAUSCH if stand(rid, "halle", {}).get("tausch") else []) + (SONNE if stand(rid, "halle", {}).get("sonne") else []) + (UHR if (stand(rid, "halle", {}).get("uhr") or {}).get("an") else []) + (EILIG if stand(rid, "halle", {}).get("vorzug") else []) + (REGELN if stand(rid, "halle", {}).get("regeln") else []) + (RUECKRUF if stand(rid, "halle", {}).get("rueckruf") else []) + (TRAINING if t and stand(rid, "halle", {}).get("liste") else []) + (BON if werkzeuge.nach_gewinn(stand(rid, "halle", {})) else []) + (FAHRGELD if stand(rid, "fahrzeuge", {}).get("preise") else [])) + "</ul>")
     if t and (stand(rid, "halle", {}).get("chargen") or CHARGEN.spiele(rid)):
         b += fuehrkarte(rid, t) + af.card("Chargen", f'<p>Jede Rückmeldung ist eine Charge mit Chargenpass. <a href="chargen?raum={rid}&amp;team={t}">Chargen Ihres Teams ansehen</a></p>')
     if rid:
-        b += (abrechnungskarte(rid, t) if t else "") + af.card("Rangliste", rangtabelle(rid, r["teams"], t))
+        b += (abrechnungskarte(rid, t) + versuchskarte(rid, t) if t else "") + af.card("Rangliste", rangtabelle(rid, r["teams"], t))
     return zeige(who, NAME, b, leitung, "./", rid=rid, skript=(CHATSKRIPT if t else "") + (RUFSKRIPT if t and stand(rid, "halle", {}).get("rueckruf") else ""))
 
 
@@ -278,6 +280,20 @@ def abrechnungskarte(rid, t):
         return ""
     l = sorted((x for x in stand(rid, "auftraege", []) if x["maschine"] == t), key=lambda x: -x.get("fertig_um", 1e15))
     return af.card("Abrechnung", bonblock(d) + "".join(f'<details><summary>Auftrag {x["nummer"]}, {esc(x["material"])}, {"fertig" if x["status"] == "erledigt" else "noch nicht fertig"}</summary>{bonblock(bon.auftrag(x, bool(p.get("regeln"))))}</details>' for x in l))
+
+
+KOPF = {"versuch": "Versuch", "team": "Team", "stand": "Stand", "gewinn": "Gewinn", "stueck": "Stück", "auftraege": "Fertige Aufträge", "dauer": "Dauer", "ruesten": "Rüsten", "strom": "Strom", "maschine_wartete": "Maschine wartete", "regeln": "Regeln", "nachfragen": "Nachfragen"}
+
+
+def versuchskarte(rid, t=0):
+    """Training: jeder Versuch mit derselben Liste eine Zeile; ohne t alle Teams, für die Leitung."""
+    if not (d := training.vergleich(stand(rid, "versuche", None), t)):
+        return ""
+    l = d["versuche"]
+    spalten = [k for k in KOPF if any(k in z for z in l)]
+    return af.card(f'Training mit Liste {d["liste"]}', af.table(af_th(*(KOPF[k] for k in spalten)), ["<tr>" + "".join(f"<td>{esc(str(z.get(k, '–')))}</td>" for k in spalten) + "</tr>" for z in l])
+                   + (f'<p>Bester Versuch: <b>{d["bester_versuch"]}</b></p>' if d.get("bester_versuch") else "") + (f'<p>{esc(d["achtung"])}</p>' if d.get("achtung") else "")
+                   + "<p><small>Dieselbe Liste heißt: dieselben Aufträge, dasselbe Wetter, dieselben Störungen. Stand beim Öffnen dieser Seite.</small></p>")
 
 
 def rangtabelle(rid, teams, eigenes=0):
@@ -353,7 +369,7 @@ def auftragsblock(rid):
     p = stand(rid, "halle", {})
     g = werkzeuge.nach_gewinn(p)
     b = "<h3>Aufträge</h3>" + af.table(af_th("Auftrag", "Material", "Gemeldet", "Höchstens je Vorgang", "Status", "Maschine", *(["Umsatz", "Kosten"] if g else []), "Hinweis"), [
-        f'<tr><td>{x["nummer"]}</td><td>{esc(x["material"])}</td><td>{x["ist"]} von {x["soll"]}</td><td>{x["hoechst"]}</td><td>{"unterbrochen" if x.get("unterbrochen") else esc(x["status"])}</td><td>{x["maschine"] or "–"}</td>{"<td>" + euro(x["umsatz"]) + "</td><td>" + euro(x["kosten"]) + "</td>" if g and "umsatz" in x else ""}<td>{esc(x["hinweis"])}{eilhinweis(x)}</td></tr>' for x in stand(rid, "auftraege", [])], "Unbekannt.")
+        f'<tr><td>{x["nummer"]}</td><td>{esc(x["material"])}</td><td>{x["ist"]} von {x["soll"]}</td><td>{x["hoechst"]}</td><td>{"unterbrochen" if x.get("unterbrochen") else esc(x["status"])}</td><td>{x["maschine"] or "–"}</td>{"<td>" + euro(x["umsatz"]) + "</td><td>" + euro(x["kosten"]) + "</td>" if g and "umsatz" in x else ""}<td>{esc(x["hinweis"])}{eilhinweis(x)}{"für Team " + str(x["fuer"]) if x.get("fuer") else ""}</td></tr>' for x in stand(rid, "auftraege", [])], "Unbekannt.")
     if p.get("tausch"):
         b += "<h3>Tauschangebote</h3>" + af.table(af_th("Angebot", "Von Team", "An Team", "Auftrag", "Gegen Auftrag"), [
             f'<tr><td>{o["nr"]}</td><td>{o["von"]}</td><td>{o["an"]}</td><td>{o["auftrag"]}</td><td>{o["gegen"] or "–"}</td></tr>' for o in stand(rid, "angebote", [])], "Gerade keine.")
@@ -431,7 +447,8 @@ ERKLAERT = {"tausch": "Teams dürfen angefangene Aufträge untereinander tausche
             "vorzug": "Teams dürfen Vorgänge anhalten; Eilaufträge mit Frist bringen 50 % mehr Umsatz.",
             "regeln": "Jedes Team darf Melden, Nachbestellen und Abholen der Halle überlassen.", "weitermachen": "Die Halle startet auch den nächsten Vorgang desselben Auftrags.",
             "chargen": "Jede Rückmeldung bekommt eine Nummer und einen Chargenpass: woraus sie besteht, wie sie lief, was sie verbraucht hat. Kostet nichts und ändert nichts an der Wertung.",
-            "rueckruf": "Jedes Team wählt, wie genau es Chargen führt, und bezahlt dafür. Unter „Eingreifen“ lösen Sie einen Rückruf aus: Die Teams haben zwei Minuten, Betroffenes zu sperren. Braucht „Chargen“ und Gewinn."}
+            "rueckruf": "Jedes Team wählt, wie genau es Chargen führt, und bezahlt dafür. Unter „Eingreifen“ lösen Sie einen Rückruf aus: Die Teams haben zwei Minuten, Betroffenes zu sperren. Braucht „Chargen“ und Gewinn.",
+            "training": "Jedes Team bekommt dieselben Aufträge, für seine Maschine vorgemerkt, dazu dasselbe Wetter und dieselben Störungen. Mit der Nummer der Liste lässt sich die Runde wiederholen. Geht nicht mit Tauschen, Eilaufträgen, Rückruf und Fahrzeugen."}
 
 
 def liste(n, werte, aktuell):
@@ -447,11 +464,12 @@ def maske(p, im_profil):
             + gruppe("Zusätzlich, nur mit Gewinn", "".join(haken(k, x) for k, x in spielprofile.SCHALTER.items()))
             + gruppe("Die Halle denkt mit", "".join(haken(k, x) for k, x in spielprofile.REGELN.items()))
             + gruppe("Rückverfolgung", "".join(haken(k, x) for k, x in spielprofile.HERKUNFT.items()))
+            + gruppe("Training", "".join(haken(k, x) for k, x in spielprofile.TRAINING.items()))
             + gruppe("Fahrzeuge und Wege", f'<p><label>Fahrzeuge {liste("grad", GRADE, grad)}</label> <label>Tempo {liste("tempo", {2: "normal", 3: "schnell"}, p["tempo"])}</label></p>'
                      f'<p><label>Gefahrenzonen <input name="zonen" maxlength="100" value="{esc(p.get("zonen", ""))}" placeholder="zum Beispiel H8:K12"></label><br><small>Fahrzeuge fahren außen herum. Leer: keine.</small></p>')
             + gruppe("Runde", f'<p><label>Aufträge <input name="auftraege" type="number" min="1" max="12" value="{p["auftraege"]}" style="width:5em" required></label> <label>Rundenuhr {liste("takte", TAKTE, p["takte"])}</label>'
                      + (f' <label>Teams {liste("teams", {0: "wie im Raum", **{n: str(n) for n in range(1, 7)}}, p.get("teams", 0))}</label>' if im_profil else "") + "</p>"
-                     "<p><small>Mit Uhr bringt jeder Takt neue Aufträge, nach dem letzten steht die Halle und zeigt die Rangliste.</small></p>"))
+                     "<p><small>Mit Uhr bringt jeder Takt neue Aufträge, nach dem letzten steht die Halle und zeigt die Rangliste. Im Training zählen die Aufträge je Team, höchstens sechs.</small></p>"))
 
 
 def profilseite(who, vorlage="", neu=False):
@@ -461,7 +479,7 @@ def profilseite(who, vorlage="", neu=False):
         w, adr = spielprofile.worte(x), "profile?vorlage=" + quote(x["name"], safe="")
         return ("<tr>" + "".join(f"<td>{esc(str(z))}</td>" for z in (x["name"], w["rangliste"], w["dazu"], w["fahrzeuge"], w["rundenuhr"], w["auftraege"], w.get("teams", "wie im Raum"), w.get("gefahrenzonen", "–")))
                 + f'<td><a href="{esc(adr)}">{"Bearbeiten" if eigen else "Als Vorlage"}</a>' + (knopf("profil_loeschen", "Löschen", verdeckt("profil", x["name"]), f"Eigenes Profil „{x['name']}“ löschen?") if eigen else "") + "</td></tr>")
-    b = af.card("Profile", "<p>Ein Profil fasst alle Einstellungen eines Spiels zusammen und gilt in allen Räumen. Gestartet wird es in einem Raum unter „Spiel“. Die sieben mitgelieferten bleiben, wie sie sind; als Vorlage dienen sie jedem eigenen.</p>"
+    b = af.card("Profile", "<p>Ein Profil fasst alle Einstellungen eines Spiels zusammen und gilt in allen Räumen. Gestartet wird es in einem Raum unter „Spiel“. Die acht mitgelieferten bleiben, wie sie sind; als Vorlage dienen sie jedem eigenen.</p>"
                 + af.table(af_th("Name", "Rangliste", "Dazu", "Fahrzeuge", "Rundenuhr", "Aufträge", "Teams", "Gefahrenzonen", ""), [zeile(x, y) for x, y in alle])
                 + ("" if vorlage or neu else '<p><a class="oaap-btn primary" style="display:inline-flex;align-items:center" href="profile?neu=1">Neues Profil</a></p>'))
     if vorlage or neu:
@@ -483,12 +501,13 @@ def reiter_spiel(rid, r, p, k):
     w, wahl = spielprofile.worte(jetzt), {x["name"]: x["name"] for x, _ in PROFILE.alle()}
     los = p.get("pause") and not demo and not u.get("aus")
     zustand = vorfuehrwort(p) if demo else af.badge("Runde zu Ende", "info") if u.get("aus") else af.badge("Pause", "warn") if p.get("pause") else af.badge("läuft", "ok")
-    b = af.card("Jetzt", af.facts([("Spiel", zustand), ("Zuletzt vorbereitet mit", esc(r.get("profil") or "keinem Profil")), ("Rangliste", w["rangliste"]), ("Dazu", esc(w["dazu"])), ("Fahrzeuge", w["fahrzeuge"]), ("Gefahrenzonen", esc(w.get("gefahrenzonen", "keine"))), ("Rundenuhr", w["rundenuhr"])])
+    b = af.card("Jetzt", af.facts([("Spiel", zustand), ("Zuletzt vorbereitet mit", esc(r.get("profil") or "keinem Profil")), ("Rangliste", w["rangliste"]), ("Dazu", esc(w["dazu"])), ("Fahrzeuge", w["fahrzeuge"]), ("Gefahrenzonen", esc(w.get("gefahrenzonen", "keine"))), ("Rundenuhr", w["rundenuhr"]), *([("Training", f'Liste {p["liste"]}')] if p.get("liste") else [])])
                 + (k("vorfuehrung", "Vorführung beenden und Halle leeren", verdeckt("an", 0)) if demo else k("pause", "Los geht’s", verdeckt("an", 0)) if los else "" if u.get("aus") else k("pause", "Pause: Halle anhalten", verdeckt("an", 1))))
-    b += af.card("Neues Spiel", k("vorbereiten", "Spiel vorbereiten", f'<label>Profil {liste("profil", wahl, r.get("profil"))}</label> <label>Teams {liste("teams", {0: "wie im Profil", **{n: str(n) for n in range(1, 7)}}, 0)}</label> ',
+    b += af.card("Neues Spiel", k("vorbereiten", "Spiel vorbereiten", f'<label>Profil {liste("profil", wahl, r.get("profil"))}</label> <label>Teams {liste("teams", {0: "wie im Profil", **{n: str(n) for n in range(1, 7)}}, 0)}</label> <label>Liste, nur im Training <input name="liste" type="number" min="1" max="9999" placeholder="neu" style="width:6em"></label> ',
                                  "Alle Teams beginnen von vorn: Boden, Maschinen, Aufträge und Punkte. Wer in einem Team ist, das es dann nicht mehr gibt, verliert die Zuordnung. Vorbereiten?")
                  + "<p>Danach steht die Halle auf Pause. Mit „Los geht’s“ beginnen alle zugleich. Nennt das Profil keine Teams, bleibt es bei "
-                 + f'{r["teams"]}.</p>' + k("wuerfeln", "Neue Runde mit denselben Einstellungen", verdeckt("anzahl", auftraege) + verdeckt("takte", takte), "Alle Teams beginnen von vorn: Boden, Maschinen, Aufträge und Punkte. Würfeln?")
+                 + f'{r["teams"]}.</p>' + (k("wuerfeln", f'Liste {p["liste"]} noch einmal', verdeckt("anzahl", auftraege) + verdeckt("takte", takte) + verdeckt("liste", p["liste"]), "Alle Teams beginnen von vorn, mit denselben Aufträgen, demselben Wetter und denselben Störungen. Beginnen?") if p.get("liste") else "")
+                 + k("wuerfeln", "Neue Runde mit neuer Liste" if p.get("liste") else "Neue Runde mit denselben Einstellungen", verdeckt("anzahl", auftraege) + verdeckt("takte", takte), "Alle Teams beginnen von vorn: Boden, Maschinen, Aufträge und Punkte. Würfeln?")
                  + '<p><a href="profile">Profile ansehen und anlegen</a></p>')
     b += af.card("Vorführung", k("vorfuehrung", "Vorführung starten", verdeckt("an", 1) + f'<label>Dauer {liste("minuten", {2: "2 Minuten", 5: "5 Minuten", 15: "15 Minuten"}, (p.get("demo") or {}).get("minuten", 2))}</label> '
                                  f'<label>Zeigt {liste("profil", {"": "was gerade eingestellt ist", **wahl}, "Volle Fabrik")}</label> <label><input type="checkbox" name="schleife" value="1"> danach von vorn</label> ',
@@ -557,7 +576,7 @@ def reiter_teams(rid, r, p, k):
                 + k("anzeige_neu", "Neuer Link für den Bildschirm", frage="Alle Bildschirme mit dem alten Link zeigen dann nichts mehr. Erzeugen?"))
     l = sorted(RAEUME.personen(rid).items(), key=lambda x: (x[1]["team"], x[1]["name"].lower()))
     return b + af.card(f"Teilnehmer ({len(l)})", af.table(af_th("Name", "Team"), [
-        f'<tr><td>{esc(v["name"])}</td><td>{k("zuordnen", "Übernehmen", verdeckt("person", pid) + auswahl("team", v["team"], "kein Team", r["teams"]) + " ")}</td></tr>' for pid, v in l], "Noch niemand ist beigetreten.")) + teambons(rid, r["teams"])
+        f'<tr><td>{esc(v["name"])}</td><td>{k("zuordnen", "Übernehmen", verdeckt("person", pid) + auswahl("team", v["team"], "kein Team", r["teams"]) + " ")}</td></tr>' for pid, v in l], "Noch niemand ist beigetreten.")) + versuchskarte(rid) + teambons(rid, r["teams"])
 
 
 def reiter_raum(rid, r, p, k):
@@ -668,8 +687,8 @@ def handeln(pfad, w, who, leitung):
     rid = w.get("raum", "")
     r, hier = RAEUME.raum(rid), ort(rid, w.get("reiter", ""))
     if pfad == "/vorbereiten":
-        x = spielprofile.vorbereiten(halle, RAEUME, PROFILE, rid, w.get("profil", ""), zahl("teams"), loesen=True)
-        return f"Spiel „{x['profil']}“ für {x['teams']} {'Team' if x['teams'] == 1 else 'Teams'} ist vorbereitet, die Halle steht auf Pause. Weiter mit „Los geht’s“." + (f" Ohne Team: {x['ohne_team']}." if x.get("ohne_team") else ""), hier
+        x = spielprofile.vorbereiten(halle, RAEUME, PROFILE, rid, w.get("profil", ""), zahl("teams"), loesen=True, liste=int(w["liste"]) if re.fullmatch(r"[0-9]{1,5}", w.get("liste", "")) else 0)
+        return f"Spiel „{x['profil']}“ für {x['teams']} {'Team' if x['teams'] == 1 else 'Teams'} ist vorbereitet, die Halle steht auf Pause. Weiter mit „Los geht’s“." + (f" Training mit Liste {x['liste']}, Versuch {x['versuch']}." if x.get("liste") else "") + (f" Ohne Team: {x['ohne_team']}." if x.get("ohne_team") else ""), hier
     if pfad == "/einstellen":
         e = spielprofile.aus_formular(w)
         h = halle(rid)
@@ -715,7 +734,7 @@ def handeln(pfad, w, who, leitung):
         return halle(rid).befehl(f"maschine/{zahl('maschine')}", 0, "sagen", {"text": ""})["ergebnis"], hier
     aktion, werte = {"/vorfuehrung": ("vorfuehrung", {"an": False}), "/zuruecksetzen": ("zuruecksetzen", {}),
                      "/stoerung": ("stoerung", {"maschine": zahl("maschine"), "text": w.get("text", "")[:60]}), "/pause": ("pause", {"an": w.get("an") == "1"}),
-                     "/wuerfeln": ("wuerfeln", {"anzahl": int(w["anzahl"]) if re.fullmatch(r"\d{1,2}", w.get("anzahl", "")) else 0, "dazu": w.get("dazu") == "1", "takte": int(w["takte"]) if re.fullmatch(r"\d{1,2}", w.get("takte", "")) else 0}),
+                     "/wuerfeln": ("wuerfeln", {"anzahl": int(w["anzahl"]) if re.fullmatch(r"\d{1,2}", w.get("anzahl", "")) else 0, "dazu": w.get("dazu") == "1", "takte": int(w["takte"]) if re.fullmatch(r"\d{1,2}", w.get("takte", "")) else 0, **({"liste": int(w["liste"])} if re.fullmatch(r"[0-9]{1,5}", w.get("liste", "")) else {})}),
                      "/freigeben": ("freigeben", {"maschine": zahl("maschine")}), "/auftrag_freigeben": ("auftrag_freigeben", {"auftrag": int(w["auftrag"]) if re.fullmatch(r"[0-9]{1,6}", w.get("auftrag", "")) else 0}), "/boden_leeren": ("boden_leeren", {}), "/eilauftrag": ("eilauftrag", {}),
                      "/fahrzeug": ("fahrzeug", {"nr": zahl("nr"), "an": w.get("an") == "1"}), "/zone": ("zone", {"bereich": w.get("bereich", "")[:100], "an": w.get("an") == "1"})}[pfad]
     return halle(rid).befehl("leitung", 0, aktion, werte)["ergebnis"], hier

@@ -17,6 +17,7 @@ import chargenpass
 import mcpdoor
 import rueckruf
 import spielprofile
+import training
 from halle import reicht
 from mcpdoor import Refused
 
@@ -419,7 +420,7 @@ def bauen(version, halle, raeume, logbuch, profile, akte, basis, rueckrufe):
     def _(a, who):
         rid, t = platz(who)
         alle, m = halle(rid).lies("auftraege"), halle(rid).maschine(t) if t else None
-        return [auftragssicht(x, m, alle, uhr(halle(rid))) for x in alle if not a.get("status") or x["status"] == a["status"]]
+        return [auftragssicht(x, m, alle, uhr(halle(rid))) for x in alle if (not a.get("status") or x["status"] == a["status"]) and (not t or x.get("fuer") in (None, t))]
 
     @liest("auftrag_lesen", "Einen Auftrag lesen", "Ein Fertigungsauftrag mit Restmenge und der Zahl der Vorgänge, die noch nötig sind.",
            {"auftrag": {**ZAHL, "title": "Auftrag", "description": "Auftragsnummer, zum Beispiel 1000"}}, ["auftrag"])
@@ -435,7 +436,7 @@ def bauen(version, halle, raeume, logbuch, profile, akte, basis, rueckrufe):
         rest = max(0, x["soll"] - x["ist"])
         return {"auftrag": x["nummer"], "material": x["material"], "soll": x["soll"], "gemeldet": x["ist"], "rest": rest,
                 "hoechstmenge_je_vorgang": x["hoechst"], "vorgaenge_noch": -(-rest // x["hoechst"]), "status": x["status"],
-                "maschine": x["maschine"] or None, "hinweis": x["hinweis"], **kartensicht(x), **eilsicht(x, m, alle), **kundensicht(x, m), **endesicht(x, m, u)}
+                "maschine": x["maschine"] or None, "hinweis": x["hinweis"], **({"vorgemerkt_fuer_team": x["fuer"], "stelle_in_der_liste": x["platz"]} if x.get("fuer") else {}), **kartensicht(x), **eilsicht(x, m, alle), **kundensicht(x, m), **endesicht(x, m, u)}
 
     def bonlage(who):
         rid, t = platz(who)
@@ -464,6 +465,15 @@ def bauen(version, halle, raeume, logbuch, profile, akte, basis, rueckrufe):
             raise Refused("Die Abrechnung gehört zu einem Team. Zuerst einem Team beitreten.")
         z = next((x for x in h.lies("rangliste") if x["team"] == t), None)
         return z and bon.team(z, h.lies("zaehler"), regeln) or {"ergebnis": "Die Halle schreibt noch keine Bons. Die Verwaltung spielt in Node-RED den neuen Stand der Workshop-Halle ein."}
+
+    @liest("versuche_vergleichen", "Versuche vergleichen", "Nur im Training mit gleichen Aufträgen: alle Versuche des eigenen Teams mit derselben Liste nebeneinander, mit Gewinn, Dauer, Kosten, Wartezeit, eingeschalteten Regeln und Nachfragen. Ändert nichts.")
+    def _(a, who):
+        rid, t = platz(who)
+        if not t:
+            raise Refused("Versuche gehören zu einem Team. Zuerst einem Team beitreten.")
+        h = halle(rid)
+        h.lies("halle")
+        return training.vergleich(h.h.stand.get((rid, "versuche")), t) or {"ergebnis": training.LEER}
 
     @aendert("maschine_ruesten", "Maschine rüsten", "Bereitet die eigene Maschine auf einen Auftrag vor. Das dauert einige Sekunden; danach ist sie bereit zum Start.",
              {"auftrag": {**ZAHL, "title": "Auftrag", "description": "Auftragsnummer"}}, ["auftrag"])
@@ -838,6 +848,7 @@ def bauen(version, halle, raeume, logbuch, profile, akte, basis, rueckrufe):
         jetzt.pop("auftraege")
         return {"raum": r["titel"], "zustand": "beendet, der letzte Tag ist vorbei" if raeume.zu(r) else "Vorführung läuft, es ist kein Spiel" if p.get("vorfuehrung") else "Runde zu Ende" if u and u["aus"] else "Pause, Befehle der Teams werden abgelehnt" if p.get("pause") else "Spiel läuft",
                 "zuletzt_vorbereitet_mit": r.get("profil") or "noch keinem Profil", "eingestellt": jetzt, **rundensicht(u), "personen_je_team": {f"Team {n}": je[n] for n in range(1, r["teams"] + 1)},
+                **({"training": {"liste": p["liste"], "versuche_bisher": len({x["nr"] for x in training.versuche(h.lies("versuche"))[1]})}} if p.get("liste") else {}),
                 "auftraege_offen": sum(x["status"] == "offen" for x in l), "auftraege_erledigt": sum(x["status"] == "erledigt" for x in l),
                 "maschinen": [{k: m[k] for k in ("nr", "status", "auftrag")} for m in (h.maschine(n) for n in range(1, r["teams"] + 1))],
                 "rangliste": rangliste(h.lies("rangliste")[:r["teams"]], nach_gewinn(p)),
@@ -865,11 +876,12 @@ def bauen(version, halle, raeume, logbuch, profile, akte, basis, rueckrufe):
 
     @tuer.tool("spiel_vorbereiten", "Neues Spiel vorbereiten", "Nur für die Spielleitung: stellt alles nach einem Spielprofil ein, löscht Boden, Aufträge und Punkte des Raums, würfelt neu und hält die Halle an. Los geht es erst mit spiel_starten. Nur auf ausdrücklichen Wunsch der Person.",
                {"profil": {**TEXT, "title": "Profil", "description": "Name eines Profils aus leitung_lage"}, "teams": {**ZAHL, "title": "Teams", "minimum": 1, "maximum": 6, "description": "Zahl der Teams, sonst wie bisher"},
+                "liste": {**ZAHL, "title": "Liste im Training", "minimum": 1, "maximum": 9999, "description": "nur bei Profilen mit gleichen Aufträgen für alle: Nummer einer früheren Liste, um sie zu wiederholen; sonst eine neue"},
                 "zuordnungen_loesen": {"title": "Überzählige Personen aus ihrem Team nehmen", "type": "boolean", "description": "nur, wenn die Halle danach gefragt und die Person zugestimmt hat"}, **RAUM}, ["profil"], read_only=False, destructive=True)
     def _(a, who):
         rid = leitet(a, who)
         bremse(who)
-        return {**spielprofile.vorbereiten(halle, raeume, profile, rid, a.get("profil") or "", a.get("teams") or 0, a.get("zuordnungen_loesen") is True), "zustand": "Pause. Die Halle wartet auf spiel_starten."}
+        return {**spielprofile.vorbereiten(halle, raeume, profile, rid, a.get("profil") or "", a.get("teams") or 0, a.get("zuordnungen_loesen") is True, a.get("liste") or 0), "zustand": "Pause. Die Halle wartet auf spiel_starten."}
 
     @aendert("spiel_starten", "Los geht’s", "Nur für die Spielleitung: hebt die Pause auf, alle Teams können sofort arbeiten. Startet ein vorbereitetes Spiel oder setzt ein angehaltenes fort.", RAUM)
     def _(a, who):

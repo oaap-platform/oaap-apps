@@ -1,6 +1,6 @@
 """Spielprofile (CS 1373): alle Einstellungen eines Spiels unter einem Namen, und der eine Weg, ein Spiel damit vorzubereiten.
 
-Die Seite der Leitung und der Assistent „Spielleitung“ rufen dieselbe Funktion `vorbereiten`. Sieben Profile sind fest,
+Die Seite der Leitung und der Assistent „Spielleitung“ rufen dieselbe Funktion `vorbereiten`. Acht Profile sind fest,
 eigene stehen in /data/profile.json und gelten in allen Räumen."""
 import json
 import os
@@ -10,12 +10,14 @@ import threading
 from mcpdoor import Refused
 
 EIGENE_MAX = 12
+JE_TEAM, LISTEN = 6, 9999       # wie im Schiedsrichter
 SCHALTER = {"tausch": "Tauschen", "sonne": "Strom und Sonne", "fahrgeld": "Fahrten kosten", "vorzug": "Vorziehen und Eilaufträge"}
 # Die Halle denkt mit (RFC-0166); gehen auch ohne Gewinn.
 REGELN = {"regeln": "Regeln und Empfehlungen", "weitermachen": "Weitermachen"}
 # Rückverfolgung (RFC-0168). Chargen allein ändern nichts am Spiel, der Rückruf schon.
 HERKUNFT = {"chargen": "Chargen", "rueckruf": "Chargenführung und Rückruf"}
-ALLE = SCHALTER | REGELN | HERKUNFT
+TRAINING = {"training": "Gleiche Aufträge für alle"}
+ALLE = SCHALTER | REGELN | HERKUNFT | TRAINING
 FAHREN = {0: "keine", 1: "vier, fahren von selbst", 2: "vier, auf Bestellung", 3: "auf Bestellung, mit Ausfällen"}
 
 
@@ -25,7 +27,8 @@ def _p(name, spiel="gewinn", an=(), grad=0, takte=0, auftraege=8, tempo=2, teams
 
 
 FEST = [_p("Kennenlernen", "stueck"), _p("Gewinn", takte=10), _p("Handel und Sonne", an=("tausch", "sonne"), grad=1, takte=20), _p("Volle Fabrik", an=SCHALTER, grad=2, takte=20),
-        _p("Halle denkt mit", an=("fahrgeld", *REGELN), grad=2, takte=10), _p("Chargen", an=("sonne", "chargen"), grad=1, takte=10), _p("Rückruf", an=HERKUNFT, grad=1, takte=10)]
+        _p("Halle denkt mit", an=("fahrgeld", *REGELN), grad=2, takte=10), _p("Chargen", an=("sonne", "chargen"), grad=1, takte=10), _p("Rückruf", an=HERKUNFT, grad=1, takte=10),
+        _p("Training", an=("sonne", *REGELN, *TRAINING), takte=10, auftraege=4)]
 
 
 def glatt(name):
@@ -36,7 +39,7 @@ def worte(p):
     """→ Spalten für Mensch und KI; dieselben Wörter wie auf der Seite."""
     return {"rangliste": "Gewinn" if p["spiel"] == "gewinn" else "gemeldete Stück", "dazu": ", ".join(t for k, t in ALLE.items() if p.get(k)) or "nichts",
             "fahrzeuge": (("drei, " if p["fahrzeuge"] == 3 else "zwei, ") + FAHREN[3] if p["grad"] == 3 else FAHREN[p["grad"]]) + (", schnell" if p["grad"] and p.get("tempo") == 3 else ""),
-            "rundenuhr": f"{p['takte']} Takte, zusammen {p['takte'] * 3 // 2} Minuten" if p["takte"] else "ohne Uhr", "auftraege": p["auftraege"], **({"teams": p["teams"]} if p.get("teams") else {}), **({"gefahrenzonen": p["zonen"]} if p.get("zonen") else {})}
+            "rundenuhr": f"{p['takte']} Takte, zusammen {p['takte'] * 3 // 2} Minuten" if p["takte"] else "ohne Uhr", "auftraege": f"{p['auftraege']} je Team, für alle gleich" if p.get("training") else p["auftraege"], **({"teams": p["teams"]} if p.get("teams") else {}), **({"gefahrenzonen": p["zonen"]} if p.get("zonen") else {})}
 
 
 def aus_formular(w):
@@ -57,6 +60,12 @@ def aus_formular(w):
         raise Refused("„Weitermachen“ geht nur zusammen mit „Regeln und Empfehlungen“.")
     if p["rueckruf"] and not (p["chargen"] and p["spiel"] == "gewinn"):
         raise Refused("„Chargenführung und Rückruf“ geht nur zusammen mit „Chargen“ und wenn die Rangliste nach Gewinn zählt.")
+    if p["training"]:
+        passt_nicht = [t for k, t in ALLE.items() if k in ("tausch", "vorzug", "rueckruf") and p[k]] + (["Fahrzeuge"] if p["grad"] else [])
+        if passt_nicht:
+            raise Refused("„Gleiche Aufträge für alle“ geht nicht zusammen mit " + ", ".join(f"„{x}“" for x in passt_nicht) + ". Im Training arbeitet jedes Team für sich.")
+        if p["auftraege"] > JE_TEAM:
+            raise Refused(f"Im Training liegen je Team höchstens {JE_TEAM} Aufträge bereit.")
     if len(p["zonen"]) > 100:
         raise Refused("Die Gefahrenzonen sind zu lang, höchstens 100 Zeichen.")
     if p["zonen"]:
@@ -67,7 +76,7 @@ def aus_formular(w):
 def aus_stand(name, halle_, fahrzeuge, takte, auftraege):
     """Was in einem Raum gerade eingestellt ist, als Profil."""
     gewinn = halle_.get("spiel") == "gewinn"
-    return {"name": glatt(name), "spiel": "gewinn" if gewinn else "stueck", **{k: gewinn and bool(halle_.get(k)) for k in SCHALTER}, **{k: bool(halle_.get(k)) for k in REGELN | HERKUNFT},
+    return {"name": glatt(name), "spiel": "gewinn" if gewinn else "stueck", **{k: gewinn and bool(halle_.get(k)) for k in SCHALTER}, **{k: bool(halle_.get(k)) for k in REGELN | HERKUNFT | TRAINING},
             "grad": fahrzeuge["grad"], "fahrzeuge": len(fahrzeuge["fahrzeuge"]), "tempo": fahrzeuge.get("tempo", 2) if fahrzeuge["grad"] else 2, "teams": 0, "zonen": zonen(fahrzeuge), "takte": takte, "auftraege": auftraege}
 
 
@@ -159,10 +168,14 @@ class Profile:
 EINES = threading.Lock()        # zwei Leitungen zugleich mischen sonst ihre Einstellungen
 
 
-def vorbereiten(halle, raeume, profile, rid, name, teams=0, loesen=False):
+def vorbereiten(halle, raeume, profile, rid, name, teams=0, loesen=False, liste=0):
     """Alles einstellen, neu würfeln, angehalten stehen lassen. teams 0: wie im Profil, sonst wie bisher. Zuerst die Pause: Scheitert ein
     späterer Schritt, steht die Halle, und dieselbe Handlung noch einmal bringt sie in den richtigen Stand."""
     p, r = profile.finde(name), raeume.raum(rid)
+    if isinstance(liste, bool) or not isinstance(liste, int) or not 0 <= liste <= LISTEN:
+        raise Refused(f"Die Nummer der Liste ist eine ganze Zahl von 1 bis {LISTEN}.")
+    if liste and not p["training"]:
+        raise Refused(f"Eine Liste gibt es nur bei Profilen mit „{TRAINING['training']}“, zum Beispiel „Training“.")
     teams = teams or p["teams"] or r["teams"]
     if isinstance(teams, bool) or not isinstance(teams, int) or not 1 <= teams <= 6:
         raise Refused("Ein Spiel hat 1 bis 6 Teams.")
@@ -180,9 +193,9 @@ def vorbereiten(halle, raeume, profile, rid, name, teams=0, loesen=False):
         if teams != r["teams"]:
             raeume.aendern(rid, {"teams": teams})
         einstellen(h, p)
-        neu = h.befehl("leitung", 0, "wuerfeln", {"anzahl": p["auftraege"], "takte": p["takte"]})
+        neu = h.befehl("leitung", 0, "wuerfeln", {"anzahl": p["auftraege"], "takte": p["takte"], **({"liste": liste} if liste else {})})
         raeume.merke_profil(rid, p["name"])
         raeume.merke_auftraege(rid, p["auftraege"])
     finally:
         EINES.release()
-    return {"raum": r["titel"], "profil": p["name"], **worte(p), "teams": teams, "auftraege": neu.get("auftraege"), **({"ohne_team": len(weg)} if weg else {})}
+    return {"raum": r["titel"], "profil": p["name"], **worte(p), "teams": teams, "auftraege": neu.get("auftraege"), **{k: neu[k] for k in ("liste", "versuch") if k in neu}, **({"ohne_team": len(weg)} if weg else {})}

@@ -25,7 +25,7 @@ if (msg.topic === BASIS + 'raeume') {
     }
     for (const id of Object.keys(R)) if (!l.some(x => x.id === id)) {
         delete R[id];
-        for (const t of ['boden', 'auftraege', 'rangliste', 'halle', 'angebote', 'wetter', 'fahrzeuge', 'zaehler', 'rueckruf', ...[1, 2, 3, 4, 5, 6].map(n => 'maschine/' + n)]) raus[0].push({ topic: BASIS + id + '/zustand/' + t, payload: '', retain: true });
+        for (const t of ['boden', 'auftraege', 'rangliste', 'halle', 'angebote', 'wetter', 'fahrzeuge', 'zaehler', 'rueckruf', 'versuche', ...[1, 2, 3, 4, 5, 6].map(n => 'maschine/' + n)]) raus[0].push({ topic: BASIS + id + '/zustand/' + t, payload: '', retain: true });
         for (const i of [0, 1]) raus[4].push({ filename: `${stand(id)}-${i}.json` });
     }
     flow.set('RAEUME', R); return gib();

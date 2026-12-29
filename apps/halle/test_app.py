@@ -15,6 +15,7 @@ import threading
 import time
 from urllib.parse import quote, urlencode
 
+import training
 import bon
 import werkzeuge
 
@@ -79,7 +80,7 @@ def stelle(wer="lea", rollen="keyuser", **w):
     """Die Maske des Raums mit geänderten Feldern abschicken. art und Schalter ersetzen die ganze Wertung, wie im Formular."""
     m = maske(ruf("GET", "/leitung?raum=elbfabrik&reiter=spiel", person="lea", rollen="keyuser")[1])
     if "art" in w:
-        for k in ("tausch", "sonne", "fahrgeld", "vorzug", "regeln", "weitermachen", "chargen", "rueckruf"):
+        for k in ("tausch", "sonne", "fahrgeld", "vorzug", "regeln", "weitermachen", "chargen", "rueckruf", "training"):
             m.pop(k, None)
         a = w.pop("art").split("-")
         m |= {"spiel": a[0], **({"tausch": 1} if len(a) > 1 else {})}
@@ -203,7 +204,7 @@ def main():
             tu("anna", "team_beitreten", code=c["1"])
             for i in range(10):
                 tu("anna", "sprechblase_zeigen", text="Hallo")
-            fahrzeuge() if TEIL == "fahrzeuge" else denken(c) if TEIL == "denken" else chargen_pruefen(c, tmp.name) if TEIL == "chargen" else rueckruf_pruefen(c, tmp.name) if TEIL == "rueckruf" else (spielleitung(), raeume())
+            fahrzeuge() if TEIL == "fahrzeuge" else denken(c) if TEIL == "denken" else chargen_pruefen(c, tmp.name) if TEIL == "chargen" else rueckruf_pruefen(c, tmp.name) if TEIL == "rueckruf" else (spielleitung(), training_pruefen(), raeume())
         app.kill()
         app.wait()
         app = start()
@@ -296,8 +297,8 @@ def pruefe(modus):
     with open(os.path.join(H, "setup", "halle-einrichten.json"), encoding="utf-8") as f:
         a = next(i for st in json.load(f)["steps"] for i in st.get("items") or [] if i.get("kind") == "assistant")
     ok("Der Chat nimmt das Bedienfeld aus dem Rezept an, jede Kachel hat ein Werkzeug", not assistants.check_panel(a["panel"]) and {k["tool"] for g in a["panel"]["groups"] for k in g["tiles"]} <= {t["name"] for t in w}, assistants.check_panel(a["panel"]))
-    ok("Werkzeuge ohne Team-Parameter, Leitung fehlt", len(w) == 60 and not any({"team", "raum"} & set(t["inputSchema"]["properties"]) or "zurueck" in t["name"] for t in w if t["name"] not in LEITEND), [t["name"] for t in w])
-    ok("nur Lesendes nennt sich lesend", {t["name"] for t in w if t["annotations"]["readOnlyHint"]} == {"maschinen_status", "auftraege_lesen", "auftrag_lesen", "auftrag_analysieren", "abrechnung_ansehen", "auf_maschine_warten", "boden_lesen", "gewicht_suchen", "rangliste_lesen", "logbuch_lesen", "lager_lesen", "fahrzeuge_status", "an_maschine_ansehen", "tauschangebote_lesen", "wetter_lesen", "rundenuhr_lesen", "leitung_lage", "spielauswahl_lesen", "regeln_lesen", "sperren_lesen", "chargen_lesen", "charge_lesen", "material_verwendung", "rueckruf_ansehen"})
+    ok("Werkzeuge ohne Team-Parameter, Leitung fehlt", len(w) == 61 and not any({"team", "raum"} & set(t["inputSchema"]["properties"]) or "zurueck" in t["name"] for t in w if t["name"] not in LEITEND), [t["name"] for t in w])
+    ok("nur Lesendes nennt sich lesend", {t["name"] for t in w if t["annotations"]["readOnlyHint"]} == {"maschinen_status", "auftraege_lesen", "auftrag_lesen", "auftrag_analysieren", "abrechnung_ansehen", "versuche_vergleichen", "auf_maschine_warten", "boden_lesen", "gewicht_suchen", "rangliste_lesen", "logbuch_lesen", "lager_lesen", "fahrzeuge_status", "an_maschine_ansehen", "tauschangebote_lesen", "wetter_lesen", "rundenuhr_lesen", "leitung_lage", "spielauswahl_lesen", "regeln_lesen", "sperren_lesen", "chargen_lesen", "charge_lesen", "material_verwendung", "rueckruf_ansehen"})
     # ---- an der Maschine (RFC-0164): die Nummer kommt vom Ort und gibt kein Recht
     am = [t for t in w if t["name"].startswith("an_maschine_")]
     ok("genau die Werkzeuge am Ort verlangen eine Maschine", len(am) == 7 and all("maschine" in t["inputSchema"]["required"] for t in am) and not any("maschine" in t["inputSchema"]["properties"] for t in w if t not in am and t["name"] not in LEITEND))
@@ -510,6 +511,60 @@ def denken(c):
 LEITEND = {"spielauswahl_lesen", "leitung_lage", "spiel_vorbereiten", "spiel_starten", "spiel_anhalten", "stoerung_ausloesen", "eilauftrag_einwerfen", "auftraege_dazuwuerfeln", "maschine_freigeben", "rueckruf_ausloesen"}
 
 
+def training_pruefen():
+    """Training (CS 1409): dieselben Aufträge je Team, wiederholen, vergleichen. Hinterlässt den Raum wie spielleitung()."""
+    def leit(werkzeug, **args):
+        x = json.loads(ruf("POST", "/mcp", json.dumps({"jsonrpc": "2.0", "id": 1, "method": "tools/call", "params": {"name": werkzeug, "arguments": args}}), "lea", "user,keyuser", **{"Content-Type": "application/json"})[1])["result"]
+        t = x["content"][0]["text"]
+        return not x["isError"], t if x["isError"] else json.loads(t)
+    seite = lambda reiter="spiel": ruf("GET", f"/leitung?raum=elbfabrik&reiter={reiter}", person="lea", rollen="keyuser")[1]
+    codes = dict(re.findall(r"<tr><td>(\d)</td><td><code>(\w{6})</code>", seite("teams")))
+    for wer, t in (("anna", "1"), ("ute", "2")):
+        tu(wer, "team_beitreten", code=codes[t])
+    ok("Ohne Training sagt der Vergleich, wie man eines beginnt", "Training" in tu("anna", "versuche_vergleichen")[1]["ergebnis"] and "Training mit Liste" not in ruf("GET", "/", person="anna")[1])
+    ok("Liste nur im Training, nur ganze Zahlen", "„Gleiche Aufträge für alle“" in leit("spiel_vorbereiten", profil="Gewinn", liste=5)[1] and all("1 bis 9999" in leit("spiel_vorbereiten", profil="Training", liste=n)[1] for n in (10000, -1, True, "7")))
+    g, x = leit("spiel_vorbereiten", profil="Training", liste=12)
+    ok("Profil Training: Liste und Versuch, je Team vier", g and (x["liste"], x["versuch"], len(x["auftraege"])) == (12, 1, 24) and x["dazu"] == "Strom und Sonne, Regeln und Empfehlungen, Weitermachen, Gleiche Aufträge für alle", x)
+    ok("Lage nennt die Liste", leit("leitung_lage")[1]["training"]["liste"] == 12)
+    leit("spiel_starten")
+    a, b = tu("anna", "auftraege_lesen")[1], tu("ute", "auftraege_lesen")[1]
+    was = lambda l: [(z["material"], z["soll"], z["stelle_in_der_liste"]) for z in l]
+    ok("jedes Team sieht nur seine vorgemerkten, und sie sind gleich", len(a) == 4 and was(a) == was(b) and {z["vorgemerkt_fuer_team"] for z in a} == {1} and not {z["auftrag"] for z in a} & {z["auftrag"] for z in b} and "stoer" not in json.dumps(a), a)
+    ok("ein fremder lässt sich nicht rüsten", "für Team 2 vorgemerkt" in tu("anna", "maschine_ruesten", auftrag=b[0]["auftrag"])[1])
+    ok("Seite des Teams nennt einen eigenen Auftrag", f"auf Auftrag {a[0]['auftrag']} vor" in ruf("GET", "/", person="anna")[1])
+    klein = min(a, key=lambda z: z["soll"])
+    for r in ("Fertig melden", "Weitermachen"):
+        tu("anna", "regel_schalten", regel=r, an=True)
+    tu("anna", "maschine_ruesten", auftrag=klein["auftrag"])
+    for _ in range(400):
+        m = next(z for z in tu("anna", "maschinen_status")[1]["maschinen"] if z["eigene"])
+        if m["status"] == "bereit":
+            tu("anna", "maschine_starten")
+        elif m["status"] == "stoerung":
+            tu("anna", "stoerung_beheben")
+        elif m["status"] == "frei":
+            break
+        time.sleep(.3)
+    v = tu("anna", "versuche_vergleichen")[1]
+    ok("Vergleich: der laufende Versuch mit Regeln", v["liste"] == 12 and [(z["versuch"], z["stand"], z["stueck"], z["regeln"]) for z in v["versuche"]] == [(1, "läuft", klein["soll"], "Fertig melden, Weitermachen")], v)
+    ok("der nächste Auftrag rückt nach", [z["stelle_in_der_liste"] for z in tu("anna", "auftraege_lesen", status="offen")[1]].count(5) == 1)
+    p = seite()
+    ok("Seite bietet dieselbe und eine neue Liste an", "Liste 12 noch einmal</button>" in p and "Neue Runde mit neuer Liste</button>" in p)
+    form("/wuerfeln", "lea", "keyuser", raum="elbfabrik", reiter="spiel", anzahl=4, takte=10, liste=12)
+    time.sleep(.5)
+    c = tu("anna", "auftraege_lesen")[1]
+    v = tu("anna", "versuche_vergleichen")[1]
+    ok("Wiederholen: dieselben Aufträge, der alte Versuch steht als abgebrochen", was(c) == was(a) and c[0]["auftrag"] != a[0]["auftrag"] and [(z["versuch"], z["stand"]) for z in v["versuche"]] == [(1, "abgebrochen")], v)
+    t = seite("teams")
+    ok("Leitung vergleicht alle Teams, ein Team sieht nur sich", "Training mit Liste 12" in t and "<th>Team</th><th>Stand</th>" in t and "Training mit Liste 12" in ruf("GET", "/", person="anna")[1] and "ergebnis" in tu("ute", "versuche_vergleichen")[1], t[-1500:])
+    ok("Einstellungen, die nicht zusammenpassen, nennen den Grund", all(w in (stelle(art="gewinn", training=1, **k), seite())[1] for k, w in (({"tausch": 1}, "„Tauschen“"), ({"grad": "2-0"}, "„Fahrzeuge“"), ({"auftraege": 7}, "höchstens 6"))))
+    ok("Vergleich warnt bei anderen Einstellungen und nennt den besten Versuch", (d := training.vergleich({"liste": 3, "alle": [{"liste": 3, "nr": n, "ende": "fertig", "sekunden": 90, "takte": k, "je": 4, "spiel": "gewinn", "sonne": True, "teams": [{"team": 1, "stueck": 9, "auftraege": 1, "gewinn": g, "ruesten": 1, "strom": 1, "wartezeit": 61, "sekunden": None, "nachfragen": 0, "regeln": []}]} for n, k, g in ((1, 10, 50), (2, 20, 70))]}, 1))["bester_versuch"] == 2 and "achtung" in d and d["versuche"][0]["maschine_wartete"] == "1:01 Minuten", d)
+    ok("älterer Flow ohne Versuche", training.vergleich(None, 1) is None)
+    leit("spiel_vorbereiten", profil="Kennenlernen", teams=6)
+    leit("spiel_starten")
+    form("/zuruecksetzen", "lea", "keyuser", raum="elbfabrik")
+
+
 def bon_pruefen():
     """Der Bon ohne Halle: geht auf, Hinweise nur mit Grund."""
     b = {"r": 320, "f": 90, "s": 54, "n": 2, "d": 160, "sm": 18, "leer": 95000, "halt": 5000, "weg": 0, "plus": 324, "entg": 0, "sonne": True}
@@ -539,7 +594,7 @@ def spielleitung():
     ok("jedes Werkzeug der Leitung lehnt Teilnehmer ab", all(not g and "nur die Spielleitung" in x for g, x in a), a)
     ok("und ohne Person auch", not tu(None, "leitung_lage")[0])
     g, x = leit("leitung_lage")
-    ok("Lage: sieben feste Profile, Personen je Team als Zahl, keine Namen und Codes", g and [p["name"] for p in x["profile"]] == ["Kennenlernen", "Gewinn", "Handel und Sonne", "Volle Fabrik", "Halle denkt mit", "Chargen", "Rückruf"] and x["personen_je_team"]["Team 1"] == 1 and "Anna" not in json.dumps(x, ensure_ascii=False) and not re.search(r"[A-Z0-9]{6}", json.dumps(x)), x)
+    ok("Lage: acht feste Profile, Personen je Team als Zahl, keine Namen und Codes", g and [p["name"] for p in x["profile"]] == ["Kennenlernen", "Gewinn", "Handel und Sonne", "Volle Fabrik", "Halle denkt mit", "Chargen", "Rückruf", "Training"] and x["personen_je_team"]["Team 1"] == 1 and "Anna" not in json.dumps(x, ensure_ascii=False) and not re.search(r"[A-Z0-9]{6}", json.dumps(x)), x)
     c = dict(re.findall(r"<tr><td>(\d)</td><td><code>(\w{6})</code>", raumseiten()))
     tu("ute", "team_beitreten", code=c["5"])
     g, x = leit("spiel_vorbereiten", profil="Volle  fabrik", teams=4)
@@ -573,12 +628,12 @@ def spielleitung():
     m = maske(p)
     ok("Profilseite: bearbeiten zeigt alle Werte, auch Teams", "bearbeiten</h2>" in p and m["profil"] == "Mein <b>Spiel" and m["zonen"] == "H8:K9" and m["tempo"] == "3" and m["teams"] == "0" and m["auftraege"] == "5", m)
     p = sichern(**{**m, "auftraege": 6, "takte": 0, "teams": 3})
-    ok("derselbe Name ersetzt", "ersetzt." in p and len(leit("leitung_lage")[1]["profile"]) == 8 and leit("leitung_lage")[1]["profile"][-1]["teams"] == 3, p)
+    ok("derselbe Name ersetzt", "ersetzt." in p and len(leit("leitung_lage")[1]["profile"]) == 9 and leit("leitung_lage")[1]["profile"][-1]["teams"] == 3, p)
     m = maske(prof(vorlage="Volle Fabrik"))
     ok("festes Profil dient als Vorlage, der Name bleibt leer", m["profil"] == "" and m["vorzug"] == "1" and maske(prof(neu=1))["spiel"] == "stueck")
     nein = lambda wort, **w: wort in sichern(**{**m, "profil": "x", **w})
     ok("Unsinn wird mit Grund abgelehnt", nein("festes Profil", profil="gewinn") and nein("1 bis 40", profil=" ") and all(nein("Ein Spiel hat", auftraege=n, takte=k) for n, k in ((13, 0), (5, 15), ("", 0), ("²", 0)))
-       and nein("nur, wenn die Rangliste nach Gewinn", spiel="stueck") and nein("nur zusammen mit", weitermachen=1) and nein("So passen", grad="3-9") and nein("So passen", teams=7) and nein("A1 bis T20", zonen="Z9") and len(leit("leitung_lage")[1]["profile"]) == 8)
+       and nein("nur, wenn die Rangliste nach Gewinn", spiel="stueck") and nein("nur zusammen mit", weitermachen=1) and nein("So passen", grad="3-9") and nein("So passen", teams=7) and nein("A1 bis T20", zonen="Z9") and len(leit("leitung_lage")[1]["profile"]) == 9)
     ok("Profilseite nur für die Leitung", ruf("GET", "/profile", person="anna")[0] == 403 and "Profile" not in re.sub("<[^>]*>", " ", ruf("GET", "/", person="anna")[1]))
     schmal = {k: v for k, v in m.items() if k not in ("teams", "zonen", "tempo")}
     ok("ältere Seite ohne die neuen Felder geht noch", "gespeichert" in sichern(**{**schmal, "profil": "Alt"}) and "Profil gelöscht" in (form("/profil_loeschen", "lea", "keyuser", profil="Alt"), prof())[1])
