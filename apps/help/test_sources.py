@@ -473,5 +473,53 @@ ok("Überschrift mit vielen Leerzeichen hält nichts an (CS 1360)", time.monoton
 ok("Rauten am Ende fallen weg wie bisher", [render.heading(x) for x in ("## b ##", "# c # d #  ", "#x", "# #", "# ")]
    == [(2, "b"), (1, "c # d"), None, (1, "#"), None])
 
+# CS 1408: Köpfe zählen, bevor sie gelesen werden
+import gzip  # noqa: E402
+
+
+def fat(kind, size, body=None):
+    ti = tarfile.TarInfo("././@Kopf")
+    ti.type, ti.size = kind, size
+    buf = io.BytesIO()
+    with gzip.GzipFile(fileobj=buf, mode="wb", compresslevel=1) as z:
+        z.write(ti.tobuf(tarfile.USTAR_FORMAT))
+        for _ in range(size >> 20):
+            z.write(bytes(1 << 20))
+        f = tarfile.TarInfo("r/a.md")
+        z.write(f.tobuf() + bytes(1024))
+    return buf.getvalue()
+
+
+def why(data, fn=src.read_archive):
+    try:
+        fn(data)
+    except src.Refused as e:
+        return str(e)
+    return ""
+
+
+import tracemalloc  # noqa: E402
+for word, kind in (("PAX", b"x"), ("PAX für alle", b"g"), ("GNU-Name", b"L"), ("GNU-Link", b"K")):
+    data = fat(kind, 64 << 20)
+    tracemalloc.start()
+    said = why(data)
+    top = tracemalloc.get_traced_memory()[1]
+    tracemalloc.stop()
+    ok(f"KÖDER: {word}-Kopf mit 64 MB wird abgelehnt, gelesen höchstens die Grenze", "Köpfe" in said and top < 2 * src.MAX_HEADERS, (said, top))
+chain = io.BytesIO()
+with gzip.GzipFile(fileobj=chain, mode="wb") as z:
+    ti = tarfile.TarInfo("k")
+    ti.type, ti.size = b"L", 2
+    for _ in range(5000):
+        z.write(ti.tobuf(tarfile.USTAR_FORMAT) + b"a" + bytes(511))
+    z.write(tarfile.TarInfo("r/a.md").tobuf() + bytes(1024))
+ok("eine lange Kette von Köpfen: abgelehnt statt abgebrochen", why(chain.getvalue()), why(chain.getvalue()))
+deep = "ordner/" * 40 + "lang.md"
+got = src.read_archive(tgz({deep: "# Lang\n", "gross.md": "x" * (src.MAX_DOC - 1)}))
+ok("lange Namen und große Dokumente gehen weiter", [p for p, _ in got] == [deep, "gross.md"], [p for p, _ in got])
+quote = render.to_html(">" * 3000 + " Wort")
+ok("KÖDER: 3000 Zitatzeichen: die Seite kommt, der Text auch", "Wort" in quote and quote.count("<blockquote>") == render.MAX_QUOTE, quote.count("<blockquote>"))
+ok("zwei Ebenen wie bisher", render.to_html("> a\n>> b") == "<blockquote><p>a</p>\n<blockquote><p>b</p></blockquote></blockquote>", render.to_html("> a\n>> b"))
+
 print("\n" + ("ALLE PRUEFUNGEN BESTANDEN" if not fails else f"{fails} FEHLGESCHLAGEN"))
 sys.exit(1 if fails else 0)

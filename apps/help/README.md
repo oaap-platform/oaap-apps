@@ -64,7 +64,8 @@ Original.
 - `help.yaml` im Ordner einer Git-Quelle (ein Eintrag von `docs:`): `title`,
   `color`, `lang`, `entry`, `audience`, `readers`, `kinds`. Reichweite,
   Rollenfilter, Priorität und Hilfsprodukt stehen nie im Inhalt.
-- Grenzen: je Archiv 50 MB, 5000 Einträge, 500 MB ausgepackt; alle zusammen
+- Grenzen: je Archiv 50 MB, 5000 Einträge, 500 MB ausgepackt, 16 MB für alle
+  Köpfe (lange Namen); alle zusammen
   200 MB; ein Bild 5 MB, alle Bilder einer Quelle 100 MB.
 - Destinationen: jede zugeordnete außer `docs-origin`
   (`OAAP_DESTINATION_<NAME>_URL`, Familie `docs-source`).
