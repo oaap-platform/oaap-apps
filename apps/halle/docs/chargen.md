@@ -2,6 +2,7 @@
 
 Hat die Leitung **Chargen** eingeschaltet, wird aus jeder Rückmeldung eine **Charge**: die Stück, die zusammen gemeldet wurden. Zu ihr gibt es einen
 **Chargenpass**. Er sagt, woraus sie besteht, wie sie entstand und was sie verbraucht hat. Das kostet nichts und ändert nichts an der Rangliste.
+Mit [Rückruf und Chargenführung](rueckruf.md) ist es anders: Dann bezahlen Teams für genaue Chargen und sehen nur ihre eigenen.
 
 ## Die Nummer
 
@@ -58,6 +59,9 @@ Gegenrichtung **steckt** eine Materialcharge **in** ihren Chargen. So bleibt die
 
 Ob eine Charge angekommen ist, steht in der internen Sicht des Chargenpasses unter **Digitaler Zwilling**. Fehlt der Zwilling gerade, geht das
 Spiel weiter, und die Halle liefert nach.
+
+Nach einem [Rückruf](rueckruf.md) ändert sich auch dort der Status: Betroffenes ist zurückgerufen, umsonst Gesperrtes bleibt gesperrt. Chargen, die
+ein Team nicht je Meldung führt, kommen nicht in den Zwilling.
 
 ## Charge oder Seriennummer?
 

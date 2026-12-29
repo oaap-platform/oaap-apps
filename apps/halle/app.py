@@ -22,13 +22,14 @@ import chargen
 import chargenpass
 import ereignisse
 import qr
+import rueckruf
 import spielprofile
 import werkzeuge
 import zwilling
 from halle import Halle
 from raeume import HOECHSTENS, VORGABE, Raeume, einstellungen
 
-VERSION, NAME = "0.27.0", "Workshop-Halle"
+VERSION, NAME = "0.28.0", "Workshop-Halle"
 NUMMERN = range(1, 7)
 DATEN = os.environ.get("HALLE_DATEN", "/data")
 LEITUNG = werkzeuge.LEITUNG
@@ -84,7 +85,9 @@ def charge_da(w):
         return
     marke = None
     try:
-        code = CHARGEN.nimm(raum, w, zwilling.befehle if BOTE.an and RAEUME.alle()[raum].get("zwilling") else None)
+        code = CHARGEN.nimm(raum, w, zwilling.befehle if BOTE.an and RAEUME.alle()[raum].get("zwilling") and rueckruf.hinaus(w) else None)
+        if not rueckruf.hinaus(w):
+            code = None         # nicht einzeln geführt: kein Code an der Maschine, kein Ereignis, nichts im Zwilling
         if code:
             BOTE.weck.set()
             AUSGANG.nimm({"raum": raum, "id": "charge-" + code, "art": "charge", "nummer": CHARGEN.per_code(code)[1]["nummer"], **{k: w[k] for k in ("team", "auftrag", "menge")}})
@@ -96,19 +99,25 @@ def charge_da(w):
     HALLE.quittiere(raum, [kennung], marke)
 
 
+def rueckruf_da(w):
+    """Die Frist ist um. In einem eigenen Faden: Abrechnen wartet auf eine Antwort der Halle, und die liest dieser Faden hier."""
+    threading.Thread(target=RUECKRUFE.rechne_ab, args=(w["raum"], w.get("nr")), daemon=True).start()
+
+
 def verbinden():
     """→ (Halle, '') oder (None, was fehlt). Weg, Schlüssel und Themenbaum gibt die Plattform (RFC-0162), niemand trägt sie ein."""
     host, port, baum = env("OAAP_MQTT_HOST"), env("OAAP_MQTT_PORT", "1883"), env("OAAP_MQTT_TREE")
     if not (host and baum and port.isdecimal()):
         return None, ("Diese App braucht den MQTT-Broker des Knotens. Der Betreiber schaltet ihn ein (oaap node add-profile broker) "
                       "und ruft danach „oaap app mqtt <instanz> renew“ auf. Voraussetzung ist die Plattform 0.1.555.")
-    return Halle(host, int(port), env("OAAP_MQTT_USER"), env("OAAP_MQTT_PASSWORD"), baum, RAEUME.liste, LOG.dazu, AUSGANG.nimm, charge_da), ""
+    return Halle(host, int(port), env("OAAP_MQTT_USER"), env("OAAP_MQTT_PASSWORD"), baum, RAEUME.liste, LOG.dazu, AUSGANG.nimm, charge_da, rueckruf_da), ""
 
 
 LOG, RAEUME, PROFILE = Logbuch(DATEN), Raeume(DATEN), spielprofile.Profile(DATEN)
 CHARGEN = chargen.Chargen(DATEN)
 BOTE = zwilling.Bote(CHARGEN, env("OAAP_TWIN_URL"), env("OAAP_PLATFORM_KEY"))
 AUSGANG = ereignisse.Ausgang(env("OAAP_EVENTS_URL"), env("OAAP_EVENTS_KEY"))
+RUECKRUFE = rueckruf.Rueckrufe(CHARGEN, RAEUME, lambda rid: halle(rid), AUSGANG.nimm, lambda: BOTE.weck.set())
 HALLE, FEHLT = verbinden()
 if HALLE:
     RAEUME.geaendert = HALLE.melde_raeume
@@ -125,7 +134,7 @@ def lage(rid):
     return FEHLT or HALLE.raum(rid).zustandssatz()
 
 
-TUER = werkzeuge.bauen(VERSION, halle, RAEUME, LOG, PROFILE, CHARGEN, basis)
+TUER = werkzeuge.bauen(VERSION, halle, RAEUME, LOG, PROFILE, CHARGEN, basis, RUECKRUFE)
 AUFGABEN = ["Färbe E15 rot.", "Markiere einen grünen Laufweg von A1 nach K15 und lass ihn laufen.", "Welche Felder tragen mehr als 50 kg? Umrande sie gelb.",
             "Bereite unsere Maschine auf Auftrag {nr} vor und färbe die Felder davor gelb.", "Sperre die Fläche H8 bis J10, damit die Fahrzeuge außen herum fahren.", "Zeig an unserer Maschine eine Sprechblase mit einem Gruß und passenden Emojis.",
             "Bring Auftrag {nr} zu Ende. Beachte die Höchstmenge je Vorgang und sag mir, was du getan hast."]
@@ -133,6 +142,7 @@ AUFGABEN = ["Färbe E15 rot.", "Markiere einen grünen Laufweg von A1 nach K15 u
 
 FAHRGELD = ["Lohnt sich jetzt eine Fahrt, oder warten wir, bis sie voll wird?"]
 UHR = ["Wie lange geht die Runde noch? Schaffen wir unseren Auftrag?"]
+RUECKRUF = ["Ab jetzt führen wir Chargen je Meldung.", "Welche unserer Chargen betrifft der Rückruf? Sperr genau die."]
 REGELN = ["Welche Regeln gibt es? Schalte für uns „Nachschub“ ein.", "Was empfiehlt die Halle gerade?"]
 EILIG = ["Gibt es einen Eilauftrag? Lohnt es sich, ihn vorzuziehen?", "Halt unseren laufenden Vorgang an und melde, was fertig ist."]
 SONNE = ["Wie wird das Wetter? Lohnt es sich, mit dem nächsten Vorgang zu warten?"]
@@ -192,14 +202,55 @@ def seite(who, leitung, code=""):
     feld = f'<label>Team-Code <input name="code" maxlength="12" autocomplete="off" value="{esc(code)}" required></label> '
     # Die Adresse des Chats kennt nur die Plattform (context.json); ohne Chat bleibt der Knopf weg.
     chat = f'<p id="zumchat" data-assistent="{esc(ASSISTENT)}" hidden><a class="oaap-btn primary" style="display:inline-flex;align-items:center" href="#">Zum Chat</a></p>' if t else ""
-    b = af.card("Mein Team", wo + chat + knopf("beitreten", "Team wechseln" if t else "Beitreten", feld))
+    b = rueckrufkarte(rid, t) if t else ""
+    b += af.card("Mein Team", wo + chat + knopf("beitreten", "Team wechseln" if t else "Beitreten", feld))
     offen = next((x["nummer"] for x in stand(rid, "auftraege", []) if x["status"] == "offen"), 1000)
-    b += af.card("Das können Sie im Chat sagen", "<ul>" + "".join(f"<li>{esc(a.format(nr=offen))}</li>" for a in AUFGABEN + ([FAHRT] if stand(rid, "fahrzeuge", {}).get("grad", 0) > 1 else []) + (TAUSCH if stand(rid, "halle", {}).get("tausch") else []) + (SONNE if stand(rid, "halle", {}).get("sonne") else []) + (UHR if (stand(rid, "halle", {}).get("uhr") or {}).get("an") else []) + (EILIG if stand(rid, "halle", {}).get("vorzug") else []) + (REGELN if stand(rid, "halle", {}).get("regeln") else []) + (FAHRGELD if stand(rid, "fahrzeuge", {}).get("preise") else [])) + "</ul>")
+    b += af.card("Das können Sie im Chat sagen", "<ul>" + "".join(f"<li>{esc(a.format(nr=offen))}</li>" for a in AUFGABEN + ([FAHRT] if stand(rid, "fahrzeuge", {}).get("grad", 0) > 1 else []) + (TAUSCH if stand(rid, "halle", {}).get("tausch") else []) + (SONNE if stand(rid, "halle", {}).get("sonne") else []) + (UHR if (stand(rid, "halle", {}).get("uhr") or {}).get("an") else []) + (EILIG if stand(rid, "halle", {}).get("vorzug") else []) + (REGELN if stand(rid, "halle", {}).get("regeln") else []) + (RUECKRUF if stand(rid, "halle", {}).get("rueckruf") else []) + (FAHRGELD if stand(rid, "fahrzeuge", {}).get("preise") else [])) + "</ul>")
     if t and (stand(rid, "halle", {}).get("chargen") or CHARGEN.spiele(rid)):
-        b += af.card("Chargen", f'<p>Jede Rückmeldung ist eine Charge mit Chargenpass. <a href="chargen?raum={rid}&amp;team={t}">Chargen Ihres Teams ansehen</a></p>')
+        b += fuehrkarte(rid, t) + af.card("Chargen", f'<p>Jede Rückmeldung ist eine Charge mit Chargenpass. <a href="chargen?raum={rid}&amp;team={t}">Chargen Ihres Teams ansehen</a></p>')
     if rid:
         b += af.card("Rangliste", rangtabelle(rid, r["teams"], t))
-    return zeige(who, NAME, b, leitung, "./", rid=rid, skript=CHATSKRIPT if t else "")
+    return zeige(who, NAME, b, leitung, "./", rid=rid, skript=(CHATSKRIPT if t else "") + (RUFSKRIPT if t and stand(rid, "halle", {}).get("rueckruf") else ""))
+
+
+def rufstand(rid):
+    """Woran die Seite eines Teams merkt, dass sich etwas geändert hat."""
+    ruf = (stand(rid, "rueckruf", None) or {}).get("ruf") if stand(rid, "halle", {}).get("rueckruf") else None
+    return {"was": f"{ruf['nr']}-{'fertig' if ruf['ergebnis'] else 'ende' if ruf['ende'] else 'läuft'}" if ruf else "", "sekunden": rueckruf.rest(ruf), "steht": bool(ruf and ruf["steht"] is not None)}
+
+
+def fuehrkarte(rid, t):
+    p = stand(rid, "rueckruf", None) if stand(rid, "halle", {}).get("rueckruf") else None
+    if not p:
+        return ""
+    jetzt, preis = stand(rid, f"maschine/{t}", {}).get("fuehrung", "keine"), {"keine": "kostet nichts", "auftrag": f"{p['preise']['auftrag']} € je Auftrag", "meldung": f"{p['preise']['meldung']} € je Meldung"}
+    sieht = {"keine": "Im Rückruf wissen Sie nur, ob Ihr Team das Material verarbeitet hat, und können nur alles zusammen sperren.", "auftrag": "Im Rückruf sehen Sie, welche Aufträge betroffen sind, und sperren ganze Aufträge.", "meldung": "Im Rückruf sehen Sie genau die betroffenen Chargen."}
+    return af.card("Chargenführung", f"<p>Ihr Team führt Chargen <b>{rueckruf.NAME[jetzt]}</b>. Ruft ein Lieferant Material zurück, haben Sie zwei Minuten zum Sperren. Je genauer Sie Chargen führen, desto weniger müssen Sie sperren.</p>"
+                   + knopf("fuehrung", "Übernehmen", "".join(f'<p><label><input type="radio" name="wie" value="{k}"{" checked" if k == jetzt else ""}> <b>{esc(n)}</b>, {preis[k]}</label><br><small>{sieht[k]}</small></p>' for n, k in rueckruf.FUEHREN.items()))
+                   + "<p><small>Gilt ab der nächsten Meldung. Für schon Gemeldetes lässt sich nichts nachholen.</small></p>")
+
+
+def abrechnung(l, eigenes=0):
+    return af.table(af_th("Team", "Betroffen", "Richtig gesperrt", "Umsonst gesperrt", "Verpasst", "Kosten"), [
+        f'<tr><td>{x["team"]}{" " + af.badge("Ihr Team", "info") if x["team"] == eigenes else ""}</td>' + "".join(f"<td>{x[k]} Stück</td>" for k in ("betroffen", "gesperrt", "umsonst", "verpasst")) + f'<td>{euro(x["euro"])}</td></tr>' for x in l])
+
+
+def rueckrufkarte(rid, t):
+    """Für ein Team: der laufende Rückruf mit dem, was es sperren kann, oder das Ergebnis des letzten."""
+    ruf = (stand(rid, "rueckruf", None) or {}).get("ruf") if stand(rid, "halle", {}).get("rueckruf") else None
+    if not ruf:
+        return ""
+    satz = f'<p>Lieferant <b>{esc(ruf["lieferant"])}</b> ruft Material <b>{esc(ruf["nummer"])}</b> ({esc(ruf["material"])}) zurück.</p>'
+    if ruf["ergebnis"]:
+        return af.card("Letzter Rückruf", satz + abrechnung(ruf["ergebnis"], t) + "<p><small>Gesperrtes verliert seinen Umsatz. Betroffenes, das niemand gesperrt hat, kostet das Dreifache: Es war schon beim Kunden.</small></p>")
+    if ruf["ende"]:
+        return af.card("Rückruf", satz + "<p>Die Frist ist zu Ende, die Halle rechnet ab.</p>")
+    l = RUECKRUFE.zeilen(rid, t, ruf)
+    zeilen = [f'<tr><td><label><input type="checkbox" name="einheit" value="{esc(x["einheit"])}"> {esc(x["einheit"])}</label></td><td>{esc(x["was"])}</td><td>{x["stueck"]}</td><td>{euro(x["umsatz_euro"])}</td><td>{af.badge(x["betroffen"], "" if x["betroffen"] == "nicht betroffen" else "err")}</td><td>{af.badge(dict(ja="gesperrt", nein="frei").get(x["gesperrt"], x["gesperrt"]), "ok" if x["gesperrt"] == "nein" else "warn")}</td></tr>' for x in l]
+    s = rueckruf.rest(ruf)
+    return af.card("Rückruf", satz + f'<p>Noch <b id="rufuhr">{s // 60}:{s % 60:02d}</b> Minuten zum Sperren.</p><form method="post" action="sperren">' + af.table(af_th("Einheit", "Teil", "Stück", "Umsatz", "Rückruf", "Status"), zeilen, "Ihr Team hat noch nichts gemeldet, zu sperren gibt es nichts.")
+                   + ('<p><button type="submit" name="frei" value="0">Ausgewählte sperren</button> <button type="submit" name="frei" value="1">Wieder freigeben</button></p>' if l else "")
+                   + "</form><p><small>Gesperrtes verliert seinen Umsatz. Betroffenes, das am Ende nicht gesperrt ist, kostet das Dreifache.</small></p>")
 
 
 def euro(n):
@@ -248,6 +299,10 @@ def maschinenblock(rid):
         f'<tr><td>{x["nr"]}</td><td>{je[x["nr"]]}</td><td>{af.badge(*WORTE.get(x["status"], (x["status"], "")))}</td><td>{esc(x["text"])}</td><td>{x["auftrag"] or "–"}</td><td>{str(x["ist"]) + " von " + str(x["soll"]) if x["auftrag"] else "–"}</td></tr>' for x in m], "Unbekannt.")
     z = stand(rid, "zaehler", {})
     b += "<h3>Rangliste</h3>" + rangtabelle(rid, teams)
+    if p.get("rueckruf"):
+        je = {x["team"]: x for x in stand(rid, "rangliste", [])}
+        b += "<h3>Chargenführung</h3>" + af.table(af_th("Team", "Führt Chargen", "Dafür bezahlt", "Durch Rückrufe verloren"), [
+            f'<tr><td>{x["nr"]}</td><td>{rueckruf.NAME.get(x.get("fuehrung"), "–")}</td><td>{euro(je.get(x["nr"], {}).get("fuehrungskosten", 0))}</td><td>{euro(je.get(x["nr"], {}).get("rueckrufkosten", 0))}</td></tr>' for x in m])
     return b + ("<h3>Nachfragen und Regeln</h3>" + af.table(af_th("Team", "Nachfragen", "Von Regeln ausgeführt", "Eingeschaltet"), [
         f'<tr><td>{x["nr"]}</td><td>{z["nachfragen"][x["nr"] - 1]}</td><td>{z["regeln"][x["nr"] - 1]}</td><td>{esc(", ".join(x.get("regeln") or [])) or "–"}</td></tr>' for x in m])
         + "<p>Nachfragen sind lesende Aufrufe aus dem Chat in dieser Runde. Sie kosten nichts und zählen nicht für die Rangliste.</p>" if z else "")
@@ -282,6 +337,10 @@ def auftragsblock(rid):
     return b
 
 
+# Ein Rückruf kommt ohne Zutun: Die Seite fragt nach und lädt neu, wenn einer beginnt oder endet.
+RUFSKRIPT = """<script>(function(){var alt=null,s=0,steht=false,u=document.getElementById('rufuhr');setInterval(function(){if(u&&s>0&&!steht){s--;u.textContent=Math.floor(s/60)+':'+('0'+s%60).slice(-2)}},1000);
+function frag(){fetch('rueckruf/stand',{cache:'no-store',redirect:'error'}).then(function(r){if(!r.ok)throw 0;return r.json()}).then(function(d){if(alt!==null&&d.was!==alt)return location.reload();alt=d.was;s=d.sekunden;steht=d.steht},function(){}).then(function(){setTimeout(frag,3000)})}
+frag()})()</script>"""
 CHATSKRIPT = """<script>(function(){var p=document.getElementById('zumchat');fetch('/platform/context.json',{credentials:'same-origin'}).then(function(r){return r.ok?r.json():{}}).then(function(c){
 if(!/^https?:\\/\\//.test(c.chat||''))return;p.querySelector('a').href=c.chat.replace(/\\/+$/,'')+'/?assistent='+encodeURIComponent(p.dataset.assistent);p.hidden=false}).catch(function(){})})()</script>"""
 SKRIPT = """<script>(function(){var e=document.getElementById('lage');function uhr(){e.querySelectorAll('time').forEach(function(t){t.textContent=new Date(+t.dataset.ms).toLocaleTimeString('de-DE')})}
@@ -346,7 +405,8 @@ ERKLAERT = {"tausch": "Teams dürfen angefangene Aufträge untereinander tausche
             "fahrgeld": "20 € je Fahrt, 25 € für Bringen und Abholen zusammen, Eilfahrt dreifach. Wirkt nur mit Fahrzeugen auf Bestellung.",
             "vorzug": "Teams dürfen Vorgänge anhalten; Eilaufträge mit Frist bringen 50 % mehr Umsatz.",
             "regeln": "Jedes Team darf Melden, Nachbestellen und Abholen der Halle überlassen.", "weitermachen": "Die Halle startet auch den nächsten Vorgang desselben Auftrags.",
-            "chargen": "Jede Rückmeldung bekommt eine Nummer und einen Chargenpass: woraus sie besteht, wie sie lief, was sie verbraucht hat. Kostet nichts und ändert nichts an der Wertung."}
+            "chargen": "Jede Rückmeldung bekommt eine Nummer und einen Chargenpass: woraus sie besteht, wie sie lief, was sie verbraucht hat. Kostet nichts und ändert nichts an der Wertung.",
+            "rueckruf": "Jedes Team wählt, wie genau es Chargen führt, und bezahlt dafür. Unter „Eingreifen“ lösen Sie einen Rückruf aus: Die Teams haben zwei Minuten, Betroffenes zu sperren. Braucht „Chargen“ und Gewinn."}
 
 
 def liste(n, werte, aktuell):
@@ -376,7 +436,7 @@ def profilseite(who, vorlage="", neu=False):
         w, adr = spielprofile.worte(x), "profile?vorlage=" + quote(x["name"], safe="")
         return ("<tr>" + "".join(f"<td>{esc(str(z))}</td>" for z in (x["name"], w["rangliste"], w["dazu"], w["fahrzeuge"], w["rundenuhr"], w["auftraege"], w.get("teams", "wie im Raum"), w.get("gefahrenzonen", "–")))
                 + f'<td><a href="{esc(adr)}">{"Bearbeiten" if eigen else "Als Vorlage"}</a>' + (knopf("profil_loeschen", "Löschen", verdeckt("profil", x["name"]), f"Eigenes Profil „{x['name']}“ löschen?") if eigen else "") + "</td></tr>")
-    b = af.card("Profile", "<p>Ein Profil fasst alle Einstellungen eines Spiels zusammen und gilt in allen Räumen. Gestartet wird es in einem Raum unter „Spiel“. Die sechs mitgelieferten bleiben, wie sie sind; als Vorlage dienen sie jedem eigenen.</p>"
+    b = af.card("Profile", "<p>Ein Profil fasst alle Einstellungen eines Spiels zusammen und gilt in allen Räumen. Gestartet wird es in einem Raum unter „Spiel“. Die sieben mitgelieferten bleiben, wie sie sind; als Vorlage dienen sie jedem eigenen.</p>"
                 + af.table(af_th("Name", "Rangliste", "Dazu", "Fahrzeuge", "Rundenuhr", "Aufträge", "Teams", "Gefahrenzonen", ""), [zeile(x, y) for x, y in alle])
                 + ("" if vorlage or neu else '<p><a class="oaap-btn primary" style="display:inline-flex;align-items:center" href="profile?neu=1">Neues Profil</a></p>'))
     if vorlage or neu:
@@ -433,10 +493,29 @@ def reiter_eingreifen(rid, r, p, k):
         b += af.card("Fahrzeuge", k("fahrzeug", "Außer Betrieb setzen", verdeckt("an", 0) + "<label>Fahrzeug " + liste("nr", {0: "irgendeines, das fährt", **nrn}, 0) + "</label> ")
                      + (k("fahrzeug", "Wieder in Betrieb nehmen", verdeckt("an", 1) + "<label>Fahrzeug " + liste("nr", aus, 0) + "</label> ") if aus else ""))
     gesperrt = "; ".join(f'{x["bereich"]} von Team {x["team"]}' for x in f.get("sperren", []))
+    b += rueckrufeingriff(rid, p, k)
     return b + af.card("Boden und Wege", f'<p>Gefahrenzonen: {esc(spielprofile.zonen(f)) or "keine"}. Von Teams gesperrt: {esc(gesperrt) or "nichts"}. Fahrzeuge fahren außen herum.</p>'
                        + "".join(k("zone", x, verdeckt("an", an) + '<label>Bereich <input name="bereich" maxlength="100" placeholder="zum Beispiel H8:K12" required></label> ') for an, x in ((1, "Zone sperren"), (0, "Zone aufheben")))
                        + (k("zone", "Alle Zonen aufheben", verdeckt("an", 0) + verdeckt("bereich", "A1:T20")) if f.get("zonen") or f.get("sperren") else "")
                        + k("boden_leeren", "Boden leeren", frage="Alle Farben, Gewichte und Sperrflächen der Teams auf dem Boden löschen?"))
+
+
+def rueckrufeingriff(rid, p, k):
+    if not p.get("rueckruf"):
+        return af.card("Rückruf", "<p>Rückrufe gibt es nur mit „Chargenführung und Rückruf“.</p>")
+    ruf = (stand(rid, "rueckruf", None) or {}).get("ruf")
+    b = ""
+    if ruf:
+        s = rueckruf.rest(ruf)
+        b = af.facts([("Material", f'{esc(ruf["nummer"])}, {esc(ruf["material"])} von {esc(ruf["lieferant"])}'), ("Stand", af.badge("abgerechnet", "ok") if ruf["ergebnis"] else af.badge("Frist zu Ende, wird abgerechnet", "warn") if ruf["ende"] else af.badge("läuft", "warn") + f" noch {s // 60}:{s % 60:02d} min")])
+        b += abrechnung(ruf["ergebnis"]) if ruf["ergebnis"] else ""
+    if not ruf or ruf["ergebnis"]:
+        l = RUECKRUFE.kandidaten(rid)
+        wahl = {"": "zufällig", **{x["nummer"]: f"{x['nummer']}, {x['material']}, bei Team {', '.join(map(str, x['teams']))}" for x in l}}
+        b += (k("rueckruf_ausloesen", "Rückruf auslösen", f'<label>Material {liste("los", wahl, "")}</label> ', "Alle Teams haben dann zwei Minuten, betroffene Stück zu sperren. Auslösen?")
+              if l else "<p>Noch steckt keine Materialcharge in gemeldeten Stück von zwei Teams. Nach den nächsten Meldungen diese Seite neu laden.</p>")
+        b += "<p>Was noch in den Lagern liegt, tauscht die Halle kostenlos aus. Betroffen ist nur, was schon gemeldet ist.</p>"
+    return af.card("Rückruf", b)
 
 
 def reiter_teams(rid, r, p, k):
@@ -488,11 +567,18 @@ def chargenweg(p, q, who, leitung, kopf):
         art, x = CHARGEN.per_code(q.get("c", "")[:20]) or ("", None)
         if not x or p == "/etiketten" and art != "charge":
             return fort
+        darf = leitung or mein == x["raum"]
+        eigenes, einheiten = team if mein == x["raum"] else 0, None
+        if art == "charge" and not rueckruf.sieht(x, eigenes, leitung):
+            return 403, "In einem Spiel mit Rückruf zeigt die Halle jedem Team nur die Chargen, die es selbst führt."
+        if art == "los" and rueckruf.geheim(x) and not leitung:
+            einheiten = RUECKRUFE.eigene(x["raum"], eigenes, x) if eigenes else []
+            if not einheiten:
+                return 403, "In einem Spiel mit Rückruf zeigt die Halle jedem Team nur die Chargen, die es selbst führt."
         if p == "/etiketten":
             return 200, chargenpass.bogen([x], adresse)
-        darf = leitung or mein == x["raum"]
         intern = darf and q.get("sicht") == "intern"
-        titel, b = chargenpass.passseite(CHARGEN, x, intern, darf, adresse(x), RAEUME.alle()[x["raum"]]["titel"] if x["raum"] in RAEUME.alle() else "", "/".join(env("OAAP_PORTAL_URL").split("/")[:3]) if leitung else "") if art == "charge" else chargenpass.losseite(CHARGEN, x, intern, darf)
+        titel, b = chargenpass.passseite(CHARGEN, x, intern, darf, adresse(x), RAEUME.alle()[x["raum"]]["titel"] if x["raum"] in RAEUME.alle() else "", "/".join(env("OAAP_PORTAL_URL").split("/")[:3]) if leitung else "") if art == "charge" else chargenpass.losseite(CHARGEN, x, intern, darf, einheiten)
         zurueck = af.back(f"chargen?raum={x['raum']}", "Zu den Chargen") if darf else ""
         return 200, zeige(who, titel, zurueck + b, leitung, "")
     rid = q.get("raum") or mein
@@ -503,9 +589,10 @@ def chargenweg(p, q, who, leitung, kopf):
     r = RAEUME.raum(rid)
     nur = int(q["team"]) if re.fullmatch("[1-6]", q.get("team", "")) else 0
     spiel = q.get("spiel") if re.fullmatch(r"[0-9]{8,9}", q.get("spiel", "")) else None
+    blick = None if leitung else team
     if p == "/etiketten":
-        return 200, chargenpass.bogen(CHARGEN.liste(rid, spiel, nur, hoechstens=24), adresse)
-    b = chargenpass.listenseite(CHARGEN, rid, spiel, nur, r["teams"], stand(rid, "halle", {}).get("chargen"))
+        return 200, chargenpass.bogen(CHARGEN.liste(rid, spiel, nur, hoechstens=24, blick=blick), adresse)
+    b = chargenpass.listenseite(CHARGEN, rid, spiel, nur, r["teams"], stand(rid, "halle", {}).get("chargen"), blick, () if leitung or spiel and spiel != next((x["nummer"] for x in CHARGEN.spiele(rid)), None) else RUECKRUFE.auftraege(rid, team))
     return 200, zeige(who, "Raum " + r["titel"], b, True, ort(rid, "chargen"), rid=rid, im_raum=rid) if leitung else zeige(who, "Chargen", af.back("./", "Mein Team") + b, False, "", rid=rid)
 
 
@@ -524,6 +611,17 @@ def handeln(pfad, w, who, leitung):
     if pfad == "/beitreten":
         rid, t = RAEUME.beitreten(who["user_id"], unquote(who["display_name"]) or who["user"], w.get("code", ""))
         return f"Willkommen in Team {t}, Raum {RAEUME.raum(rid)['titel']}.", "./"
+    if pfad in ("/fuehrung", "/sperren"):       # als eigenes Team, auch wenn die Person zugleich leitet
+        rid, t = RAEUME.platz(who["user_id"])
+        if not t:
+            raise mcpdoor.Refused("Sie gehören noch zu keinem Team.")
+        if RAEUME.zu(RAEUME.raum(rid)):
+            raise mcpdoor.Refused("Dieser Raum ist beendet. Ansehen geht noch, Befehle nicht mehr.")
+        befehl = lambda aktion, werte: halle(rid).befehl(f"maschine/{t}", t, aktion, werte)
+        if pfad == "/fuehrung":
+            return befehl("fuehren", {"wie": w.get("wie", "")})["ergebnis"] + ".", "./"
+        x = RUECKRUFE.sperre(rid, t, w.get("einheit", "").split("\n"), w.get("frei") == "1", befehl)
+        return (f"Wieder frei: {', '.join(x['wieder_frei'])}." if "wieder_frei" in x else f"Gesperrt: {', '.join(x['gesperrt'])}."), "./"
     if not leitung:
         raise PermissionError
     if pfad == "/raum_oeffnen":
@@ -562,6 +660,13 @@ def handeln(pfad, w, who, leitung):
         titel = RAEUME.loeschen(rid)
         CHARGEN.raum_weg(rid)
         return f"Raum „{titel}“ gelöscht.", "leitung"
+    if pfad == "/rueckruf_ausloesen":
+        x = RUECKRUFE.loese_aus(rid, w.get("los", "")[:40])
+        return f"Rückruf läuft: {x['lieferant']} ruft {x['material']} {x['rueckruf']} zurück.", hier
+    if pfad == "/aufdecken":
+        if RUECKRUFE.laeuft(rid):
+            raise mcpdoor.Refused("Gerade läuft ein Rückruf. Erst nach der Abrechnung aufdecken.")
+        return ("Aufgedeckt. Alle Teams sehen jetzt alle Chargen dieses Spiels." if CHARGEN.decke_auf(rid, w.get("spiel", "")) else "Da gibt es nichts aufzudecken."), hier
     if pfad == "/codes":
         RAEUME.neue_codes(rid)
         return "Neue Team-Codes erzeugt.", hier
@@ -586,7 +691,7 @@ def handeln(pfad, w, who, leitung):
 
 class Handler(OriginGuard, BodyGuard, BaseHTTPRequestHandler):
     server_version, protocol_version = "halle", "HTTP/1.1"
-    WEGE = {"/vorbereiten", "/einstellen", "/profil_sichern", "/profil_loeschen", "/eilauftrag", "/fahrzeug", "/zone", "/raum_oeffnen", "/raum_aendern", "/raum_loeschen", "/anzeige_neu", "/beitreten", "/codes", "/zuordnen", "/blase", "/vorfuehrung", "/zuruecksetzen", "/stoerung", "/pause", "/wuerfeln", "/freigeben", "/auftrag_freigeben", "/boden_leeren"}
+    WEGE = {"/fuehrung", "/sperren", "/rueckruf_ausloesen", "/aufdecken", "/vorbereiten", "/einstellen", "/profil_sichern", "/profil_loeschen", "/eilauftrag", "/fahrzeug", "/zone", "/raum_oeffnen", "/raum_aendern", "/raum_loeschen", "/anzeige_neu", "/beitreten", "/codes", "/zuordnen", "/blase", "/vorfuehrung", "/zuruecksetzen", "/stoerung", "/pause", "/wuerfeln", "/freigeben", "/auftrag_freigeben", "/boden_leeren"}
 
     def log_message(self, *a):      # kein Zugriffslog mit Personen
         pass
@@ -607,12 +712,15 @@ class Handler(OriginGuard, BodyGuard, BaseHTTPRequestHandler):
             return self.antworte(503 if tot else 200, json.dumps({"status": "MQTT-Faden steht" if tot else "ok", "version": VERSION, "raeume": {k: lage(k) or "verbunden" for k in RAEUME.alle()}}, ensure_ascii=False), "application/json")
         if p == "/mcp":
             return TUER.serve(self)
-        if p not in ("/", "/leitung", "/leitung/stand", "/profile", "/zugaenge", "/maschinenkarten.json", "/charge", "/chargen", "/etiketten"):
+        if p not in ("/", "/leitung", "/leitung/stand", "/profile", "/zugaenge", "/maschinenkarten.json", "/charge", "/chargen", "/etiketten", "/rueckruf/stand"):
             return self.antworte(404, "Nicht gefunden.", "text/plain")
         who = mcpdoor.identity(self.headers)
         leitung = bool(LEITUNG & set(who["roles"]))
         if p == "/":
             return self.antworte(200, seite(who, leitung, q.get("code", "")[:12]))
+        if p == "/rueckruf/stand":
+            rid, t = RAEUME.platz(who["user_id"]) if who["user_id"] else (None, 0)
+            return self.antworte(200, json.dumps(rufstand(rid) if t else {}), "application/json") if t else self.antworte(403, "Nur für Teams.", "text/plain")
         if p in ("/charge", "/chargen", "/etiketten"):
             code, seite_ = chargenweg(p, q, who, leitung, self.headers)
             return self.antworte(code, seite_, "text/html" if code == 200 else "text/plain")
@@ -637,8 +745,8 @@ class Handler(OriginGuard, BodyGuard, BaseHTTPRequestHandler):
         n = self.headers.get("Content-Length") or "0"
         if not who["user_id"] or not n.isdigit() or int(n) > 10000:
             return self.antworte(400, "So nicht.", "text/plain")
-        w = {k: v[0] for k, v in parse_qs(self.rfile.read(int(n)).decode("utf-8", "replace"), keep_blank_values=True).items()}
-        ziel = "./" if p == "/beitreten" else profilziel(w) if p.startswith("/profil_") else ort(w["raum"], w.get("reiter", "")) if w.get("raum") in RAEUME.alle() else "leitung"
+        w = {k: "\n".join(v[:60]) if k == "einheit" else v[0] for k, v in parse_qs(self.rfile.read(int(n)).decode("utf-8", "replace"), keep_blank_values=True).items()}
+        ziel = "./" if p in ("/beitreten", "/fuehrung", "/sperren") else profilziel(w) if p.startswith("/profil_") else ort(w["raum"], w.get("reiter", "")) if w.get("raum") in RAEUME.alle() else "leitung"
         try:
             text, ziel = handeln(p, w, who, bool(LEITUNG & set(who["roles"])))
             MELDUNG[who["user_id"]] = (text, False)

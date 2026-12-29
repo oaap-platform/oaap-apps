@@ -1,0 +1,105 @@
+{
+ "content": "oaap.content/1",
+ "type": "nodered-flow",
+ "id": "halle-rueckruf",
+ "version": "1.0.0",
+ "title": "Workshop-Halle: Vorgang je Team beim Rückruf",
+ "summary": "Hört auf das Ereignis „Ein Lieferant ruft Material zurück“ und legt für jedes betroffene Team einen Vorgang in seinem Bereich an.",
+ "params": {
+  "BEREICH": {
+   "kind": "word",
+   "label": "Anfang der Bereichskennung, dahinter kommen Bindestrich und Teamnummer",
+   "default": "halle-team"
+  },
+  "RAUM": {
+   "kind": "word",
+   "label": "Kennung des Raums oder alle",
+   "default": "alle"
+  }
+ },
+ "body": {
+  "label": "Halle: Vorgang je Rückruf",
+  "info": "Beispiel der App Workshop-Halle. Jedes betroffene Team bekommt einen Vorgang; zum Ändern gedacht.",
+  "nodes": [
+   {
+    "id": "r-ein",
+    "type": "oaap event in",
+    "name": "Rückruf beginnt",
+    "x": 140,
+    "y": 80,
+    "wires": [
+     [
+      "r-text"
+     ]
+    ],
+    "eventType": "app.halle.recall.started.v1",
+    "every": 5
+   },
+   {
+    "id": "r-text",
+    "type": "function",
+    "name": "Je Team ein Vorgang",
+    "x": 360,
+    "y": 80,
+    "wires": [
+     [
+      "r-aus"
+     ]
+    ],
+    "func": "// Ein Rückruf der Halle wird je betroffenem Team ein Vorgang, jeder im Bereich seines Teams. Gesperrt wird in der Halle, nicht hier.\nconst e = msg.event || {}, d = msg.payload || {}, gesehen = context.get('gesehen') || [], raum = env.get('RAUM') || 'alle';\nif (e.type !== 'app.halle.recall.started.v1' || !e.id || gesehen.includes(e.id) || !Array.isArray(d.teams) || (raum !== 'alle' && raum !== d.room)) return null;     // zweimal zugestellt, einmal angelegt\ncontext.set('gesehen', [...gesehen, e.id].slice(-200));\nreturn [d.teams.map(team => ({ payload: { title: `Rückruf ${d.lot}: Team ${team} prüft und sperrt`, queue: `${env.get('BEREICH') || 'halle-team'}-${team}`, object: { kind: 'halle-materialcharge', id: e.subject },\n    body: `Lieferant ${d.supplier} ruft ${d.material} ${d.lot} zurück. Ihr Team hat dieses Material verarbeitet.\\n\\n1. In der Halle nachsehen, was betroffen ist: im Chat „Was betrifft uns der Rückruf?“ oder auf der Seite „Mein Team“.\\n2. Dort innerhalb von zwei Minuten sperren.\\n3. Hier festhalten, was gesperrt wurde und warum, dann den Vorgang erledigen.\\n\\nRaum ${d.room}. Angelegt durch einen Flow in Node-RED, ohne KI.` } }))];\n",
+    "outputs": 1,
+    "timeout": 0,
+    "noerr": 0,
+    "initialize": "",
+    "finalize": "",
+    "libs": []
+   },
+   {
+    "id": "r-aus",
+    "type": "oaap case",
+    "name": "Vorgang eröffnen",
+    "x": 580,
+    "y": 80,
+    "wires": [
+     []
+    ],
+    "mode": "submit",
+    "title": "",
+    "queue": ""
+   },
+   {
+    "id": "r-fehler",
+    "type": "catch",
+    "name": "nicht angelegt",
+    "x": 360,
+    "y": 140,
+    "wires": [
+     [
+      "r-sag"
+     ]
+    ],
+    "scope": [
+     "r-aus"
+    ],
+    "uncaught": false
+   },
+   {
+    "id": "r-sag",
+    "type": "debug",
+    "name": "Grund ins Protokoll",
+    "x": 580,
+    "y": 140,
+    "wires": [],
+    "active": true,
+    "tosidebar": true,
+    "console": true,
+    "tostatus": false,
+    "complete": "error",
+    "targetType": "msg",
+    "statusVal": "",
+    "statusType": "auto"
+   }
+  ],
+  "configs": []
+ }
+}

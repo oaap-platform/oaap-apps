@@ -17,6 +17,7 @@ Chat sagen, was geschehen soll. Es ist ein Spiel: Dahinter steht keine echte Anl
 | wissen, wie lange die Runde noch dauert | [Die Rundenuhr](rundenuhr.md) |
 | die Halle Routine selbst erledigen lassen | [Regeln und Empfehlungen](regeln.md) |
 | wissen, woraus ein Teil besteht, und Chargen zurückverfolgen | [Chargen und Chargenpass](chargen.md) |
+| einen Rückruf überstehen, Chargen führen und sperren | [Rückruf und Chargenführung](rueckruf.md) |
 | den Strompreis und die Vorhersage nutzen | [Strom und Sonne](strom-und-sonne.md) |
 | an der Maschine einen Code scannen | [Der Code an der Maschine](maschinenkarten.md) |
 | eine kurze Antwort | [Häufige Fragen](faq.md) |

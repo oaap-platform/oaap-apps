@@ -5,11 +5,12 @@ in mehreren Räumen zugleich. Alles ist Spiel; es gibt keine echte Anlage dahint
 
 | Teil | Ordner | Wo er läuft |
 |---|---|---|
-| App: Räume, Teams, Zugänge, MCP-Werkzeuge | `app.py`, `chargen.py`, `chargenpass.py`, `ereignisse.py`, `halle.py`, `raeume.py`, `spielprofile.py`, `werkzeuge.py`, `zwilling.py` | eigener Container |
+| App: Räume, Teams, Zugänge, MCP-Werkzeuge | `app.py`, `chargen.py`, `chargenpass.py`, `ereignisse.py`, `halle.py`, `raeume.py`, `rueckruf.py`, `spielprofile.py`, `werkzeuge.py`, `zwilling.py` | eigener Container |
 | Flow: Boden, Regeln, Fahrzeuge | `flow/` → `content/halle-boden.json` | Node-RED des Mandanten, als eigener Reiter |
 | Einrichtung samt Assistent und Kacheln | `setup/halle-einrichten.json` | „Einrichten“ im Portal (RFC-0161) |
 | Assistent für die Spielleitung (CS 1373) | `setup/halle-spielleitung.json` | „Einrichten“ |
 | Beispiel: fertiger Auftrag eröffnet einen Vorgang (RFC-0166 Stufe 3) | `setup/halle-vorgang.json` → `content/halle-vorgang.json` | „Einrichten“; der Flow läuft in Node-RED |
+| Beispiel: Rückruf eröffnet je Team einen Vorgang (RFC-0168 Stufe 3) | `setup/halle-rueckruf.json` → `content/halle-rueckruf.json` | „Einrichten“; der Flow läuft in Node-RED |
 | Assistent an der Maschine, spricht erst nach einem Scan (RFC-0164), mit Tafel (RFC-0165) | `setup/halle-maschinenkarten.json`, Karten in `karten.json` | „Einrichten“, danach die Karten im Chat einlesen |
 
 Ob ein Befehl gilt, entscheidet allein der Schiedsrichter im Flow. App und Flow sprechen über den MQTT-Bereich, den die
@@ -30,6 +31,9 @@ wieder, bis die App mit `befehl/quittung` bestätigt. Die App gibt die Nummer un
 **Zwilling (Stufe 2):** In Räumen mit Haken legt die Akte in derselben Buchung einen Eintrag in ihren Ausgang; `zwilling.py` stellt ihn an `/twin/v1/batch` zu und wiederholt,
 bis er ankommt. Schlüssel im Zwilling ist die zufällige Kennung, nicht die Nummer.
 
+**Rückruf (Stufe 3):** Der Flow kennt Frist, Beträge und Führung je Maschine, die Akte weiß immer alles. `rueckruf.py` rechnet ab und entscheidet an einer Stelle (`sieht`, `hinaus`), was
+ein Team erfährt. Jede neue Seite, jedes neue Werkzeug und jedes Ereignis zu Chargen muss dort fragen; `test_app.py … rueckruf` prüft jede Tür einzeln.
+
 **Flow ändern:** `flow/funktionen/*.js` und `flow/halle.vue` ändern, `FASSUNG` in `flow/bauen.js` erhöhen, `node flow/bauen.js`.
 `content/halle-boden.json` nie von Hand ändern.
 
@@ -37,7 +41,7 @@ bis er ankommt. Schlüssel im Zwilling ist die zufällige Kennung, nicht die Num
 |---|---|
 | Regeln, Räume und Chargen des Flows | `node flow/test/regeln.js`, `node flow/test/raeume.js`, `node flow/test/chargen.js` |
 | App Ende zu Ende | `python test_app.py <ordner>`; braucht `paho-mqtt==2.1.0`, im Ordner `npm i aedes` |
-| Bild im echten Node-RED | `node flow/test/bild.js <ordner>`; mit `chargen` dahinter der Code an der Maschine. Einzeln laufen lassen, zwei Browser bremsen sich. Dort `npm i node-red@5.0.10 @flowfuse/node-red-dashboard@1.39.0 aedes mqtt` |
+| Bild im echten Node-RED | `node flow/test/bild.js <ordner>`; mit `chargen` dahinter der Code an der Maschine und der Rückruf. Einzeln laufen lassen, zwei Browser bremsen sich. Dort `npm i node-red@5.0.10 @flowfuse/node-red-dashboard@1.39.0 aedes mqtt` |
 | Räume auf einem Knoten | `python test_raeume.py http://<knoten>:<port> 6` |
 | Rezept und Inhalt gegen die Regeln der Plattform | `test/test_app_content.py` in `oaap-reference` |
 

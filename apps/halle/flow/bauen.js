@@ -1,9 +1,9 @@
-// Baut ../content/halle-boden.json und den Beispiel-Flow halle-vorgang.json (RFC-0161): node bauen.js. Bei jeder Änderung FASSUNG erhöhen, sonst sieht niemand „neuer Stand“.
+// Baut ../content/halle-boden.json und die Beispiel-Flows halle-vorgang.json und halle-rueckruf.json (RFC-0161): node bauen.js. Bei jeder Änderung FASSUNG erhöhen, sonst sieht niemand „neuer Stand“.
 // Weg und Schlüssel zum Broker nimmt Node-RED aus seiner Umgebung (OAAP_MQTT_*, RFC-0162); THEMA ist beim Einrichten der Name
 // der Hallen-App, die Einrichtungstür von Node-RED macht daraus ihren Themenbaum. Die Tests bekommen mit alsListe() einen
 // gewöhnlichen Flow mit festem Baum.
 const fs = require("fs"), path = require("path"), lies = n => fs.readFileSync(path.join(__dirname, n), "utf8").replace(/\r\n/g, "\n");
-const FASSUNG = "1.10.0", THEMA = "${THEMA}", Z = "halle", k = (id, type, name, x, y, wires, rest = {}) => ({ id, type, z: Z, name, x, y, wires, ...rest });
+const FASSUNG = "1.11.0", THEMA = "${THEMA}", Z = "halle", k = (id, type, name, x, y, wires, rest = {}) => ({ id, type, z: Z, name, x, y, wires, ...rest });
 const fn = (id, name, func, x, y, wires) => k(id, "function", name, x, y, wires, { func, outputs: wires.length, timeout: 0, noerr: 0, initialize: "", finalize: "", libs: [] });
 const takt = (id, name, y, sek, wires) => k(id, "inject", name, 140, y, wires, { props: [{ p: "takt", v: "true", vt: "bool" }], repeat: String(sek), crontab: "", once: true, onceDelay: 0.5, topic: "" });
 // Dieselben Regeln je Raum: schiedsrichter.js und vorfuehrung.js sehen nur flow und env ihres Raums.
@@ -50,7 +50,19 @@ const beispiel = {
       k("v-fehler", "catch", "nicht angelegt", 360, 140, [["v-sag"]], { scope: ["v-aus"], uncaught: false }),
       k("v-sag", "debug", "Grund ins Protokoll", 580, 140, [], { active: true, tosidebar: true, console: true, tostatus: false, complete: "error", targetType: "msg", statusVal: "", statusType: "auto" })].map(({ z, ...n }) => n), configs: [] },
 };
+// RFC-0168 §6: Ein Rückruf eröffnet je betroffenem Team einen Vorgang in dessen Bereich.
+const rueckruf = {
+  content: "oaap.content/1", type: "nodered-flow", id: "halle-rueckruf", version: "1.0.0", title: "Workshop-Halle: Vorgang je Team beim Rückruf",
+  summary: "Hört auf das Ereignis „Ein Lieferant ruft Material zurück“ und legt für jedes betroffene Team einen Vorgang in seinem Bereich an.",
+  params: { BEREICH: { kind: "word", label: "Anfang der Bereichskennung, dahinter kommen Bindestrich und Teamnummer", default: "halle-team" }, RAUM: { kind: "word", label: "Kennung des Raums oder alle", default: "alle" } },
+  body: { label: "Halle: Vorgang je Rückruf", info: "Beispiel der App Workshop-Halle. Jedes betroffene Team bekommt einen Vorgang; zum Ändern gedacht.",
+    nodes: [k("r-ein", "oaap event in", "Rückruf beginnt", 140, 80, [["r-text"]], { eventType: "app.halle.recall.started.v1", every: 5 }),
+      fn("r-text", "Je Team ein Vorgang", lies("funktionen/rueckruf.js"), 360, 80, [["r-aus"]]),
+      k("r-aus", "oaap case", "Vorgang eröffnen", 580, 80, [[]], { mode: "submit", title: "", queue: "" }),
+      k("r-fehler", "catch", "nicht angelegt", 360, 140, [["r-sag"]], { scope: ["r-aus"], uncaught: false }),
+      k("r-sag", "debug", "Grund ins Protokoll", 580, 140, [], { active: true, tosidebar: true, console: true, tostatus: false, complete: "error", targetType: "msg", statusVal: "", statusType: "auto" })].map(({ z, ...n }) => n), configs: [] },
+};
 const alsListe = (baum, ordner) => [{ id: Z, type: "tab", label: "Halle", env: [{ name: "THEMA", value: baum, type: "str" }, { name: "ORDNER", value: ordner, type: "str" }] },
   ...nodes.map(({ credentials, ...n }) => n.topic ? { ...n, topic: n.topic.replace("${THEMA}", baum) } : { ...n })];
-module.exports = { verteiler, vorfuehrung, inhalt, beispiel, alsListe };
-if (require.main === module) for (const i of [inhalt, beispiel]) fs.writeFileSync(path.join(__dirname, `../content/${i.id}.json`), JSON.stringify(i, null, 1) + "\n");
+module.exports = { verteiler, vorfuehrung, inhalt, beispiel, rueckruf, alsListe };
+if (require.main === module) for (const i of [inhalt, beispiel, rueckruf]) fs.writeFileSync(path.join(__dirname, `../content/${i.id}.json`), JSON.stringify(i, null, 1) + "\n");

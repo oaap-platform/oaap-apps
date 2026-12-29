@@ -1,6 +1,6 @@
 """Spielprofile (CS 1373): alle Einstellungen eines Spiels unter einem Namen, und der eine Weg, ein Spiel damit vorzubereiten.
 
-Die Seite der Leitung und der Assistent „Spielleitung“ rufen dieselbe Funktion `vorbereiten`. Sechs Profile sind fest,
+Die Seite der Leitung und der Assistent „Spielleitung“ rufen dieselbe Funktion `vorbereiten`. Sieben Profile sind fest,
 eigene stehen in /data/profile.json und gelten in allen Räumen."""
 import json
 import os
@@ -13,8 +13,8 @@ EIGENE_MAX = 12
 SCHALTER = {"tausch": "Tauschen", "sonne": "Strom und Sonne", "fahrgeld": "Fahrten kosten", "vorzug": "Vorziehen und Eilaufträge"}
 # Die Halle denkt mit (RFC-0166); gehen auch ohne Gewinn.
 REGELN = {"regeln": "Regeln und Empfehlungen", "weitermachen": "Weitermachen"}
-# Rückverfolgung (RFC-0168); ändert nichts am Spiel.
-HERKUNFT = {"chargen": "Chargen"}
+# Rückverfolgung (RFC-0168). Chargen allein ändern nichts am Spiel, der Rückruf schon.
+HERKUNFT = {"chargen": "Chargen", "rueckruf": "Chargenführung und Rückruf"}
 ALLE = SCHALTER | REGELN | HERKUNFT
 FAHREN = {0: "keine", 1: "vier, fahren von selbst", 2: "vier, auf Bestellung", 3: "auf Bestellung, mit Ausfällen"}
 
@@ -25,7 +25,7 @@ def _p(name, spiel="gewinn", an=(), grad=0, takte=0, auftraege=8, tempo=2, teams
 
 
 FEST = [_p("Kennenlernen", "stueck"), _p("Gewinn", takte=10), _p("Handel und Sonne", an=("tausch", "sonne"), grad=1, takte=20), _p("Volle Fabrik", an=SCHALTER, grad=2, takte=20),
-        _p("Halle denkt mit", an=("fahrgeld", *REGELN), grad=2, takte=10), _p("Chargen", an=("sonne", *HERKUNFT), grad=1, takte=10)]
+        _p("Halle denkt mit", an=("fahrgeld", *REGELN), grad=2, takte=10), _p("Chargen", an=("sonne", "chargen"), grad=1, takte=10), _p("Rückruf", an=HERKUNFT, grad=1, takte=10)]
 
 
 def glatt(name):
@@ -55,6 +55,8 @@ def aus_formular(w):
         raise Refused(", ".join(f"„{x}“" for x in l) + (" gehen" if len(l) > 1 else " geht") + " nur, wenn die Rangliste nach Gewinn zählt.")
     if p["weitermachen"] and not p["regeln"]:
         raise Refused("„Weitermachen“ geht nur zusammen mit „Regeln und Empfehlungen“.")
+    if p["rueckruf"] and not (p["chargen"] and p["spiel"] == "gewinn"):
+        raise Refused("„Chargenführung und Rückruf“ geht nur zusammen mit „Chargen“ und wenn die Rangliste nach Gewinn zählt.")
     if len(p["zonen"]) > 100:
         raise Refused("Die Gefahrenzonen sind zu lang, höchstens 100 Zeichen.")
     if p["zonen"]:

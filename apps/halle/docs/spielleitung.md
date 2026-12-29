@@ -11,6 +11,7 @@ Gefahrenzonen, Rundenuhr, Zahl der Aufträge und auf Wunsch die Zahl der Teams. 
 | **Volle Fabrik** | Gewinn | Tauschen, Strom und Sonne, Fahrten kosten, Vorziehen und Eilaufträge | auf Bestellung | 30 Minuten |
 | **Halle denkt mit** | Gewinn | Fahrten kosten, [Regeln und Empfehlungen](regeln.md), Weitermachen | auf Bestellung | 15 Minuten |
 | **Chargen** | Gewinn | Strom und Sonne, [Chargen](chargen.md) | fahren von selbst | 15 Minuten |
+| **Rückruf** | Gewinn | [Chargen](chargen.md), [Chargenführung und Rückruf](rueckruf.md) | fahren von selbst | 15 Minuten |
 
 ## Auf der Seite der Leitung
 
@@ -26,7 +27,7 @@ Bei weniger Teams als vorher verlieren die Personen der übrigen Teams ihre Zuor
 
 Oben auf **Profile** klicken. Die Liste zeigt alle Profile mit ihren Einstellungen.
 
-- **Als Vorlage** öffnet eines der sechs mitgelieferten. Gib einen eigenen Namen ein, ändere, was Du brauchst, und klicke **Profil speichern**. Die
+- **Als Vorlage** öffnet eines der sieben mitgelieferten. Gib einen eigenen Namen ein, ändere, was Du brauchst, und klicke **Profil speichern**. Die
   mitgelieferten bleiben, wie sie sind.
 - **Bearbeiten** und **Löschen** gibt es bei eigenen Profilen. **Neues Profil** beginnt mit den Werten von „Kennenlernen“.
 - **Teams** kann auf „wie im Raum“ stehen. Dann bleibt es bei der Zahl des Raums.
@@ -39,7 +40,7 @@ Praktisch am Telefon, wenn Du vor der Gruppe stehst. Per Satz oder Kachel:
 
 - „Neues Spiel mit Profil Gewinn für 4 Teams.“ Der Chat fragt vorher nach, weil Punkte und Aufträge gelöscht werden.
 - „Los geht’s.“, „Pause.“, „Wie steht es?“
-- „Löse eine Störung an Maschine 3 aus.“, „Wirf einen Eilauftrag ein.“, „Würfle zwei Aufträge dazu.“, „Gib Maschine 2 frei.“
+- „Löse eine Störung an Maschine 3 aus.“, „Wirf einen Eilauftrag ein.“, „Würfle zwei Aufträge dazu.“, „Gib Maschine 2 frei.“, „Löse einen Rückruf aus.“
 
 In den Kacheln wählst Du **Profil** (auch eigene) und **Raum** aus einer Liste. Der Raum ist nur bei mehreren Räumen nötig.
 

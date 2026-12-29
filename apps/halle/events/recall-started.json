@@ -1,0 +1,7 @@
+{"type": "object", "required": ["room", "lot", "material", "supplier", "teams"], "additionalProperties": false,
+ "properties": {
+   "room": {"type": "string", "maxLength": 40, "description": "Kennung des Raums"},
+   "lot": {"type": "string", "maxLength": 40, "description": "Nummer der zurückgerufenen Materialcharge, zum Beispiel M-26122901-07"},
+   "material": {"type": "string", "maxLength": 40},
+   "supplier": {"type": "string", "maxLength": 40, "description": "erfundener Lieferant"},
+   "teams": {"type": "array", "maxItems": 6, "items": {"type": "integer", "minimum": 1, "maximum": 6}, "description": "Teams, die daraus schon etwas gemeldet haben; welche Chargen es sind, steht nicht darin"}}}

@@ -74,7 +74,7 @@ class Bote:
             return None
         l, da, dabei = [], set(), []
         for z in offen:
-            neu = [b for b in json.loads(z["inhalt"]) if b["key"] not in da]    # dasselbe Material steckt in vielen Chargen
+            neu = [b for b in json.loads(z["inhalt"]) if b["op"] == "status" or b["key"] not in da]    # dasselbe Material steckt in vielen Chargen
             if dabei and len(l) + len(neu) > JE_SENDUNG:
                 break
             dabei.append(z)
@@ -82,14 +82,16 @@ class Bote:
             da |= {b["key"] for b in neu}
         wie, was = self.sende(f"halle-{dabei[0]['code']}-{dabei[-1]['code']}", l)
         if wie == "ja":
-            orte = {b["key"]: str(r["id"]) for b, r in zip(l, was)}
-            self.akte.zugestellt([(z["id"], z["code"], orte["charge:" + z["code"]]) for z in dabei])
+            orte = {b["key"]: str(r["id"]) for b, r in zip(l, was) if b["op"] != "status"}
+            self.akte.zugestellt([(z["id"], z["code"], orte.get("charge:" + z["code"])) for z in dabei])
             self.einzeln = max(0, self.einzeln - 1)
             return True
         print(f"Zwilling: {len(dabei)} Chargen, {wie}: {was}", file=sys.stderr, flush=True)
+        if wie == "spaeter" and was.startswith("HTTP 404") and any(z["code"].endswith("-s") for z in dabei):
+            wie = "nein"        # ein Status für ein Objekt, das dort jemand gelöscht hat, darf den Rest nicht aufhalten
         if wie == "nein":
             if len(dabei) == 1:
-                self.akte.zugestellt([(dabei[0]["id"], dabei[0]["code"], "abgelehnt")])
+                self.akte.zugestellt([(dabei[0]["id"], dabei[0]["code"], None if dabei[0]["code"].endswith("-s") else "abgelehnt")])
             else:
                 self.einzeln = len(dabei)       # eine schlechte darf die guten nicht aufhalten
             return True

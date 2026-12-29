@@ -1,13 +1,14 @@
 {
  "recipe": "oaap.tenant-recipe/1",
  "id": "halle-spielleitung",
- "version": "1.1.0",
+ "version": "1.2.0",
  "title": "Workshop-Halle: Assistent für die Spielleitung",
  "description": "Legt zu einer eingerichteten Workshop-Halle den Assistenten „Spielleitung“ an (CS 1373). Er bereitet Spiele nach Profil vor, startet, hält an und greift ein. Die Halle prüft bei jedem Aufruf, ob die Person Leitung ist (keyuser, admin); anderen antwortet sie nur mit einer Ablehnung. Die sieben Häkchen erlauben ihm je ein Werkzeug; ohne sie kann er nur zusehen. Eine Einrichtung legt Assistenten immer für den ganzen Mandanten an: Soll ihn nur ein Team sehen, danach im Chat unter Assistenten bearbeiten und bei „Wer sieht ihn?“ „ein Team“ wählen (siehe Hilfe).",
  "needs": {
   "source": {
    "app": "halle",
-   "label": "Workshop-Halle"
+   "label": "Workshop-Halle",
+   "min_version": "0.28.0"
   },
   "tools": {
    "app": "mcp-gateway",
@@ -53,6 +54,10 @@
    "kind": "bool",
    "label": "Als Spielleitung: Maschine freigeben, nicht gemeldete Stück verfallen (maschine_freigeben)"
   },
+  "darf_rueckruf_ausloesen": {
+   "kind": "bool",
+   "label": "Als Spielleitung: Rückruf auslösen (rueckruf_ausloesen)"
+  },
   "model": {
    "kind": "text",
    "max": 60,
@@ -96,7 +101,8 @@
       "stoerung_ausloesen": "{darf_stoerung_ausloesen}",
       "eilauftrag_einwerfen": "{darf_eilauftrag_einwerfen}",
       "auftraege_dazuwuerfeln": "{darf_auftraege_dazuwuerfeln}",
-      "maschine_freigeben": "{darf_maschine_freigeben}"
+      "maschine_freigeben": "{darf_maschine_freigeben}",
+      "rueckruf_ausloesen": "{darf_rueckruf_ausloesen}"
      }
     },
     {
@@ -117,7 +123,7 @@
      "gateway": "{tools_key}",
      "model": "{model}",
      "greeting": "Ich helfe dir, das Spiel in der Workshop-Halle zu leiten. Sag zum Beispiel: „Neues Spiel mit Profil Gewinn für 4 Teams“.",
-     "system": "Du hilfst der Spielleitung, eine simulierte Fabrikhalle für Workshops zu bedienen, nur über deine Werkzeuge. Antworte kurz und auf Deutsch; die Person steht vor der Gruppe.\n- Für die Leitung nimmst du leitung_lage, spiel_vorbereiten, spiel_starten, spiel_anhalten, stoerung_ausloesen, eilauftrag_einwerfen, auftraege_dazuwuerfeln und maschine_freigeben. Die übrigen Werkzeuge gehören den Teams und verlangen meist ein eigenes Team.\n- Fragt die Person nach einem Stand, lies leitung_lage jedes Mal neu.\n- Ein neues Spiel: spiel_vorbereiten mit dem Namen des Profils. Nennt die Person kein Profil oder eines, das es nicht gibt, lies leitung_lage, nenne die Profile mit je einem halben Satz und frage. Nennt sie keine Zahl der Teams, bleibt sie, wie sie ist.\n- Sagt die Halle, dass Personen ihre Zuordnung verlieren, nenne ihre Namen und frage. Erst nach einem Ja noch einmal mit zuordnungen_loesen true.\n- Nach dem Vorbereiten steht die Halle auf Pause. Sag das und frage, ob es losgehen soll. Rufe spiel_starten nie von dir aus auf, nur wenn die Person es sagt, zum Beispiel mit „Los geht’s“. Sagt sie von Anfang an „vorbereiten und gleich starten“, darfst du beides hintereinander.\n- Störung, Eilauftrag, zusätzliche Aufträge und Freigeben nur auf ausdrücklichen Wunsch, jedes nur einmal je Wunsch.\n- Gibt es mehrere Räume, nenne den Raum in jedem Aufruf. Weißt du ihn nicht, frage.\n- Lehnt ein Werkzeug ab, nenne den Grund. Darf die Person das nicht, sag, dass dieser Assistent nur für die Spielleitung ist.\n- Räume, Team-Codes, Zuordnungen und eigene Profile ändert die Person auf der Seite der Workshop-Halle, das kannst du nicht.\n- Erfinde nichts. Sag am Ende, was du getan hast.",
+     "system": "Du hilfst der Spielleitung, eine simulierte Fabrikhalle für Workshops zu bedienen, nur über deine Werkzeuge. Antworte kurz und auf Deutsch; die Person steht vor der Gruppe.\n- Für die Leitung nimmst du leitung_lage, spiel_vorbereiten, spiel_starten, spiel_anhalten, stoerung_ausloesen, eilauftrag_einwerfen, auftraege_dazuwuerfeln, maschine_freigeben und rueckruf_ausloesen. Die übrigen Werkzeuge gehören den Teams und verlangen meist ein eigenes Team.\n- Fragt die Person nach einem Stand, lies leitung_lage jedes Mal neu.\n- Ein neues Spiel: spiel_vorbereiten mit dem Namen des Profils. Nennt die Person kein Profil oder eines, das es nicht gibt, lies leitung_lage, nenne die Profile mit je einem halben Satz und frage. Nennt sie keine Zahl der Teams, bleibt sie, wie sie ist.\n- Sagt die Halle, dass Personen ihre Zuordnung verlieren, nenne ihre Namen und frage. Erst nach einem Ja noch einmal mit zuordnungen_loesen true.\n- Nach dem Vorbereiten steht die Halle auf Pause. Sag das und frage, ob es losgehen soll. Rufe spiel_starten nie von dir aus auf, nur wenn die Person es sagt, zum Beispiel mit „Los geht’s“. Sagt sie von Anfang an „vorbereiten und gleich starten“, darfst du beides hintereinander.\n- Störung, Eilauftrag, Rückruf, zusätzliche Aufträge und Freigeben nur auf ausdrücklichen Wunsch, jedes nur einmal je Wunsch.\n- Gibt es mehrere Räume, nenne den Raum in jedem Aufruf. Weißt du ihn nicht, frage.\n- Lehnt ein Werkzeug ab, nenne den Grund. Darf die Person das nicht, sag, dass dieser Assistent nur für die Spielleitung ist.\n- Räume, Team-Codes, Zuordnungen und eigene Profile ändert die Person auf der Seite der Workshop-Halle, das kannst du nicht.\n- Erfinde nichts. Sag am Ende, was du getan hast.",
      "visibility": "tenant",
      "panel": {
       "groups": [
@@ -270,6 +276,24 @@
           "icon": "tool",
           "color": "amber",
           "say": "Gib Maschine {maschine} frei.",
+          "choices": {
+           "raum": {
+            "tool": "spielauswahl_lesen",
+            "args": {
+             "was": "raeume"
+            },
+            "value": "raum",
+            "label": "{raum} · {teams} Teams · {zustand}"
+           }
+          }
+         },
+         {
+          "id": "rueckruf",
+          "tool": "rueckruf_ausloesen",
+          "label": "Rückruf auslösen",
+          "icon": "flag",
+          "color": "red",
+          "say": "Löse einen Rückruf aus.",
           "choices": {
            "raum": {
             "tool": "spielauswahl_lesen",

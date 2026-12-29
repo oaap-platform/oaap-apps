@@ -7,7 +7,7 @@ Für die Rollen `keyuser` und `admin`. Die App zeigt dann oben **Räume** und **
 |---|---|---|
 | **Lage** | zusehen | Maschinen, Rangliste, Lager und Fahrzeuge, erneuert sich von selbst |
 | **Spiel** | vorbereiten | Spiel mit Profil, Pause, neue Runde, Vorführung, alle Einstellungen dieses Raums |
-| **Eingreifen** | mitten im Spiel handeln | Störung, Eilauftrag, Maschine oder Auftrag freigeben, Fahrzeuge, Gefahrenzonen, Boden leeren |
+| **Eingreifen** | mitten im Spiel handeln | Störung, Eilauftrag, Rückruf, Maschine oder Auftrag freigeben, Fahrzeuge, Gefahrenzonen, Boden leeren |
 | **Aufträge** | zusehen | Aufträge und Logbuch, erneuert sich von selbst |
 | **Chargen** | zurückverfolgen | alle [Chargen](chargen.md) je Spiel und Team, Etiketten |
 | **Teams** | Personen | Zugänge mit QR-Codes, Team-Codes, wer in welchem Team ist |
@@ -32,7 +32,7 @@ Unter **Spiel**, Abschnitt **Nur in diesem Raum ändern**, stehen alle Einstellu
 | **Wertung** | Rangliste nach gemeldeten Stück oder nach [Gewinn](gewinn-und-tauschen.md) |
 | **Zusätzlich, nur mit Gewinn** | Tauschen, [Strom und Sonne](strom-und-sonne.md), [Fahrten kosten](fahrten-kosten.md), [Vorziehen und Eilaufträge](vorziehen.md) |
 | **Die Halle denkt mit** | [Regeln und Empfehlungen](regeln.md), dazu Weitermachen |
-| **Rückverfolgung** | [Chargen](chargen.md): jede Rückmeldung bekommt eine Nummer und einen Chargenpass |
+| **Rückverfolgung** | [Chargen](chargen.md): jede Rückmeldung bekommt eine Nummer und einen Chargenpass; dazu auf Wunsch [Chargenführung und Rückruf](rueckruf.md) |
 | **Fahrzeuge und Wege** | Zahl und Betrieb der [Fahrzeuge](fahrzeuge.md), Tempo, Gefahrenzonen |
 | **Runde** | Zahl der Aufträge, [Rundenuhr](rundenuhr.md) |
 
@@ -54,6 +54,7 @@ Alles Weitere steht unter **Eingreifen**:
   Menge bleibt. Den Knopf gibt es nur, solange ein Auftrag unterbrochen ist.
 - **Aufträge dazuwürfeln**, wenn ein Team schneller ist als die anderen.
 - **Eilauftrag einwerfen**, wenn „Vorziehen und Eilaufträge“ an ist. Etwa alle drei Minuten kommt auch von selbst einer.
+- **Rückruf auslösen**, wenn „Chargenführung und Rückruf“ an ist: Die Teams haben zwei Minuten zum Sperren, siehe [Rückruf](rueckruf.md).
 - **Zone sperren**, zum Beispiel `H8:K12`. Fahrzeuge fahren außen herum. **Zone aufheben** entfernt auch Flächen, die Teams gesperrt haben.
 
 Der Reiter **Lage** zeigt je Team, wie oft es nachgefragt hat und welche Regeln an sind.

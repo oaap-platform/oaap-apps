@@ -1,5 +1,5 @@
 """Hallen-App Ende zu Ende: python test_app.py <ordner mit aedes>. Echte App, echter Schiedsrichter, lokaler Broker.
-Fünf Teile, jeder mit eigenem Broker und eigenen Ports, laufen zugleich; mit „regeln“, „fahrzeuge“, „raeume“, „denken“ oder „chargen“ dahinter nur einer.
+Sechs Teile, jeder mit eigenem Broker und eigenen Ports, laufen zugleich; mit „regeln“, „fahrzeuge“, „raeume“, „denken“, „chargen“ oder „rueckruf“ dahinter nur einer.
 Die beiden Kettenaufgaben laufen gleichzeitig, dazwischen die übrigen Prüfungen."""
 import concurrent.futures as cf
 import html
@@ -19,7 +19,7 @@ import werkzeuge
 
 H = os.path.dirname(os.path.abspath(__file__))
 sys.path.insert(0, os.path.join(H, "..", "..", "lib"))
-TEILE = ["regeln", "fahrzeuge", "raeume", "denken", "chargen"]
+TEILE = ["regeln", "fahrzeuge", "raeume", "denken", "chargen", "rueckruf"]
 TEIL = sys.argv[2] if len(sys.argv) > 2 else ""
 BP = 18896 + 2 * (TEILE.index(TEIL) if TEIL else 0)
 AP = BP + 1
@@ -78,7 +78,7 @@ def stelle(wer="lea", rollen="keyuser", **w):
     """Die Maske des Raums mit geänderten Feldern abschicken. art und Schalter ersetzen die ganze Wertung, wie im Formular."""
     m = maske(ruf("GET", "/leitung?raum=elbfabrik&reiter=spiel", person="lea", rollen="keyuser")[1])
     if "art" in w:
-        for k in ("tausch", "sonne", "fahrgeld", "vorzug", "regeln", "weitermachen", "chargen"):
+        for k in ("tausch", "sonne", "fahrgeld", "vorzug", "regeln", "weitermachen", "chargen", "rueckruf"):
             m.pop(k, None)
         a = w.pop("art").split("-")
         m |= {"spiel": a[0], **({"tausch": 1} if len(a) > 1 else {})}
@@ -169,14 +169,14 @@ def main():
     dienst = http.server.ThreadingHTTPServer(("127.0.0.1", 0), Dienst)
     threading.Thread(target=dienst.serve_forever, daemon=True).start()
     tmp = tempfile.TemporaryDirectory()
-    b = subprocess.Popen(["node", os.path.join(H, "test_halle.js"), sys.argv[1], str(BP)], stdin=subprocess.PIPE, stdout=subprocess.PIPE, text=True, encoding="utf-8")
+    b = subprocess.Popen(["node", os.path.join(H, "test_halle.js"), sys.argv[1], str(BP), *(["30000"] if TEIL == "rueckruf" else [])], stdin=subprocess.PIPE, stdout=subprocess.PIPE, text=True, encoding="utf-8")
     assert b.stdout.readline().strip() == "bereit"
     def modus(m):
         b.stdin.write(m + "\n")
         b.stdin.flush()
         b.stdout.readline()
     umgebung = {**os.environ, "PORT": str(AP), "HALLE_DATEN": tmp.name, "OAAP_MQTT_HOST": "127.0.0.1", "OAAP_MQTT_PORT": str(BP), "OAAP_MQTT_TREE": "oaap-app/t1/halle", "HALLE_ANZEIGE": "https://halle.example/dashboard/halle",
-                "OAAP_EVENTS_URL": f"http://127.0.0.1:{dienst.server_port}/platform/events", "OAAP_EVENTS_KEY": "probe", **({"OAAP_TWIN_URL": f"http://127.0.0.1:{dienst.server_port}/twin", "OAAP_PLATFORM_KEY": "zw-probe", "OAAP_PORTAL_URL": "https://portal.example/instances/halle", "OAAP_INSTANCE_NAMES": "https://halle.example,https://zweit.example"} if TEIL == "chargen" else {})}
+                "OAAP_EVENTS_URL": f"http://127.0.0.1:{dienst.server_port}/platform/events", "OAAP_EVENTS_KEY": "probe", **({"OAAP_TWIN_URL": f"http://127.0.0.1:{dienst.server_port}/twin", "OAAP_PLATFORM_KEY": "zw-probe", "OAAP_PORTAL_URL": "https://portal.example/instances/halle", "OAAP_INSTANCE_NAMES": "https://halle.example,https://zweit.example"} if TEIL in ("chargen", "rueckruf") else {})}
     def start():
         p = subprocess.Popen([sys.executable, os.path.join(H, "app.py")], env=umgebung)
         for _ in range(50):
@@ -202,7 +202,7 @@ def main():
             tu("anna", "team_beitreten", code=c["1"])
             for i in range(10):
                 tu("anna", "sprechblase_zeigen", text="Hallo")
-            fahrzeuge() if TEIL == "fahrzeuge" else denken(c) if TEIL == "denken" else chargen_pruefen(c, tmp.name) if TEIL == "chargen" else (spielleitung(), raeume())
+            fahrzeuge() if TEIL == "fahrzeuge" else denken(c) if TEIL == "denken" else chargen_pruefen(c, tmp.name) if TEIL == "chargen" else rueckruf_pruefen(c, tmp.name) if TEIL == "rueckruf" else (spielleitung(), raeume())
         app.kill()
         app.wait()
         app = start()
@@ -295,8 +295,8 @@ def pruefe(modus):
     with open(os.path.join(H, "setup", "halle-einrichten.json"), encoding="utf-8") as f:
         a = next(i for st in json.load(f)["steps"] for i in st.get("items") or [] if i.get("kind") == "assistant")
     ok("Der Chat nimmt das Bedienfeld aus dem Rezept an, jede Kachel hat ein Werkzeug", not assistants.check_panel(a["panel"]) and {k["tool"] for g in a["panel"]["groups"] for k in g["tiles"]} <= {t["name"] for t in w}, assistants.check_panel(a["panel"]))
-    ok("Werkzeuge ohne Team-Parameter, Leitung fehlt", len(w) == 53 and not any({"team", "raum"} & set(t["inputSchema"]["properties"]) or "zurueck" in t["name"] for t in w if t["name"] not in LEITEND), [t["name"] for t in w])
-    ok("nur Lesendes nennt sich lesend", {t["name"] for t in w if t["annotations"]["readOnlyHint"]} == {"maschinen_status", "auftraege_lesen", "auftrag_lesen", "auf_maschine_warten", "boden_lesen", "gewicht_suchen", "rangliste_lesen", "logbuch_lesen", "lager_lesen", "fahrzeuge_status", "an_maschine_ansehen", "tauschangebote_lesen", "wetter_lesen", "rundenuhr_lesen", "leitung_lage", "spielauswahl_lesen", "regeln_lesen", "sperren_lesen", "chargen_lesen", "charge_lesen", "material_verwendung"})
+    ok("Werkzeuge ohne Team-Parameter, Leitung fehlt", len(w) == 58 and not any({"team", "raum"} & set(t["inputSchema"]["properties"]) or "zurueck" in t["name"] for t in w if t["name"] not in LEITEND), [t["name"] for t in w])
+    ok("nur Lesendes nennt sich lesend", {t["name"] for t in w if t["annotations"]["readOnlyHint"]} == {"maschinen_status", "auftraege_lesen", "auftrag_lesen", "auf_maschine_warten", "boden_lesen", "gewicht_suchen", "rangliste_lesen", "logbuch_lesen", "lager_lesen", "fahrzeuge_status", "an_maschine_ansehen", "tauschangebote_lesen", "wetter_lesen", "rundenuhr_lesen", "leitung_lage", "spielauswahl_lesen", "regeln_lesen", "sperren_lesen", "chargen_lesen", "charge_lesen", "material_verwendung", "rueckruf_ansehen"})
     # ---- an der Maschine (RFC-0164): die Nummer kommt vom Ort und gibt kein Recht
     am = [t for t in w if t["name"].startswith("an_maschine_")]
     ok("genau die Werkzeuge am Ort verlangen eine Maschine", len(am) == 7 and all("maschine" in t["inputSchema"]["required"] for t in am) and not any("maschine" in t["inputSchema"]["properties"] for t in w if t not in am and t["name"] not in LEITEND))
@@ -506,7 +506,7 @@ def denken(c):
     ok("Leitung stoppt alles mit einem Schalter", 'name="regeln" value="1"' in s and 'name="regeln" value="1" checked' not in s and "ausgeschaltet" in tu("anna", "regeln_lesen")[1]["regeln"])
 
 
-LEITEND = {"spielauswahl_lesen", "leitung_lage", "spiel_vorbereiten", "spiel_starten", "spiel_anhalten", "stoerung_ausloesen", "eilauftrag_einwerfen", "auftraege_dazuwuerfeln", "maschine_freigeben"}
+LEITEND = {"spielauswahl_lesen", "leitung_lage", "spiel_vorbereiten", "spiel_starten", "spiel_anhalten", "stoerung_ausloesen", "eilauftrag_einwerfen", "auftraege_dazuwuerfeln", "maschine_freigeben", "rueckruf_ausloesen"}
 
 
 def spielleitung():
@@ -522,7 +522,7 @@ def spielleitung():
     ok("jedes Werkzeug der Leitung lehnt Teilnehmer ab", all(not g and "nur die Spielleitung" in x for g, x in a), a)
     ok("und ohne Person auch", not tu(None, "leitung_lage")[0])
     g, x = leit("leitung_lage")
-    ok("Lage: sechs feste Profile, Personen je Team als Zahl, keine Namen und Codes", g and [p["name"] for p in x["profile"]] == ["Kennenlernen", "Gewinn", "Handel und Sonne", "Volle Fabrik", "Halle denkt mit", "Chargen"] and x["personen_je_team"]["Team 1"] == 1 and "Anna" not in json.dumps(x, ensure_ascii=False) and not re.search(r"[A-Z0-9]{6}", json.dumps(x)), x)
+    ok("Lage: sieben feste Profile, Personen je Team als Zahl, keine Namen und Codes", g and [p["name"] for p in x["profile"]] == ["Kennenlernen", "Gewinn", "Handel und Sonne", "Volle Fabrik", "Halle denkt mit", "Chargen", "Rückruf"] and x["personen_je_team"]["Team 1"] == 1 and "Anna" not in json.dumps(x, ensure_ascii=False) and not re.search(r"[A-Z0-9]{6}", json.dumps(x)), x)
     c = dict(re.findall(r"<tr><td>(\d)</td><td><code>(\w{6})</code>", raumseiten()))
     tu("ute", "team_beitreten", code=c["5"])
     g, x = leit("spiel_vorbereiten", profil="Volle  fabrik", teams=4)
@@ -556,12 +556,12 @@ def spielleitung():
     m = maske(p)
     ok("Profilseite: bearbeiten zeigt alle Werte, auch Teams", "bearbeiten</h2>" in p and m["profil"] == "Mein <b>Spiel" and m["zonen"] == "H8:K9" and m["tempo"] == "3" and m["teams"] == "0" and m["auftraege"] == "5", m)
     p = sichern(**{**m, "auftraege": 6, "takte": 0, "teams": 3})
-    ok("derselbe Name ersetzt", "ersetzt." in p and len(leit("leitung_lage")[1]["profile"]) == 7 and leit("leitung_lage")[1]["profile"][-1]["teams"] == 3, p)
+    ok("derselbe Name ersetzt", "ersetzt." in p and len(leit("leitung_lage")[1]["profile"]) == 8 and leit("leitung_lage")[1]["profile"][-1]["teams"] == 3, p)
     m = maske(prof(vorlage="Volle Fabrik"))
     ok("festes Profil dient als Vorlage, der Name bleibt leer", m["profil"] == "" and m["vorzug"] == "1" and maske(prof(neu=1))["spiel"] == "stueck")
     nein = lambda wort, **w: wort in sichern(**{**m, "profil": "x", **w})
     ok("Unsinn wird mit Grund abgelehnt", nein("festes Profil", profil="gewinn") and nein("1 bis 40", profil=" ") and all(nein("Ein Spiel hat", auftraege=n, takte=k) for n, k in ((13, 0), (5, 15), ("", 0), ("²", 0)))
-       and nein("nur, wenn die Rangliste nach Gewinn", spiel="stueck") and nein("nur zusammen mit", weitermachen=1) and nein("So passen", grad="3-9") and nein("So passen", teams=7) and nein("A1 bis T20", zonen="Z9") and len(leit("leitung_lage")[1]["profile"]) == 7)
+       and nein("nur, wenn die Rangliste nach Gewinn", spiel="stueck") and nein("nur zusammen mit", weitermachen=1) and nein("So passen", grad="3-9") and nein("So passen", teams=7) and nein("A1 bis T20", zonen="Z9") and len(leit("leitung_lage")[1]["profile"]) == 8)
     ok("Profilseite nur für die Leitung", ruf("GET", "/profile", person="anna")[0] == 403 and "Profile" not in re.sub("<[^>]*>", " ", ruf("GET", "/", person="anna")[1]))
     schmal = {k: v for k, v in m.items() if k not in ("teams", "zonen", "tempo")}
     ok("ältere Seite ohne die neuen Felder geht noch", "gespeichert" in sichern(**{**schmal, "profil": "Alt"}) and "Profil gelöscht" in (form("/profil_loeschen", "lea", "keyuser", profil="Alt"), prof())[1])
@@ -600,7 +600,7 @@ def spielleitung():
                 gesehen += 1
                 if feld not in schema[k["tool"]] or set(c.get("args", {})) - set(schema[c["tool"]]):
                     fehlt.append((datei, k["id"], feld))
-                if c["tool"] == "chargen_lesen":        # gibt es nur in einem Raum mit Chargen, siehe chargen_pruefen
+                if c["tool"] in ("chargen_lesen", "rueckruf_ansehen"):        # gibt es nur in einem Raum mit Chargen oder Rückruf, siehe chargen_pruefen und rueckruf_pruefen
                     continue
                 g_, liste = leit(c["tool"], **{**c.get("args", {}), **({"status": "offen"} if c["tool"] == "auftraege_lesen" else {})})
                 liste = liste["angebote"] if isinstance(liste, dict) else liste
@@ -983,9 +983,159 @@ def chargen_pruefen(c, daten):
     ok("ausgeschaltet: die alten bleiben lesbar", tu("anna", "charge_lesen", charge=kurz)[0] and "Zurzeit schreibt der Raum keine Chargen" in G("/chargen")[1])
 
 
+def rueckruf_pruefen(c, daten):
+    """RFC-0168 Stufe 3. Drei Teams führen verschieden genau: 1 je Meldung, 2 je Auftrag, 3 gar nicht. Jede Tür wird einzeln gefragt, was ein Team nicht sehen darf."""
+    import sqlite3
+    import rueckruf
+    r = rueckruf.rechne([{"team": 1, "menge": 10, "lose": {7}, "status": "gesperrt", "preis": 5}, {"team": 1, "menge": 4, "lose": {8}, "status": "gesperrt", "preis": 5}, {"team": 1, "menge": 3, "lose": {7, 8}, "status": None, "preis": 5}, {"team": 2, "menge": 9, "lose": {8}, "status": None}], 7)
+    ok("Abrechnung: gesperrt einfach, umsonst einfach, verpasst dreifach", r == {1: {"betroffen": 13, "gesperrt": 10, "umsonst": 4, "verpasst": 3, "euro": 50 + 20 + 45}, 2: dict.fromkeys(("betroffen", "gesperrt", "umsonst", "verpasst", "euro"), 0)}, r)
+    G = lambda pfad, wer="anna", rollen="user": ruf("GET", pfad, person=wer, rollen=rollen)
+    L = lambda reiter: G("/leitung?raum=elbfabrik&reiter=" + reiter, "lea", "keyuser")[1]
+    g, x = tu("anna", "rueckruf_ansehen")
+    ok("aus: sagt, wer es einschaltet", not g and "Spielleitung" in x and not tu("anna", "chargenfuehrung_waehlen", wie="je Meldung")[0] and "Chargenführung" not in G("/")[1] and "nur mit „Chargenführung und Rückruf“" in L("eingreifen"), x)
+    form("/raum_aendern", "lea", "keyuser", titel="Elbfabrik", teams=6, bis="", zwilling=1)
+    stelle(art="gewinn-tausch", rueckruf="1")
+    ok("ohne Chargen geht der Rückruf nicht", "geht nur zusammen mit" in L("spiel"))
+    stelle(art="gewinn-tausch", chargen="1", rueckruf="1", neu="1")
+    ok("eingeschaltet: Lage, Mein Team, Eingreifen", "Chargenführung und Rückruf" in L("spiel") and "<h2>Chargenführung</h2>" in G("/")[1] and "Noch steckt keine" in L("eingreifen") and "Führt Chargen" in L("lage"))
+    for p, t in (("ben", "2"), ("carl", "3")):
+        tu(p, "team_beitreten", code=c[t])
+    ok("vor der ersten Meldung: nichts zurückzurufen", "Noch steckt keine" in tu_leitung("rueckruf_ausloesen")[1])
+    ok("Führung wählen: im Chat und auf der Seite", tu("anna", "chargenfuehrung_waehlen", wie="je Meldung")[0] and form("/fuehrung", "ben", wie="auftrag")[0] == 303 and "führt Chargen je Auftrag" in G("/", "ben")[1] and tu("ben", "maschinen_status")[1]["unsere_chargenfuehrung"] == "je Auftrag" and tu("carl", "maschinen_status")[1]["unsere_chargenfuehrung"] == "gar nicht")
+    ok("Unsinn wird abgelehnt", not tu("anna", "chargenfuehrung_waehlen", wie="keine")[0] and not tu("anna", "chargenfuehrung_waehlen")[0])
+    frei = sorted((x for x in tu("anna", "auftraege_lesen", status="offen")[1] if x["rest"] >= 45), key=lambda x: x["ruesten_sekunden"])[:3]
+    antwort = {}
+    def spiele(p, a):
+        assert tu(p, "maschine_ruesten", auftrag=a["auftrag"])[0]
+        rest = a["rest"]
+        for _ in range(3 if a["hoechstmenge_je_vorgang"] < 30 else 2):
+            while tu(p, "auf_maschine_warten")[1]["noch_beschaeftigt"]:
+                pass
+            g_, s_ = tu(p, "maschine_starten")
+            assert g_, s_
+            while tu(p, "auf_maschine_warten")[1]["noch_beschaeftigt"]:
+                pass
+            for n in (s_["menge"] // 2, s_["menge"] - s_["menge"] // 2):
+                g_, m_ = tu(p, "menge_melden", auftrag=a["auftrag"], menge=n)
+                assert g_, m_
+                antwort.setdefault(p, []).append(m_)
+                rest -= n
+            if rest <= 0:
+                break
+    with cf.ThreadPoolExecutor(3) as pool:
+        list(pool.map(lambda z: spiele(*z), zip(("anna", "ben", "carl"), frei)))
+    time.sleep(1)
+    db = sqlite3.connect(os.path.join(daten, "chargen.sqlite"))
+    db.row_factory = sqlite3.Row
+    wahr = [dict(x) | {"lose": {v[0] for v in db.execute("SELECT los FROM verwendung WHERE charge=?", (x["id"],))}} for x in db.execute("SELECT * FROM charge ORDER BY id")]
+    lose = {x["id"]: dict(x) for x in db.execute("SELECT * FROM los")}
+    spiel = db.execute("SELECT nummer FROM spiel").fetchone()[0]
+    nr = lambda z: f"C-{spiel}-{z['auftrag']}-{z['lfd']:02d}"
+    je = {t: [z for z in wahr if z["team"] == t] for t in (1, 2, 3)}
+    ok("die Akte kennt alles, mit der Führung", {t: {z["fuehrung"] for z in l} for t, l in je.items()} == {1: {"meldung"}, 2: {"auftrag"}, 3: {"keine"}}, [(z["team"], z["fuehrung"]) for z in wahr])
+    fremd = [nr(z) for z in je[2] + je[3]]
+    # ---- die Türen, vor dem Rückruf
+    ok("Tür Antwort nach dem Melden", all(re.fullmatch(r"C-.*", z["charge"]) for z in antwort["anna"]) and all("unter Auftrag" in z["charge"] for z in antwort["ben"]) and all(z["charge"] == "nicht geführt" for z in antwort["carl"]) and antwort["anna"][0]["chargenfuehrung_kostet_euro"] == 10 and sum("chargenfuehrung_kostet_euro" in z for z in antwort["ben"]) == 1 and not any("chargenfuehrung_kostet_euro" in z for z in antwort["carl"]), antwort)
+    l = {p: tu(p, "chargen_lesen")[1] for p in ("anna", "ben", "carl")}
+    ok("Tür Liste im Chat", {z["charge"] for z in l["anna"]["chargen"]} == {nr(z) for z in je[1]} and l["ben"]["chargen"] == l["carl"]["chargen"] == [] and l["ben"].get("je_auftrag_gefuehrt") == f"Auftrag {je[2][0]['auftrag']}" and l["carl"].get("je_auftrag_gefuehrt") == "nichts", l)
+    kurz = lambda z: f"{z['auftrag']}-{z['lfd']}"
+    s = {str(tu(p, "charge_lesen", charge=kurz(z))[1]) for p, z in (("anna", je[2][0]), ("anna", je[3][0]), ("ben", je[2][0]), ("ben", je[1][0]), ("carl", je[3][0]))} | {tu("carl", "charge_lesen", charge="77-7")[1]}
+    ok("Tür Pass im Chat: Fremdes, Ungeführtes und Erfundenes geben denselben Satz", len(s) == 1 and "führt sie nicht" in s.copy().pop() and tu("anna", "charge_lesen", charge=kurz(je[1][0]))[0], s)
+    ziel = next(i for i in lose if {z["team"] for z in wahr if i in z["lose"]} >= {1, 3} and any(i not in z["lose"] for z in je[1]))
+    mnr = f"M-{lose[ziel]['nr']}"
+    x = [tu(p, "material_verwendung", materialcharge=mnr) for p in ("anna", "carl")]
+    text = json.dumps(x[0][1], ensure_ascii=False)
+    ok("Tür Material im Chat: nur Eigenes, wer nichts führt erfährt nichts", x[0][0] and {z["einheit"] for z in x[0][1].get("bei_uns_steckt_es_in", ())} == {nr(z) for z in je[1] if ziel in z["lose"]} and "teams" not in x[0][1] and not any(n in text for n in fremd) and not x[1][0] and "gibt es im Raum nicht" in x[1][1], x)
+    seiten = {p: G("/chargen?raum=elbfabrik", p)[1] for p in ("anna", "ben", "carl")}
+    ok("Tür Liste auf der Seite, auch mit fremdem Team in der Adresse", all(nr(z) in seiten["anna"] for z in je[1]) and not any(n in y for n in fremd for y in [*seiten.values(), *(G(f"/chargen?raum=elbfabrik&team={t}", p)[1] for t in (1, 2, 3) for p in ("anna", "ben", "carl"))]) and not any(nr(z) in seiten[p] for z in je[1] for p in ("ben", "carl")) and f"Auftrag {je[2][0]['auftrag']}" in seiten["ben"] and "Auftrag " not in re.sub(r"<h3>.*?</h3>", "", seiten["carl"].split("<main")[-1]).replace("Je Auftrag", ""))
+    ok("und keine Zahl aller Chargen", not any(f"{len(wahr)} Chargen" in y for y in seiten.values()) and f"{len(wahr)} Chargen" in G("/chargen?raum=elbfabrik", "lea", "keyuser")[1])
+    s = [G(f"/charge?c={z['code']}{w}", p)[0] for z, p in ((je[2][0], "anna"), (je[2][0], "ben"), (je[3][0], "carl"), (je[1][0], "ben"), (je[1][0], "fremd")) for w in ("", "&sicht=intern")]
+    ok("Tür Pass auf der Seite", s == [403] * 10 and G(f"/charge?c={je[1][0]['code']}")[0] == 200 and G(f"/charge?c={je[3][0]['code']}", "lea", "keyuser")[0] == 200, s)
+    s = G(f"/charge?c={lose[ziel]['code']}")
+    ok("Tür Material auf der Seite", s[0] == 200 and not any(n in s[1] for n in fremd) and [G(f"/charge?c={lose[ziel]['code']}&sicht=intern", p)[0] for p in ("carl", "fremd")] == [403, 403])
+    ok("Tür Etiketten", [G(f"/etiketten?c={z['code']}", p)[0] for z, p in ((je[2][0], "ben"), (je[3][0], "carl"), (je[1][0], "carl"))] == [403] * 3 and G("/etiketten?raum=elbfabrik")[1].count('class="e"') == len(je[1]) and [G("/etiketten?raum=elbfabrik", p)[1].count('class="e"') for p in ("ben", "carl")] == [0, 0])
+    for _ in range(40):
+        if len([1 for _k, y in Dienst.zwilling for z in y if z.get("type") == "HallBatch"]) >= len(je[1]) and len([e for e in Dienst.da if "batch" in e["type"]]) >= len(je[1]):
+            break
+        time.sleep(.25)
+    ok("Tür Zwilling: nur, was je Meldung geführt ist", {z["title"] for _k, y in Dienst.zwilling for z in y if z.get("type") == "HallBatch"} == {nr(z) for z in je[1]})
+    ok("Tür Ereignis: ebenso", {e["data"]["batch"] for e in Dienst.da if "batch" in e["type"]} == {nr(z) for z in je[1]})
+    log = json.dumps([tu(p, "logbuch_lesen", anzahl=50)[1] for p in ("anna", "ben", "carl")], ensure_ascii=False)
+    ok("Tür Logbuch: keine Nummern", not re.search(r"[CM]-\d{8}", log))
+    # ---- der Rückruf
+    ok("auslösen darf nur die Leitung", not tu("anna", "rueckruf_ausloesen")[0] and form("/rueckruf_ausloesen", "anna")[0] == 403)
+    ok("sperren vor dem Rückruf geht nicht", "läuft kein Rückruf" in tu("anna", "chargen_sperren", einheiten=kurz(je[1][0]))[1])
+    ok("die Leitung sieht die Auswahl", re.search(rf'<option value="M-{spiel}-\d\d">', L("eingreifen")))
+    was0 = json.loads(G("/rueckruf/stand")[1])
+    form("/rueckruf_ausloesen", "lea", "keyuser", reiter="eingreifen", los=f"M-{spiel}-{lose[ziel]['nr']:02d}")
+    s, x = L("eingreifen"), json.loads(G("/rueckruf/stand")[1])
+    ok("ausgelöst: Leitung und Teams sehen es", "ruft" in s and "läuft" in s and was0["was"] == "" and x["was"].endswith("läuft") and 20 <= x["sekunden"] <= 30 and G("/rueckruf/stand", "fremd")[0] == 403, x)
+    ok("ein zweiter muss warten", "läuft schon" in tu_leitung("rueckruf_ausloesen")[1])
+    ein = {p: tu(p, "rueckruf_ansehen")[1] for p in ("anna", "ben", "carl")}
+    e = lambda p: {z["einheit"]: z["betroffen"] != "nicht betroffen" for z in ein[p]["einheiten"]}
+    with open(os.path.join(H, "setup", "halle-einrichten.json"), encoding="utf-8") as f:
+        c_ = [x for st in json.load(f)["steps"] for i in st.get("items") or [] for g_ in (i.get("panel") or {}).get("groups", []) for k in g_["tiles"] for x in k.get("choices", {}).values() if x["tool"] == "rueckruf_ansehen"]
+    ok("die Suchhilfen der Kacheln passen zur Antwort", len(c_) == 2 and all({x["value"], *re.findall(r"\{(\w+)\}", x["label"])} <= set(ein["anna"]["einheiten"][0]) for x in c_), c_)
+    ok("je Meldung: genau die betroffenen", e("anna") == {nr(z): ziel in z["lose"] for z in je[1]}, ein["anna"])
+    ok("je Auftrag: nur der ganze Auftrag", e("ben") == {f"Auftrag {je[2][0]['auftrag']}": any(ziel in z["lose"] for z in je[2])} and ein["ben"]["einheiten"][0]["stueck"] == sum(z["menge"] for z in je[2]), ein["ben"])
+    ok("gar nicht: nur, dass es dabei ist", e("carl") == {"ohne Chargenführung": True} and "unbekannt" in ein["carl"]["einheiten"][0]["betroffen"], ein["carl"])
+    ok("keine fremden Nummern in der Antwort", not any(n in json.dumps(ein[p]) for p, t in (("anna", (2, 3)), ("ben", (1, 3)), ("carl", (1, 2))) for z in wahr if z["team"] in t for n in [nr(z)]) and not re.search(r"C-\d{8}", json.dumps([ein["ben"], ein["carl"]])))
+    x = [tu("ben", "chargen_sperren", einheiten=w) for w in (kurz(je[1][0]), kurz(je[2][0]), "ohne Chargenführung", "", "Auftrag 1", "<b>")]
+    ok("Fremdes sperren geht nicht, auch nicht das eigene einzeln", not any(g_ for g_, _ in x) and "führt sie nicht" in x[0][1] and not any(nr(je[1][0]) in y for _, y in x), x)
+    soll = [z for z in je[1] if ziel in z["lose"]]
+    falsch = next(z for z in je[1] if ziel not in z["lose"])
+    g, x = tu("anna", "chargen_sperren", einheiten=", ".join(kurz(z) for z in soll[1:] + [falsch]))
+    ok("mehrere auf einmal sperren, in der kurzen Form", g and x["stueck"] == sum(z["menge"] for z in soll[1:] + [falsch]), x)
+    ok("aufheben geht bis zum Ende der Frist", tu("anna", "sperre_aufheben", einheiten=nr(falsch))[0] and tu("anna", "chargen_sperren", einheiten=nr(falsch))[0] and "schon gesperrt" in tu("anna", "chargen_sperren", einheiten=nr(falsch))[1])
+    s = G("/", "carl")[1]
+    ok("auf der Seite: Uhr, Einheit, Knöpfe", 'id="rufuhr"' in s and 'value="ohne Chargenführung"' in s and "Ausgewählte sperren" in s)
+    form("/sperren", "carl", einheit="ohne Chargenführung", frei="0")
+    ok("und gesperrt", "Gesperrt: ohne Chargenführung." in G("/", "carl")[1] and tu("carl", "rueckruf_ansehen")[1]["einheiten"][0]["gesperrt"] == "ja")
+    ok("im Logbuch nur Stückzahlen", "sperrt" in json.dumps(tu("ben", "logbuch_lesen", anzahl=10)[1], ensure_ascii=False) and not re.search(r"C-\d{8}", json.dumps(tu("ben", "logbuch_lesen", anzahl=50)[1])))
+    ok("während des Rückrufs nicht aufdecken", form("/aufdecken", "lea", "keyuser", spiel=spiel, reiter="chargen")[0] == 303 and "Erst nach der Abrechnung" in G("/chargen?raum=elbfabrik", "lea", "keyuser")[1] and form("/aufdecken", "anna", spiel=spiel)[0] == 403)
+    vorher = {z["team"]: z for z in tu("anna", "rangliste_lesen")[1]["rangliste"]}
+    for _ in range(80):
+        x = tu("anna", "rueckruf_ansehen")[1]
+        if x["rueckruf"] == "abgerechnet":
+            break
+        time.sleep(.5)
+    db.close()
+    preis = lambda z: json.loads(z["daten"])["preis"]
+    st = lambda l_: sum(z["menge"] for z in l_)
+    eu = lambda l_, f=1: sum(f * z["menge"] * preis(z) for z in l_)
+    b2 = [z for z in je[2] if ziel in z["lose"]]
+    b3 = [z for z in je[3] if ziel in z["lose"]]
+    erwartet = {1: (st(soll), st(soll[1:]), falsch["menge"], soll[0]["menge"], eu(soll[1:] + [falsch]) + eu(soll[:1], 3)), 2: (st(b2), 0, 0, st(b2), eu(b2, 3)), 3: (st(b3), st(b3), st(je[3]) - st(b3), 0, eu(je[3]))}
+    lage_ = {z["team"]: tuple(z[k] for k in ("betroffen", "richtig_gesperrt", "umsonst_gesperrt", "verpasst", "kosten_euro")) for z in tu_leitung("leitung_lage")[1]["rueckruf"]["ergebnis"]}
+    ok("Abrechnung stimmt mit der Handrechnung für alle drei Arten", {t: lage_[t] for t in (1, 2, 3)} == erwartet and all(lage_[t] == (0,) * 5 for t in (4, 5, 6)), (lage_, erwartet))
+    ok("jedes Team sieht sein Ergebnis", x["unser_ergebnis"]["kosten_euro"] == erwartet[1][4] and "Letzter Rückruf" in G("/", "ben")[1])
+    nach = {z["team"]: z for z in tu("anna", "rangliste_lesen")[1]["rangliste"]}
+    ok("und es steht in der Rangliste, genau einmal", all(vorher[t]["gewinn_euro"] - nach[t]["gewinn_euro"] == erwartet[t][4] == nach[t]["rueckrufe_euro"] for t in (1, 2, 3)), (vorher, nach))
+    time.sleep(2)
+    ops = [z for _k, y in Dienst.zwilling for z in y if z["op"] == "status"]
+    ok("Status im Zwilling: zurückgerufen oder gesperrt, nur Geführtes", sorted((z["key"], z["to"]) for z in ops) == sorted([(f"charge:{z['code']}", w) for z in soll for w in ("blocked", "recalled")] + [(f"charge:{falsch['code']}", "blocked")]), ops)
+    ok("Status im Pass", "zurückgerufen" in G(f"/charge?c={soll[0]['code']}")[1] and tu("anna", "charge_lesen", charge=nr(falsch))[1]["status"] == "gesperrt")
+    ruf_ = [e_ for e_ in Dienst.da if e_["type"] == "app.halle.recall.started.v1"]
+    ok("ein Ereignis mit den betroffenen Teams", len(ruf_) == 1 and ruf_[0]["data"]["lot"] == f"M-{spiel}-{lose[ziel]['nr']:02d}" and ruf_[0]["data"]["teams"] == sorted({z["team"] for z in wahr if ziel in z["lose"]}), ruf_)
+    ok("dasselbe Material nicht noch einmal", "schon zurückgerufen" in tu_leitung("rueckruf_ausloesen", materialcharge=mnr)[1])
+    allein = tu_leitung("charge_lesen", charge=kurz(je[3][0]))[0] and len(tu_leitung("chargen_lesen")[1]["chargen"]) == len(wahr)
+    tu_leitung("team_beitreten", code=c["4"])
+    ok("die Leitung sieht im Chat alles, spielt sie mit, nur noch wie ihr Team; auf der Seite weiter alles", allein and not tu_leitung("charge_lesen", charge=kurz(je[3][0]))[0] and tu_leitung("chargen_lesen")[1]["chargen"] == [] and not tu_leitung("material_verwendung", materialcharge=mnr)[0] and G(f"/charge?c={je[3][0]['code']}", "lea", "keyuser")[0] == 200)
+    ok("vor dem Aufdecken bleibt es zu", G(f"/charge?c={je[3][0]['code']}")[0] == 403)
+    form("/aufdecken", "lea", "keyuser", spiel=spiel, reiter="chargen")
+    ok("aufgedeckt: alle sehen alles", G(f"/charge?c={je[3][0]['code']}")[0] == 200 and len(tu("ben", "chargen_lesen")[1]["chargen"]) == len(wahr) and tu("carl", "material_verwendung", materialcharge=mnr)[1]["teams"] and "Für alle Teams aufgedeckt" in G("/chargen?raum=elbfabrik", "lea", "keyuser")[1])
+    ok("nichts Persönliches in Zwilling, Ereignis und Akte", not re.search(r"\b(anna|ben|carl|id-\w+)\b|Müller", json.dumps([Dienst.zwilling, Dienst.da], ensure_ascii=False), re.I))
+
+
+def tu_leitung(werkzeug, **args):
+    r = json.loads(ruf("POST", "/mcp", json.dumps({"jsonrpc": "2.0", "id": 1, "method": "tools/call", "params": {"name": werkzeug, "arguments": args}}), "lea", "keyuser", **{"Content-Type": "application/json"})[1])["result"]
+    t = r["content"][0]["text"]
+    return not r["isError"], t if r["isError"] else json.loads(t)
+
+
 def alle():
     l = [(t, subprocess.Popen([sys.executable, "-X", "utf8", __file__, sys.argv[1], t], stdout=subprocess.PIPE, stderr=subprocess.STDOUT, text=True, encoding="utf-8")) for t in TEILE]
-    with cf.ThreadPoolExecutor(5) as pool:
+    with cf.ThreadPoolExecutor(6) as pool:
         for (t, p), text in zip(l, pool.map(lambda x: x[1].communicate()[0], l)):
             print(f"---- {t}\n{text}", flush=True)
     sys.exit(any(p.returncode for _, p in l))

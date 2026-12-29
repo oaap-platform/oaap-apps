@@ -14,6 +14,7 @@ from urllib.parse import unquote
 
 import chargenpass
 import mcpdoor
+import rueckruf
 import spielprofile
 from halle import reicht
 from mcpdoor import Refused
@@ -178,7 +179,7 @@ def rangliste(punkte, gewinn=False):
     aus, nach = [], "gewinn_euro" if gewinn else "stueck"
     for i, x in enumerate(sorted(punkte, key=lambda x: (-x["gewinn" if gewinn else "punkte"], -x.get("auftraege", 0), x["team"]))):
         v = aus[-1] if aus else None
-        z = {"platz": i + 1, "team": x["team"], **({"gewinn_euro": x["gewinn"]} if gewinn else {}), **({"fahrten": x["fahrten"], "fahrtkosten_euro": x["fahrtkosten"]} if gewinn and "fahrten" in x else {}), "stueck": x["punkte"], "auftraege": x.get("auftraege", 0)}
+        z = {"platz": i + 1, "team": x["team"], **({"gewinn_euro": x["gewinn"]} if gewinn else {}), **({"fahrten": x["fahrten"], "fahrtkosten_euro": x["fahrtkosten"]} if gewinn and "fahrten" in x else {}), **({"chargenfuehrung_euro": x["fuehrungskosten"], "rueckrufe_euro": x["rueckrufkosten"]} if gewinn and "fuehrungskosten" in x else {}), "stueck": x["punkte"], "auftraege": x.get("auftraege", 0)}
         if v and (v[nach], v["auftraege"]) == (z[nach], z["auftraege"]):
             z["platz"] = v["platz"]
         aus.append(z)
@@ -283,7 +284,7 @@ def angebotssicht(o, auftraege, t):
             "gilt_noch_sekunden": max(0, int(o["bis"] / 1000 - time.time())), "bietet": kurz(o["auftrag"]), "will_dafuer": kurz(o["gegen"]) if o["gegen"] else "nichts"}
 
 
-def bauen(version, halle, raeume, logbuch, profile, akte, basis):
+def bauen(version, halle, raeume, logbuch, profile, akte, basis, rueckrufe):
     """halle: Funktion Raum → Sicht auf den Raum (oder Ablehnung); logbuch: Funktion Raum → Zeilen, neueste zuerst."""
     tuer = mcpdoor.Door("oaap-halle", version, (
         "Eine simulierte Fabrikhalle: LED-Boden mit 20 mal 20 Feldern, sechs Maschinen, Aufträge. Jede Person gehört zu "
@@ -334,7 +335,10 @@ def bauen(version, halle, raeume, logbuch, profile, akte, basis):
         bremse(who)
         erg = halle(rid).befehl(thema.replace("{t}", str(t)), t, aktion, werte)
         lfd, runde = erg.pop("charge_lfd", 0), erg.pop("charge_runde", 0)
-        if lfd:
+        wie = halle(rid).maschine(t).get("fuehrung") if lfd else None
+        if lfd and wie in ("keine", "auftrag"):
+            erg["charge"] = "nicht geführt" if wie == "keine" else f"geführt unter Auftrag {werte['auftrag']}, ohne eigene Nummer"
+        elif lfd:
             erg["charge"] = akte.gemeldet(rid, runde, werte["auftrag"], lfd) or "angelegt, die Nummer folgt gleich"
         return erg
 
@@ -372,6 +376,10 @@ def bauen(version, halle, raeume, logbuch, profile, akte, basis):
             aus["achtung"] = "Pause: Die Leitung hat die Halle angehalten. Befehle werden bis dahin abgelehnt."
         if h.lies("halle").get("vorfuehrung"):
             aus["achtung"] = "Die Vorführung läuft: Künstliche Befehle bedienen alle Maschinen. Die Leitung beendet sie vor der Runde."
+        if t and h.lies("halle").get("rueckruf"):
+            aus["unsere_chargenfuehrung"] = rueckruf.NAME.get(h.maschine(t).get("fuehrung"))
+            if ruf := rueckrufe.laeuft(rid):
+                aus["rueckruf"] = f"läuft, noch {rueckruf.rest(ruf)} Sekunden: Material {ruf['nummer']}. Mit rueckruf_ansehen nachsehen, was zu sperren ist."
         if n := len([o for o in angebote(h) if o["an"] == t]):
             aus["tauschangebote_an_uns"] = n
         return aus
@@ -612,23 +620,38 @@ def bauen(version, halle, raeume, logbuch, profile, akte, basis):
         return [logsicht(x) for x in z[:min(max(n, 1), 50) if isinstance(n, int) else 10]]
 
     # ---- Chargen (RFC-0168): nur im eigenen Raum
+    def alles(who, t):
+        """Wer leitet und selbst mitspielt, sieht im Chat wie sein Team; alles zeigt die Seite der Leitung."""
+        return not t and bool(LEITUNG & set(who.get("roles") or ()))
+
+    def verdeckt(x, who, t):
+        return rueckruf.geheim(x) and not alles(who, t)
+
+    def geheim(rid):
+        return any(rueckruf.geheim(s) for s in akte.spiele(rid)[:1])
+
     def finde(who, wert, art):
         rid, t = platz(who)
         if not akte.spiele(rid):
             raise Refused("In diesem Raum gibt es noch keine Chargen." if halle(rid).lies("halle").get("chargen") else "Dieser Raum schreibt keine Chargen. Die Spielleitung schaltet sie ein.")
         x = akte.per_nummer(rid, str(wert or "")[:40])
+        if x and x[0] == "charge" and not rueckruf.sieht(x[1], t, alles(who, t)):
+            x = None            # derselbe Satz wie für eine, die es nicht gibt
+        if x and x[0] == "los" and verdeckt(x[1], who, t) and not rueckrufe.eigene(rid, t, x[1]):
+            x = None
         if not x or x[0] != art:
-            raise Refused("Diese Charge gibt es im Raum nicht. Eine Charge heißt zum Beispiel C-26122901-1009-02 oder kurz 1009-2." if art == "charge" else "Diese Materialcharge gibt es im Raum nicht, oder noch nichts daraus ist gemeldet. Sie heißt zum Beispiel M-26122901-07 oder kurz M-7.")
+            raise Refused((rueckruf.NICHT if geheim(rid) else "Diese Charge gibt es im Raum nicht.") + " Eine Charge heißt zum Beispiel C-26122901-1009-02 oder kurz 1009-2." if art == "charge" else "Diese Materialcharge gibt es im Raum nicht, oder noch nichts daraus ist gemeldet" + (", oder sie steckt in nichts, was Ihr Team führt" if geheim(rid) else "") + ". Sie heißt zum Beispiel M-26122901-07 oder kurz M-7.")
         return rid, t, x[1]
 
     @liest("chargen_lesen", "Chargen ansehen", "Liste der Chargen dieses Spiels, neueste zuerst: Nummer, Teil, Menge, Team. Jede Rückmeldung ist eine Charge. Ändert nichts.",
            {"nur_eigenes_team": {"title": "Nur eigenes Team", "type": "boolean"}, "auftrag": {**ZAHL, "title": "Auftrag", "description": "nur Chargen dieses Auftrags"}})
     def _(a, who):
         rid, t = platz(who)
-        l = akte.liste(rid, None, t if a.get("nur_eigenes_team") else 0, nummer(a["auftrag"]) if a.get("auftrag") else 0)
+        l = akte.liste(rid, None, t if a.get("nur_eigenes_team") else 0, nummer(a["auftrag"]) if a.get("auftrag") else 0, blick=None if alles(who, t) else t)
         if not l and not halle(rid).lies("halle").get("chargen"):
             raise Refused("Dieser Raum schreibt keine Chargen. Die Spielleitung schaltet sie ein.")
-        return {"eigenes_team": t or None, "chargen": [{"charge": c["nummer"], "teil": c["teil"], "menge": c["menge"], "team": c["team"], "gefertigt": chargenpass.zeit(c["zeit"])} for c in l], **({"hinweis": "Nur die neuesten 50."} if len(l) == 50 else {})}
+        return {"eigenes_team": t or None, "chargen": [{"charge": c["nummer"], "teil": c["teil"], "menge": c["menge"], "team": c["team"], "gefertigt": chargenpass.zeit(c["zeit"])} for c in l], **({"hinweis": "Nur die neuesten 50."} if len(l) == 50 else {}),
+                **({"spiel_mit_rueckruf": "Hier stehen nur Chargen, die das eigene Team je Meldung führt.", "je_auftrag_gefuehrt": ", ".join(e["einheit"] for e in rueckrufe.auftraege(rid, t)) or "nichts"} if t and geheim(rid) else {})}
 
     @liest("charge_lesen", "Chargenpass lesen", "Woraus eine Charge besteht und wie sie entstand: Materialchargen mit Lieferant, Auftrag, Team, Zeiten, Störungen, Strom und geschätztes CO₂. Ändert nichts.",
            {"charge": {**TEXT, "title": "Charge", "description": "C-26122901-1009-02 oder kurz 1009-2 für das laufende Spiel"}}, ["charge"])
@@ -640,7 +663,47 @@ def bauen(version, halle, raeume, logbuch, profile, akte, basis):
            {"materialcharge": {**TEXT, "title": "Materialcharge", "description": "M-26122901-07 oder kurz M-7 für das laufende Spiel"}}, ["materialcharge"])
     def _(a, who):
         _rid, t, l = finde(who, a.get("materialcharge"), "los")
-        return chargenpass.lossicht(akte, l, t)
+        return chargenpass.lossicht(akte, l, t, rueckrufe.eigene(_rid, t, l) if verdeckt(l, who, t) else None)
+
+    @aendert("chargenfuehrung_waehlen", "Chargenführung wählen", "Legt fest, wie genau das eigene Team Chargen führt: gar nicht (kostenlos), je Auftrag oder je Meldung (genauer, teurer). Je genauer, desto weniger muss es bei einem Rückruf sperren. Gilt ab der nächsten Meldung. Nur auf ausdrücklichen Wunsch der Person.",
+             {"wie": {**TEXT, "title": "Chargen führen", "enum": list(rueckruf.FUEHREN)}}, ["wie"])
+    def _(a, who):
+        if a.get("wie") not in rueckruf.FUEHREN:
+            raise Refused("Chargen führen: " + ", ".join(rueckruf.FUEHREN) + ".")
+        return tu(who, "maschine/{t}", "fuehren", {"wie": rueckruf.FUEHREN[a["wie"]]})
+
+    @liest("rueckruf_ansehen", "Rückruf ansehen", "Läuft gerade ein Rückruf? Nennt das zurückgerufene Material, die Restzeit und je Einheit des eigenen Teams, ob sie betroffen und ob sie gesperrt ist; danach das Ergebnis. Ändert nichts.")
+    def _(a, who):
+        rid, t = mein_team(who)
+        if not (p := rueckrufe.stand(rid)):
+            raise Refused("In diesem Raum gibt es keine Rückrufe. Die Spielleitung schaltet sie ein.")
+        aus = {"unsere_chargenfuehrung": rueckruf.NAME.get(halle(rid).maschine(t).get("fuehrung")), "kosten_euro": {"gar nicht": 0, "je Auftrag": p["preise"]["auftrag"], "je Meldung": p["preise"]["meldung"]}}
+        if not (ruf := p["ruf"]):
+            return {**aus, "rueckruf": "keiner", "einheiten": []}
+        aus["material"] = {"materialcharge": ruf["nummer"], "material": ruf["material"], "lieferant": ruf["lieferant"]}
+        if ruf["ergebnis"]:
+            e = next((x for x in ruf["ergebnis"] if x["team"] == t), {})
+            return {**aus, "rueckruf": "abgerechnet", "unser_ergebnis": {"betroffen_stueck": e.get("betroffen", 0), "richtig_gesperrt_stueck": e.get("gesperrt", 0), "umsonst_gesperrt_stueck": e.get("umsonst", 0), "verpasst_stueck": e.get("verpasst", 0), "kosten_euro": e.get("euro", 0)}, "einheiten": []}
+        if ruf["ende"]:
+            return {**aus, "rueckruf": "Frist zu Ende, die Halle rechnet ab", "einheiten": []}
+        l = rueckrufe.zeilen(rid, t, ruf)
+        offen = [x for x in l if x["betroffen"] != "nicht betroffen" and x["gesperrt"] != "ja"]
+        return {**aus, "rueckruf": "läuft", "frist_noch_sekunden": rueckruf.rest(ruf), "einheiten": l,
+                "rat": "Noch zu sperren: " + ", ".join(x["einheit"] for x in offen) + f". Sperren kostet {sum(x['umsatz_euro'] for x in offen)} € Umsatz. Was davon wirklich betroffen ist und frei bleibt, kostet das Dreifache." if offen else "Nichts mehr zu sperren."}
+
+    @aendert("chargen_sperren", "Chargen sperren", "Sperrt während eines Rückrufs Einheiten des eigenen Teams, genau wie rueckruf_ansehen sie nennt. Gesperrtes verliert seinen Umsatz. Bis zum Ende der Frist lässt es sich aufheben.",
+             {"einheiten": {**TEXT, "title": "Was sperren", "description": "eine oder mehrere, mit Komma: C-26122901-1009-02, Auftrag 1009 oder ohne Chargenführung"}}, ["einheiten"])
+    def _(a, who):
+        return sperre(a, who, False)
+
+    @aendert("sperre_aufheben", "Sperre aufheben", "Gibt während eines Rückrufs gesperrte Einheiten des eigenen Teams wieder frei.",
+             {"einheiten": {**TEXT, "title": "Was freigeben", "description": "eine oder mehrere, mit Komma, wie in rueckruf_ansehen"}}, ["einheiten"])
+    def _(a, who):
+        return sperre(a, who, True)
+
+    def sperre(a, who, frei):
+        rid, t = mein_team(who)
+        return rueckrufe.sperre(rid, t, a.get("einheiten"), frei, lambda aktion, werte: tu(who, "maschine/{t}", aktion, werte))
 
     # ---- an der Maschine: Sie steht im Aufruf, meist vom gescannten Ort gesetzt
     HIER = {"maschine": {**ZAHL, "title": "Maschine", "minimum": 1, "maximum": 6, "description": "Nummer der Maschine, vor der die Person steht"}}
@@ -736,7 +799,15 @@ def bauen(version, halle, raeume, logbuch, profile, akte, basis):
                 "auftraege_offen": sum(x["status"] == "offen" for x in l), "auftraege_erledigt": sum(x["status"] == "erledigt" for x in l),
                 "maschinen": [{k: m[k] for k in ("nr", "status", "auftrag")} for m in (h.maschine(n) for n in range(1, r["teams"] + 1))],
                 "rangliste": rangliste(h.lies("rangliste")[:r["teams"]], nach_gewinn(p)),
+                **({"rueckruf": ruflage(rid), "chargenfuehrung_je_team": {f"Team {n}": rueckruf.NAME.get(h.maschine(n).get("fuehrung")) for n in range(1, r["teams"] + 1)}} if p.get("rueckruf") else {}),
                 "profile": [{"name": x["name"], **spielprofile.worte(x)} for x, _ in profile.alle()]}
+
+    def ruflage(rid):
+        ruf = (rueckrufe.stand(rid) or {}).get("ruf")
+        if not ruf or ruf["ergebnis"]:
+            return {"zustand": "abgerechnet" if ruf else "noch keiner", **({"materialcharge": ruf["nummer"], "ergebnis": [{"team": x["team"], "betroffen": x["betroffen"], "richtig_gesperrt": x["gesperrt"], "umsonst_gesperrt": x["umsonst"], "verpasst": x["verpasst"], "kosten_euro": x["euro"]} for x in ruf["ergebnis"]]} if ruf else {}),
+                    "auszuloesen_moeglich": len(rueckrufe.kandidaten(rid)) > 0}
+        return {"zustand": "wird abgerechnet" if ruf["ende"] else "läuft", "materialcharge": ruf["nummer"], "frist_noch_sekunden": rueckruf.rest(ruf)}
 
     @liest("spielauswahl_lesen", "Räume oder Spielprofile zur Auswahl", "Nur für die Spielleitung: die Räume oder die Spielprofile als kurze Liste, für das Auswahlfeld eines Formulars. Für den Stand des Spiels ist leitung_lage da. Ändert nichts.",
            {"was": {**TEXT, "title": "Was", "enum": ["raeume", "profile"]}}, ["was"], zaehlt=False)
@@ -789,6 +860,13 @@ def bauen(version, halle, raeume, logbuch, profile, akte, basis):
              {"anzahl": {**ZAHL, "title": "Anzahl", "minimum": 1, "maximum": 12}, **RAUM}, ["anzahl"])
     def _(a, who):
         return leite(a, who, "wuerfeln", {"anzahl": a.get("anzahl"), "dazu": True})
+
+    @aendert("rueckruf_ausloesen", "Rückruf auslösen", "Nur für die Spielleitung: Ein Lieferant ruft eine Materialcharge zurück. Die Teams haben zwei Minuten zum Sperren, danach rechnet die Halle ab. Ohne Materialcharge wählt die Halle zufällig eine, die schon bei zwei Teams steckt. Nur auf ausdrücklichen Wunsch der Person.",
+             {"materialcharge": {**TEXT, "title": "Materialcharge", "description": "zum Beispiel M-7, sonst zufällig"}, **RAUM})
+    def _(a, who):
+        rid = leitet(a, who)
+        bremse(who)
+        return {"raum": raeume.raum(rid)["titel"], **rueckrufe.loese_aus(rid, a.get("materialcharge") or "")}
 
     @tuer.tool("maschine_freigeben", "Maschine freigeben", "Nur für die Spielleitung: hilft einem Team, das feststeckt. Der Auftrag der Maschine wird wieder offen, nicht gemeldete Stück verfallen. Nur auf ausdrücklichen Wunsch der Person.",
                {"maschine": {**ZAHL, "title": "Maschine", "minimum": 1, "maximum": 6}, **RAUM}, ["maschine"], read_only=False, destructive=True)

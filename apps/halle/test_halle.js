@@ -2,7 +2,8 @@
 const net = require("net"), path = require("path"), M = path.resolve(process.argv[2]), q = n => require(require.resolve(n, { paths: [M] }));
 const BAUM = "oaap-app/t1/halle";   // so tief wie auf dem Knoten
 // Spielstand: Die Dateien gibt es hier nicht.
-const F = new Function("msg", "flow", "env", "node", "context", require("./flow/bauen.js").verteiler);
+const FRIST = process.argv[4], quelle = require("./flow/bauen.js").verteiler; if (FRIST && !quelle.includes("RUECKRUF_MS = 120000")) throw new Error("Frist nicht gefunden");     // damit ein Test nicht zwei Minuten wartet
+const F = new Function("msg", "flow", "env", "node", "context", FRIST ? quelle.replace("RUECKRUF_MS = 120000", "RUECKRUF_MS = " + Number(FRIST)) : quelle);
 const s = {}, flow = { get: k => s[k], set: (k, v) => { s[k] = v } }, env = { get: k => ({ THEMA: BAUM, ORDNER: "/data" })[k] }, node = { warn: x => console.log("WARN", x), error: x => console.log("FEHLER", x) };
 let modus = "los";
 (async () => {

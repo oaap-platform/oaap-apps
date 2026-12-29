@@ -1,0 +1,65 @@
+{
+ "recipe": "oaap.tenant-recipe/1",
+ "id": "halle-rueckruf",
+ "version": "1.0.0",
+ "title": "Workshop-Halle: Vorgang je Team beim Rückruf (Beispiel)",
+ "description": "Ruft in der Halle ein Lieferant Material zurück, bekommt jedes betroffene Team einen Vorgang in seinem eigenen Bereich (RFC-0168). Legt dafür einen kleinen Flow nach Node-RED, ohne KI. Vorher gibt es in der App Vorgänge je Team einen Bereich, und die Verwaltung gibt das Ereignis frei; der erste Schritt sagt, wie. Der Flow enthält eigenen Programmcode und ist zum Ändern gedacht. Ihn beenden: den Reiter „Halle: Vorgang je Rückruf“ in Node-RED ausschalten.",
+ "needs": {
+  "source": {
+   "app": "halle",
+   "label": "Workshop-Halle",
+   "min_version": "0.28.0"
+  },
+  "flows": {
+   "app": "node-red",
+   "label": "Node-RED (Flows)",
+   "min_version": "0.7.0"
+  },
+  "cases": {
+   "app": "vorgaenge",
+   "label": "Vorgänge"
+  }
+ },
+ "params": {
+  "bereich": {
+   "kind": "word",
+   "default": "halle-team",
+   "label": "Anfang der Bereichskennung; für Team 1 wird daraus halle-team-1"
+  },
+  "raum": {
+   "kind": "word",
+   "default": "alle",
+   "label": "Kennung eines Raums der Halle oder alle"
+  },
+  "geaendert": {
+   "kind": "word",
+   "default": "stop",
+   "label": "Wenn jemand den Flow von Hand geändert hat: stop (anhalten), keep (so lassen) oder beside (die neue Fassung ausgeschaltet daneben legen)"
+  }
+ },
+ "steps": [
+  {
+   "id": "ereignis",
+   "type": "manual",
+   "text": "Drei Dinge, danach hier bestätigen:\n1. App Vorgänge, „Bereiche“: je Team einen Bereich anlegen, Kennung {bereich}-1, {bereich}-2 und so weiter. Unter „Zuständige pflegen“ die Personen des Teams als „Bearbeiter/in“ eintragen; dafür müssen sie Vorgänge einmal geöffnet haben. Fehlt ein Bereich, landet der Vorgang im Eingang.\n2. Seite der Node-RED-Instanz, Reiter „Netz“, Karte „Rechte je Instanz“, Abschnitt „Ereignis empfangen“: Typ app.halle.recall.started.v1, Wozu „Vorgang je Team beim Rückruf“, dann „Vergeben“. Die Instanz startet einmal neu.\n3. Seite „Ereignisse“, bei der Node-RED-Instanz in der Zeile app.halle.recall.started.v1: „Freigeben“.\nAuf dem Knoten geht dasselbe mit „oaap app rights <instanz> grant subscribe app.halle.recall.started.v1 --why …“ und „oaap events grant <instanz> app.halle.recall.started.v1“.",
+   "done_when": "confirmed"
+  },
+  {
+   "id": "flow",
+   "type": "app.setup",
+   "name": "{flows}",
+   "items": [
+    {
+     "kind": "content",
+     "type": "nodered-flow",
+     "id": "halle-rueckruf",
+     "params": {
+      "BEREICH": "{bereich}",
+      "RAUM": "{raum}"
+     },
+     "changed": "{geaendert}"
+    }
+   ]
+  }
+ ]
+}
