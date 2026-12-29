@@ -174,7 +174,7 @@ ORIGIN = {"Origin": f"http://127.0.0.1:{srv.server_port}"}
 
 
 def user(uid, roles="user"):
-    return {"X-OAAP-User-Id": uid, "X-OAAP-Roles": roles, "X-OAAP-Display-Name": uid}
+    return {"X-OAAP-User-Id": uid, "X-OAAP-User": uid, "X-OAAP-Roles": roles, "X-OAAP-Display-Name": uid}
 
 
 ADMIN = user("u-admin", "user,tenant_admin")

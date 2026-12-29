@@ -80,7 +80,7 @@ from store import (ACCEPT_DAYS, BUTTON_KINDS, DEFAULT_QUEUE, ENDED, KIND_LABEL, 
                    MARK_LABEL, NEXT, OPEN, QUEUE_ID, RETENTION_MONTHS, REVIEW_REASON, REVIEW_RESULT,
                    STATUS_LABEL, SUBSTATUS, TASKS_MAX, Refused, Store, canonical, read_answer)
 
-VERSION = "0.46.0"
+VERSION = "0.46.1"
 APP_ID = "vorgaenge"
 PORT = 8000
 DATA_DIR = os.environ.get("VORGAENGE_DATA_DIR", "/data")
@@ -822,7 +822,9 @@ class Handler(anzeige.DisplayPages, tafel_web.BoardPages, BaseHTTPRequestHandler
     # --- wer fragt
     def who(self):
         uid = self.headers.get("X-OAAP-User-Id", "").strip()
-        if not uid:
+        # 0.46.1: das Gateway setzt beide Köpfe oder keinen. Ohne den Namen wäre ein
+        # Partnerschlüssel nicht zu erkennen (is_partner) -- dann ist niemand angemeldet.
+        if not uid or not self.headers.get("X-OAAP-User", "").strip():
             return None
         roles = {r.strip() for r in self.headers.get("X-OAAP-Roles", "").split(",") if r.strip()}
         # 0.7.0: Der Anzeigename kommt prozentkodiert, sobald er mehr als ASCII enthält

@@ -78,7 +78,7 @@ APPKEY = {**SOURCE, "X-OAAP-User": "instance:vuebung-web"}
 
 
 def user(uid, roles="user"):
-    return {"X-OAAP-User-Id": uid, "X-OAAP-Roles": roles, "X-OAAP-Display-Name": uid}
+    return {"X-OAAP-User-Id": uid, "X-OAAP-User": uid, "X-OAAP-Roles": roles, "X-OAAP-Display-Name": uid}
 
 
 def call(method, path, headers=None, doc=None):

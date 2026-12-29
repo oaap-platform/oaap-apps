@@ -184,6 +184,10 @@ ok("Recht entzogen: carl sieht ihn nicht mehr", err, r)
 
 # --- Partner-Zugang bekommt die Tür nicht
 app.STORE.save_partner("dev", "Entwicklung", "http://partner.invalid/handover", "k", "m-partner", "eingang")
+# 0.46.1: ohne den Namen wäre der Partner nicht zu erkennen -- dann ist niemand angemeldet
+st, b = raw("POST", {"X-OAAP-User-Id": "m1", "X-OAAP-Roles": "user"},
+            {"jsonrpc": "2.0", "id": 1, "method": "tools/list"})
+ok("KÖDER: Kennung ohne Benutzernamen: 401", st == 401, (st, b))
 st, b = raw("POST", {"X-OAAP-User-Id": "m1", "X-OAAP-Roles": "user", "X-OAAP-User": "m-partner"},
             {"jsonrpc": "2.0", "id": 99, "method": "tools/call",
              "params": {"name": "list_cases", "arguments": {}}})

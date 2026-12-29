@@ -57,7 +57,7 @@ SOURCE = {"X-OAAP-Source-Instance": "hbvp-portal-test", "X-OAAP-Source-App": "hb
 
 
 def user(uid, roles="user", name=None):
-    return {"X-OAAP-User-Id": uid, "X-OAAP-Roles": roles,
+    return {"X-OAAP-User-Id": uid, "X-OAAP-User": uid, "X-OAAP-Roles": roles,
             "X-OAAP-Display-Name": name or uid}
 
 
