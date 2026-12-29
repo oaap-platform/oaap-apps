@@ -11,6 +11,7 @@ from zoneinfo import ZoneInfo, ZoneInfoNotFoundError
 
 import answer as ans
 import appframe as af
+import export
 import knowledge as kn
 
 try:
@@ -175,12 +176,10 @@ def visit(store, p, code, place, talk, token, error="", is_expert=False):
         out.append(f'<div class="p-turn"><div class="p-q">{esc(t["q"])}</div>'
                    f'<div class="p-a">{esc(t["a"])}{basis}</div></div>')
     mood = "confused" if turns and turns[-1]["kind"] == "unknown" else ""
-    kept = (f"Dieses Gespräch wird {code['historyDays']} Tage gespeichert, ohne Ihren Namen. "
-            if code["history"] else "Gespeichert werden nur offene Fragen, nicht dieses Gespräch. ")
     ask = (f'<form class="p-ask" method="post" action="/c/{u(code["id"])}/frage" id="frage">{hidden(g=token)}'
            '<textarea name="q" rows="2" maxlength="500" required aria-label="Ihre Frage" '
            'placeholder="Ihre Frage"></textarea><button class="primary">Fragen</button></form>'
-           f'<p class="p-note">{kept}Bitte keine Namen eingeben. {esc(p["name"])} ist erfunden; eine KI sucht die '
+           f'<p class="p-note">{kept(code)} Bitte keine Namen eingeben. {esc(p["name"])} ist erfunden; eine KI sucht die '
            'passende Antwort heraus.</p>')
     new = (f'<p><a href="/c/{u(code["id"])}">Neues Gespräch</a></p>' if turns else "")
     body = ('<div class="p-visit">' + af.msg(error, True) + who_card(store, p, mood)
@@ -425,6 +424,51 @@ def print_page(store, c, p, place, url):
             f'{esc(place["label"])}</small></p></body></html>')
 
 
+def kept(code):
+    """Was von einem Gespräch bleibt, als Satz für Besucher; gilt auf der Seite und im Raum."""
+    return (f"Dieses Gespräch wird {code['historyDays']} Tage gespeichert, ohne Ihren Namen." if code["history"]
+            else "Gespeichert werden nur offene Fragen, nicht dieses Gespräch.")
+
+
+HOW = (("web", "Web-Seite"), ("list", "Liste im Raum"), ("voice", "Gesprochen"))
+
+
+def asked_html(store, f, ps):
+    """Welche Fragen wie oft und auf welchem Weg (seit 0.4.0), und die Lücken."""
+    seen = {}
+    for r in store.rows("SELECT * FROM asks"):
+        if (f["persona"] and r["persona"] != f["persona"]) or (f["place"] and r["place"] != f["place"]) or \
+                (f["from"] and r["day"] < f["from"]) or (f["to"] and r["day"] > f["to"]):
+            continue
+        k = seen.setdefault((r["persona"], r["entry"]), {})
+        k[r["how"]] = k.get(r["how"], 0) + r["n"]
+    names = {(r["persona"], r["id"]): r["question"] for r in store.rows("SELECT persona, id, question FROM entries")}
+    total = lambda k: sum(k.get(h, 0) for h, _ in HOW)       # noqa: E731
+    cells = lambda k: "".join(f"<td>{k.get(h, 0)}</td>" for h, _ in HOW) + f"<td>{total(k)}</td><td>{k.get('interview', 0)}</td>"     # noqa: E731
+    known = sorted((x for x in seen.items() if x[0][1] and x[0] in names), key=lambda x: (-total(x[1]), -x[1].get("interview", 0), names[x[0]]))
+    rows = [f'<tr><td><a href="/p/{u(p)}/e/{u(e)}">{esc(names[p, e])}</a></td><td>{esc(ps.get(p, p))}</td>{cells(k)}</tr>'
+            for (p, e), k in known[:50]]
+    rest = {}
+    for (p, e), k in seen.items():
+        if (p, e) not in names:
+            for h, n in k.items():
+                rest[h] = rest.get(h, 0) + n
+    if rest:
+        rows.append(f"<tr><td>ohne eigenen Eintrag (Wiki, Steckbrief, unbekannt, entfernt)</td><td></td>{cells(rest)}</tr>")
+    gaps = sorted(((p, *r) for p in ps if f["persona"] in ("", p) for r in export.rows(store, "fragen", {**f, "persona": p})),
+                  key=lambda r: -r[4])
+    open_ = [f'<tr><td><a href="/p/{u(p)}/e/{u(eid)}">{esc(q)}</a></td><td>{esc(name)}</td><td>{n}</td>'
+             f"<td>{when(last) if last else ''}</td></tr>" for p, name, eid, q, n, _, _, last in gaps[:30]]
+    return (af.card("Was gefragt wurde", '<p class="p-note">Gezählt wird ohne Namen, seit Version 0.4.0. „Im Interview gehört“ '
+                    "zählt nicht zur Summe, denn dort fragt niemand selbst.</p>" + (
+                        f'<p class="p-note">Die 50 häufigsten von {len(known)}.</p>' if len(known) > 50 else "") + af.table(
+                        "<th>Frage</th><th>Persona</th>" + "".join(f"<th>{t}</th>" for _, t in HOW)
+                        + "<th>Summe</th><th>Im Interview gehört</th>", rows, "Noch keine Frage."))
+            + af.card(f"Noch ohne Antwort ({len(gaps)})", af.table("<th>Frage</th><th>Persona</th><th>Gefragt</th><th>Zuletzt</th>", open_,
+                                                                "Keine offene Frage.")
+                      + ('<p class="p-note">Die 30 häufigsten. Alle stehen in der Ausgabe.</p>' if len(gaps) > 30 else "")))
+
+
 def report(store, f):
     """Auswertung: Zahlen, Gespräche, Ausgabe. `f`: place, persona, from, to."""
     ps, pl = {p["id"]: p["name"] for p in store.personas()}, {x["key"]: x["label"] for x in store.places()}
@@ -460,8 +504,8 @@ def report(store, f):
     log = "".join(f'<li>{when(a["at"])}: {esc(a["what"])} ({esc(store.author_name(a["who"]))})</li>'
                   for a in store.rows("SELECT * FROM audit ORDER BY rowid DESC LIMIT 20"))
     return (af.pagehead("Auswertung") + bar + af.card("Fragen", af.table(
-        "<th>Persona</th><th>Standort</th><th>Aus dem Interview</th><th>Aus dem Wiki</th><th>Aus dem Steckbrief</th><th>Unbekannt</th>"
-        "<th>Ohne Modell nicht möglich</th><th>Aufrufe des Modells</th>", rows, "Noch keine Frage."))
+        "<th>Persona</th><th>Standort</th><th>Bestätigte Antwort</th><th>Aus dem Wiki</th><th>Aus dem Steckbrief</th><th>Unbekannt</th>"
+        "<th>Ohne Modell nicht möglich</th><th>Aufrufe des Modells</th>", rows, "Noch keine Frage.")) + asked_html(store, f, ps)
         + af.card(f"Gespräche ({len(talks)})", ("<p class=\"p-note\">Die letzten 50. Alle stehen in der Ausgabe.</p>"
                                                 if len(talks) > 50 else "")
                   + ("".join(shown) or af.empty("Keine gespeicherten Gespräche. Das schalten Sie je QR-Code ein.")))

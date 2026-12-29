@@ -55,11 +55,15 @@ eines Besucher-QR-Codes dieser Persona. Auf der Seite der Persona stellen Gastge
 - **Gesprochene Texte**: eine Datei mit fertigen Tönen laden. Ohne sie spricht die Stimme des Geräts.
 
 Ein Ton gilt **nur für genau seinen Wortlaut**. Nach einer geänderten Antwort nennt die Seite den Text unter **Ohne Ton**, und dort spricht die
-Stimme des Geräts, bis eine neue Datei geladen ist. Fragen im Raum zählen nicht in der Auswertung.
+Stimme des Geräts, bis eine neue Datei geladen ist.
 
 ## Auswertung und Daten
 
-**Auswertung** zeigt Fragen je Standort und gespeicherte Gespräche und gibt sie als CSV oder JSON aus.
+**Auswertung** zeigt Fragen je Standort und gespeicherte Gespräche und gibt offene Fragen, Einträge und Gespräche als CSV oder JSON aus.
+
+- **Was gefragt wurde**: die häufigsten Fragen, getrennt nach Web-Seite und Liste im Raum. **Im Interview gehört** zählt extra, denn dort
+  fragt niemand selbst. Gezählt wird ohne Namen, ab Version 0.4.0.
+- **Noch ohne Antwort**: was die Persona nicht wusste, das Häufigste zuerst. Ein Klick öffnet die Frage zum Beantworten.
 
 - Gespräche werden nur gespeichert, wenn das am QR-Code eingeschaltet ist, ohne Namen und ohne
   Netzwerkadresse. Nach der eingestellten Frist (Vorgabe 30 Tage) werden sie gelöscht.

@@ -34,9 +34,10 @@ from httpbody import BodyGuard
 from store import Problem, Store, new_code_id, now
 from wiki import Way, WikiError
 
-VERSION = "0.3.0"
+VERSION = "0.4.0"
 APP = "Personas"
 MAX_FORM = 200 * 1024
+ROOM_HOUR = 600         # Meldungen aus dem Raum je Person und Stunde; dort kostet eine Frage kein Modell
 CSP = ("default-src 'self'; img-src 'self' data:; style-src 'self' 'unsafe-inline'; object-src 'none'; "
        "base-uri 'none'; frame-ancestors 'self'")
 # Eine Figur ist auch direkt aufgerufen nur ein Bild.
@@ -236,6 +237,8 @@ class Handler(BodyGuard, BaseHTTPRequestHandler):
                 return self.get(seg, q)
             if self.command != "POST":
                 return self.sorry(405, "Geht nicht", "Diese Methode gibt es hier nicht.")
+            if len(seg) == 4 and seg[0] == "c" and seg[2:] == ["raum", "frage"]:
+                return self.room_ask(seg)
             if not self.same_origin():
                 return self.sorry(403, "Nicht erlaubt", "Diese Eingabe kam nicht von dieser Seite.")
             if len(seg) == 4 and seg[0] == "p" and seg[2:] == ["raum", "ton"]:
@@ -320,18 +323,54 @@ class Handler(BodyGuard, BaseHTTPRequestHandler):
         return f
 
     # -------------------------------------------------------------- Raum
-    def in_room(self, seg):
-        """Eine Raumansicht des Mandanten fragt mit der Anmeldung der Person (RFC-0167 D9). Andere Seiten bekommen
-        nichts, was ihr Browser lesen dürfte."""
-        s, asks = self.store, (self.headers.get("Origin") or "").strip()
+    def beside(self, seg):
+        """→ (Kopfzeilen, Code, Persona). Eine Raumansicht des Mandanten fragt mit der Anmeldung der Person (RFC-0167 D9).
+        Andere Seiten bekommen nichts, was ihr Browser lesen dürfte."""
+        asks = (self.headers.get("Origin") or "").strip()
         cors = {"Access-Control-Allow-Origin": asks, "Access-Control-Allow-Credentials": "true", "Vary": "Origin"} if asks else {}
         if asks and not self.same_origin() and not room.beside(self.cfg.names, asks):
             raise Problem(404, "Diese Seite gibt es nicht.")
         c, p, _ = self.code(seg[1])
         if c["kind"] != "visitor":
             raise Problem(404, "Dieser QR-Code ist nicht für Besucher.")
+        return cors, c, p
+
+    def room_ask(self, seg):
+        """Im Raum aus der Liste gefragt oder im Interview gehört: {"e": Eintrag, "how": "list"|"interview", "g": Gespräch}.
+        Der Rumpf ist text/plain: Eine Vorabfrage des Browsers käme ohne Anmeldung nicht durchs Gateway. Dafür zählt hier
+        die Herkunft, die ein Browser bei jedem POST nennt."""
+        if not self.headers.get("Origin"):
+            raise Problem(403, "Diese Eingabe kam nicht aus einer Raumansicht.")
+        cors, c, p = self.beside(seg)
+        body = self.read(MAX_FORM)
+        try:
+            d = json.loads(body or b"")
+            eid, how, token = (d.get(k) or "" for k in ("e", "how", "g"))
+        except (ValueError, AttributeError, RecursionError):
+            raise Problem(422, "Das ist keine Frage.") from None
+        if not all(isinstance(x, str) for x in (eid, how, token)) or how not in ("list", "interview"):
+            raise Problem(422, "Das ist keine Frage.")
+        s, uid = self.store, self.who["uid"]
+        e = s.entry_row(p["id"], eid)
+        if not e or e["status"] != "confirmed":
+            raise Problem(404, "Diese Antwort wurde inzwischen zurückgezogen.")
+        if not self.talks.allow("raum:" + uid, ROOM_HOUR):
+            raise Problem(429, "Das waren sehr viele Fragen. Sie werden gerade nicht mehr gezählt.")
+        if how == "list":
+            talk = self.talks.get(token, uid, c["id"])
+            if not talk or self.cfg.talk_max and len(talk["turns"]) >= self.cfg.talk_max:
+                token, talk = self.talks.new(uid, c["id"])
+            self.note(c, p, talk, e["question"], {"kind": "entry", "answer": e["answer"], "entry": e, "basis": e["question"],
+                                                  "model": False}, how)
+        else:
+            s.count_ask(c, e["id"], how)
+        return self.send(200, json.dumps({"g": token}), sync.JSON, cors)
+
+    def in_room(self, seg):
+        s = self.store
+        cors, c, p = self.beside(seg)
         if seg[2:] == ["raum"]:
-            return self.send(200, json.dumps(room.shown(s, p), ensure_ascii=False), sync.JSON, cors)
+            return self.send(200, json.dumps({**room.shown(s, p), "note": v.kept(c)}, ensure_ascii=False), sync.JSON, cors)
         x = None
         if len(seg) == 4 and seg[2] == "figur":
             x = s.figure(p["id"], seg[3])
@@ -703,7 +742,6 @@ class Handler(BodyGuard, BaseHTTPRequestHandler):
         if not talk:
             token, talk = self.talks.new(uid, c["id"])
         rows = s.rows("SELECT * FROM entries WHERE persona=? ORDER BY rowid", p["id"])
-        page = None
         chosen = next((r for r in rows if r["id"] == f.get("e") and r["status"] == "confirmed"), None)
         try:
             if chosen:
@@ -722,6 +760,12 @@ class Handler(BodyGuard, BaseHTTPRequestHandler):
             a = {"kind": "away", "entry": None, "basis": "", "model": False,
                  "answer": "Diese Frage kann ich gerade nicht beantworten, weil das KI-Modell nicht verfügbar ist. Die "
                            "Fragen unter „Das wurde schon gefragt“ gehen weiterhin."}
+        self.note(c, p, talk, text, a, "web")
+        return self.redirect(f"{here}?g={token}")
+
+    def note(self, c, p, talk, text, a, how):
+        """Eine beantwortete Frage zählen, merken und, wenn der Code es so will, speichern. Gilt für jeden Weg."""
+        s, page = self.store, None
         if a["model"]:
             s.count(c, "model")
         kind = "unknown" if a["kind"] == "open" else a["kind"]
@@ -736,12 +780,13 @@ class Handler(BodyGuard, BaseHTTPRequestHandler):
             page = {k: a["passage"][k] for k in ("id", "url", "at")}
         reply = v.UNKNOWN if kind == "unknown" else a["answer"]
         s.count(c, kind)
+        s.count_ask(c, a["entry"]["id"] if kind == "entry" else "", how)
         talk["last"] = a["entry"]["id"] if kind == "entry" else ""
         talk["at"] = time.time()
         talk["turns"].append({"q": text, "a": reply, "kind": kind, "basis": a["basis"], "author": author, "wiki": page})
         if c["history"]:
             s.turn(talk["mark"], c, text, reply, kind, a["basis"] if kind in ("entry", "wiki", "profile") else "")
-        return self.redirect(f"{here}?g={token}")
+        return talk["turns"][-1]
 
 
 class Server(ThreadingHTTPServer):

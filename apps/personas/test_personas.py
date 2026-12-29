@@ -583,6 +583,32 @@ def test_room(c, srv):
     ok("Raum: ohne Anmeldung nichts", c.call("GET", "/c/eins/raum", headers={"Origin": near})[0] == 401)
     ok("Raum: unbekannter Code", look(ANNA, "/c/gibtsnicht/raum")[0] == 404)
 
+    def tell(doc, origin=near, who=ANNA, code="eins"):
+        h = {"X-OAAP-User": "k." + who[0], "X-OAAP-User-Id": "uid-" + who[0], "X-OAAP-Roles": who[1], "Content-Type": "text/plain"}
+        return c.call("POST", f"/c/{code}/raum/frage", doc if isinstance(doc, bytes) else json.dumps(doc).encode(), {**h, **({"Origin": origin} if origin else {})})
+    asks = lambda: {(r["entry"], r["how"]): r["n"] for r in s.rows("SELECT * FROM asks WHERE entry LIKE 'r-%'")}     # noqa: E731
+    before = s.one("SELECT COALESCE(SUM(n),0) n FROM stats WHERE kind='entry'")["n"]
+    st_, b, h = tell({"e": "r-1", "how": "list", "g": ""})
+    g = json.loads(b).get("g") if st_ == 200 else ""
+    ok("Raum zählt: Antwort lesbar für den Nachbarn", st_ == 200 and bool(g) and h["Access-Control-Allow-Origin"] == near, st_)
+    ok("Raum zählt: das Gespräch geht weiter", json.loads(tell({"e": "r-1", "how": "list", "g": g})[1])["g"] == g)
+    ok("Raum zählt: Interview", tell({"e": "r-2", "how": "interview", "g": ""})[0] == 200 and asks() == {("r-1", "list"): 2, ("r-2", "interview"): 1}, asks())
+    ok("Raum zählt: Interview ist keine Frage", s.one("SELECT COALESCE(SUM(n),0) n FROM stats WHERE kind='entry'")["n"] == before + 2)
+    for what, got in (("fremde Seite", tell({"e": "r-1", "how": "list"}, "https://boese.example")[0]), ("ohne Herkunft", tell({"e": "r-1", "how": "list"}, "")[0]),
+                      ("unbestätigter Eintrag", tell({"e": "r-3", "how": "list"})[0]), ("anderer Weg", tell({"e": "r-1", "how": "web"})[0]), ("kein JSON", tell(b"x")[0]),
+                      ("Liste statt Objekt", tell(b"[]")[0]), ("Kennung kein Text", tell({"e": 7, "how": "list"})[0]),
+                      ("fremder Code", tell({"e": "r-1", "how": "list"}, code="gibtsnicht")[0])):
+        ok("Raum zählt nicht: " + what, got in (403, 404, 422) and asks()[("r-1", "list")] == 2, got)
+    ok("Raum zählt nicht ohne Anmeldung", c.call("POST", "/c/eins/raum/frage", b'{"e":"r-1","how":"list"}', {"Origin": near})[0] == 401)
+    ok("Raum: nichts zur Person in der Zählung", {x["name"] for x in s.rows("PRAGMA table_info(asks)")} == {"day", "persona", "place", "entry", "how", "n"})
+    ok("Raum: sagt, was gespeichert wird", "gespeichert" in json.loads(look(ANNA, "/c/eins/raum")[1])["note"].lower())
+    page = c.web(HUGO, "GET", "/auswertung")[1]
+    page = page if isinstance(page, str) else page.decode()
+    row = page.split("Frage r-1?")[1].split("</tr>")[0] if "Frage r-1?" in page else ""
+    ok("Auswertung: Rangliste mit Weg", "<td>0</td><td>2</td><td>0</td><td>2</td><td>0</td>" in row and "Noch ohne Antwort" in page, row)
+    far = c.web(HUGO, "GET", "/auswertung?from=2099-01-01")[1]
+    ok("Auswertung: Zeitraum gilt", "Frage r-1?" not in (far if isinstance(far, str) else far.decode()))
+
     # Töne
     def load(who, doc, origin="https://p.test"):
         return c.call("POST", "/p/pf-1/raum/ton", doc if isinstance(doc, bytes) else json.dumps(doc).encode(), {

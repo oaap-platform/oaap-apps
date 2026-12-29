@@ -1,5 +1,6 @@
 // Eine Persona, die im Raum spricht (RFC-0167 D9): Sprechblase, Fragenliste, Interview, Stimme und Einstellungen.
-// Was sie sagt, kommt wörtlich aus der App Personas. Hier hört niemand zu: Das Mikrofon bleibt aus, und nichts wird gesendet.
+// Was sie sagt, kommt wörtlich aus der App Personas. Dorthin geht nur, welche Frage gewählt oder im Interview gehört wurde; gezählt wird ohne Namen.
+// Hier hört niemand zu: Das Mikrofon bleibt aus.
 import { aufsteller, blase, umbruch, rand, BLASE } from "./figur.mjs";
 import * as V from "./stimme.js";
 import { interview } from "./interview.mjs";
@@ -27,24 +28,28 @@ export async function persona(wo) {
   const vorgabe = () => { gewaehlt = null; stufe = Math.max(0, STUFEN.findIndex(s => s[0] === D.text)); lage = 0; dreht = D.turns; laut = D.aloud; if (!laut) V.still(); groesse(Math.min(2, Math.max(.3, D.height / 100))); neuGemalt = true; };
   const zeig = (say, frage = "") => { jetzt = { ...say, frage }; neuGemalt = true; }, status = t => { $("arton").textContent = t; $("arton").hidden = !t; };
 
+  // Für die Auswertung in Personas. text/plain, weil eine Vorabfrage des Browsers keine Anmeldung mitbringt. Geht es nicht, merkt der Besucher nichts
+  let gespraech = ""; const melde = (e, how) => fetch(wo + "/raum/frage", { method: "POST", credentials: "include", keepalive: true, headers: { "Content-Type": "text/plain" }, body: JSON.stringify({ e, how, g: gespraech }) })
+    .then(r => r.ok ? r.json() : {}).then(d => { if (how === "list" && d.g) gespraech = d.g; }).catch(() => {});
+
   // ---- Sprechen
   const sprich = (say, los) => { const [, tief] = LAGEN[lage]; return tief === null && say.tone ? V.spiele(ton(say.tone), los) : V.sprich(say.text, tief ?? 1, los); };
   const lies = async say => { if (!laut || !say.text) return; status("spricht gleich …"); const m = await sprich(say, () => status("spricht")); if (m.ende === "naechster") return;
     status(["fertig", "abgebrochen"].includes(m.ende) ? "" : m.ende === "keine Stimme" ? "Zu diesem Text gibt es keinen Ton, und das Gerät hat keine deutsche Stimme." : "Vorlesen ging nicht. " + m.ende); };
   // Ton aus oder nicht zu haben: Zeit zum Lesen
-  const vortrag = async ({ wer, e }) => { const say = wer === "fragt" ? e : e.say; if (wer === "fragt") zeig({ text: "", mood: P.face }, say.text); else zeig(say); if (!say.text) return true;
+  const vortrag = async ({ wer, e }) => { const say = wer === "fragt" ? e : e.say; if (wer === "fragt") zeig({ text: "", mood: P.face }, say.text); else { zeig(say); if (e.id) melde(e.id, "interview"); } if (!say.text) return true;
     const lesen = () => new Promise(r => setTimeout(() => r(true), Math.max(2000, say.text.length * 65))); if (!laut) return lesen();
     const m = await sprich(say); return m.ende === "fertig" || !["naechster", "abgebrochen"].includes(m.ende) && lesen(); };
   const zustand = ({ lage: l, nr, von }) => { const an = l === "laeuft" || l === "pause"; $("ariv").hidden = !an; $("arpau").textContent = l === "pause" ? "Weiter" : "Pause"; $("arfr").textContent = an ? "Selbst fragen" : "Fragen";
     if (l === "laeuft") { $("arliste").hidden = true; status(nr ? `Interview: Frage ${nr} von ${von}` : "Interview"); } else if (l === "pause") status("Interview angehalten"); else if (l === "ende") { status("Jetzt fragst du."); klappe("arliste", true); } };
   const beginne = () => { spiel?.aus(); const finde = id => P.questions.find(q => q.id === id);
     spiel = interview({ fragen: IV.order.map(finde).map(q => ({ id: q.id, frage: q.ask, say: q.say })), anfang: IV.intro, ende: IV.end, gruss: { say: P.hello }, pause_ms: 1000 * IV.pause, sage: vortrag, still: () => V.still(), zeige: zustand }); spiel.start(); };
-  const antworte = q => { spiel?.halte(); gestellt.add(q.id); $("arliste").hidden = true; zeig(q.say, q.ask.text); lies(q.say); };
+  const antworte = q => { spiel?.halte(); gestellt.add(q.id); melde(q.id, "list"); $("arliste").hidden = true; zeig(q.say, q.ask.text); lies(q.say); };
 
   // ---- Knöpfe. Fragen und Einstellungen schließen sich gegenseitig, sonst bleibt der Blick auf die Figur frei
   const knopf = (text, tu) => { const b = document.createElement("button"); b.type = "button"; b.textContent = text; b.onclick = tu; return b; };
   const fuelle = () => { const war = new Set([...(spiel?.gehoert() || []), ...gestellt]), L = [...P.questions].sort((a, b) => war.has(a.id) - war.has(b.id)), ziele = [...document.querySelectorAll("#arziele [data-ziel]")];
-    $("arliste").replaceChildren(...L.map(q => knopf((war.has(q.id) ? "✓ " : "") + q.ask.text, () => antworte(q))), ...(IV ? [knopf("Interview von vorn", beginne)] : []), ...ziele.map(z => knopf(z.textContent + " (verlässt den Raum)", () => z.click()))); };
+    $("arliste").replaceChildren(...L.map(q => knopf((war.has(q.id) ? "✓ " : "") + q.ask.text, () => antworte(q))), ...(IV ? [knopf("Interview von vorn", beginne)] : []), ...ziele.map(z => knopf(z.textContent + " (verlässt den Raum)", () => z.click()))); if (P.note) { const n = document.createElement("p"); n.textContent = "Welche Frage gestellt wird, zählt ohne Namen. " + P.note; $("arliste").append(n); } };
   const klappe = (i, auf = $(i).hidden) => { $("arliste").hidden = $("areinst").hidden = true; if (auf && i === "arliste") fuelle(); $(i).hidden = !auf; };
   const tu = { arfr: () => { spiel?.halte(); klappe("arliste"); }, arme: () => klappe("areinst"), arnae: () => spiel?.naechste(), arnoc: () => spiel?.nochmal(), arpau: () => spiel?.pause(),
     artx: () => { stufe = (stufe + 1) % 3; beschrifte(); }, arka: () => { gewaehlt = wo_ = wo_ === "oben" ? "vorn" : "oben"; neuGemalt = true; beschrifte(); }, ardr: () => { dreht = !dreht; beschrifte(); },

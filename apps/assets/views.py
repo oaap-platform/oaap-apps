@@ -30,7 +30,7 @@ STYLE = """
 #arleiste button{min-height:48px;margin:0}#arleiste input{flex:1 1 55%;min-height:40px}#armeter{background:#10233fe8;padding:.3rem .6rem;border-radius:.5rem;min-width:5rem;text-align:center}
 #arton{position:absolute;top:4.6rem;left:1rem;margin:0;padding:.3rem .7rem;border-radius:.5rem;background:#10233fe8;font-size:.9rem}
 #arliste,#areinst,.a-reihe{flex:1 1 100%;min-width:0}#arliste{max-height:42vh;overflow:auto;background:#10233fe8;border-radius:.6rem;padding:.4rem}
-#arliste button{display:block;width:100%;text-align:left;margin:0 0 6px;white-space:normal}#areinst{display:flex;flex-wrap:wrap;gap:8px;align-items:center;justify-content:center}
+#arliste button{display:block;width:100%;text-align:left;margin:0 0 6px;white-space:normal}#arliste p{margin:.2rem .3rem;font-size:.85rem;color:#dbe4f3}#areinst{display:flex;flex-wrap:wrap;gap:8px;align-items:center;justify-content:center}
 .a-reihe{display:flex;gap:8px}.a-reihe button{flex:1 1 0;min-width:0;padding-left:4px;padding-right:4px}
 #ar [hidden],#raum [hidden]{display:none!important}
 .a-sub{margin-left:26px}.a-sub:has(:disabled){opacity:.55}.oaap-table input[type=checkbox]{width:auto}@media(max-width:600px){.a-two{grid-template-columns:1fr}}

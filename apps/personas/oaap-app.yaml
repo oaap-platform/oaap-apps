@@ -3,7 +3,7 @@ oaap_manifest: "0.30"
 app:
   id: personas
   name: Personas
-  version: 0.3.0
+  version: 0.4.0
   type: native
   class: frontend
   description: "Erfundene Figuren, die man an einem Standort per QR-Code fragen kann (RFC-0157 Stufen 1 und 2). Steht sie über ein Bodenetikett der App Assets im Raum, spricht sie dort ihre bestätigten Antworten, auch als Interview. BDT modelliert Steckbrief, Figur und Interview und pflegt sie über die Schnittstelle /sync/v1; die App läuft, ohne dass BDT online ist. Antworten kommen nur aus gespeicherten Einträgen und erscheinen Wort für Wort; ein Modell sucht nur den passenden Eintrag aus und formuliert allein Aussagen des Steckbriefs. Was niemand weiß, wird eine offene Frage mit Standort. Benannte Experten beantworten sie auf dem Telefon, und die Persona weiß es sofort an allen Standorten. Der QR-Code sagt nur, welche Persona und welcher Standort; wer lesen darf, entscheidet die Anmeldung. Wiki-Seiten lassen sich als Quelle freigeben; die Persona zitiert daraus wörtlich und nennt die Seite. Umgekehrt schreibt ein Gastgeber die bestätigten Einträge ins Wiki, und Änderungen dort kommen als Vorschlag zurück; beides läuft mit den Wiki-Rechten der Person. Gespräche werden nur auf Wunsch gespeichert, ohne Namen, mit Löschfrist."

@@ -36,7 +36,7 @@ Führt das Ziel zu einer Figur aus der App **Personas**, heißt der Knopf **Im R
 - **Einstellungen**: Größe, Textgröße, Platz der Blase, ob die Figur sich mitdreht, Ton und Stimme. **Wie vorgegeben** stellt alles zurück.
 - Ganz unten in der Liste führt ein Knopf zur Web-App. Er verlässt den Raum. Dort kann man auch eigene Fragen eintippen.
 
-Sprechen kann man mit ihr nicht, das Mikrofon bleibt aus. Was sie sagt und wie das Interview läuft, stellt ein Gastgeber in **Personas**
+Welche Frage gestellt wird, zählt die App Personas ohne Namen. Sprechen kann man mit ihr nicht, das Mikrofon bleibt aus. Was sie sagt und wie das Interview läuft, stellt ein Gastgeber in **Personas**
 unter **Im Raum** ein.
 
 ### Maschinen

@@ -61,6 +61,8 @@ CREATE TABLE IF NOT EXISTS turns(conv TEXT, n INTEGER, at TEXT, question TEXT, a
   PRIMARY KEY(conv, n));
 CREATE TABLE IF NOT EXISTS stats(day TEXT, code TEXT, persona TEXT, place TEXT, kind TEXT, n INTEGER,
   PRIMARY KEY(day, code, persona, place, kind));
+CREATE TABLE IF NOT EXISTS asks(day TEXT, persona TEXT, place TEXT, entry TEXT, how TEXT, n INTEGER,
+  PRIMARY KEY(day, persona, place, entry, how));
 CREATE TABLE IF NOT EXISTS audit(at TEXT, who TEXT, what TEXT);
 CREATE TABLE IF NOT EXISTS wiki_links(id INTEGER PRIMARY KEY AUTOINCREMENT, persona TEXT, system TEXT, store TEXT,
   book TEXT, path TEXT, title TEXT, uid TEXT, at TEXT, note TEXT);
@@ -678,6 +680,12 @@ class Store:
         with self.tx():
             self.db.execute("INSERT INTO stats VALUES(?,?,?,?,?,1) ON CONFLICT DO UPDATE SET n=n+1",
                             (day(), code["id"], code["persona"], code["place"], kind))
+
+    def count_ask(self, code, entry, how):
+        """Welcher Eintrag auf welchem Weg gefragt wurde (web, list, voice) oder im Interview zu hören war. Ohne Person."""
+        with self.tx():
+            self.db.execute("INSERT INTO asks VALUES(?,?,?,?,?,1) ON CONFLICT DO UPDATE SET n=n+1",
+                            (day(), code["persona"], code["place"], entry, how))
 
     def counted_today(self, code, kind):
         r = self.one("SELECT n FROM stats WHERE day=? AND code=? AND persona=? AND place=? AND kind=?", day(),
