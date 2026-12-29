@@ -1488,8 +1488,8 @@
       "id": "halle",
       "name": "Workshop-Halle",
       "type": "native",
-      "version": "0.20.2",
-      "released": "2026-12-28",
+      "version": "0.22.0",
+      "released": "2026-12-29",
       "package": {
         "git": "https://github.com/oaap-platform/oaap-apps",
         "path": "apps/halle"

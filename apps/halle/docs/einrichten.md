@@ -7,7 +7,7 @@ Die App bringt alles mit, was sie braucht. Einmal je Mandant:
 1. Der Betreiber installiert die App. Der Knoten braucht einen MQTT-Broker (Profil `broker`).
 2. Der Betreiber gibt unter **Aufbau**, Abschnitt **Rezepte**, „Workshop-Halle einrichten“ für den Mandanten frei. Dort
    steht auch, dass ein Flow mit eigenem Programmcode mitkommt.
-3. Die Verwaltung des Mandanten öffnet **Einrichten**, wählt das Rezept, setzt Modell, Ampeln und die fünfzehn Häkchen
+3. Die Verwaltung des Mandanten öffnet **Einrichten**, wählt das Rezept, setzt Modell, Ampeln und die Häkchen
    für die Werkzeuge, klickt **Was fehlt noch?** und danach **Einrichten**.
 
 Fehlen Node-RED, MCP-Gateway oder Chat, installiert das Rezept sie. Ein Modell muss der Mandant selbst haben. Soll der
@@ -49,6 +49,8 @@ Die Kacheln und Rechte zum Tauschen kamen mit 0.14.0. Ein Assistent, der schon d
 `tausch_annehmen` und `tausch_ablehnen` freigeben. Beim zweiten Weg fehlen nur die Kacheln, Sätze im Chat gehen.
 Genauso kam mit 0.15.0 das Werkzeug `wetter_lesen` für Strom und Sonne dazu, mit 0.16.0 `eilfahrt_bestellen` und mit 0.17.0 `vorgang_anhalten`. Die beiden letzten
 ändern etwas. Mit 0.18.0 kam `rundenuhr_lesen`, das nur liest. `leitung_lage` aus 0.19.0 braucht die Sicht `halle` nicht, es antwortet nur der Spielleitung.
+Mit 0.21.0 kamen `regeln_lesen`, das nur liest, und `regel_schalten`, das etwas ändert. **Rundenuhr**, **Tauschangebote** und **Alle Fahrzeuge** stehen seitdem im
+Bedienfeld unter „Alle Werkzeuge“, weil es höchstens 24 eigene Kacheln fasst.
 
 ## Rückgängig
 

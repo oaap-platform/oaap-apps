@@ -1,23 +1,28 @@
 """Spielprofile (CS 1373): alle Einstellungen eines Spiels unter einem Namen, und der eine Weg, ein Spiel damit vorzubereiten.
 
-Die Seite der Leitung und der Assistent „Spielleitung“ rufen dieselbe Funktion `vorbereiten`. Vier Profile sind fest,
+Die Seite der Leitung und der Assistent „Spielleitung“ rufen dieselbe Funktion `vorbereiten`. Fünf Profile sind fest,
 eigene stehen in /data/profile.json und gelten in allen Räumen."""
 import json
 import os
+import re
 import threading
 
 from mcpdoor import Refused
 
 EIGENE_MAX = 12
 SCHALTER = {"tausch": "Tauschen", "sonne": "Strom und Sonne", "fahrgeld": "Fahrten kosten", "vorzug": "Vorziehen und Eilaufträge"}
+# Die Halle denkt mit (RFC-0166); gehen auch ohne Gewinn.
+REGELN = {"regeln": "Regeln und Empfehlungen", "weitermachen": "Weitermachen"}
 FAHREN = {0: "keine", 1: "vier, fahren von selbst", 2: "vier, auf Bestellung", 3: "auf Bestellung, mit Ausfällen"}
 
 
-def _p(name, spiel="gewinn", an=(), grad=0, takte=0, auftraege=8):
-    return {"name": name, "spiel": spiel, **{k: k in an for k in SCHALTER}, "grad": grad, "fahrzeuge": 4 if grad else 0, "tempo": 2, "takte": takte, "auftraege": auftraege}
+def _p(name, spiel="gewinn", an=(), grad=0, takte=0, auftraege=8, tempo=2, teams=0, zonen=""):
+    """teams 0: wie im Raum. zonen: Gefahrenzonen, wie E3:H8 geschrieben."""
+    return {"name": name, "spiel": spiel, **{k: k in an for k in (*SCHALTER, *REGELN)}, "grad": grad, "fahrzeuge": 4 if grad else 0, "tempo": tempo, "teams": teams, "zonen": zonen, "takte": takte, "auftraege": auftraege}
 
 
-FEST = [_p("Kennenlernen", "stueck"), _p("Gewinn", takte=10), _p("Handel und Sonne", an=("tausch", "sonne"), grad=1, takte=20), _p("Volle Fabrik", an=SCHALTER, grad=2, takte=20)]
+FEST = [_p("Kennenlernen", "stueck"), _p("Gewinn", takte=10), _p("Handel und Sonne", an=("tausch", "sonne"), grad=1, takte=20), _p("Volle Fabrik", an=SCHALTER, grad=2, takte=20),
+        _p("Halle denkt mit", an=("fahrgeld", *REGELN), grad=2, takte=10)]
 
 
 def glatt(name):
@@ -26,16 +31,73 @@ def glatt(name):
 
 def worte(p):
     """→ Spalten für Mensch und KI; dieselben Wörter wie auf der Seite."""
-    return {"rangliste": "Gewinn" if p["spiel"] == "gewinn" else "gemeldete Stück", "dazu": ", ".join(t for k, t in SCHALTER.items() if p[k]) or "nichts",
-            "fahrzeuge": ("drei, " if p["fahrzeuge"] == 3 else "zwei, ") + FAHREN[3] if p["grad"] == 3 else FAHREN[p["grad"]],
-            "rundenuhr": f"{p['takte']} Takte, zusammen {p['takte'] * 3 // 2} Minuten" if p["takte"] else "ohne Uhr", "auftraege": p["auftraege"]}
+    return {"rangliste": "Gewinn" if p["spiel"] == "gewinn" else "gemeldete Stück", "dazu": ", ".join(t for k, t in (SCHALTER | REGELN).items() if p.get(k)) or "nichts",
+            "fahrzeuge": (("drei, " if p["fahrzeuge"] == 3 else "zwei, ") + FAHREN[3] if p["grad"] == 3 else FAHREN[p["grad"]]) + (", schnell" if p["grad"] and p.get("tempo") == 3 else ""),
+            "rundenuhr": f"{p['takte']} Takte, zusammen {p['takte'] * 3 // 2} Minuten" if p["takte"] else "ohne Uhr", "auftraege": p["auftraege"], **({"teams": p["teams"]} if p.get("teams") else {}), **({"gefahrenzonen": p["zonen"]} if p.get("zonen") else {})}
+
+
+def aus_formular(w):
+    """Die eine Eingabemaske für Profile und Räume → geprüftes Profil (ohne Namen). Sagt gleich, was nicht zusammenpasst."""
+    from werkzeuge import felder
+    zahl = lambda k, erlaubt, sonst=None: int(w[k]) if re.fullmatch(r"[0-9]{1,2}", w.get(k, "")) and int(w[k]) in erlaubt else sonst if k not in w and sonst is not None else -1
+    p = {"name": glatt(w.get("profil", "")), "spiel": w.get("spiel", ""), **{k: w.get(k) == "1" for k in (*SCHALTER, *REGELN)}, "tempo": zahl("tempo", (2, 3), 2), "teams": zahl("teams", range(7), 0),
+         "zonen": "".join(w.get("zonen", "").upper().split()), "takte": zahl("takte", (0, 10, 20, 30)), "auftraege": zahl("auftraege", range(1, 13))}
+    if p["spiel"] not in ("stueck", "gewinn") or not re.fullmatch(r"[0-2]-0|3-[23]", w.get("grad", "")) or -1 in (p["tempo"], p["teams"]):
+        raise Refused("So passen die Einstellungen nicht. Bitte die Seite neu laden.")
+    if -1 in (p["takte"], p["auftraege"]):
+        raise Refused("Ein Spiel hat 1 bis 12 Aufträge und 10, 20, 30 oder keine Takte.")
+    p["grad"] = int(w["grad"][0])
+    p["fahrzeuge"] = int(w["grad"][2]) if p["grad"] == 3 else 4 if p["grad"] else 0
+    if p["spiel"] == "stueck" and (l := [t for k, t in SCHALTER.items() if p[k]]):
+        raise Refused(", ".join(f"„{x}“" for x in l) + (" gehen" if len(l) > 1 else " geht") + " nur, wenn die Rangliste nach Gewinn zählt.")
+    if p["weitermachen"] and not p["regeln"]:
+        raise Refused("„Weitermachen“ geht nur zusammen mit „Regeln und Empfehlungen“.")
+    if len(p["zonen"]) > 100:
+        raise Refused("Die Gefahrenzonen sind zu lang, höchstens 100 Zeichen.")
+    if p["zonen"]:
+        felder(p["zonen"])
+    return p
 
 
 def aus_stand(name, halle_, fahrzeuge, takte, auftraege):
     """Was in einem Raum gerade eingestellt ist, als Profil."""
     gewinn = halle_.get("spiel") == "gewinn"
-    return {"name": glatt(name), "spiel": "gewinn" if gewinn else "stueck", **{k: gewinn and bool(halle_.get(k)) for k in SCHALTER},
-            "grad": fahrzeuge["grad"], "fahrzeuge": len(fahrzeuge["fahrzeuge"]), "tempo": fahrzeuge.get("tempo", 2), "takte": takte, "auftraege": auftraege}
+    return {"name": glatt(name), "spiel": "gewinn" if gewinn else "stueck", **{k: gewinn and bool(halle_.get(k)) for k in SCHALTER}, **{k: bool(halle_.get(k)) for k in REGELN},
+            "grad": fahrzeuge["grad"], "fahrzeuge": len(fahrzeuge["fahrzeuge"]), "tempo": fahrzeuge.get("tempo", 2) if fahrzeuge["grad"] else 2, "teams": 0, "zonen": zonen(fahrzeuge), "takte": takte, "auftraege": auftraege}
+
+
+def zonen(fahrzeuge):
+    """Die Zonenfelder als möglichst wenige Rechtecke: H8:K12 statt fünf Zeilen, damit die Angabe wieder in die Maske passt."""
+    rest, l = {(ord(n[0]) - 65, int(n[1:]) - 1) for n in fahrzeuge.get("zonen", [])}, []
+    ort = lambda x, y: f"{chr(65 + x)}{y + 1}"
+    while rest:
+        x, y = x0, y0 = min(rest, key=lambda p: (p[1], p[0]))
+        while (x + 1, y0) in rest:
+            x += 1
+        while all((n, y + 1) in rest for n in range(x0, x + 1)):
+            y += 1
+        rest -= {(a, b) for a in range(x0, x + 1) for b in range(y0, y + 1)}
+        l.append(ort(x0, y0) + (":" + ort(x, y) if (x, y) != (x0, y0) else ""))
+    return ",".join(l)
+
+
+def einstellen(h, p, ganz=True):
+    """Spielregeln, Fahrzeuge und Gefahrenzonen eines Raums. ganz=False: mitten im Spiel, Lager und Bestellungen beginnen nur von vorn, wenn sich an den Fahrzeugen etwas ändert."""
+    h.befehl("leitung", 0, "spiel", {"rangliste": p["spiel"], **{k: bool(p.get(k)) for k in (*SCHALTER, *REGELN)}})
+    f = h.lies("fahrzeuge")
+    if ganz or (f["grad"], len(f["fahrzeuge"]), f["tempo"] if f["grad"] else 2) != (p["grad"], p["fahrzeuge"], p["tempo"] if p["grad"] else 2):
+        h.befehl("leitung", 0, "fahrzeuge", {"grad": p["grad"], "tempo": p["tempo"], **({"anzahl": p["fahrzeuge"]} if p["grad"] == 3 else {})})
+    soll = set(felder_von(p.get("zonen")))
+    if set(f.get("zonen", [])) != soll:
+        if alt := zonen(f):
+            h.befehl("leitung", 0, "zone", {"bereich": alt if len(alt) <= 100 else "A1:T20", "an": False})
+        if soll:
+            h.befehl("leitung", 0, "zone", {"bereich": p["zonen"], "an": True})
+
+
+def felder_von(bereich):
+    from werkzeuge import felder, name
+    return [name(*x) for x in felder(bereich)] if bereich else []
 
 
 class Profile:
@@ -56,7 +118,7 @@ class Profile:
     def alle(self):
         """→ [(Profil, eigenes?)]"""
         with self.schloss:
-            return [(dict(p), False) for p in FEST] + [(dict(p), True) for p in self.eigene]
+            return [(dict(p), False) for p in FEST] + [({**_p(""), **p}, True) for p in self.eigene]      # ältere kennen weder Teams noch Zonen
 
     def finde(self, name):
         n = glatt(name).casefold()
@@ -69,8 +131,6 @@ class Profile:
         """Neu oder unter demselben Namen ersetzen → ersetzt? Feste Profile bleiben, wie sie sind."""
         if not 1 <= len(p["name"]) <= 40:
             raise Refused("Der Name des Profils hat 1 bis 40 Zeichen.")
-        if p["takte"] not in (0, 10, 20, 30) or not 1 <= p["auftraege"] <= 12:
-            raise Refused("Ein Profil hat 1 bis 12 Aufträge und 10, 20, 30 oder keine Takte.")
         n = p["name"].casefold()
         if any(f["name"].casefold() == n for f in FEST):
             raise Refused(f"„{p['name']}“ ist ein festes Profil. Bitte einen anderen Namen wählen.")
@@ -95,14 +155,14 @@ EINES = threading.Lock()        # zwei Leitungen zugleich mischen sonst ihre Ein
 
 
 def vorbereiten(halle, raeume, profile, rid, name, teams=0, loesen=False):
-    """Alles einstellen, neu würfeln, angehalten stehen lassen. teams 0: wie bisher. Zuerst die Pause: Scheitert ein
+    """Alles einstellen, neu würfeln, angehalten stehen lassen. teams 0: wie im Profil, sonst wie bisher. Zuerst die Pause: Scheitert ein
     späterer Schritt, steht die Halle, und dieselbe Handlung noch einmal bringt sie in den richtigen Stand."""
     p, r = profile.finde(name), raeume.raum(rid)
-    teams = teams or r["teams"]
+    teams = teams or p["teams"] or r["teams"]
     if isinstance(teams, bool) or not isinstance(teams, int) or not 1 <= teams <= 6:
         raise Refused("Ein Spiel hat 1 bis 6 Teams.")
     if raeume.zu(r):
-        raise Refused("Dieser Raum ist beendet. Zuerst auf der Seite der Leitung unter Einstellungen den letzten Tag ändern.")
+        raise Refused("Dieser Raum ist beendet. Zuerst auf der Seite der Leitung unter „Raum“ den letzten Tag ändern.")
     weg = sorted((v["team"], v["name"]) for v in raeume.personen(rid).values() if v["team"] > teams)
     if weg and not loesen:
         raise Refused(f"Nichts geändert. Mit {teams} Teams verlieren diese Personen ihre Zuordnung: " + ", ".join(f"{n} (Team {t})" for t, n in weg)
@@ -114,10 +174,10 @@ def vorbereiten(halle, raeume, profile, rid, name, teams=0, loesen=False):
         h.befehl("leitung", 0, "pause", {"an": True})
         if teams != r["teams"]:
             raeume.aendern(rid, {"teams": teams})
-        h.befehl("leitung", 0, "spiel", {"rangliste": p["spiel"], **{k: p[k] for k in SCHALTER}})
-        h.befehl("leitung", 0, "fahrzeuge", {"grad": p["grad"], "tempo": p["tempo"], **({"anzahl": p["fahrzeuge"]} if p["grad"] == 3 else {})})
+        einstellen(h, p)
         neu = h.befehl("leitung", 0, "wuerfeln", {"anzahl": p["auftraege"], "takte": p["takte"]})
         raeume.merke_profil(rid, p["name"])
+        raeume.merke_auftraege(rid, p["auftraege"])
     finally:
         EINES.release()
-    return {"raum": r["titel"], "profil": p["name"], "teams": teams, **worte(p), "auftraege": neu.get("auftraege"), **({"ohne_team": len(weg)} if weg else {})}
+    return {"raum": r["titel"], "profil": p["name"], **worte(p), "teams": teams, "auftraege": neu.get("auftraege"), **({"ohne_team": len(weg)} if weg else {})}

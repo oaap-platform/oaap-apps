@@ -29,7 +29,7 @@ Nein. Dein Team ergibt sich aus Deiner Anmeldung, nicht aus dem, was Du schreibs
 
 ## Darf jedes Team den Boden färben?
 
-Ja, überall. Die letzte Farbe gilt.
+Ja, überall. Die letzte Farbe gilt. Eine gesperrte Fläche hebt nur das Team auf, das sie gesperrt hat, oder die Leitung.
 
 ## Geht es auch ohne KI?
 

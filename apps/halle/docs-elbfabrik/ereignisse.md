@@ -50,4 +50,6 @@ nichts melden kann, muss man fragen. Ein kleines Programm davor kann aus den Ant
 - **Ereignisse und Stände:** Die Halle verschickt ihren Stand über MQTT, sobald sich etwas ändert. Die Hallenanzeige zeigt ihn ohne Nachfrage.
 - **Eine Regel ohne KI:** Bei Schwierigkeit 1 schickt der Leitstand selbst ein Fahrzeug, sobald Platz für eine ganze Ladung Material ist oder
   eine ganze Ladung Fertigteile bereitliegt.
+- **Regeln, die ein Team einschaltet:** Erlaubt die Leitung sie, meldet die Halle fertige Mengen, bestellt Material, lässt Fertigteile abholen und startet den nächsten Vorgang.
+  Auslöser ist jedes Mal ein Ereignis an der Maschine. Mehr dazu im Produkt **Workshop-Halle**, Seite „Die Halle denkt mit“.
 - **Abfragen:** Der Assistent im Chat fragt nach. Wartet er auf eine Maschine, tut er das höchstens 20 Sekunden am Stück und fragt dann erneut.

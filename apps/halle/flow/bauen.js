@@ -3,13 +3,13 @@
 // der Hallen-App, die Einrichtungstür von Node-RED macht daraus ihren Themenbaum. Die Tests bekommen mit alsListe() einen
 // gewöhnlichen Flow mit festem Baum.
 const fs = require("fs"), path = require("path"), lies = n => fs.readFileSync(path.join(__dirname, n), "utf8").replace(/\r\n/g, "\n");
-const FASSUNG = "1.6.1", THEMA = "${THEMA}", Z = "halle", k = (id, type, name, x, y, wires, rest = {}) => ({ id, type, z: Z, name, x, y, wires, ...rest });
+const FASSUNG = "1.8.0", THEMA = "${THEMA}", Z = "halle", k = (id, type, name, x, y, wires, rest = {}) => ({ id, type, z: Z, name, x, y, wires, ...rest });
 const fn = (id, name, func, x, y, wires) => k(id, "function", name, x, y, wires, { func, outputs: wires.length, timeout: 0, noerr: 0, initialize: "", finalize: "", libs: [] });
 const takt = (id, name, y, sek, wires) => k(id, "inject", name, 140, y, wires, { props: [{ p: "takt", v: "true", vt: "bool" }], repeat: String(sek), crontab: "", once: true, onceDelay: 0.5, topic: "" });
 // Dieselben Regeln je Raum: schiedsrichter.js und vorfuehrung.js sehen nur flow und env ihres Raums.
 const verteiler = `const spiel = (msg, flow, env) => {\n${lies("funktionen/schiedsrichter.js")}};\n${lies("funktionen/verteiler.js")}`;
 const vorfuehrung = `const einer = (flow, env, context) => {\n${lies("funktionen/vorfuehrung.js")}};
-return [Object.values(flow.get('RAEUME') || {}).map(r => einer({ get: k => r.spiel[k] }, { get: () => env.get('THEMA') + '/' + r.id + '/' }, { get: () => r.vor, set: (k, v) => { r.vor = v; } })).filter(Boolean)];\n`;
+return [Object.values(flow.get('RAEUME') || {}).flatMap(r => einer({ get: k => r.spiel[k] }, { get: () => env.get('THEMA') + '/' + r.id + '/' }, { get: () => r.vor, set: (k, v) => { r.vor = v; } }) || [])];\n`;
 const nodes = [
   { id: "h-broker", type: "mqtt-broker", name: "OAAP-Broker", broker: "${OAAP_MQTT_HOST}", port: "${OAAP_MQTT_PORT}", tls: "", clientid: "", autoConnect: true, usetls: false, credentials: { user: "${OAAP_MQTT_USER}", password: "${OAAP_MQTT_PASSWORD}" }, protocolVersion: "5", keepalive: "30", cleansession: true, autoUnsubscribe: true },
   { id: "h-base", type: "ui-base", name: "Halle", path: "/dashboard", appIcon: "", includeClientData: true, acceptsClientConfig: ["ui-notification", "ui-control", "ui-template"], showPathInSidebar: false, headerContent: "page", navigationStyle: "none", titleBarStyle: "hidden", showReconnectNotification: true, notificationDisplayTime: 5, showDisconnectNotification: true, allowInstall: false },
@@ -28,7 +28,7 @@ const nodes = [
   k("h-nichts", "catch", "war schon weg", 140, 240, [[]], { scope: ["h-weg"], uncaught: false }),
   k("h-aus", "mqtt out", "Zustand, Ergebnis, Logbuch", 660, 100, [], { topic: "", qos: "1", retain: "", respTopic: "", contentType: "", userProps: "", correl: "", expiry: "", broker: "h-broker" }),
   k("h-bild", "ui-template", "Hallenbild", 850, 160, [["h-anzeige"]], { group: "h-group", page: "", ui: "", order: 1, width: "12", height: "1", head: "", format: lies("halle.vue"), storeOutMessages: true, passthru: false, resendOnRefresh: true, templateScope: "local", className: "" }),
-  takt("h-vtakt", "alle 1,5 s", 300, 1.5, [["h-vor"]]),
+  takt("h-vtakt", "jede halbe Sekunde", 300, 0.5, [["h-vor"]]),
   fn("h-vor", "Vorführung", vorfuehrung, 380, 300, [["h-vaus"]]),
   k("h-vaus", "mqtt out", "künstliche Befehle", 640, 300, [], { topic: "", qos: "1", retain: "false", respTopic: "", contentType: "", userProps: "", correl: "", expiry: "", broker: "h-broker" })];
 const inhalt = {

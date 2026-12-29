@@ -52,6 +52,7 @@ Ein Auftrag mit gemeldeter Menge bleibt an seiner Maschine, auch wenn das Team f
 - **140 von 200** heißt: 140 Stück sind gemeldet, 200 verlangt der Auftrag.
 - **+20 gefertigt** heißt: 20 Stück sind fertig, aber noch nicht gemeldet. Sie zählen erst nach der Meldung.
 - Mit Fahrzeugen kommen zwei Balken dazu: **Material** und **Fertig**. Mehr dazu unter [Fahrzeuge und Lager](fahrzeuge.md).
+- Eine **Glühbirne** zeigt eine Empfehlung der Halle, ein grünes Schild wie **3 Regeln**, was sie für das Team selbst erledigt, siehe [Regeln und Empfehlungen](regeln.md).
 - **nicht besetzt** heißt: In diesem Raum gibt es kein Team für diese Maschine.
 
 ## Ampel
@@ -70,12 +71,14 @@ Die Farbe steht nie allein, der Status ist immer auch als Wort zu lesen.
 - Gefärbt werden die Kanten der Felder, in Rot, Grün, Gelb, Blau, Violett oder Weiß; auch blinkend oder als Lauflicht.
 - Helle Kästen zeigen ein Gewicht in Kilogramm.
 - Rot gefüllte Felder mit Ausrufezeichen sind Gefahrenzonen. Nur die Leitung legt sie an, Fahrzeuge fahren außen herum.
+- Rot blinkend umrandete Felder mit `T2` hat Team 2 gesperrt. Auch dort fährt kein Fahrzeug, siehe [Boden färben und sperren](boden.md).
 
 ## Logbuch und Rangliste
 
 Das Logbuch zeigt die letzten Befehle mit Uhrzeit und Team. „abgelehnt“ ist kein Fehler der Technik: Eine Regel der Halle hat
 den Befehl verhindert. Die Rangliste zählt gemeldete Stück und fertige Aufträge oder, wenn
 die Leitung das gewählt hat, den Gewinn. Mehr dazu unter [Gewinn und Tauschen](gewinn-und-tauschen.md).
+Darunter steht, wie oft jedes Team **nachgefragt** hat. Das zählt nicht für die Rangliste.
 
 ## Wenn die Anzeige leer bleibt
 

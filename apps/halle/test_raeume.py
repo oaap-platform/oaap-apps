@@ -54,11 +54,11 @@ try:
         json.dump(codes, open(os.environ["HALLE_CODES"], "w"))
     vorher = ruf("/leitung/stand?raum=elbfabrik")[1]
     for k in neu:
-        ruf("/vorfuehrung", raum=k, an=1)
+        ruf("/vorfuehrung", raum=k, an=1, minuten=5, schleife=1)
     time.sleep(int(os.environ.get("HALLE_DAUER", "20")))
     for k in neu:
-        ok(f"{k}: Vorführung läuft", len(re.findall(r"<tr><td>\d{4,}</td>", ruf("/leitung/stand?reiter=auftraege&raum=" + k)[1])) >= 5 and "Vorführung beenden" in ruf("/leitung?reiter=einstellungen&raum=" + k)[1])
-    ok("Elbfabrik hat ihren eigenen Zustand", ("Vorführung beenden" in ruf("/leitung?raum=elbfabrik&reiter=einstellungen")[1]) == (os.environ.get("HALLE_DEMO") == "an"))
+        ok(f"{k}: Vorführung läuft", len(re.findall(r"<tr><td>\d{4,}</td>", ruf("/leitung/stand?reiter=auftraege&raum=" + k)[1])) >= 5 and "Vorführung beenden" in ruf("/leitung?reiter=spiel&raum=" + k)[1])
+    ok("Elbfabrik hat ihren eigenen Zustand", ("Vorführung beenden" in ruf("/leitung?raum=elbfabrik&reiter=spiel")[1]) == (os.environ.get("HALLE_DEMO") == "an"))
 finally:
     for k in neu:
         ruf("/raum_loeschen", raum=k)

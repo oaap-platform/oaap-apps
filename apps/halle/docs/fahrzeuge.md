@@ -20,6 +20,7 @@ Maschine und sagt, warum. Nichts geht kaputt, es kostet nur Zeit.
 - Ein Fahrzeug trägt höchstens 40 Stück und fährt vom Hauptlager am rechten Rand zur Maschine und zurück.
 - Je Team gibt es höchstens eine offene Bestellung je Art. Es gilt die Reihenfolge der Bestellung.
 - Ist beides bestellt, bringt und holt ein Fahrzeug auf derselben Fahrt.
+- Erlaubt die Leitung Regeln, bestellt die Halle auf Wunsch selbst, siehe [Regeln und Empfehlungen](regeln.md).
 - Die Leitung kann einstellen, dass Fahrten Geld kosten. Dann gibt es auch Eilfahrten, siehe [Fahrten kosten](fahrten-kosten.md).
 
 ## Warum bestellt man eine Leistung und keine Fahrt?
@@ -30,4 +31,4 @@ Leitstand, also ein gewöhnliches Programm und keine KI. Er verhindert auch Zusa
 ## Ein Fahrzeug steht
 
 - **außer Betrieb:** ausgefallen oder von der Leitung herausgenommen.
-- **kein freier Weg:** Gefahrenzonen versperren den Weg. Das Fahrzeug wartet, bis einer frei ist.
+- **kein freier Weg:** Gefahrenzonen oder gesperrte Flächen versperren den Weg. Das Fahrzeug wartet, bis einer frei ist.

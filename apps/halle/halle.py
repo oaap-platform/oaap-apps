@@ -115,15 +115,22 @@ class Raum:
     def maschine(self, nr):
         return self.lies(f"maschine/{nr}")
 
+    def nachgefragt(self, team):
+        """Zählt einen lesenden Aufruf für die Anzeige (RFC-0166 D7). Geht eine Zahl verloren, fehlt sie nur dort."""
+        if self.h.verbunden:
+            self.h.c.publish(f"{self.h.thema}{self.id}/befehl/nachfrage", json.dumps({"team": team}), qos=0)
+
     def warte(self, nr, sekunden, status):
         """Bis Maschine nr keinen dieser Zustände mehr hat. Ruht sie schon und ist ein Fahrzeug bestellt, bis es da war
         oder die Lager für den nächsten Vorgang reichen.
         Steht sie, weil niemand das Fehlende bestellt hat, sofort zurück: dann muss jemand handeln."""
         ende, m = time.monotonic() + sekunden, self.maschine(nr)
-        ruht = m["status"] in ("frei", "bereit")
+        ruht = m["status"] in ("frei", "bereit") and not m.get("weiter")
         def weiter():
             if (self.lies("halle").get("uhr") or {}).get("aus"):      # Runde zu Ende, die Maschine bleibt stehen
                 return False
+            if m.get("weiter"):        # die Regel „Weitermachen“ startet gleich selbst
+                return True
             if ruht:
                 return m["status"] in ("frei", "bereit") and bool(m.get("bestellt")) and not reicht(m)
             if m["status"] not in status:

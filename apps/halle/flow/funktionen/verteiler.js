@@ -4,7 +4,7 @@
 const BASIS = env.get('THEMA') + '/', R = flow.get('RAEUME') || {}, bekannt = !!flow.get('RAEUME'), raus = [[], [], [], [], []];
 const stand = id => `${env.get('ORDNER')}/halle-stand-${id}`;
 const spiele = (r, m) => {
-    const e = { PRAEFIX: BASIS + r.id + '/', STAND: stand(r.id), VORFUEHRUNG: false, AUFTRAEGE: r.start };
+    const e = { PRAEFIX: BASIS + r.id + '/', STAND: stand(r.id), VORFUEHRUNG: false, AUFTRAEGE: r.start, TEAMS: r.teams };
     const x = spiel(m, { get: k => r.spiel[k], set: (k, v) => { r.spiel[k] = v; } }, { get: k => e[k] }); if (!x) return;
     raus[0].push(...x[0] || []); if (x[1]) raus[1].push({ raum: r.id, payload: x[1].payload });
     for (const l of x[2] || []) raus[2].push({ ...l, raum: r.id }); if (x[3]) raus[3].push(x[3]);
@@ -25,7 +25,7 @@ if (msg.topic === BASIS + 'raeume') {
     }
     for (const id of Object.keys(R)) if (!l.some(x => x.id === id)) {
         delete R[id];
-        for (const t of ['boden', 'auftraege', 'rangliste', 'halle', 'angebote', 'wetter', 'fahrzeuge', ...[1, 2, 3, 4, 5, 6].map(n => 'maschine/' + n)]) raus[0].push({ topic: BASIS + id + '/zustand/' + t, payload: '', retain: true });
+        for (const t of ['boden', 'auftraege', 'rangliste', 'halle', 'angebote', 'wetter', 'fahrzeuge', 'zaehler', ...[1, 2, 3, 4, 5, 6].map(n => 'maschine/' + n)]) raus[0].push({ topic: BASIS + id + '/zustand/' + t, payload: '', retain: true });
         for (const i of [0, 1]) raus[4].push({ filename: `${stand(id)}-${i}.json` });
     }
     flow.set('RAEUME', R); return gib();

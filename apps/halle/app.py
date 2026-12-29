@@ -11,7 +11,7 @@ import sys
 import threading
 import time
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
-from urllib.parse import parse_qs, unquote, urlparse
+from urllib.parse import parse_qs, quote, unquote, urlparse
 
 import appframe as af
 import mcpdoor
@@ -24,7 +24,7 @@ import werkzeuge
 from halle import Halle
 from raeume import HOECHSTENS, VORGABE, Raeume, einstellungen
 
-VERSION, NAME = "0.20.2", "Workshop-Halle"
+VERSION, NAME = "0.22.0", "Workshop-Halle"
 NUMMERN = range(1, 7)
 DATEN = os.environ.get("HALLE_DATEN", "/data")
 LEITUNG = werkzeuge.LEITUNG
@@ -90,12 +90,13 @@ def lage(rid):
 
 TUER = werkzeuge.bauen(VERSION, halle, RAEUME, LOG, PROFILE)
 AUFGABEN = ["Färbe E15 rot.", "Markiere einen grünen Laufweg von A1 nach K15 und lass ihn laufen.", "Welche Felder tragen mehr als 50 kg? Umrande sie gelb.",
-            "Bereite unsere Maschine auf Auftrag {nr} vor und sperre die Felder davor.", "Zeig an unserer Maschine eine Sprechblase mit einem Gruß und passenden Emojis.",
+            "Bereite unsere Maschine auf Auftrag {nr} vor und färbe die Felder davor gelb.", "Sperre die Fläche H8 bis J10, damit die Fahrzeuge außen herum fahren.", "Zeig an unserer Maschine eine Sprechblase mit einem Gruß und passenden Emojis.",
             "Bring Auftrag {nr} zu Ende. Beachte die Höchstmenge je Vorgang und sag mir, was du getan hast."]
 
 
 FAHRGELD = ["Lohnt sich jetzt eine Fahrt, oder warten wir, bis sie voll wird?"]
 UHR = ["Wie lange geht die Runde noch? Schaffen wir unseren Auftrag?"]
+REGELN = ["Welche Regeln gibt es? Schalte für uns „Nachschub“ ein.", "Was empfiehlt die Halle gerade?"]
 EILIG = ["Gibt es einen Eilauftrag? Lohnt es sich, ihn vorzuziehen?", "Halt unseren laufenden Vorgang an und melde, was fertig ist."]
 SONNE = ["Wie wird das Wetter? Lohnt es sich, mit dem nächsten Vorgang zu warten?"]
 TAUSCH = ["Gibt es Tauschangebote für uns? Lohnt sich eines?", "Biete Team 2 unseren angefangenen Auftrag {nr} zum Tausch an."]
@@ -116,7 +117,7 @@ def auswahl(n, aktuell=0, leer="", bis=6):
     return f'<select name="{n}" aria-label="{esc(n)}">{o}' + "".join(f'<option value="{t}"{" selected" if t == aktuell else ""}>{t}</option>' for t in range(1, bis + 1)) + "</select>"
 
 
-REITER = [("lage", "Lage"), ("auftraege", "Aufträge"), ("runde", "Runde"), ("teams", "Teams"), ("fahrzeuge", "Fahrzeuge"), ("einstellungen", "Einstellungen")]
+REITER = [("lage", "Lage"), ("spiel", "Spiel"), ("eingreifen", "Eingreifen"), ("auftraege", "Aufträge"), ("teams", "Teams"), ("raum", "Raum")]
 
 
 def ort(rid, reiter=""):
@@ -126,7 +127,7 @@ def ort(rid, reiter=""):
 
 def zeige(wer, titel, inhalt, leitung, aktiv, skript="", rid=None, im_raum=""):
     """im_raum: die Raumkennung, dann stehen oben die Reiter des Raums statt der App."""
-    reiter = [(ort(im_raum, k), t) for k, t in REITER] if im_raum else [("./", "Mein Team"), ("leitung", "Räume")] if leitung else None
+    reiter = [(ort(im_raum, k), t) for k, t in REITER] if im_raum else [("./", "Mein Team"), ("leitung", "Räume"), ("profile", "Profile")] if leitung else None
     b = (af.back("leitung", "Zurück zu den Räumen") if im_raum else "") + af.pagehead(titel) + af.msg(*MELDUNG.pop(wer["user_id"], ("",)))
     if rid and (l := lage(rid)):
         b += af.msg("Keine Verbindung zur Halle: " + l + ("" if leitung else ". Bitte der Leitung Bescheid geben."), error=True)
@@ -154,7 +155,7 @@ def seite(who, leitung, code=""):
     chat = f'<p id="zumchat" data-assistent="{esc(ASSISTENT)}" hidden><a class="oaap-btn primary" style="display:inline-flex;align-items:center" href="#">Zum Chat</a></p>' if t else ""
     b = af.card("Mein Team", wo + chat + knopf("beitreten", "Team wechseln" if t else "Beitreten", feld))
     offen = next((x["nummer"] for x in stand(rid, "auftraege", []) if x["status"] == "offen"), 1000)
-    b += af.card("Das können Sie im Chat sagen", "<ul>" + "".join(f"<li>{esc(a.format(nr=offen))}</li>" for a in AUFGABEN + ([FAHRT] if stand(rid, "fahrzeuge", {}).get("grad", 0) > 1 else []) + (TAUSCH if stand(rid, "halle", {}).get("tausch") else []) + (SONNE if stand(rid, "halle", {}).get("sonne") else []) + (UHR if (stand(rid, "halle", {}).get("uhr") or {}).get("an") else []) + (EILIG if stand(rid, "halle", {}).get("vorzug") else []) + (FAHRGELD if stand(rid, "fahrzeuge", {}).get("preise") else [])) + "</ul>")
+    b += af.card("Das können Sie im Chat sagen", "<ul>" + "".join(f"<li>{esc(a.format(nr=offen))}</li>" for a in AUFGABEN + ([FAHRT] if stand(rid, "fahrzeuge", {}).get("grad", 0) > 1 else []) + (TAUSCH if stand(rid, "halle", {}).get("tausch") else []) + (SONNE if stand(rid, "halle", {}).get("sonne") else []) + (UHR if (stand(rid, "halle", {}).get("uhr") or {}).get("an") else []) + (EILIG if stand(rid, "halle", {}).get("vorzug") else []) + (REGELN if stand(rid, "halle", {}).get("regeln") else []) + (FAHRGELD if stand(rid, "fahrzeuge", {}).get("preise") else [])) + "</ul>")
     if rid:
         b += af.card("Rangliste", rangtabelle(rid, r["teams"], t))
     return zeige(who, NAME, b, leitung, "./", rid=rid, skript=CHATSKRIPT if t else "")
@@ -177,7 +178,7 @@ WORTE = werkzeuge.WORTE
 
 def lageblock(rid, reiter=""):
     """Der Teil eines Reiters, der sich alle drei Sekunden erneuert. Ohne Formulare, damit keine Eingabe verloren geht."""
-    return {"auftraege": auftragsblock, "fahrzeuge": fahrzeugblock}.get(reiter, maschinenblock)(rid)
+    return auftragsblock(rid) if reiter == "auftraege" else maschinenblock(rid) + fahrzeugblock(rid)
 
 
 def wetterwort(rid):
@@ -191,22 +192,31 @@ def uhrwort(u):
     return af.badge("Runde zu Ende", "warn") if u["aus"] else f'Takt {u["nr"]} von {u["takte"]}, noch {rest // 60}:{rest % 60:02d} min'
 
 
+def vorfuehrwort(p):
+    d = p.get("demo") or {"minuten": 5, "rest": 300}
+    return af.badge("zu Ende", "ok") if d.get("fertig") else af.badge("läuft", "warn") + f' {d["minuten"]} Minuten, noch {d["rest"] // 60}:{d["rest"] % 60:02d}'
+
+
 def maschinenblock(rid):
     p, l, teams = stand(rid, "halle", {}), lage(rid), RAEUME.raum(rid)["teams"]
     je = collections.Counter(v["team"] for v in RAEUME.personen(rid).values())
-    b = af.facts([("Halle", af.badge("nicht erreichbar", "err") if l else af.badge("verbunden", "ok")), ("Vorführung", af.badge("läuft", "warn") if p.get("vorfuehrung") else af.badge("aus")),
+    b = af.facts([("Halle", af.badge("nicht erreichbar", "err") if l else af.badge("verbunden", "ok")), *([("Vorführung", vorfuehrwort(p))] if p.get("vorfuehrung") else []),
                   ("Teams", af.badge("Pause", "warn") if p.get("pause") else af.badge("dürfen arbeiten", "ok")), *([("Wetter", esc(wetterwort(rid)))] if p.get("sonne") else []), *([("Rundenuhr", uhrwort(p["uhr"]))] if (p.get("uhr") or {}).get("an") else [])])
     m = [x for x in (stand(rid, f"maschine/{n}", None) for n in range(1, teams + 1)) if x]
     b += "<h3>Maschinen</h3>" + af.table(af_th("Maschine", "Personen", "Status", "Hinweis", "Auftrag", "Gemeldet"), [
         f'<tr><td>{x["nr"]}</td><td>{je[x["nr"]]}</td><td>{af.badge(*WORTE.get(x["status"], (x["status"], "")))}</td><td>{esc(x["text"])}</td><td>{x["auftrag"] or "–"}</td><td>{str(x["ist"]) + " von " + str(x["soll"]) if x["auftrag"] else "–"}</td></tr>' for x in m], "Unbekannt.")
-    return b + "<h3>Rangliste</h3>" + rangtabelle(rid, teams)
+    z = stand(rid, "zaehler", {})
+    b += "<h3>Rangliste</h3>" + rangtabelle(rid, teams)
+    return b + ("<h3>Nachfragen und Regeln</h3>" + af.table(af_th("Team", "Nachfragen", "Von Regeln ausgeführt", "Eingeschaltet"), [
+        f'<tr><td>{x["nr"]}</td><td>{z["nachfragen"][x["nr"] - 1]}</td><td>{z["regeln"][x["nr"] - 1]}</td><td>{esc(", ".join(x.get("regeln") or [])) or "–"}</td></tr>' for x in m])
+        + "<p>Nachfragen sind lesende Aufrufe aus dem Chat in dieser Runde. Sie kosten nichts und zählen nicht für die Rangliste.</p>" if z else "")
 
 
 def fahrzeugblock(rid):
     b, f = "", stand(rid, "fahrzeuge", {})
     if f.get("grad"):
         je = {x["nr"]: x for x in (stand(rid, f"maschine/{n}", None) for n in range(1, RAEUME.raum(rid)["teams"] + 1)) if x}
-        b += "<h3>Lager</h3>" + af.table(af_th("Maschine", "Material", "Fertigteile", "Wartet auf", "Bestellt"), [
+        b += f"<h3>Lager</h3><p>{werkzeuge.BETRIEB[f['grad']]}</p>" + af.table(af_th("Maschine", "Material", "Fertigteile", "Wartet auf", "Bestellt"), [
             f'<tr><td>{n}</td><td>{x["lager"]["material"]} von {x["lager"]["platz"]}</td><td>{x["lager"]["fertigteile"]} von {x["lager"]["platz"]}</td><td>{dict(material="Material", platz="Platz").get(x["wartet"], "–")}</td><td>{esc(", ".join(werkzeuge.ART[a] for a in x["bestellt"])) or "–"}</td></tr>' for n, x in je.items() if x.get("lager")])
         b += "<h3>Fahrzeuge</h3>" + af.table(af_th("Fahrzeug", "Feld", "Status", "Für Maschine"), [
             f'<tr><td>{v["nr"]}</td><td>{v["feld"] or "Hauptlager"}</td><td>{af.badge(werkzeuge.TUT.get(v["status"], v["status"]), "err" if v["status"] in ("defekt", "kein Weg") else "")}</td><td>{v["maschine"] or "–"}</td></tr>' for v in f["fahrzeuge"]])
@@ -241,7 +251,6 @@ uhr();setTimeout(neu,3000)})()</script>"""
 def raumfelder(r):
     return (f'<p><label>Name <input name="titel" maxlength="40" value="{esc(r["titel"])}" required></label></p>'
             f'<p><label>Teams {auswahl("teams", r["teams"])}</label></p>'
-            f'<p><label>Aufträge zum Start <input name="start" type="number" min="0" max="12" value="{r["start"]}" style="width:5em" required></label> 0: die acht Übungsaufträge</p>'
             f'<p><label>Letzter Tag <input name="bis" type="date" value="{esc(r["bis"])}"></label> Danach kann man nur noch ansehen. Leer: ohne Ende.</p>')
 
 
@@ -257,7 +266,7 @@ def raumliste(who):
                 f'<td>{esc(r["bis"]) or "–"}</td><td><a href="zugaenge?raum={k}">Zugänge</a></td></tr>')
     b = af.card("Räume", af.table(af_th("Raum", "Status", "Teams", "Personen", "Letzter Tag", ""), [zeile(k, r) for k, r in alle.items()])
                 + "<p>Jeder Raum ist eine eigene Halle mit eigenen Aufträgen, Punkten und Zugängen. Ein Raum trennt Spiele, keine Kunden.</p>")
-    b += af.card("Neuen Raum öffnen", knopf("raum_oeffnen", "Raum öffnen", raumfelder({"titel": "Elbfabrik " + str(len(alle) + 1), "teams": 6, "start": 8, "bis": ""}))
+    b += af.card("Neuen Raum öffnen", knopf("raum_oeffnen", "Raum öffnen", raumfelder({"titel": "Elbfabrik " + str(len(alle) + 1), "teams": 6, "bis": ""}) + verdeckt("start", 8))
                  if len(alle) < HOECHSTENS else f"<p>Es gibt schon {HOECHSTENS} Räume. Zuerst einen löschen.</p>")
     b += af.card("Codes an den Maschinen", "<p>Mit einem Etikett an jeder Maschine weiß der Assistent <b>An der Maschine</b>, wovor jemand steht. Er bedient nur diese Maschine "
                  "und nur, wenn sie dem eigenen Team gehört. Die Karten gelten in jedem Raum.</p>"
@@ -271,9 +280,9 @@ def leitungsseite(who, rid, reiter=""):
     reiter = reiter if reiter in dict(REITER) else "lage"
     hier = verdeckt("raum", rid) + verdeckt("reiter", reiter)       # nach dem Absenden wieder derselbe Reiter
     k = lambda aktion, text, innen="", frage="": knopf(aktion, text, hier + innen, frage and f"Raum „{r['titel']}“: {frage}")
-    b = af.msg("Dieser Raum ist beendet: Teams können nur noch ansehen. Zum Fortsetzen unter Einstellungen den letzten Tag ändern.") if RAEUME.zu(r) else ""
-    b += {"lage": reiter_lage, "auftraege": reiter_auftraege, "runde": reiter_runde, "teams": reiter_teams, "fahrzeuge": reiter_fahrzeuge, "einstellungen": reiter_einstellungen}[reiter](rid, r, p, k)
-    return zeige(who, "Raum " + r["titel"], b, True, ort(rid, reiter), SKRIPT if reiter in ("lage", "auftraege", "fahrzeuge") else "", rid, rid)
+    b = af.msg("Dieser Raum ist beendet: Teams können nur noch ansehen. Zum Fortsetzen unter „Raum“ den letzten Tag ändern.") if RAEUME.zu(r) else ""
+    b += {"lage": reiter_lage, "spiel": reiter_spiel, "eingreifen": reiter_eingreifen, "auftraege": reiter_auftraege, "teams": reiter_teams, "raum": reiter_raum}[reiter](rid, r, p, k)
+    return zeige(who, "Raum " + r["titel"], b, True, ort(rid, reiter), SKRIPT if reiter in ("lage", "auftraege") else "", rid, rid)
 
 
 def live(titel, rid, reiter):
@@ -288,51 +297,101 @@ def reiter_auftraege(rid, r, p, k):
     return live("Aufträge und Logbuch", rid, "auftraege")
 
 
-SPIELE = {"stueck": "gemeldete Stück", "gewinn": "Gewinn", "gewinn-tausch": "Gewinn, Teams dürfen Aufträge tauschen"}
-
-
 TAKTE = {0: "ohne Uhr", 10: "10 Takte, 15 Minuten", 20: "20 Takte, 30 Minuten", 30: "30 Takte, 45 Minuten"}
+GRADE = {"0-0": "keine", "1-0": "vier, fahren von selbst", "2-0": "vier, auf Bestellung", "3-3": "drei, auf Bestellung, mit Ausfällen", "3-2": "zwei, auf Bestellung, mit Ausfällen"}
+ERKLAERT = {"tausch": "Teams dürfen angefangene Aufträge untereinander tauschen.", "sonne": "Jeder Vorgang kostet Strom, bei Sonne wenig, bei Wolken viel.",
+            "fahrgeld": "20 € je Fahrt, 25 € für Bringen und Abholen zusammen, Eilfahrt dreifach. Wirkt nur mit Fahrzeugen auf Bestellung.",
+            "vorzug": "Teams dürfen Vorgänge anhalten; Eilaufträge mit Frist bringen 50 % mehr Umsatz.",
+            "regeln": "Jedes Team darf Melden, Nachbestellen und Abholen der Halle überlassen.", "weitermachen": "Die Halle startet auch den nächsten Vorgang desselben Auftrags."}
 
 
-def spielkarte(rid, r, p, k):
-    """Ein Spiel mit einem Profil vorbereiten und starten; derselbe Weg wie im Assistenten „Spielleitung“."""
+def liste(n, werte, aktuell):
+    return f'<select name="{n}">' + "".join(f'<option value="{esc(str(w))}"{" selected" if str(w) == str(aktuell) else ""}>{esc(x)}</option>' for w, x in werte.items()) + "</select>"
+
+
+def maske(p, im_profil):
+    """Alle Einstellungen eines Spiels, einmal für die Profile und einmal für einen Raum. Was hier fehlt, fehlt an beiden Stellen."""
+    haken = lambda k, titel: f'<p><label><input type="checkbox" name="{k}" value="1"{" checked" if p.get(k) else ""}> <b>{esc(titel)}</b></label><br><small>{ERKLAERT[k]}</small></p>'
+    gruppe = lambda titel, innen: f'<fieldset style="margin:0 0 1em;min-width:0;border:1px solid #d5d9e2;border-radius:6px"><legend><b>{titel}</b></legend>{innen}</fieldset>'
+    grad = f'3-{p["fahrzeuge"]}' if p["grad"] == 3 else f'{p["grad"]}-0'
+    return (gruppe("Wertung", f'<p><label>Rangliste zählt {liste("spiel", {"stueck": "gemeldete Stück", "gewinn": "Gewinn"}, p["spiel"])}</label><br><small>Gewinn ist der Umsatz fertiger Aufträge minus Kosten für Rüsten und Fertigen.</small></p>')
+            + gruppe("Zusätzlich, nur mit Gewinn", "".join(haken(k, x) for k, x in spielprofile.SCHALTER.items()))
+            + gruppe("Die Halle denkt mit", "".join(haken(k, x) for k, x in spielprofile.REGELN.items()))
+            + gruppe("Fahrzeuge und Wege", f'<p><label>Fahrzeuge {liste("grad", GRADE, grad)}</label> <label>Tempo {liste("tempo", {2: "normal", 3: "schnell"}, p["tempo"])}</label></p>'
+                     f'<p><label>Gefahrenzonen <input name="zonen" maxlength="100" value="{esc(p.get("zonen", ""))}" placeholder="zum Beispiel H8:K12"></label><br><small>Fahrzeuge fahren außen herum. Leer: keine.</small></p>')
+            + gruppe("Runde", f'<p><label>Aufträge <input name="auftraege" type="number" min="1" max="12" value="{p["auftraege"]}" style="width:5em" required></label> <label>Rundenuhr {liste("takte", TAKTE, p["takte"])}</label>'
+                     + (f' <label>Teams {liste("teams", {0: "wie im Raum", **{n: str(n) for n in range(1, 7)}}, p.get("teams", 0))}</label>' if im_profil else "") + "</p>"
+                     "<p><small>Mit Uhr bringt jeder Takt neue Aufträge, nach dem letzten steht die Halle und zeigt die Rangliste.</small></p>"))
+
+
+def profilseite(who, vorlage="", neu=False):
+    """Übergreifend: Profile gelten in allen Räumen."""
     alle = PROFILE.alle()
-    zeile = lambda x, eigen: "<tr><td>" + esc(x["name"]) + "</td>" + "".join(f"<td>{esc(str(w))}</td>" for w in spielprofile.worte(x).values()) + "<td>" + (k("profil_loeschen", "Löschen", verdeckt("profil", x["name"]), f"Eigenes Profil „{x['name']}“ löschen?") if eigen else "") + "</td></tr>"
-    los = p.get("pause") and not p.get("vorfuehrung") and not (p.get("uhr") or {}).get("aus")
-    b = af.card("Spiel starten", k("vorbereiten", "Spiel vorbereiten", '<label>Profil <select name="profil">' + "".join(f'<option{" selected" if x["name"] == r.get("profil") else ""}>{esc(x["name"])}</option>' for x, _ in alle)
-                + f'</select></label> <label>Teams {auswahl("teams", r["teams"])}</label> ', "Alle Teams beginnen von vorn: Boden, Maschinen, Aufträge und Punkte. Wer in einem Team ist, das es dann nicht mehr gibt, verliert die Zuordnung. Vorbereiten?")
-                + (k("pause", "Los geht’s", verdeckt("an", 0)) if los else "")
-                + "<p>Vorbereiten stellt Spielregeln, Fahrzeuge und Rundenuhr ein, würfelt neue Aufträge und hält die Halle an. Mit „Los geht’s“ beginnen alle zugleich. Alles lässt sich danach einzeln ändern.</p>")
-    e = (p.get("uhr") or {}).get("takte") or 0
-    return b, af.card("Profile", af.table(af_th("Name", "Rangliste", "Dazu", "Fahrzeuge", "Rundenuhr", "Aufträge", ""), [zeile(x, e_) for x, e_ in alle])
-                      + k("profil_sichern", "Einstellungen als Profil speichern", '<label>Name <input name="profil" maxlength="40" required></label> <label>Aufträge <input name="anzahl" type="number" min="1" max="12" value="'
-                          + str(r["start"] or 8) + '" style="width:5em" required></label> <label>Rundenuhr <select name="takte">' + "".join(f'<option value="{n}"{" selected" if n == e else ""}>{t}</option>' for n, t in TAKTE.items()) + "</select></label> ")
-                      + "<p>Gespeichert werden Spielregeln und Fahrzeuge, wie sie in diesem Raum gerade eingestellt sind. Ein eigenes Profil gilt in allen Räumen; derselbe Name ersetzt es.</p>")
+    def zeile(x, eigen):
+        w, adr = spielprofile.worte(x), "profile?vorlage=" + quote(x["name"], safe="")
+        return ("<tr>" + "".join(f"<td>{esc(str(z))}</td>" for z in (x["name"], w["rangliste"], w["dazu"], w["fahrzeuge"], w["rundenuhr"], w["auftraege"], w.get("teams", "wie im Raum"), w.get("gefahrenzonen", "–")))
+                + f'<td><a href="{esc(adr)}">{"Bearbeiten" if eigen else "Als Vorlage"}</a>' + (knopf("profil_loeschen", "Löschen", verdeckt("profil", x["name"]), f"Eigenes Profil „{x['name']}“ löschen?") if eigen else "") + "</td></tr>")
+    b = af.card("Profile", "<p>Ein Profil fasst alle Einstellungen eines Spiels zusammen und gilt in allen Räumen. Gestartet wird es in einem Raum unter „Spiel“. Die fünf mitgelieferten bleiben, wie sie sind; als Vorlage dienen sie jedem eigenen.</p>"
+                + af.table(af_th("Name", "Rangliste", "Dazu", "Fahrzeuge", "Rundenuhr", "Aufträge", "Teams", "Gefahrenzonen", ""), [zeile(x, y) for x, y in alle])
+                + ("" if vorlage or neu else '<p><a class="oaap-btn primary" style="display:inline-flex;align-items:center" href="profile?neu=1">Neues Profil</a></p>'))
+    if vorlage or neu:
+        p, eigen = next(((x, y) for x, y in alle if x["name"].casefold() == spielprofile.glatt(vorlage).casefold()), (alle[0][0], False))
+        titel = f"Profil „{p['name']}“ bearbeiten" if eigen else f"Neues Profil nach „{p['name']}“" if vorlage else "Neues Profil"
+        b = af.card(titel, f'<form method="post" action="profil_sichern"><p><label>Name <input name="profil" maxlength="40" value="{esc(p["name"]) if eigen else ""}" required></label><br><small>Ein eigenes Profil mit demselben Namen wird ersetzt.</small></p>'
+                    + maske(p, True) + '<button type="submit">Profil speichern</button> <a href="profile">Abbrechen</a></form>') + b
+    return zeige(who, "Profile", b, True, "profile")
 
 
-def reiter_runde(rid, r, p, k):
-    anzahl = lambda n: f'<label>Anzahl <input name="anzahl" type="number" min="1" max="12" value="{n}" style="width:5em" required></label> '
+def reiter_spiel(rid, r, p, k):
+    """Oben das Übliche mit einem Profil, darunter die Vorführung, ganz unten zugeklappt das Einzelne."""
+    f, u, demo = stand(rid, "fahrzeuge", {}), p.get("uhr") or {}, p.get("vorfuehrung")
+    if not p or not f:
+        return af.card("Spiel", "<p>Der Stand der Halle ist unbekannt. Sobald sie sich wieder meldet, geht es hier weiter.</p>")
+    takte = u.get("takte") or 0
+    auftraege = r.get("auftraege") or 8
+    jetzt = spielprofile.aus_stand("", p, f, takte, auftraege)
+    w, wahl = spielprofile.worte(jetzt), {x["name"]: x["name"] for x, _ in PROFILE.alle()}
+    los = p.get("pause") and not demo and not u.get("aus")
+    zustand = vorfuehrwort(p) if demo else af.badge("Runde zu Ende", "info") if u.get("aus") else af.badge("Pause", "warn") if p.get("pause") else af.badge("läuft", "ok")
+    b = af.card("Jetzt", af.facts([("Spiel", zustand), ("Zuletzt vorbereitet mit", esc(r.get("profil") or "keinem Profil")), ("Rangliste", w["rangliste"]), ("Dazu", esc(w["dazu"])), ("Fahrzeuge", w["fahrzeuge"]), ("Gefahrenzonen", esc(w.get("gefahrenzonen", "keine"))), ("Rundenuhr", w["rundenuhr"])])
+                + (k("vorfuehrung", "Vorführung beenden und Halle leeren", verdeckt("an", 0)) if demo else k("pause", "Los geht’s", verdeckt("an", 0)) if los else "" if u.get("aus") else k("pause", "Pause: Halle anhalten", verdeckt("an", 1))))
+    b += af.card("Neues Spiel", k("vorbereiten", "Spiel vorbereiten", f'<label>Profil {liste("profil", wahl, r.get("profil"))}</label> <label>Teams {liste("teams", {0: "wie im Profil", **{n: str(n) for n in range(1, 7)}}, 0)}</label> ',
+                                 "Alle Teams beginnen von vorn: Boden, Maschinen, Aufträge und Punkte. Wer in einem Team ist, das es dann nicht mehr gibt, verliert die Zuordnung. Vorbereiten?")
+                 + "<p>Danach steht die Halle auf Pause. Mit „Los geht’s“ beginnen alle zugleich. Nennt das Profil keine Teams, bleibt es bei "
+                 + f'{r["teams"]}.</p>' + k("wuerfeln", "Neue Runde mit denselben Einstellungen", verdeckt("anzahl", auftraege) + verdeckt("takte", takte), "Alle Teams beginnen von vorn: Boden, Maschinen, Aufträge und Punkte. Würfeln?")
+                 + '<p><a href="profile">Profile ansehen und anlegen</a></p>')
+    b += af.card("Vorführung", k("vorfuehrung", "Vorführung starten", verdeckt("an", 1) + f'<label>Dauer {liste("minuten", {2: "2 Minuten", 5: "5 Minuten", 15: "15 Minuten"}, (p.get("demo") or {}).get("minuten", 2))}</label> '
+                                 f'<label>Zeigt {liste("profil", {"": "was gerade eingestellt ist", **wahl}, "Volle Fabrik")}</label> <label><input type="checkbox" name="schleife" value="1"> danach von vorn</label> ',
+                                 "Künstliche Befehle bedienen dann alle Maschinen. Boden, Aufträge und Punkte beginnen von vorn. Starten?")
+                 + "<p>Für Videos, Präsentationen und die leere Halle: Künstliche Teams spielen eine ganze Runde. Am Ende sind alle Aufträge fertig und die Rangliste steht groß im Bild. „Danach von vorn“ zeigt sie 20 Sekunden und beginnt neu.</p>")
+    einzeln = (f'<form method="post" action="einstellen">{verdeckt("raum", rid)}{verdeckt("reiter", "spiel")}' + maske(jetzt, False)
+               + '<p><button type="submit">Jetzt übernehmen</button> <button type="submit" name="neu" value="1" onclick="return confirm(&quot;Alle Teams beginnen von vorn. Übernehmen und neu würfeln?&quot;)">Übernehmen und neue Runde</button></p>'
+               "<p><small>„Jetzt übernehmen“ lässt Aufträge und Punkte stehen. Aufträge und Rundenuhr gelten erst mit einer neuen Runde. Ändern sich die Fahrzeuge, beginnen Lager und Bestellungen von vorn.</small></p>"
+               f'<p><label>Als Profil speichern <input name="profil" maxlength="40" placeholder="Name"></label> <button type="submit" formaction="profil_sichern">Speichern</button></p></form>')
+    return b + af.card("Nur in diesem Raum ändern", f"<details><summary>Einzelne Einstellungen</summary>{einzeln}</details>")
+
+
+def reiter_eingreifen(rid, r, p, k):
+    """Was die Leitung während des Spiels tut. Einstellungen stehen unter „Spiel“."""
     maschine = lambda leer="": f'<label>Maschine {auswahl("maschine", 0, leer, r["teams"])}</label> '
-    b = "<p>" + af.badge("Vorführung läuft", "warn") + f' Künstliche Befehle beleben die Halle. Beenden unter <a href="{ort(rid, "einstellungen")}">Einstellungen</a> oder mit einer neuen Runde.</p>' if p.get("vorfuehrung") else ""
-    starten, profile = spielkarte(rid, r, p, k)
-    b += starten + af.card("Runde", k("wuerfeln", "Neue Runde würfeln", anzahl(r["start"] or 12) + '<label>Rundenuhr <select name="takte">' + "".join(f'<option value="{n}"{" selected" if n == ((p.get("uhr") or {}).get("takte") or 0) else ""}>{t}</option>' for n, t in TAKTE.items()) + "</select></label> ", "Alle Teams beginnen von vorn: Boden, Maschinen, Aufträge und Punkte. Würfeln?")
-                 + k("wuerfeln", "Aufträge dazuwürfeln", verdeckt("dazu", 1) + anzahl(2))
-                 + (k("pause", "Weiter geht es", verdeckt("an", 0)) if p.get("pause") else k("pause", "Pause: Halle anhalten", verdeckt("an", 1)))
-                 + "<p>In der Pause werden Befehle der Teams abgelehnt; laufende Vorgänge laufen zu Ende. Eine neue Runde beendet die Vorführung, eine Pause bleibt.</p>"
-                 + "<p>Mit Rundenuhr zählt die Hallenanzeige Takte zu 90 Sekunden. Jeder Takt bringt neue Aufträge, am Ende bleibt die Halle stehen und zeigt die Rangliste. Sollen alle zugleich beginnen: erst Pause, dann würfeln, dann „Weiter geht es“.</p>")
-    art = "gewinn-tausch" if p.get("tausch") else "gewinn" if werkzeuge.nach_gewinn(p) else "stueck"
-    b += af.card("Spielregeln", k("spiel", "Übernehmen", '<label>Rangliste zählt <select name="art">' + "".join(f'<option value="{w}"{" selected" if w == art else ""}>{t}</option>' for w, t in SPIELE.items()) + f'</select></label> <label><input type="checkbox" name="sonne" value="1"{" checked" if p.get("sonne") else ""}> Strom und Sonne (nur mit Gewinn)</label> <label><input type="checkbox" name="fahrgeld" value="1"{" checked" if p.get("fahrgeld") else ""}> Fahrten kosten (nur mit Gewinn)</label> <label><input type="checkbox" name="vorzug" value="1"{" checked" if p.get("vorzug") else ""}> Vorziehen und Eilaufträge (nur mit Gewinn)</label> ')
-                 + "<p>Gewinn ist der Umsatz fertiger Aufträge minus Kosten für Rüsten und Fertigen. Gebucht wird immer; Rüstzeiten wie auf den Karten gelten nur mit Gewinn. Am besten vor einer neuen Runde umstellen.</p>"
-                 + "<p>Mit „Strom und Sonne“ kostet jeder Vorgang Strom: bei Sonne wenig, bei Wolken viel. Die Hallenanzeige zeigt Wetter und Vorhersage, alle 90 Sekunden wechselt der Abschnitt.</p>"
-                 + "<p>Mit „Fahrten kosten“ zahlt ein Team 20 € je Fahrt, 25 € für Bringen und Abholen zusammen und das Dreifache für eine Eilfahrt. Das wirkt nur, wenn die Fahrzeuge auf Bestellung fahren.</p>"
-                 + "<p>Mit „Vorziehen und Eilaufträge“ können Teams einen laufenden Vorgang anhalten. Etwa alle drei Minuten kommt ein Eilauftrag mit Frist; wer ihn rechtzeitig fertigstellt, bekommt 50 % mehr Umsatz. Das beginnt, sobald ein Team arbeitet.</p>")
+    f = stand(rid, "fahrzeuge", {})
     liegt = [x for x in stand(rid, "auftraege", []) if x.get("unterbrochen")]
-    return b + af.card("Eingreifen", (k("eilauftrag", "Eilauftrag einwerfen", "") if p.get("vorzug") else "") + k("stoerung", "Störung auslösen", maschine("zufällig, was arbeitet") + '<label>Text <input name="text" maxlength="60" placeholder="leer: zufällig"></label> ')
-                       + k("freigeben", "Maschine freigeben", maschine(), "Der Auftrag dieser Maschine wird wieder offen, nicht gemeldete Stück verfallen. Freigeben?")
-                       + (k("auftrag_freigeben", "Auftrag freigeben", '<label>Angefangener Auftrag <select name="auftrag">' + "".join(
-                           f'<option value="{x["nummer"]}">{x["nummer"]} an Maschine {x["maschine"]}, {x["ist"]} von {x["soll"]}</option>' for x in liegt) + "</select></label> ",
-                           "Der Auftrag wird wieder offen, jedes Team kann ihn weiterführen. Die gemeldete Menge bleibt. Freigeben?") if liegt else "")
-                       + k("blase", "Sprechblase zuklappen", maschine()) + k("boden_leeren", "Boden leeren", frage="Alle Farben und Gewichte auf dem Boden löschen?")) + profile
+    b = af.card("Maschinen", k("stoerung", "Störung auslösen", maschine("zufällig, was arbeitet") + '<label>Text <input name="text" maxlength="60" placeholder="leer: zufällig"></label> ')
+                + k("freigeben", "Maschine freigeben", maschine(), "Der Auftrag dieser Maschine wird wieder offen, nicht gemeldete Stück verfallen. Freigeben?") + k("blase", "Sprechblase zuklappen", maschine()))
+    b += af.card("Aufträge", (k("eilauftrag", "Eilauftrag einwerfen", "") if p.get("vorzug") else "<p>Eilaufträge gibt es nur mit „Vorziehen und Eilaufträge“.</p>")
+                 + k("wuerfeln", "Aufträge dazuwürfeln", verdeckt("dazu", 1) + '<label>Anzahl <input name="anzahl" type="number" min="1" max="12" value="2" style="width:5em" required></label> ')
+                 + (k("auftrag_freigeben", "Auftrag freigeben", '<label>Angefangener Auftrag <select name="auftrag">' + "".join(
+                     f'<option value="{x["nummer"]}">{x["nummer"]} an Maschine {x["maschine"]}, {x["ist"]} von {x["soll"]}</option>' for x in liegt) + "</select></label> ",
+                     "Der Auftrag wird wieder offen, jedes Team kann ihn weiterführen. Die gemeldete Menge bleibt. Freigeben?") if liegt else ""))
+    if f.get("grad"):
+        nrn, aus = {v["nr"]: str(v["nr"]) for v in f["fahrzeuge"]}, {v["nr"]: str(v["nr"]) for v in f["fahrzeuge"] if v["status"] == "defekt"}
+        b += af.card("Fahrzeuge", k("fahrzeug", "Außer Betrieb setzen", verdeckt("an", 0) + "<label>Fahrzeug " + liste("nr", {0: "irgendeines, das fährt", **nrn}, 0) + "</label> ")
+                     + (k("fahrzeug", "Wieder in Betrieb nehmen", verdeckt("an", 1) + "<label>Fahrzeug " + liste("nr", aus, 0) + "</label> ") if aus else ""))
+    gesperrt = "; ".join(f'{x["bereich"]} von Team {x["team"]}' for x in f.get("sperren", []))
+    return b + af.card("Boden und Wege", f'<p>Gefahrenzonen: {esc(spielprofile.zonen(f)) or "keine"}. Von Teams gesperrt: {esc(gesperrt) or "nichts"}. Fahrzeuge fahren außen herum.</p>'
+                       + "".join(k("zone", x, verdeckt("an", an) + '<label>Bereich <input name="bereich" maxlength="100" placeholder="zum Beispiel H8:K12" required></label> ') for an, x in ((1, "Zone sperren"), (0, "Zone aufheben")))
+                       + (k("zone", "Alle Zonen aufheben", verdeckt("an", 0) + verdeckt("bereich", "A1:T20")) if f.get("zonen") or f.get("sperren") else "")
+                       + k("boden_leeren", "Boden leeren", frage="Alle Farben, Gewichte und Sperrflächen der Teams auf dem Boden löschen?"))
 
 
 def reiter_teams(rid, r, p, k):
@@ -345,29 +404,10 @@ def reiter_teams(rid, r, p, k):
         f'<tr><td>{esc(v["name"])}</td><td>{k("zuordnen", "Übernehmen", verdeckt("person", pid) + auswahl("team", v["team"], "kein Team", r["teams"]) + " ")}</td></tr>' for pid, v in l], "Noch niemand ist beigetreten."))
 
 
-def reiter_fahrzeuge(rid, r, p, k):
-    f = stand(rid, "fahrzeuge", {})
-    waehle = lambda n, l, a: f'<select name="{n}">' + "".join(f'<option value="{w}"{" selected" if w == a else ""}>{esc(t)}</option>' for w, t in l) + "</select>"
-    nrn = [(v["nr"], str(v["nr"])) for v in f.get("fahrzeuge", [])]
-    aus = [(v["nr"], str(v["nr"])) for v in f.get("fahrzeuge", []) if v["status"] == "defekt"]
-    grad = (3, len(nrn)) if f.get("grad") == 3 else (f.get("grad", 0), 0)
-    b = af.card("Betrieb", f"<p>{werkzeuge.BETRIEB[grad[0]]}</p>"
-                + k("fahrzeuge", "Übernehmen", "<label>Schwierigkeit " + waehle("grad", [("0-0", "0: ohne Fahrzeuge"), ("1-0", "1: vier, fahren von selbst"), ("2-0", "2: vier, auf Bestellung"), ("3-3", "3: drei, auf Bestellung, mit Ausfällen"), ("3-2", "3: zwei, auf Bestellung, mit Ausfällen")], "%d-%d" % grad)
-                    + "</label> <label>Tempo " + waehle("tempo", [(2, "normal"), (3, "schnell")], f.get("tempo", 2)) + "</label> ", "Alle Lager und Bestellungen beginnen von vorn, Aufträge und Punkte bleiben. Übernehmen?")
-                + (k("fahrzeug", "Außer Betrieb setzen", verdeckt("an", 0) + "<label>Fahrzeug " + waehle("nr", [(0, "irgendeines, das fährt")] + nrn, 0) + "</label> ") if nrn else "")
-                + (k("fahrzeug", "Wieder in Betrieb nehmen", verdeckt("an", 1) + "<label>Fahrzeug " + waehle("nr", aus, 0) + "</label> ") if aus else ""))
-    return b + af.card("Gefahrenzonen", f'<p>Jetzt: {esc(werkzeuge.laeufe([(ord(n[0]) - 65, int(n[1:]) - 1) for n in f.get("zonen", [])])) or "keine"}. Fahrzeuge fahren außen herum.</p>'
-                       + "".join(k("zone", t, verdeckt("an", an) + '<label>Bereich <input name="bereich" maxlength="100" placeholder="zum Beispiel H8:K12" required></label> ') for an, t in ((1, "Zone sperren"), (0, "Zone aufheben")))
-                       + (k("zone", "Alle Zonen aufheben", verdeckt("an", 0) + verdeckt("bereich", "A1:T20")) if f.get("zonen") else "")) + live("Lager und Fahrzeuge", rid, "fahrzeuge")
-
-
-def reiter_einstellungen(rid, r, p, k):
-    demo = bool(p.get("vorfuehrung"))
-    return (af.card("Raum", k("raum_aendern", "Speichern", raumfelder(r), "Wer in einem Team ist, das es dann nicht mehr gibt, verliert die Zuordnung. Speichern?")
-                    + "<p>Die Zahl der Aufträge wirkt bei der nächsten Runde.</p>")
-            + af.card("Vor und nach dem Workshop", f"<p>Vorführung: {af.badge('läuft', 'warn') if demo else af.badge('aus', 'ok')} Künstliche Befehle beleben die Halle. Vor einer Runde ausschalten.</p>"
-                      + (k("vorfuehrung", "Vorführung beenden und Halle leeren", verdeckt("an", 0)) if demo else k("vorfuehrung", "Vorführung starten", verdeckt("an", 1), "Künstliche Befehle bedienen dann alle Maschinen. Starten?"))
-                      + k("zuruecksetzen", "Halle zurücksetzen", frage="Boden, Maschinen und Punkte aller Teams beginnen von vorn, mit den acht Übungsaufträgen. Zurücksetzen?"))
+def reiter_raum(rid, r, p, k):
+    return (af.card("Raum", k("raum_aendern", "Speichern", raumfelder(r), "Wer in einem Team ist, das es dann nicht mehr gibt, verliert die Zuordnung. Speichern?"))
+            + af.card("Halle zurücksetzen", "<p>Beginnt mit den acht Übungsaufträgen von vorn. Die Einstellungen des Spiels bleiben.</p>"
+                      + k("zuruecksetzen", "Halle zurücksetzen", frage="Boden, Maschinen und Punkte aller Teams beginnen von vorn. Zurücksetzen?"))
             + af.card("Raum löschen", k("raum_loeschen", "Raum löschen", frage="Spielstand, Punkte, Zugänge und Zuordnungen sind dann weg. Löschen?")))
 
 
@@ -397,6 +437,11 @@ def af_th(*k):
     return "".join(f"<th>{esc(x)}</th>" for x in k)
 
 
+def profilziel(w):
+    """Nach einer Ablehnung dorthin zurück, wo die Maske stand."""
+    return ort(w["raum"], "spiel") if w.get("raum") in RAEUME.alle() else "profile"
+
+
 def handeln(pfad, w, who, leitung):
     """→ (Satz für die Seite, wohin). Lehnt mit Refused ab."""
     zahl = lambda k: int(w.get(k)) if re.fullmatch(r"\d", w.get(k, "")) else -1
@@ -408,21 +453,34 @@ def handeln(pfad, w, who, leitung):
     if pfad == "/raum_oeffnen":
         e = einstellungen(w)
         return f"Raum „{e['titel']}“ geöffnet.", "leitung?raum=" + RAEUME.oeffnen(e)
+    if pfad == "/profil_sichern":
+        alt = PROFILE.sichere(spielprofile.aus_formular(w))
+        return f"Profil „{spielprofile.glatt(w['profil'])}“ " + ("ersetzt." if alt else "gespeichert."), profilziel(w)
+    if pfad == "/profil_loeschen":
+        PROFILE.loesche(w.get("profil", ""))
+        return "Profil gelöscht.", "profile"
     rid = w.get("raum", "")
     r, hier = RAEUME.raum(rid), ort(rid, w.get("reiter", ""))
     if pfad == "/vorbereiten":
         x = spielprofile.vorbereiten(halle, RAEUME, PROFILE, rid, w.get("profil", ""), zahl("teams"), loesen=True)
         return f"Spiel „{x['profil']}“ für {x['teams']} {'Team' if x['teams'] == 1 else 'Teams'} ist vorbereitet, die Halle steht auf Pause. Weiter mit „Los geht’s“." + (f" Ohne Team: {x['ohne_team']}." if x.get("ohne_team") else ""), hier
-    if pfad == "/profil_sichern":
-        klein = lambda f: int(w[f]) if re.fullmatch(r"[0-9]{1,2}", w.get(f, "")) else -1
+    if pfad == "/einstellen":
+        e = spielprofile.aus_formular(w)
         h = halle(rid)
-        alt = PROFILE.sichere(spielprofile.aus_stand(w.get("profil", ""), h.lies("halle"), h.lies("fahrzeuge"), klein("takte"), klein("anzahl")))
-        return f"Profil „{spielprofile.glatt(w['profil'])}“ " + ("ersetzt." if alt else "gespeichert."), hier
-    if pfad == "/profil_loeschen":
-        PROFILE.loesche(w.get("profil", ""))
-        return "Profil gelöscht.", hier
+        if h.lies("halle").get("vorfuehrung"):
+            raise mcpdoor.Refused("Die Vorführung läuft. Zuerst beenden.")
+        spielprofile.einstellen(h, e, ganz=False)
+        RAEUME.merke_auftraege(rid, e["auftraege"])
+        if w.get("neu") != "1":
+            return "Übernommen. Aufträge und Punkte bleiben.", hier
+        return "Übernommen. " + h.befehl("leitung", 0, "wuerfeln", {"anzahl": e["auftraege"], "takte": e["takte"]})["ergebnis"] + ".", hier
+    if pfad == "/vorfuehrung" and w.get("an") == "1":
+        h, name = halle(rid), w.get("profil", "")
+        if name:
+            spielprofile.einstellen(h, PROFILE.finde(name))
+        return h.befehl("leitung", 0, "vorfuehrung", {"an": True, "minuten": int(w.get("minuten", "5")) if w.get("minuten", "5") in ("2", "5", "15") else 0, "schleife": w.get("schleife") == "1"})["ergebnis"] + ".", hier
     if pfad == "/raum_aendern":
-        RAEUME.aendern(rid, einstellungen(w))
+        RAEUME.aendern(rid, einstellungen({"start": str(r["start"]), **w}))
         return "Einstellungen gespeichert.", hier
     if pfad == "/raum_loeschen":
         return f"Raum „{RAEUME.loeschen(rid)}“ gelöscht.", "leitung"
@@ -440,18 +498,17 @@ def handeln(pfad, w, who, leitung):
         return f"{p['name']}: " + (f"Team {zahl('team')}" if zahl("team") else "kein Team"), hier
     if pfad == "/blase":
         return halle(rid).befehl(f"maschine/{zahl('maschine')}", 0, "sagen", {"text": ""})["ergebnis"], hier
-    aktion, werte = {"/vorfuehrung": ("vorfuehrung", {"an": w.get("an") == "1"}), "/zuruecksetzen": ("zuruecksetzen", {}),
+    aktion, werte = {"/vorfuehrung": ("vorfuehrung", {"an": False}), "/zuruecksetzen": ("zuruecksetzen", {}),
                      "/stoerung": ("stoerung", {"maschine": zahl("maschine"), "text": w.get("text", "")[:60]}), "/pause": ("pause", {"an": w.get("an") == "1"}),
                      "/wuerfeln": ("wuerfeln", {"anzahl": int(w["anzahl"]) if re.fullmatch(r"\d{1,2}", w.get("anzahl", "")) else 0, "dazu": w.get("dazu") == "1", "takte": int(w["takte"]) if re.fullmatch(r"\d{1,2}", w.get("takte", "")) else 0}),
-                     "/freigeben": ("freigeben", {"maschine": zahl("maschine")}), "/auftrag_freigeben": ("auftrag_freigeben", {"auftrag": int(w["auftrag"]) if re.fullmatch(r"[0-9]{1,6}", w.get("auftrag", "")) else 0}), "/boden_leeren": ("boden_leeren", {}), "/spiel": ("spiel", {"rangliste": w.get("art", "").split("-")[0], "tausch": w.get("art") == "gewinn-tausch", "sonne": w.get("sonne") == "1", "fahrgeld": w.get("fahrgeld") == "1", "vorzug": w.get("vorzug") == "1"}), "/eilauftrag": ("eilauftrag", {}),
-                     "/fahrzeuge": ("fahrzeuge", {"grad": int(w["grad"][0]), "tempo": zahl("tempo"), **({"anzahl": int(w["grad"][2])} if w["grad"][0] == "3" else {})} if re.fullmatch(r"\d-\d", w.get("grad", "")) else {}),
+                     "/freigeben": ("freigeben", {"maschine": zahl("maschine")}), "/auftrag_freigeben": ("auftrag_freigeben", {"auftrag": int(w["auftrag"]) if re.fullmatch(r"[0-9]{1,6}", w.get("auftrag", "")) else 0}), "/boden_leeren": ("boden_leeren", {}), "/eilauftrag": ("eilauftrag", {}),
                      "/fahrzeug": ("fahrzeug", {"nr": zahl("nr"), "an": w.get("an") == "1"}), "/zone": ("zone", {"bereich": w.get("bereich", "")[:100], "an": w.get("an") == "1"})}[pfad]
     return halle(rid).befehl("leitung", 0, aktion, werte)["ergebnis"], hier
 
 
 class Handler(OriginGuard, BodyGuard, BaseHTTPRequestHandler):
     server_version, protocol_version = "halle", "HTTP/1.1"
-    WEGE = {"/vorbereiten", "/profil_sichern", "/profil_loeschen", "/eilauftrag", "/fahrzeuge", "/fahrzeug", "/zone", "/raum_oeffnen", "/raum_aendern", "/raum_loeschen", "/anzeige_neu", "/beitreten", "/codes", "/zuordnen", "/blase", "/vorfuehrung", "/zuruecksetzen", "/stoerung", "/pause", "/wuerfeln", "/freigeben", "/auftrag_freigeben", "/boden_leeren", "/spiel"}
+    WEGE = {"/vorbereiten", "/einstellen", "/profil_sichern", "/profil_loeschen", "/eilauftrag", "/fahrzeug", "/zone", "/raum_oeffnen", "/raum_aendern", "/raum_loeschen", "/anzeige_neu", "/beitreten", "/codes", "/zuordnen", "/blase", "/vorfuehrung", "/zuruecksetzen", "/stoerung", "/pause", "/wuerfeln", "/freigeben", "/auftrag_freigeben", "/boden_leeren"}
 
     def log_message(self, *a):      # kein Zugriffslog mit Personen
         pass
@@ -472,7 +529,7 @@ class Handler(OriginGuard, BodyGuard, BaseHTTPRequestHandler):
             return self.antworte(503 if tot else 200, json.dumps({"status": "MQTT-Faden steht" if tot else "ok", "version": VERSION, "raeume": {k: lage(k) or "verbunden" for k in RAEUME.alle()}}, ensure_ascii=False), "application/json")
         if p == "/mcp":
             return TUER.serve(self)
-        if p not in ("/", "/leitung", "/leitung/stand", "/zugaenge", "/maschinenkarten.json"):
+        if p not in ("/", "/leitung", "/leitung/stand", "/profile", "/zugaenge", "/maschinenkarten.json"):
             return self.antworte(404, "Nicht gefunden.", "text/plain")
         who = mcpdoor.identity(self.headers)
         leitung = bool(LEITUNG & set(who["roles"]))
@@ -480,6 +537,8 @@ class Handler(OriginGuard, BodyGuard, BaseHTTPRequestHandler):
             return self.antworte(200, seite(who, leitung, q.get("code", "")[:12]))
         if not leitung:
             return self.antworte(403, "Das darf nur die Leitung.", "text/plain")
+        if p == "/profile":
+            return self.antworte(200, profilseite(who, q.get("vorlage", "")[:80], q.get("neu") == "1"))
         if p == "/maschinenkarten.json":
             return self.antworte(200, KARTEN, "application/json")
         rid = q.get("raum", "")
@@ -498,7 +557,7 @@ class Handler(OriginGuard, BodyGuard, BaseHTTPRequestHandler):
         if not who["user_id"] or not n.isdigit() or int(n) > 10000:
             return self.antworte(400, "So nicht.", "text/plain")
         w = {k: v[0] for k, v in parse_qs(self.rfile.read(int(n)).decode("utf-8", "replace"), keep_blank_values=True).items()}
-        ziel = "./" if p == "/beitreten" else ort(w["raum"], w.get("reiter", "")) if w.get("raum") in RAEUME.alle() else "leitung"
+        ziel = "./" if p == "/beitreten" else profilziel(w) if p.startswith("/profil_") else ort(w["raum"], w.get("reiter", "")) if w.get("raum") in RAEUME.alle() else "leitung"
         try:
             text, ziel = handeln(p, w, who, bool(LEITUNG & set(who["roles"])))
             MELDUNG[who["user_id"]] = (text, False)

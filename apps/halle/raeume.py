@@ -130,6 +130,13 @@ class Raeume:
             self._sichern()
         self.geaendert()
 
+    def merke_auftraege(self, rid, n):
+        """Wie viele Aufträge die nächste neue Runde bekommt."""
+        with self.schloss:
+            if rid in self.d["raeume"]:
+                self.d["raeume"][rid]["auftraege"] = n
+                self._sichern()
+
     def merke_profil(self, rid, name):
         """Womit zuletzt vorbereitet wurde; nur zur Anzeige."""
         with self.schloss:

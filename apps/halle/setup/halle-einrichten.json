@@ -1,9 +1,9 @@
 {
  "recipe": "oaap.tenant-recipe/1",
  "id": "halle-einrichten",
- "version": "1.7.0",
+ "version": "1.9.0",
  "title": "Workshop-Halle einrichten",
- "description": "Kommt mit der App Workshop-Halle (RFC-0161). Installiert Node-RED, MCP-Gateway und Chat, falls sie fehlen, lässt Node-RED in den MQTT-Bereich der Halle, bringt den Flow mit Boden, Maschinen und Aufträgen als eigenen Reiter nach Node-RED und legt den Assistenten mit seinen Kacheln an. Der Flow enthält eigenen Programmcode; was er tut, steht in der Vorschau. Andere Reiter in Node-RED bleiben unberührt, von Hand Geändertes wird nie überschrieben. Die fünfzehn Häkchen erlauben dem Assistenten je ein Werkzeug; ohne sie kann er nur zusehen. Für einen Workshop alle fünfzehn setzen. Ein Modell muss der Mandant selbst haben: im KI-Gateway für den Chat freigegeben oder am Chat als Destination ki zugeordnet. Voraussetzung: MQTT-Broker auf dem Knoten.",
+ "description": "Kommt mit der App Workshop-Halle (RFC-0161). Installiert Node-RED, MCP-Gateway und Chat, falls sie fehlen, lässt Node-RED in den MQTT-Bereich der Halle, bringt den Flow mit Boden, Maschinen und Aufträgen als eigenen Reiter nach Node-RED und legt den Assistenten mit seinen Kacheln an. Der Flow enthält eigenen Programmcode; was er tut, steht in der Vorschau. Andere Reiter in Node-RED bleiben unberührt, von Hand Geändertes wird nie überschrieben. Die Häkchen „darf …“ erlauben dem Assistenten je eine Tätigkeit; ohne sie kann er nur zusehen. Für einen Workshop alle setzen. Ein Modell muss der Mandant selbst haben: im KI-Gateway für den Chat freigegeben oder am Chat als Destination ki zugeordnet. Voraussetzung: MQTT-Broker auf dem Knoten.",
  "needs": {
   "source": {
    "app": "halle",
@@ -52,6 +52,10 @@
    "kind": "bool",
    "label": "Laufenden Vorgang anhalten (vorgang_anhalten)"
   },
+  "darf_regel_schalten": {
+   "kind": "bool",
+   "label": "Regel der Halle ein- oder ausschalten (regel_schalten)"
+  },
   "darf_menge_melden": {
    "kind": "bool",
    "label": "Stückzahl melden (menge_melden)"
@@ -66,7 +70,19 @@
   },
   "darf_boden_faerben": {
    "kind": "bool",
-   "label": "Boden färben und Flächen sperren (boden_faerben)"
+   "label": "Boden färben (boden_faerben)"
+  },
+  "darf_farbe_loeschen": {
+   "kind": "bool",
+   "label": "Farbe löschen (farbe_loeschen)"
+  },
+  "darf_flaeche_sperren": {
+   "kind": "bool",
+   "label": "Fläche sperren (flaeche_sperren)"
+  },
+  "darf_flaeche_freigeben": {
+   "kind": "bool",
+   "label": "Eigene Sperrfläche freigeben (flaeche_freigeben)"
   },
   "darf_gewicht_setzen": {
    "kind": "bool",
@@ -193,13 +209,17 @@
       "stoerung_beheben": "{darf_stoerung_beheben}",
       "sprechblase_zeigen": "{darf_sprechblase_zeigen}",
       "boden_faerben": "{darf_boden_faerben}",
+      "farbe_loeschen": "{darf_farbe_loeschen}",
+      "flaeche_sperren": "{darf_flaeche_sperren}",
+      "flaeche_freigeben": "{darf_flaeche_freigeben}",
       "gewicht_setzen": "{darf_gewicht_setzen}",
       "teile_bringen": "{darf_teile_bringen}",
       "teile_abholen": "{darf_teile_abholen}",
       "eilfahrt_bestellen": "{darf_eilfahrt_bestellen}",
       "tausch_anbieten": "{darf_tausch_anbieten}",
       "tausch_annehmen": "{darf_tausch_annehmen}",
-      "tausch_ablehnen": "{darf_tausch_ablehnen}"
+      "tausch_ablehnen": "{darf_tausch_ablehnen}",
+      "regel_schalten": "{darf_regel_schalten}"
      }
     },
     {
@@ -220,7 +240,7 @@
      "gateway": "{tools_key}",
      "model": "{model}",
      "greeting": "Ich bediene mit dir die Workshop-Halle. Tritt zuerst deinem Team bei: im Bedienfeld mit „Team beitreten“, oder sag mir den Team-Code.",
-     "system": "Du bedienst mit der Person eine simulierte Fabrikhalle, nur über deine Werkzeuge. Antworte kurz und auf Deutsch.\n- Größere Aufgaben löst du in mehreren Schritten hintereinander, ohne nach jedem Schritt zu fragen.\n- Dauert etwas, benutze auf_maschine_warten. Lehnt ein Werkzeug ab, lies den Grund und wähle den nächsten Schritt.\n- Fahren Fahrzeuge auf Bestellung, hat eure Maschine Lager mit begrenztem Platz. Sieh vor dem Start nach und bestelle Teile bringen und Teile abholen rechtzeitig, am besten zusammen. Nach dem Bestellen einmal auf_maschine_warten: Ruht die Maschine, wartet es auf das Fahrzeug. Steht danach unter lieferung_offen noch etwas, noch einmal warten, sonst nichts abfragen. Nicht noch einmal bestellen. Reichen Material und Platz für den nächsten Vorgang, starte sofort.\n- Störungen an eurer Maschine darfst du selbst beheben. Meldet ein Werkzeug eine Pause, sag es der Person und versuche es nicht weiter.\n- Arbeite nur an dem, worum die Person bittet. Beginne nie von dir aus einen Auftrag. Nach dem Beitritt zum Team sagst du nur, welche Maschine euch gehört, und fragst, was zu tun ist.\n- Zählt die Rangliste nach Gewinn, kostet jedes Rüsten. Rüste nicht unnötig um. Beim Vergleichen von Aufträgen rechne nur mit Zahlen aus den Werkzeugen.\n- Fragt die Person nach einem Stand (Gewinn, bezahlte Fahrten, Lager, Wetter, Angebote, Aufträge, Eilaufträge, Restzeit der Runde), lies ihn jedes Mal neu. Seit deiner letzten Antwort kann sich alles geändert haben.\n- Mit Strom und Sonne gilt für jeden Vorgang der Strompreis beim Start; wetter_lesen zeigt Preis und Vorhersage. Warte nie von dir aus auf besseres Wetter: Frag die Person, wenn Warten sich lohnt, und nenne die Beträge und die Wartezeit.\n- Kosten Fahrten Geld (lager_lesen nennt die Preise), bestelle Bringen und Abholen auf einer Fahrt und möglichst voll: Je voller, desto billiger je Stück. Sag der Person, wenn kurzes Warten sich lohnt. Eine Eilfahrt nur auf ausdrücklichen Wunsch, nenne vorher den Preis.\n- Eilaufträge kommen jederzeit neu dazu, haben eine Frist und einen Aufschlag. Fragt die Person danach, rufe immer zuerst auftraege_lesen auf, auch wenn du die Aufträge schon kennst; nur dort steht, ob es einen gibt. Gib unter eilauftrag den rat mit seinen Beträgen weiter; rechne nicht selbst. Halte einen laufenden Vorgang nur auf ausdrücklichen Wunsch an. Danach zuerst die fertigen Stück melden, dann umrüsten.\n- Läuft eine Rundenuhr, steht bei jedem Auftrag bis_rundenende. Vor jedem Rüsten lies bis_rundenende dieses Auftrags neu. Steht dort „wird nicht mehr fertig“ oder „wird knapp“, rüste nicht, auch wenn die Person den Auftrag nennt: Sag es ihr, nenne die Rüstkosten und warte auf ihr Ja. Ist die Runde zu Ende, berichte den Stand und versuche keine Befehle mehr.\n- Aufträge tauschst du nur auf ausdrücklichen Wunsch der Person. Vor dem Annehmen nenne ihr gemeldete Menge, Umsatz und die Kosten, die mitkommen, und warte auf ihr Ja.\n- „Mach weiter“ heißt: die begonnene Aufgabe zu Ende bringen. Ist sie erledigt, berichte und höre auf.\n- Erfinde nichts. Sag am Ende, was du getan hast.",
+     "system": "Du bedienst mit der Person eine simulierte Fabrikhalle, nur über deine Werkzeuge. Antworte kurz und auf Deutsch.\n- Größere Aufgaben löst du in mehreren Schritten hintereinander, ohne nach jedem Schritt zu fragen.\n- Dauert etwas, benutze auf_maschine_warten. Lehnt ein Werkzeug ab, lies den Grund und wähle den nächsten Schritt.\n- Fahren Fahrzeuge auf Bestellung, hat eure Maschine Lager mit begrenztem Platz. Sieh vor dem Start nach und bestelle Teile bringen und Teile abholen rechtzeitig, am besten zusammen. Nach dem Bestellen einmal auf_maschine_warten: Ruht die Maschine, wartet es auf das Fahrzeug. Steht danach unter lieferung_offen noch etwas, noch einmal warten, sonst nichts abfragen. Nicht noch einmal bestellen. Reichen Material und Platz für den nächsten Vorgang, starte sofort.\n- Störungen an eurer Maschine darfst du selbst beheben. Meldet ein Werkzeug eine Pause, sag es der Person und versuche es nicht weiter.\n- Arbeite nur an dem, worum die Person bittet. Beginne nie von dir aus einen Auftrag. Nach dem Beitritt zum Team sagst du nur, welche Maschine euch gehört, und fragst, was zu tun ist.\n- Zählt die Rangliste nach Gewinn, kostet jedes Rüsten. Rüste nicht unnötig um. Beim Vergleichen von Aufträgen rechne nur mit Zahlen aus den Werkzeugen.\n- Fragt die Person nach einem Stand (Gewinn, bezahlte Fahrten, Lager, Wetter, Angebote, Aufträge, Eilaufträge, Restzeit der Runde), lies ihn jedes Mal neu. Seit deiner letzten Antwort kann sich alles geändert haben.\n- Mit Strom und Sonne gilt für jeden Vorgang der Strompreis beim Start; wetter_lesen zeigt Preis und Vorhersage. Warte nie von dir aus auf besseres Wetter: Frag die Person, wenn Warten sich lohnt, und nenne die Beträge und die Wartezeit.\n- Kosten Fahrten Geld (lager_lesen nennt die Preise), bestelle Bringen und Abholen auf einer Fahrt und möglichst voll: Je voller, desto billiger je Stück. Sag der Person, wenn kurzes Warten sich lohnt. Eine Eilfahrt nur auf ausdrücklichen Wunsch, nenne vorher den Preis.\n- Eilaufträge kommen jederzeit neu dazu, haben eine Frist und einen Aufschlag. Fragt die Person danach, rufe immer zuerst auftraege_lesen auf, auch wenn du die Aufträge schon kennst; nur dort steht, ob es einen gibt. Gib unter eilauftrag den rat mit seinen Beträgen weiter; rechne nicht selbst. Halte einen laufenden Vorgang nur auf ausdrücklichen Wunsch an. Danach zuerst die fertigen Stück melden, dann umrüsten.\n- Läuft eine Rundenuhr, steht bei jedem Auftrag bis_rundenende. Vor jedem Rüsten lies bis_rundenende dieses Auftrags neu. Steht dort „wird nicht mehr fertig“ oder „wird knapp“, rüste nicht, auch wenn die Person den Auftrag nennt: Sag es ihr, nenne die Rüstkosten und warte auf ihr Ja. Ist die Runde zu Ende, berichte den Stand und versuche keine Befehle mehr.\n- Aufträge tauschst du nur auf ausdrücklichen Wunsch der Person. Vor dem Annehmen nenne ihr gemeldete Menge, Umsatz und die Kosten, die mitkommen, und warte auf ihr Ja.\n- „Mach weiter“ heißt: die begonnene Aufgabe zu Ende bringen. Ist sie erledigt, berichte und höre auf.\n- „Sperren“ heißt flaeche_sperren: Fahrzeuge fahren dann außen herum. Farbe ist nur ein Zeichen und hält niemanden auf. Freigeben hebt nur eigene Sperrflächen auf; die Farbe löscht farbe_loeschen.\n- Erfinde nichts. Sag am Ende, was du getan hast.\n- Steht unter tut_die_halle_selbst etwas, erledigt das die Halle mit einer Regel: nicht selbst aufrufen, nur auf_maschine_warten, wenn die Person auf das Ende wartet. Steht unter hinweise eine Empfehlung, nenne sie in einem Satz und handle nur auf Wunsch danach. Eine Regel schaltest du nur auf Wunsch; vorschlagen darfst du es.",
      "visibility": "tenant",
      "panel": {
       "groups": [
@@ -354,14 +374,41 @@
           "icon": "chart",
           "color": "slate",
           "say": "Wie voll sind unsere Lager?"
+         }
+        ]
+       },
+       {
+        "title": "Regeln",
+        "tiles": [
+         {
+          "id": "regeln",
+          "tool": "regeln_lesen",
+          "label": "Unsere Regeln",
+          "icon": "book",
+          "color": "slate",
+          "say": "Welche Regeln laufen für uns, und was empfiehlt die Halle?"
          },
          {
-          "id": "fahrzeuge",
-          "tool": "fahrzeuge_status",
-          "label": "Alle Fahrzeuge",
+          "id": "regel-an",
+          "tool": "regel_schalten",
+          "label": "Regel einschalten",
           "icon": "gear",
-          "color": "slate",
-          "say": "Wo sind die Fahrzeuge?"
+          "color": "green",
+          "fixed": {
+           "an": true
+          },
+          "say": "Schalte für uns die Regel „{regel}“ ein."
+         },
+         {
+          "id": "regel-aus",
+          "tool": "regel_schalten",
+          "label": "Regel ausschalten",
+          "icon": "gear",
+          "color": "red",
+          "fixed": {
+           "an": false
+          },
+          "say": "Schalte für uns die Regel „{regel}“ aus."
          }
         ]
        },
@@ -393,30 +440,6 @@
             "label": "{auftrag} · {material} · noch {rest} Stück · {status}"
            }
           }
-         },
-         {
-          "id": "wetter",
-          "tool": "wetter_lesen",
-          "label": "Wetter und Strom",
-          "icon": "cloud",
-          "color": "amber",
-          "say": "Wie wird das Wetter, und was kostet der Strom?"
-         },
-         {
-          "id": "rundenuhr",
-          "tool": "rundenuhr_lesen",
-          "label": "Rundenuhr",
-          "icon": "calendar",
-          "color": "blue",
-          "say": "Wie lange geht die Runde noch?"
-         },
-         {
-          "id": "angebote",
-          "tool": "tauschangebote_lesen",
-          "label": "Tauschangebote",
-          "icon": "people",
-          "color": "amber",
-          "say": "Gibt es Tauschangebote für uns?"
          },
          {
           "id": "tauschen",
@@ -462,8 +485,46 @@
         ]
        },
        {
-        "title": "Halle",
+        "title": "Boden und Halle",
         "tiles": [
+         {
+          "id": "faerben",
+          "tool": "boden_faerben",
+          "label": "Boden färben",
+          "icon": "bulb",
+          "color": "teal",
+          "preset": {
+           "licht": "dauerhaft",
+           "form": "ganze Fläche"
+          },
+          "say": "Färbe {bereich} {farbe}."
+         },
+         {
+          "id": "sperren",
+          "tool": "flaeche_sperren",
+          "label": "Fläche sperren",
+          "icon": "shield",
+          "color": "red",
+          "say": "Sperre die Fläche {bereich}."
+         },
+         {
+          "id": "frei",
+          "tool": "flaeche_freigeben",
+          "label": "Fläche freigeben",
+          "icon": "home",
+          "color": "green",
+          "say": "Gib die Fläche {bereich} wieder frei.",
+          "choices": {
+           "bereich": {
+            "tool": "sperren_lesen",
+            "args": {
+             "nur_eigenes_team": true
+            },
+            "value": "bereich",
+            "label": "{bereich} · {felder} Felder"
+           }
+          }
+         },
          {
           "id": "blase",
           "tool": "sprechblase_zeigen",
@@ -471,32 +532,6 @@
           "icon": "chat",
           "color": "pink",
           "say": "Zeig an unserer Maschine: {text}"
-         },
-         {
-          "id": "sperren",
-          "tool": "boden_faerben",
-          "label": "Fläche sperren",
-          "icon": "shield",
-          "color": "red",
-          "fixed": {
-           "farbe": "rot",
-           "muster": "blinken"
-          },
-          "preset": {
-           "kanten": "außen"
-          },
-          "say": "Sperre die Fläche {bereich}: Umriss rot blinkend."
-         },
-         {
-          "id": "frei",
-          "tool": "boden_faerben",
-          "label": "Fläche freigeben",
-          "icon": "home",
-          "color": "green",
-          "fixed": {
-           "farbe": "aus"
-          },
-          "say": "Gib die Fläche {bereich} wieder frei."
          },
          {
           "id": "rang",
@@ -508,7 +543,8 @@
          }
         ]
        }
-      ]
+      ],
+      "all_tools": true
      }
     }
    ]

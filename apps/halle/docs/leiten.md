@@ -1,45 +1,71 @@
 # Eine Runde leiten
 
-Für die Rollen `keyuser` und `admin`. Die App zeigt dann oben **Räume**. In einem Raum gibt es sechs Reiter:
+Für die Rollen `keyuser` und `admin`. Die App zeigt dann oben **Räume** und **Profile**. Profile gelten in allen Räumen, siehe
+[Spiele mit Profil starten](spielleitung.md). In einem Raum gibt es sechs Reiter:
 
-| Reiter | Was dort steht |
-|---|---|
-| **Lage** | Maschinen und Rangliste, erneuert sich von selbst |
-| **Aufträge** | Aufträge und Logbuch, erneuert sich von selbst |
-| **Runde** | Spiel mit Profil starten, würfeln, Pause, Spielregeln, Störung auslösen, Maschine oder Auftrag freigeben, Boden leeren |
-| **Teams** | Zugänge mit QR-Codes, Team-Codes, wer in welchem Team ist |
-| **Fahrzeuge** | Schwierigkeit, Tempo, Gefahrenzonen, Lager und Fahrzeuge |
-| **Einstellungen** | Name, Zahl der Teams, letzter Tag, Vorführung, Raum löschen |
+| Reiter | Wofür | Was dort steht |
+|---|---|---|
+| **Lage** | zusehen | Maschinen, Rangliste, Lager und Fahrzeuge, erneuert sich von selbst |
+| **Spiel** | vorbereiten | Spiel mit Profil, Pause, neue Runde, Vorführung, alle Einstellungen dieses Raums |
+| **Eingreifen** | mitten im Spiel handeln | Störung, Eilauftrag, Maschine oder Auftrag freigeben, Fahrzeuge, Gefahrenzonen, Boden leeren |
+| **Aufträge** | zusehen | Aufträge und Logbuch, erneuert sich von selbst |
+| **Teams** | Personen | Zugänge mit QR-Codes, Team-Codes, wer in welchem Team ist |
+| **Raum** | verwalten | Name, Zahl der Teams, letzter Tag, zurücksetzen, löschen |
 
 ## Vor dem Workshop
 
 1. **Raum wählen oder öffnen.** Ein Raum ist eine eigene Halle mit Boden, Aufträgen, Teams und Punkten. Höchstens sechs Räume
    sind möglich.
 2. Unter **Teams** die **Zugänge dieses Raums** öffnen: ein Link mit QR-Code für den Bildschirm und einer je Team.
-3. Läuft die **Vorführung**, unter **Einstellungen** beenden. Sie belebt die Halle mit künstlichen Befehlen und stört sonst die Teams.
-4. Unter **Runde**, **Spiel starten**: Profil und Teams wählen, **Spiel vorbereiten**, dann **Los geht’s**. Mehr dazu unter
-   [Spiele mit Profil starten](spielleitung.md). Das geht auch im Chat mit dem Assistenten **Spielleitung**.
-5. Oder alles einzeln: **Neue Runde würfeln.** Boden, Maschinen, Aufträge und Punkte beginnen von vorn. Bei **Rundenuhr** wählst Du, ob die Runde nach
-   10, 20 oder 30 Takten zu 90 Sekunden endet, siehe [Die Rundenuhr](rundenuhr.md). Sollen alle zugleich beginnen: erst **Pause: Halle anhalten**, dann
-   würfeln, dann **Weiter geht es**.
+3. Unter **Spiel**, Abschnitt **Neues Spiel**: Profil und Teams wählen, **Spiel vorbereiten**, dann **Los geht’s**. Eine laufende Vorführung
+   endet dabei. Das geht auch im Chat mit dem Assistenten **Spielleitung**.
+4. Für die nächste Gruppe reicht **Neue Runde mit denselben Einstellungen**. Sollen alle zugleich beginnen: erst **Pause: Halle anhalten**, dann die
+   neue Runde, dann **Los geht’s**.
+
+## Einzelne Einstellungen ändern
+
+Unter **Spiel**, Abschnitt **Nur in diesem Raum ändern**, stehen alle Einstellungen in fünf Gruppen. Dieselbe Maske hat jedes Profil.
+
+| Gruppe | Einstellungen |
+|---|---|
+| **Wertung** | Rangliste nach gemeldeten Stück oder nach [Gewinn](gewinn-und-tauschen.md) |
+| **Zusätzlich, nur mit Gewinn** | Tauschen, [Strom und Sonne](strom-und-sonne.md), [Fahrten kosten](fahrten-kosten.md), [Vorziehen und Eilaufträge](vorziehen.md) |
+| **Die Halle denkt mit** | [Regeln und Empfehlungen](regeln.md), dazu Weitermachen |
+| **Fahrzeuge und Wege** | Zahl und Betrieb der [Fahrzeuge](fahrzeuge.md), Tempo, Gefahrenzonen |
+| **Runde** | Zahl der Aufträge, [Rundenuhr](rundenuhr.md) |
+
+- **Jetzt übernehmen** wirkt sofort, Aufträge und Punkte bleiben. Zahl der Aufträge und Rundenuhr gelten erst mit einer neuen Runde. Lager und
+  Bestellungen beginnen nur dann von vorn, wenn sich an den Fahrzeugen etwas ändert.
+- **Übernehmen und neue Runde** beginnt für alle Teams von vorn.
+- **Als Profil speichern** hebt die Einstellungen für andere Räume auf.
+
+Am besten vor einer neuen Runde umstellen: Gebucht wird immer, aber die Rüstzeiten der Karten gelten nur mit Gewinn.
 
 ## Während der Runde
 
-- **Pause: Halle anhalten** lehnt neue Befehle ab, laufende Vorgänge laufen zu Ende.
+- **Pause: Halle anhalten** im Reiter **Spiel** lehnt neue Befehle ab, laufende Vorgänge laufen zu Ende.
+
+Alles Weitere steht unter **Eingreifen**:
+
 - **Störung auslösen** an einer Maschine, mit eigenem Text oder zufällig.
 - **Auftrag freigeben**, wenn ein Team einen angefangenen Auftrag liegen lässt. Danach kann jedes Team ihn weiterführen, die gemeldete
   Menge bleibt. Den Knopf gibt es nur, solange ein Auftrag unterbrochen ist.
 - **Aufträge dazuwürfeln**, wenn ein Team schneller ist als die anderen.
-- **Spielregeln:** Unter **Rangliste zählt** wählst Du „gemeldete Stück“, „Gewinn“ oder „Gewinn, Teams dürfen Aufträge tauschen“ und klickst
-  **Übernehmen**. Am besten vor einer neuen Runde: Gebucht wird immer, aber die Rüstzeiten der Karten gelten nur mit Gewinn. Die Wahl bleibt
-  über neue Runden. Offene Tauschangebote stehen im Reiter **Aufträge**.
-- **Strom und Sonne** im selben Feld macht das Wetter zum Strompreis, siehe [Strom und Sonne](strom-und-sonne.md). Das geht nur mit Gewinn. Schalte es
-  erst dazu, wenn die Teams den Gewinn verstanden haben.
-- **Fahrten kosten** im selben Feld macht Bestellungen kostenpflichtig, siehe [Fahrten kosten](fahrten-kosten.md). Es wirkt nur mit Gewinn und ab Schwierigkeit 2.
-- **Vorziehen und Eilaufträge** im selben Feld bringt etwa alle drei Minuten einen Eilauftrag mit Frist, siehe [Vorziehen und Eilaufträge](vorziehen.md).
-  Der erste kommt gut eine Minute, nachdem das erste Team etwas getan hat. Unter **Eingreifen** wirfst Du mit **Eilauftrag einwerfen** selbst einen ein.
-- **Fahrzeuge:** Schwierigkeit und Tempo ändern. Lager und Bestellungen beginnen dann von vorn, Punkte bleiben.
-- **Zone sperren**, zum Beispiel `H8:K12`. Fahrzeuge fahren außen herum.
+- **Eilauftrag einwerfen**, wenn „Vorziehen und Eilaufträge“ an ist. Etwa alle drei Minuten kommt auch von selbst einer.
+- **Zone sperren**, zum Beispiel `H8:K12`. Fahrzeuge fahren außen herum. **Zone aufheben** entfernt auch Flächen, die Teams gesperrt haben.
+
+Der Reiter **Lage** zeigt je Team, wie oft es nachgefragt hat und welche Regeln an sind.
+
+## Vorführung für Videos und Präsentationen
+
+Künstliche Teams spielen eine ganze Runde. Am Ende sind alle Aufträge fertig, und die Rangliste steht groß im Bild.
+
+1. Im Reiter **Spiel** unter **Vorführung** die **Dauer** wählen: 2, 5 oder 15 Minuten. Bei 2 Minuten arbeiten die Maschinen schneller.
+2. Unter **Zeigt** ein Profil wählen. **Volle Fabrik** zeigt am meisten.
+3. **Vorführung starten.** Boden, Aufträge und Punkte beginnen von vorn.
+
+Mit **danach von vorn** steht die Rangliste 20 Sekunden, dann beginnt die Vorführung neu. Das passt für einen Bildschirm im Foyer. Teams können
+währenddessen nicht spielen. **Vorführung beenden und Halle leeren** räumt auf.
 
 ## Vorschlag für 45 Minuten
 

@@ -18,7 +18,9 @@ from halle import reicht
 from mcpdoor import Refused
 
 FARBEN = {"1": "rot", "2": "grün", "3": "gelb", "4": "blau", "5": "violett", "6": "weiß"}
-MUSTER = {"a": "an", "b": "blinken", "l": "lauf"}
+# Zwei Fragen, zwei Felder: Wie leuchtet es, und welche Kanten. „aus“ ist keine Farbe, dafür gibt es ein eigenes Werkzeug.
+LICHT = {"a": "dauerhaft", "b": "blinkend", "l": "laufend"}
+MUSTER, FORM = {"dauerhaft": "an", "blinkend": "blinken", "laufend": "lauf"}, {"ganze Fläche": "alle", "nur Umriss": "außen"}
 BEREICH = "Feld (E15), Rechteck (E3:H8) oder Weg über Eckpunkte (E3>E15>K15); mehrere mit Komma. Spalten A bis T, Zeilen 1 bis 20."
 JE_MINUTE = 60
 LEITUNG = {"admin", "tenant_admin", "keyuser"}
@@ -78,7 +80,7 @@ def boden(bild, bereich):
         for art, n in je.items():
             (ganz if n == 4 else teil)[art].append((s, z))
     def zeig(d):
-        return [{"farbe": FARBEN.get(f, f), "muster": MUSTER.get(m, m), "felder": laeufe(l)} for (f, m), l in sorted(d.items())]
+        return [{"farbe": FARBEN.get(f, f), "licht": LICHT.get(m, m), "felder": laeufe(l)} for (f, m), l in sorted(d.items())]
     return {"alle_vier_kanten": zeig(ganz), "einzelne_kanten": zeig(teil),
             **({"hinweis": "Nachbarfelder teilen sich eine Kante. Ein Umriss erscheint darum auch bei den Feldern daneben."} if teil else {})}
 
@@ -92,10 +94,33 @@ def tafelsicht(m):
             "fortschritt": f'{m["ist"]} von {m["soll"]}' if m["auftrag"] else None}
 
 
+# Die Halle denkt mit (RFC-0166): Name → (Schlüssel in der Halle, wann, was, was es kostet). Die Halle führt sie aus, nicht die KI.
+REGELN = {"Fertig melden": ("melden", "ein Vorgang ist fertig: meldet die Menge zum Auftrag", "kostet nichts"),
+          "Nachschub": ("nachschub", "das Team wählt einen Auftrag oder ein Vorgang endet, und das Material reicht nicht: bestellt „Teile bringen“", "eine normale Fahrt, nie eine Eilfahrt"),
+          "Abholen": ("abholen", "eine volle Ladung Fertigteile liegt da oder der nächste Vorgang passt nicht mehr ins Lager: bestellt „Teile abholen“", "eine normale Fahrt, nie eine Eilfahrt"),
+          "Weitermachen": ("weitermachen", "eine Menge ist gemeldet, der Auftrag nicht fertig, Material und Platz reichen: startet den nächsten Vorgang desselben Auftrags", "wie von Hand gestartet, auch bei teurem Strom")}
+SELBST = {"Fertig melden": "melden", "Nachschub": "Material bestellen", "Abholen": "Fertigteile abholen lassen", "Weitermachen": "den nächsten Vorgang desselben Auftrags starten"}
+
+
+def regelsicht(m):
+    """Nur für die eigene Maschine: welche Regeln laufen, was die KI deshalb nicht tun muss, und die Empfehlung der Halle."""
+    if "regeln" not in m:
+        return {}
+    r = m.get("rat")
+    rest = {"gilt_noch_sekunden": max(0, int(r["bis"] / 1000 - time.time()))} if r and r["bis"] else {}
+    return {**({"regeln_an": m["regeln"], "tut_die_halle_selbst": ", ".join(SELBST[n] for n in m["regeln"] if n in SELBST) + ". Das nicht selbst aufrufen."} if m["regeln"] else {}),
+            **({"hinweise": [{"empfehlung": r["text"], **rest}]} if r else {})}
+
+
+def arbeitet(m):
+    """Rüstet, fertigt oder macht gleich von selbst weiter."""
+    return m["status"] in ("ruesten", "produktion") or bool(m.get("weiter"))
+
+
 def maschinensicht(m, eigene):
     return {"maschine": m["nr"], "eigene": m["nr"] == eigene, "status": m["status"], "hinweis": m["text"], "auftrag": m["auftrag"],
             "material": m["material"], "soll": m["soll"], "gemeldet": m["ist"], "hoechstmenge_je_vorgang": m["hoechst"],
-            "gefertigt_noch_nicht_gemeldet": m["ungemeldet"], **lagersicht(m)}
+            "gefertigt_noch_nicht_gemeldet": m["ungemeldet"], **lagersicht(m), **(regelsicht(m) if m["nr"] == eigene else {})}
 
 
 def lagersicht(m):
@@ -172,12 +197,17 @@ def fahrpreise(f, m, rang):
 
 
 GRIFF = 15      # Sekunden, die ein Team je Vorgang für Starten und Melden im Chat braucht (gemessen: 10 bis 15)
+GRIFF_REGEL = 1     # dasselbe, wenn die Halle selbst meldet und weitermacht; beide Zahlen stehen auch im Schiedsrichter
+
+
+def griff(m):
+    return GRIFF_REGEL if {"Fertig melden", "Weitermachen"} <= set(m.get("regeln") or ()) else GRIFF
 
 
 def dauer(x, m, ruesten):
     """Wie lange ein Auftrag noch etwa braucht, mit der Zeit für den Chat und ohne Warten auf Fahrzeuge. m: die eigene Maschine."""
     stueck = max(0, x["soll"] - x["ist"] - (m["ungemeldet"] if x["nummer"] == m["auftrag"] else 0))
-    return (x.get("ruest_s", 8) if ruesten else 0) + -(-stueck // 2) + GRIFF * max(1, -(-stueck // x["hoechst"]))
+    return (x.get("ruest_s", 8) if ruesten else 0) + -(-stueck // 2) + griff(m) * max(1, -(-stueck // x["hoechst"]))
 
 
 def rundenrest(u):
@@ -234,7 +264,7 @@ def eilsicht(x, m=None, alle=()):
                       f'Vorziehen lohnt sich nicht: Das neue Rüsten für Auftrag {alt["nummer"]} kostet {-bleibt} € mehr, als der Aufschlag bringt.')
     else:
         aus["rat"] = "Die Zeit reicht, wenn ihr jetzt anfangt." if not drauf else "Die Zeit reicht, wenn ihr dranbleibt."
-    aus["rechnung"] = f"Zeiten sind geschätzt, mit {GRIFF} Sekunden je Vorgang für den Chat und ohne Warten auf Fahrzeuge."
+    aus["rechnung"] = f"Zeiten sind geschätzt, mit {griff(m)} Sekunden je Vorgang für Starten und Melden und ohne Warten auf Fahrzeuge."
     return {"eilauftrag": aus}
 
 
@@ -303,8 +333,17 @@ def bauen(version, halle, raeume, logbuch, profile):
         bremse(who)
         return halle(rid).befehl(thema.replace("{t}", str(t)), t, aktion, werte)
 
-    def liest(n, titel, text, felder_=None, pflicht=()):
-        return tuer.tool(n, titel, text, felder_, pflicht)
+    def liest(n, titel, text, felder_=None, pflicht=(), zaehlt=True):
+        """Jeder lesende Aufruf eines Teams zählt als Nachfrage auf der Hallenanzeige; er kostet nichts (RFC-0166 D7)."""
+        def deko(f):
+            def g(a, who):
+                erg = f(a, who)
+                rid, t = raeume.platz(who["user_id"]) if zaehlt and who.get("user_id") else (None, 0)
+                if rid and t:
+                    halle(rid).nachgefragt(t)
+                return erg
+            return tuer.tool(n, titel, text, felder_, pflicht)(g)
+        return deko
 
     def aendert(n, titel, text, felder_=None, pflicht=()):
         return tuer.tool(n, titel, text, felder_, pflicht, read_only=False)
@@ -389,12 +428,12 @@ def bauen(version, halle, raeume, logbuch, profile):
     def _(a, who):
         (rid, t), n = mein_team(who), a.get("sekunden")
         m = halle(rid).warte(t, min(max(n, 1), 20) if isinstance(n, int) else 20, ("ruesten", "produktion"))
-        aus = {"noch_beschaeftigt": m["status"] in ("ruesten", "produktion"), **maschinensicht(m, t)}
+        aus = {"noch_beschaeftigt": arbeitet(m), **maschinensicht(m, t)}
         if (u := uhr(halle(rid))) and u["aus"]:
             return {**aus, "noch_beschaeftigt": False, "achtung": ENDE}
         if m.get("lager"):
             aus["lieferung_offen"] = [ART[x] for x in m["bestellt"]] or "nichts, alles Bestellte ist erledigt"
-        if reicht(m):
+        if reicht(m) and not m.get("weiter"):
             aus["naechster_schritt"] = "Material und Platz reichen für den nächsten Vorgang: starten, nicht auf Fahrzeuge warten."
         return aus
 
@@ -431,26 +470,48 @@ def bauen(version, halle, raeume, logbuch, profile):
                 "ladung_je_fahrt": f["ladung"], "bestellungen": [{"was": ART[b["art"]], "stand": f"Fahrzeug {b['fahrzeug']} ist unterwegs" if b["fahrzeug"] else f"wartet, {frei.index(b)} Bestellungen davor", **({"eilfahrt": True} if b.get("eil") else {})}
                                                                 for b in f["bestellungen"] if b["maschine"] == t], "hinweis": BETRIEB[f["grad"]], **fahrpreise(f, m, halle(rid).lies("rangliste"))}
 
-    @liest("fahrzeuge_status", "Fahrzeuge ansehen", "Zeigt alle Fahrzeuge der Halle, die Reihe der Bestellungen aller Teams und die Gefahrenzonen.")
+    @liest("fahrzeuge_status", "Fahrzeuge ansehen", "Zeigt alle Fahrzeuge der Halle, die Reihe der Bestellungen aller Teams die Gefahrenzonen und die Sperrflächen der Teams.")
     def _(a, who):
         f = halle(platz(who)[0]).lies("fahrzeuge")
         return {"betrieb": BETRIEB[f["grad"]], "fahrzeuge": [{"fahrzeug": v["nr"], "feld": v["feld"] or "im Hauptlager", "status": TUT.get(v["status"], v["status"]), "fuer_maschine": v["maschine"]} for v in f["fahrzeuge"]],
                 "bestellungen": [{"maschine": b["maschine"], "was": ART[b["art"]], "fahrzeug": b["fahrzeug"], **({"eilfahrt": True} if b.get("eil") else {})} for b in f["bestellungen"]],
-                "gefahrenzonen": laeufe([(ord(n[0]) - 65, int(n[1:]) - 1) for n in f["zonen"]]) or "keine"}
+                "gefahrenzonen": laeufe([(ord(n[0]) - 65, int(n[1:]) - 1) for n in f["zonen"]]) or "keine",
+                "gesperrt_von_teams": ", ".join(f"{x['bereich']} (Team {x['team']})" for x in f.get("sperren", [])) or "nichts"}
 
     @aendert("sprechblase_zeigen", "Sprechblase zeigen", "Zeigt an der eigenen Maschine auf der Hallenanzeige für neun Sekunden eine Sprechblase, gern mit Emojis. Höchstens 80 Zeichen. Ein leerer Text klappt sie sofort zu.",
              {"text": {**TEXT, "title": "Text", "description": "Text der Sprechblase"}}, ["text"])
     def _(a, who):
         return tu(who, "maschine/{t}", "sagen", {"text": a.get("text")})
 
-    @aendert("boden_faerben", "Boden färben", "Färbt Kanten der Bodenfelder. Benachbarte Felder teilen sich eine Kante, die letzte Farbe gilt.",
-             {"bereich": {**TEXT, "title": "Bereich", "description": BEREICH}, "farbe": {**TEXT, "title": "Farbe", "enum": [*FARBEN.values(), "aus"]},
-              "muster": {**TEXT, "title": "Muster", "enum": list(MUSTER.values()), "description": "sonst an"},
-              "kanten": {**TEXT, "title": "Kanten", "enum": ["alle", "außen"], "description": "alle Kanten oder nur der Umriss, sonst alle"}}, ["bereich", "farbe"])
+    @aendert("boden_faerben", "Boden färben", "Lässt Bodenfelder leuchten. Nur ein Zeichen: Fahrzeuge halten davor nicht an, zum Sperren gibt es flaeche_sperren. Benachbarte Felder teilen sich eine Kante, die letzte Farbe gilt.",
+             {"bereich": {**TEXT, "title": "Bereich", "description": BEREICH}, "farbe": {**TEXT, "title": "Farbe", "enum": [*FARBEN.values()]},
+              "licht": {**TEXT, "title": "Licht", "enum": [*MUSTER], "description": "sonst dauerhaft"},
+              "form": {**TEXT, "title": "Form", "enum": [*FORM], "description": "ganze Fläche: jedes Feld bekommt einen Rahmen; sonst ganze Fläche"}}, ["bereich", "farbe"])
     def _(a, who):
-        return tu(who, "boden", "faerben", {k: a[k] for k in ("bereich", "farbe", "muster", "kanten") if a.get(k)})
+        if a.get("farbe") not in FARBEN.values() or a.get("licht", "dauerhaft") not in MUSTER or a.get("form", "ganze Fläche") not in FORM:
+            raise Refused("Farbe: " + ", ".join(FARBEN.values()) + ". Licht: " + ", ".join(MUSTER) + ". Form: " + ", ".join(FORM) + ". Zum Löschen gibt es farbe_loeschen.")
+        return tu(who, "boden", "faerben", {"bereich": a.get("bereich"), "farbe": a["farbe"], "muster": MUSTER[a.get("licht", "dauerhaft")], "kanten": FORM[a.get("form", "ganze Fläche")]})
 
-    @liest("boden_lesen", "Boden ansehen", "Farben, Muster und Gewichte in einem Bereich des Bodens.", {"bereich": {**TEXT, "title": "Bereich", "description": BEREICH + " Leer: der ganze Boden."}})
+    @aendert("farbe_loeschen", "Farbe löschen", "Schaltet das Licht in einem Bereich des Bodens aus. Gewichte und Sperrflächen bleiben.", {"bereich": {**TEXT, "title": "Bereich", "description": BEREICH + " Ganzer Boden: A1:T20."}}, ["bereich"])
+    def _(a, who):
+        return tu(who, "boden", "faerben", {"bereich": a.get("bereich"), "farbe": "aus"})
+
+    @aendert("flaeche_sperren", "Fläche sperren", "Sperrt Bodenfelder für Fahrzeuge, sie fahren außen herum. Die Hallenanzeige umrandet die Fläche rot blinkend. Höchstens 40 Felder und drei Flächen je Team; zu jeder Maschine muss ein Weg frei bleiben.",
+             {"bereich": {**TEXT, "title": "Bereich", "description": BEREICH}}, ["bereich"])
+    def _(a, who):
+        return tu(who, "boden", "sperren", {"bereich": a.get("bereich")})
+
+    @aendert("flaeche_freigeben", "Fläche freigeben", "Hebt eine Sperrfläche des eigenen Teams wieder auf. Ein Feld daraus genügt. Die Farbe des Bodens bleibt, wie sie ist.",
+             {"bereich": {**TEXT, "title": "Bereich", "description": "gesperrte Fläche oder ein Feld daraus, zum Beispiel E8:F9"}}, ["bereich"])
+    def _(a, who):
+        return tu(who, "boden", "freigeben", {"bereich": a.get("bereich")})
+
+    @liest("sperren_lesen", "Gesperrte Flächen", "Zeigt die Sperrflächen der Teams auf dem Boden: Bereich, Team, Zahl der Felder. Gefahrenzonen der Leitung zeigt fahrzeuge_status.", {"nur_eigenes_team": {"title": "Nur eigenes Team", "type": "boolean"}})
+    def _(a, who):
+        rid, t = platz(who)
+        return [{"bereich": x["bereich"], "team": x["team"] or "Leitung", "felder": len(x["felder"])} for x in halle(rid).lies("fahrzeuge").get("sperren", []) if not a.get("nur_eigenes_team") or (t and x["team"] == t)]
+
+    @liest("boden_lesen", "Boden ansehen", "Farben, Licht und Gewichte in einem Bereich des Bodens. Gesperrte Flächen zeigt sperren_lesen.", {"bereich": {**TEXT, "title": "Bereich", "description": BEREICH + " Leer: der ganze Boden."}})
     def _(a, who):
         bild = halle(platz(who)[0]).lies("boden")
         drin = {name(*f) for f in felder(a.get("bereich"))}
@@ -513,6 +574,25 @@ def bauen(version, halle, raeume, logbuch, profile):
     def _(a, who):
         return tausch(who, "ablehnen", {"angebot": a.get("angebot")})
 
+    # ---- Regeln (0.21.0, RFC-0166). Eine feste Liste: Die KI kann eine einschalten, aber keine erfinden.
+    @liest("regeln_lesen", "Regeln ansehen", "Zeigt, was die Halle für das eigene Team von selbst tun kann, welche Regeln davon eingeschaltet sind, wie oft das Team nachgefragt hat und die Empfehlung der Halle. Ändert nichts.")
+    def _(a, who):
+        rid, t = mein_team(who)
+        h = halle(rid)
+        p, m, z = h.lies("halle"), h.maschine(t), h.lies("zaehler")
+        if not p.get("regeln"):
+            return {"regeln": "ausgeschaltet, die Leitung kann sie erlauben"}
+        return {"regeln": [{"regel": n, "an": n in m["regeln"], "wann_und_was": was, "kosten": kosten, **({} if k != "weitermachen" or p.get("weitermachen") else {"gesperrt": "von der Leitung nicht freigegeben"})} for n, (k, was, kosten) in REGELN.items()],
+                "nachfragen_in_dieser_runde": z["nachfragen"][t - 1], "von_regeln_ausgefuehrt": z["regeln"][t - 1], "hinweise": regelsicht(m).get("hinweise") or "gerade keine",
+                "regel": "Eine neue Runde beginnt ohne eingeschaltete Regeln. Nachfragen kosten nichts und zählen nicht für die Rangliste."}
+
+    @aendert("regel_schalten", "Regel ein- oder ausschalten", "Schaltet für die eigene Maschine eine Regel, die die Halle danach von selbst ausführt. " + " ".join(f"{n}: {was}; {kosten}." for n, (_k, was, kosten) in REGELN.items()) + " Nur auf ausdrücklichen Wunsch der Person; vorschlagen ist erlaubt.",
+             {"regel": {**TEXT, "title": "Regel", "enum": [*REGELN, "alle"], "description": "alle: alle, die die Leitung freigegeben hat"}, "an": {"title": "Einschalten", "type": "boolean", "description": "true einschalten, false ausschalten"}}, ["regel", "an"])
+    def _(a, who):
+        if a.get("regel") not in (*REGELN, "alle") or not isinstance(a.get("an"), bool):
+            raise Refused("Die Regel heißt " + ", ".join(REGELN) + " oder alle, und an ist true oder false.")
+        return tu(who, "maschine/{t}", "regel", {"regel": REGELN.get(a["regel"], ("alle",))[0], "an": a["an"]})
+
     @liest("rangliste_lesen", "Rangliste ansehen", "Platz, gemeldete Stück und fertige Aufträge aller sechs Teams in dieser Runde.")
     def _(a, who):
         rid, t = platz(who)
@@ -551,7 +631,7 @@ def bauen(version, halle, raeume, logbuch, profile):
         s = a.get("sekunden")
         h = halle(rid)
         m = h.warte(n, min(s, 20), ("ruesten", "produktion")) if isinstance(s, int) and s > 0 else h.maschine(n)
-        aus = {"eigenes_team": t or None, "eigene_maschine": t or None, "bedienen": n == t, "noch_beschaeftigt": m["status"] in ("ruesten", "produktion"), **maschinensicht(m, t), **tafelsicht(m)}
+        aus = {"eigenes_team": t or None, "eigene_maschine": t or None, "bedienen": n == t, "noch_beschaeftigt": arbeitet(m), **maschinensicht(m, t), **tafelsicht(m)}
         if m.get("lager"):
             aus["lieferung_offen"] = [ART[x] for x in m["bestellt"]] or "nichts, alles Bestellte ist erledigt"
         return aus
@@ -607,7 +687,7 @@ def bauen(version, halle, raeume, logbuch, profile):
         bremse(who)
         return {"raum": raeume.raum(rid)["titel"], **halle(rid).befehl("leitung", 0, aktion, werte)}
 
-    @liest("leitung_lage", "Lage für die Spielleitung", "Nur für die Spielleitung: Spielprofile, eingestellte Regeln, Pause, Rundenuhr, Zahl der Personen je Team, Maschinen und Rangliste eines Raums. Ändert nichts.", RAUM)
+    @liest("leitung_lage", "Lage für die Spielleitung", "Nur für die Spielleitung: Spielprofile, eingestellte Regeln, Pause, Rundenuhr, Zahl der Personen je Team, Maschinen und Rangliste eines Raums. Ändert nichts.", RAUM, zaehlt=False)
     def _(a, who):
         rid = leitet(a, who)
         r, h, je = raeume.raum(rid), halle(rid), collections.Counter(p["team"] for p in raeume.personen(rid).values())
@@ -623,7 +703,7 @@ def bauen(version, halle, raeume, logbuch, profile):
                 "profile": [{"name": x["name"], **spielprofile.worte(x)} for x, _ in profile.alle()]}
 
     @liest("spielauswahl_lesen", "Räume oder Spielprofile zur Auswahl", "Nur für die Spielleitung: die Räume oder die Spielprofile als kurze Liste, für das Auswahlfeld eines Formulars. Für den Stand des Spiels ist leitung_lage da. Ändert nichts.",
-           {"was": {**TEXT, "title": "Was", "enum": ["raeume", "profile"]}}, ["was"])
+           {"was": {**TEXT, "title": "Was", "enum": ["raeume", "profile"]}}, ["was"], zaehlt=False)
     def _(a, who):
         person(who)
         if not LEITUNG & set(who["roles"]):
